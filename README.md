@@ -1,9 +1,23 @@
-# Aurelia HUD — Augmentation Engine
+<p align="center"><img src="media/aurelia-icon.svg" width="150" alt="Aurelia intelligence core emblem"></p>
 
-> A desktop overlay and live context engine for Windows (macOS support planned later).
-> Think of an Iron Man–style HUD laid over your normal desktop, with a JARVIS-style co-pilot behind it.
+# Aurelia — Unified Personal Intelligence Platform
+
+**HUD · Augmentation Engine**
+
+*One intelligence. Every application. Every device.*
+
+> A Windows-first spatial intelligence layer and future unified personal AI companion, with macOS support planned after the core stabilizes.
+> Aurelia will progressively absorb the existing JARVIS application into a single modular intelligence platform.
 
 **Status: pre-alpha / design stage.** This repository holds the blueprint and roadmap. No code has shipped yet. Everything below describes what Aurelia is meant to do. The [Roadmap](#roadmap) section says what gets built first.
+
+## Unified vision and JARVIS ingestion
+
+Aurelia HUD is the first subsystem of the larger Aurelia platform. The approved direction is to build the augmentation engine first, audit the existing JARVIS application, bridge it temporarily, migrate verified reusable capabilities, then retire the standalone installation only after feature parity, security validation, data migration and rollback tests. Preserve the original repository and Git history as an archive. No JARVIS source has been migrated as part of this documentation update.
+
+Consilium AI, AngeronaSuite and Daedalus remain independent specialized providers connected through scoped Wire Bus interfaces. Future capabilities include natural voice, encrypted local memory, proactive assistance, mission management, named operational protocols, multimodal interaction, cross-device coordination and controlled self-improvement.
+
+See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.md) for the fifteen planned subsystems, sixteen companion capabilities, five research pillars, operating modes, autonomy levels, benchmark targets and migration acceptance gates.
 
 ## Concept demo
 
@@ -139,10 +153,15 @@ aurelia-hud/
 | **3 — Window scan + action cluster** | Entity extraction plus Calendar, Map and Contact panels | The appointment-email demo works end to end |
 | **4 — Link Peek** | Preview drawer for hovered URLs | Title, domain and summary shown without switching tabs |
 | **5 — Wire Bus** | Local IPC with scoped tokens; Consilium AI and Ollama clients | An agent can read `hud.window.entities` and spawn a card |
-| **6 — macOS port** | Second set of OS adapters (AX, ScreenCaptureKit, Vision, LaunchAgent) | Phases 1–3 work on a signed, notarized macOS build |
-| **Later** | Voice, AngeronaSuite threat overlay, recall memory, protocol macros, cross-device handoff | See the design doc, section 10 |
+| **6 — JARVIS audit and bridge** | Inventory existing capabilities and establish a temporary adapter | Verified backup, feature inventory and scoped bridge tests |
+| **7 — JARVIS ingestion** | Migrate reusable capabilities into Aurelia modules | Feature parity, migration integrity, security and rollback pass |
+| **8 — Consolidation** | Retire standalone JARVIS and expand companion capabilities | Acceptance gates pass; original repository archived |
+| **9 — macOS port and ecosystem** | Stable OS adapters, specialized providers and cross-device handoff | Signed, notarized macOS core and authenticated integration tests |
+| **10 — Research and optimization** | Semantic cursor, dynamic interfaces, predictive intent and benchmarking | Reproducible results against documented baselines |
 
 ## Visual language
+
+The canonical Aurelia project icon is the [cyan intelligence core emblem](media/aurelia-icon.svg). Future app, tray and installer packaging should use platform-appropriate derivatives of this asset.
 
 Translucent obsidian panels `rgba(10,14,20,0.86)` · cyan `#00F0FF` for neutral locks and previews · amber `#FFB000` for actionable entities · crimson `#FF2A55` for threats · JetBrains Mono / Fira Code headers · chamfered corners, light scanlines, spring-damped motion. Panels flip at screen edges and stack so they never cover the text they came from.
 
