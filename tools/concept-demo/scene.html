@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="720"></canvas>
+<script>
+// Aurelia HUD concept mockup renderer.
+// Deterministic: window.renderFrame(t) draws the frame at time t (seconds).
+// This is an illustration of planned behaviour, not working software.
+
+const W = 1280, H = 720;
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+const CYAN = '#00F0FF', AMBER = '#FFB000', CRIMSON = '#FF2A55', GREEN = '#3DFF9A';
+const PANEL = 'rgba(10,14,20,0.86)';
+const MONO = '"JetBrains Mono", monospace';
+const UI = 'Inter, "DejaVu Sans", sans-serif';
+
+// ---------- timeline ----------
+const SCENES = [
+  { id: 'title', start: 0, end: 4.5 },
+  { id: 'reticle', start: 4.5, end: 14 },
+  { id: 'peek', start: 14, end: 22 },
+  { id: 'scan', start: 22, end: 37 },
+  { id: 'bus', start: 37, end: 48 },
+  { id: 'trust', start: 48, end: 58.5 },
+  { id: 'outro', start: 58.5, end: 63 },
+];
+window.DURATION = 63;
+
+// ---------- math helpers ----------
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const easeInOut = p => p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+const easeOut = p => 1 - Math.pow(1 - p, 3);
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+// Damped spring (overshoots then settles), p in [0,1+]
+const spring = p => p <= 0 ? 0 : 1 - Math.exp(-7 * p) * Math.cos(11 * p);
+const springT = (t, a, dur = 0.6) => spring(clamp((t - a) / dur, 0, 3) * 1.0);
+const lerpBox = (a, b, p) => ({ x: lerp(a.x, b.x, p), y: lerp(a.y, b.y, p), w: lerp(a.w, b.w, p), h: lerp(a.h, b.h, p) });
+const fade = (t, a, b, fi = 0.4, fo = 0.4) => Math.min(prog(t, a, a + fi), 1 - prog(t, b - fo, b));
+
+function path(points, t) {
+  // points: [[time, x, y], ...] ; eased interpolation between keyframes
+  if (t <= points[0][0]) return { x: points[0][1], y: points[0][2] };
+  for (let i = 0; i < points.length - 1; i++) {
+    const [t0, x0, y0] = points[i], [t1, x1, y1] = points[i + 1];
+    if (t <= t1) {
+      const p = easeInOut((t - t0) / (t1 - t0));
+      return { x: lerp(x0, x1, p), y: lerp(y0, y1, p) };
+    }
+  }
+  const l = points[points.length - 1];
+  return { x: l[1], y: l[2] };
+}
+
+// ---------- drawing primitives ----------
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function chamfer(x, y, w, h, c) {
+  ctx.beginPath();
+  ctx.moveTo(x + c, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + h - c);
+  ctx.lineTo(x + w - c, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x, y + c);
+  ctx.closePath();
+}
+function glow(color, blur) { ctx.shadowColor = color; ctx.shadowBlur = blur; }
+function noGlow() { ctx.shadowBlur = 0; ctx.shadowColor = 'transparent'; }
+function text(s, x, y, { font = `14px ${UI}`, color = '#fff', align = 'left', base = 'alphabetic', alpha = 1 } = {}) {
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = base;
+  ctx.fillText(s, x, y);
+  ctx.restore();
+}
+
+function hudPanel(x, y, w, h, color, alpha = 1, title = null) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  chamfer(x, y, w, h, 14);
+  ctx.fillStyle = PANEL; ctx.fill();
+  // scanlines
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.025)';
+  for (let yy = y; yy < y + h; yy += 3) ctx.fillRect(x, yy, w, 1);
+  ctx.restore();
+  glow(color, 12);
+  ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+  chamfer(x, y, w, h, 14); ctx.stroke();
+  noGlow();
+  if (title) {
+    text(title, x + 14, y + 22, { font: `bold 12px ${MONO}`, color });
+    ctx.fillStyle = color; ctx.globalAlpha *= 0.35;
+    ctx.fillRect(x + 14, y + 30, w - 28, 1);
+  }
+  ctx.restore();
+}
+
+function brackets(b, color, alpha = 1, tag = null, pad = 6, k = 1) {
+  if (alpha <= 0) return;
+  const x = b.x - pad, y = b.y - pad, w = b.w + pad * 2, h = b.h + pad * 2;
+  const L = Math.max(8, Math.min(18, Math.min(w, h) * 0.35)) * k;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  glow(color, 14 * k);
+  ctx.strokeStyle = color; ctx.lineWidth = 2.2 * k;
+  ctx.beginPath();
+  ctx.moveTo(x, y + L); ctx.lineTo(x, y); ctx.lineTo(x + L, y);
+  ctx.moveTo(x + w - L, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + L);
+  ctx.moveTo(x + w, y + h - L); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - L, y + h);
+  ctx.moveTo(x + L, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - L);
+  ctx.stroke();
+  ctx.fillStyle = color; ctx.globalAlpha *= 0.08;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  if (tag) {
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    const fs = 11 * k;
+    ctx.font = `bold ${fs}px ${MONO}`;
+    const tw = ctx.measureText(tag).width + 10 * k;
+    ctx.fillStyle = color;
+    ctx.fillRect(x + w - tw, y - 17 * k, tw, 15 * k);
+    text(tag, x + w - tw + 5 * k, y - 6 * k, { font: `bold ${fs}px ${MONO}`, color: '#05080c' });
+    ctx.restore();
+  }
+}
+
+function crosshair(x, y, color = CYAN, alpha = 1, spin = 0) {
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.translate(x, y);
+  glow(color, 10);
+  ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(0, 0, 13, spin, spin + Math.PI * 0.6); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, 13, spin + Math.PI, spin + Math.PI * 1.6); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-22, 0); ctx.lineTo(-8, 0); ctx.moveTo(8, 0); ctx.lineTo(22, 0);
+  ctx.moveTo(0, -22); ctx.lineTo(0, -8); ctx.moveTo(0, 8); ctx.lineTo(0, 22);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function pointer(x, y, pressed = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  const s = 1 - pressed * 0.12; ctx.scale(s, s);
+  ctx.beginPath();
+  ctx.moveTo(0, 0); ctx.lineTo(0, 20); ctx.lineTo(5, 15.5); ctx.lineTo(8.5, 23); ctx.lineTo(11.5, 21.7);
+  ctx.lineTo(8, 14.3); ctx.lineTo(14.5, 14.3); ctx.closePath();
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.2;
+  ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;
+  ctx.fill(); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.stroke();
+  ctx.restore();
+}
+
+// Lays out a line of segments; returns map id -> box
+function richLine(segs, x, y, font, color, boxes) {
+  ctx.save();
+  ctx.font = font;
+  let cx = x;
+  for (const s of segs) {
+    const str = typeof s === 'string' ? s : s.t;
+    const w = ctx.measureText(str).width;
+    ctx.fillStyle = (typeof s === 'object' && s.color) ? s.color : color;
+    ctx.fillText(str, cx, y);
+    if (typeof s === 'object' && s.underline) { ctx.fillRect(cx, y + 3, w, 1); }
+    if (typeof s === 'object' && s.id && boxes) {
+      const size = parseInt(font.match(/(\d+)px/)[1]);
+      boxes[s.id] = { x: cx, y: y - size * 0.82, w, h: size * 1.05 };
+    }
+    cx += w;
+  }
+  ctx.restore();
+}
+
+// ---------- Windows-ish desktop ----------
+function wallpaper(t) {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#0b1a33'); g.addColorStop(0.55, '#142a52'); g.addColorStop(1, '#0a1022');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // soft bloom shapes (Windows 11 style)
+  ctx.save();
+  ctx.globalAlpha = 0.35;
+  const r = ctx.createRadialGradient(W * 0.62, H * 0.55, 10, W * 0.62, H * 0.55, 420);
+  r.addColorStop(0, '#3a7bd5'); r.addColorStop(1, 'rgba(58,123,213,0)');
+  ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+function taskbar(t, activeApp = 'browser') {
+  const y = H - 44;
+  ctx.fillStyle = 'rgba(28,32,40,0.92)'; ctx.fillRect(0, y, W, 44);
+  ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(0, y, W, 1);
+  // start + apps centered
+  const icons = ['start', 'search', 'files', 'browser', 'mail', 'term'];
+  const x0 = W / 2 - icons.length * 22;
+  icons.forEach((ic, i) => {
+    const x = x0 + i * 44 + 8;
+    if (ic === activeApp) { ctx.fillStyle = 'rgba(255,255,255,0.10)'; rr(x - 4, y + 5, 36, 34, 5); ctx.fill(); ctx.fillStyle = '#60cdff'; rr(x + 8, y + 37, 12, 3, 1.5); ctx.fill(); }
+    if (ic === 'start') {
+      ctx.fillStyle = '#4cc2ff';
+      [[0, 0], [11, 0], [0, 11], [11, 11]].forEach(([a, b]) => ctx.fillRect(x + 4 + a, y + 11 + b, 9, 9));
+    } else if (ic === 'search') {
+      ctx.strokeStyle = '#ddd'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x + 13, y + 20, 6, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + 17, y + 24); ctx.lineTo(x + 22, y + 29); ctx.stroke();
+    } else if (ic === 'files') {
+      ctx.fillStyle = '#f5c242'; rr(x + 3, y + 12, 22, 17, 2); ctx.fill();
+    } else if (ic === 'browser') {
+      const g = ctx.createLinearGradient(x, y + 8, x + 28, y + 36); g.addColorStop(0, '#2ec4f1'); g.addColorStop(1, '#1b6fd8');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x + 14, y + 22, 11, 0, 7); ctx.fill();
+    } else if (ic === 'mail') {
+      ctx.fillStyle = '#1e7fd6'; rr(x + 3, y + 13, 22, 16, 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + 4, y + 14); ctx.lineTo(x + 14, y + 22); ctx.lineTo(x + 24, y + 14); ctx.stroke();
+    } else if (ic === 'term') {
+      ctx.fillStyle = '#222'; rr(x + 3, y + 12, 22, 17, 2); ctx.fill();
+      text('>_', x + 6, y + 25, { font: `bold 10px ${MONO}`, color: '#ccc' });
+    }
+  });
+  // tray: Aurelia indicator + clock
+  const tx = W - 150;
+  ctx.save(); glow(CYAN, 8); ctx.strokeStyle = CYAN; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(tx, y + 30); ctx.lineTo(tx + 7, y + 13); ctx.lineTo(tx + 14, y + 30); ctx.stroke(); ctx.restore();
+  text('14:02', W - 50, y + 20, { font: `12px ${UI}`, color: '#eee', align: 'center' });
+  text('13/12/2026', W - 50, y + 35, { font: `11px ${UI}`, color: '#bbb', align: 'center' });
+}
+function appWindow(x, y, w, h, title, { dark = false } = {}) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 8;
+  rr(x, y, w, h, 8); ctx.fillStyle = dark ? '#1f1f1f' : '#f9f9f9'; ctx.fill();
+  ctx.restore();
+  ctx.save(); rr(x, y, w, h, 8); ctx.clip();
+  ctx.fillStyle = dark ? '#2b2b2b' : '#eef1f5'; ctx.fillRect(x, y, w, 34);
+  text(title, x + 14, y + 22, { font: `12px ${UI}`, color: dark ? '#ddd' : '#222' });
+  // caption buttons
+  const c = dark ? '#ddd' : '#333';
+  ctx.strokeStyle = c; ctx.lineWidth = 1;
+  const bx = x + w - 130;
+  ctx.beginPath(); ctx.moveTo(bx + 18, y + 17); ctx.lineTo(bx + 28, y + 17); ctx.stroke();
+  ctx.strokeRect(bx + 63, y + 12, 10, 10);
+  ctx.beginPath(); ctx.moveTo(bx + 108, y + 12); ctx.lineTo(bx + 118, y + 22); ctx.moveTo(bx + 118, y + 12); ctx.lineTo(bx + 108, y + 22); ctx.stroke();
+  ctx.restore();
+}
+
+function watermark() {
+  ctx.save();
+  ctx.font = `bold 11px ${MONO}`;
+  const s = 'CONCEPT MOCKUP · NOT WORKING SOFTWARE';
+  const w = ctx.measureText(s).width + 16;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(12, 12, w, 22);
+  ctx.strokeStyle = 'rgba(255,176,0,0.8)'; ctx.lineWidth = 1; ctx.strokeRect(12.5, 12.5, w - 1, 21);
+  text(s, 20, 27, { font: `bold 11px ${MONO}`, color: AMBER });
+  ctx.restore();
+}
+function caption(n, title, sub, t, a, b) {
+  const al = fade(t, a, b, 0.5, 0.4);
+  if (al <= 0) return;
+  ctx.save(); ctx.globalAlpha = al;
+  const y = H - 44 - 64;
+  const g = ctx.createLinearGradient(0, y - 20, 0, y + 64);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.75)');
+  ctx.fillStyle = g; ctx.fillRect(0, y - 20, W, 84);
+  text(n, 40, y + 26, { font: `bold 13px ${MONO}`, color: CYAN });
+  text(title, 40, y + 50, { font: `600 22px ${UI}`, color: '#fff' });
+  ctx.font = `600 22px ${UI}`;
+  const tw = ctx.measureText(title).width;
+  text(sub, 40 + tw + 16, y + 50, { font: `15px ${UI}`, color: '#b8c4d6' });
+  ctx.restore();
+}
+function hotkeyChip(label, x, y, alpha, color = CYAN) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha *= alpha;
+  ctx.font = `bold 13px ${MONO}`;
+  const w = ctx.measureText(label).width + 24;
+  rr(x - w / 2, y, w, 30, 6); ctx.fillStyle = 'rgba(10,14,20,0.9)'; ctx.fill();
+  glow(color, 10); ctx.strokeStyle = color; ctx.lineWidth = 1.5; rr(x - w / 2, y, w, 30, 6); ctx.stroke(); noGlow();
+  text(label, x, y + 20, { font: `bold 13px ${MONO}`, color, align: 'center' });
+  ctx.restore();
+}
+
+// ---------- scene: title ----------
+function sceneTitle(t, T) {
+  ctx.fillStyle = '#04070b'; ctx.fillRect(0, 0, W, H);
+  // grid
+  ctx.save(); ctx.globalAlpha = 0.12 * prog(t, 0, 1); ctx.strokeStyle = CYAN; ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  ctx.restore();
+  const s = springT(t, 0.3, 0.9);
+  const box = lerpBox({ x: W / 2, y: H / 2 - 40, w: 0, h: 0 }, { x: W / 2 - 330, y: H / 2 - 95, w: 660, h: 130 }, s);
+  brackets(box, CYAN, prog(t, 0.2, 0.5), null, 0);
+  const a = prog(t, 0.7, 1.4);
+  text('AURELIA HUD', W / 2, H / 2 - 30, { font: `bold 64px ${MONO}`, color: '#fff', align: 'center', alpha: a });
+  text('AUGMENTATION ENGINE', W / 2, H / 2 + 12, { font: `500 22px ${MONO}`, color: CYAN, align: 'center', alpha: a });
+  text('An Iron Man–style HUD for your Windows desktop, with a JARVIS-style co-pilot behind it', W / 2, H / 2 + 80, { font: `17px ${UI}`, color: '#b8c4d6', align: 'center', alpha: prog(t, 1.3, 2) });
+  const b = prog(t, 1.8, 2.4);
+  ctx.save(); ctx.globalAlpha = b;
+  ctx.font = `bold 14px ${MONO}`;
+  const lbl = 'CONCEPT MOCKUP — ANIMATED ILLUSTRATION, NOT FOOTAGE OF WORKING SOFTWARE';
+  const lw = ctx.measureText(lbl).width + 28;
+  ctx.strokeStyle = AMBER; ctx.lineWidth = 1.5; ctx.strokeRect(W / 2 - lw / 2, H / 2 + 120, lw, 34);
+  text(lbl, W / 2, H / 2 + 142, { font: `bold 14px ${MONO}`, color: AMBER, align: 'center' });
+  ctx.restore();
+  text('Pre-alpha · design stage · Windows 10/11 first', W / 2, H / 2 + 190, { font: `14px ${UI}`, color: '#7f8ea3', align: 'center', alpha: prog(t, 2.2, 2.8) });
+  ctx.globalAlpha = 1;
+}
+
+// ---------- shared browser content (scenes reticle + peek) ----------
+const BROWSER = { x: 60, y: 70, w: 930, h: 520 };
+function browserPage(boxes) {
+  const { x, y, w, h } = BROWSER;
+  appWindow(x, y, w, h, 'Field Notes — Microsoft Edge');
+  // address bar
+  rr(x + 14, y + 42, w - 28, 30, 15); ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.strokeStyle = '#d6dbe3'; ctx.lineWidth = 1; rr(x + 14, y + 42, w - 28, 30, 15); ctx.stroke();
+  text('https://fieldnotes.example.com/hud-design', x + 36, y + 62, { font: `13px ${UI}`, color: '#555' });
+  const px = x + 70, py = y + 120;
+  text('Designing interfaces that look back', px, py, { font: `bold 30px ${UI}`, color: '#111' });
+  text('Dec 2026 · 6 min read', px, py + 28, { font: `13px ${UI}`, color: '#888' });
+  const f = `17px ${UI}`;
+  richLine(['Most desktop pointers only know ', { t: 'where', id: 'w1' }, ' you are pointing. A semantic'], px, py + 76, f, '#333', boxes);
+  richLine(['pointer also works out ', { t: 'what the object is', id: 'txt' }, ' and what you can do with it.'], px, py + 104, f, '#333', boxes);
+  richLine(['For background, see the ', { t: 'Spatial Computing Primer', id: 'link', color: '#0b62d6', underline: true }, ' and the notes on'], px, py + 132, f, '#333', boxes);
+  richLine(['accessibility trees, which expose roles and bounds for every control.'], px, py + 160, f, '#333', boxes);
+  // image + button
+  const ix = px, iy = py + 196;
+  const g = ctx.createLinearGradient(ix, iy, ix + 300, iy + 150);
+  g.addColorStop(0, '#1d3557'); g.addColorStop(1, '#457b9d');
+  ctx.fillStyle = g; rr(ix, iy, 300, 150, 6); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(ix + 20, iy + 130); ctx.lineTo(ix + 110, iy + 60); ctx.lineTo(ix + 170, iy + 110); ctx.lineTo(ix + 220, iy + 80); ctx.lineTo(ix + 280, iy + 130); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(ix + 240, iy + 40, 14, 0, 7); ctx.fill();
+  boxes.img = { x: ix, y: iy, w: 300, h: 150 };
+  const bx = ix + 340, by = iy + 50;
+  rr(bx, by, 160, 40, 6); ctx.fillStyle = '#0b62d6'; ctx.fill();
+  text('Subscribe', bx + 80, by + 26, { font: `600 15px ${UI}`, color: '#fff', align: 'center' });
+  boxes.btn = { x: bx, y: by, w: 160, h: 40 };
+}
+
+// ---------- scene: reticle ----------
+function sceneReticle(t, T) {
+  wallpaper(T); taskbar(T, 'browser');
+  const boxes = {};
+  browserPage(boxes);
+  // cursor path: roam -> text -> image -> button -> link
+  const P = [
+    [0, 900, 560], [1.0, 760, 470], [1.6, boxes.txt.x + boxes.txt.w * 0.5, boxes.txt.y + 10],
+    [3.2, boxes.txt.x + boxes.txt.w * 0.5, boxes.txt.y + 10],
+    [4.0, boxes.img.x + 150, boxes.img.y + 80], [5.4, boxes.img.x + 150, boxes.img.y + 80],
+    [6.0, boxes.btn.x + 80, boxes.btn.y + 22], [7.6, boxes.btn.x + 80, boxes.btn.y + 22],
+    [8.4, boxes.link.x + boxes.link.w * 0.45, boxes.link.y + 10], [9.5, boxes.link.x + boxes.link.w * 0.45, boxes.link.y + 10],
+  ];
+  const c = path(P, t);
+  // lock targets with dwell
+  const locks = [
+    { id: 'txt', a: 1.6 + 0.15, b: 3.25, tag: '[TXT]', color: CYAN },
+    { id: 'img', a: 4.0 + 0.15, b: 5.45, tag: '[IMG]', color: CYAN },
+    { id: 'btn', a: 6.0 + 0.15, b: 7.65, tag: '[UI·BUTTON]', color: CYAN },
+    { id: 'link', a: 8.4 + 0.15, b: 99, tag: '[URL]', color: CYAN },
+  ];
+  let locked = null;
+  for (const L of locks) if (t >= L.a && t < L.b) locked = L;
+  if (locked) {
+    const s = springT(t, locked.a, 0.55);
+    const from = { x: c.x - 14, y: c.y - 14, w: 28, h: 28 };
+    brackets(lerpBox(from, boxes[locked.id], s), locked.color, clamp(s * 2), s > 0.6 ? locked.tag : null);
+    // dwell timer arc
+    ctx.save(); glow(CYAN, 6); ctx.strokeStyle = CYAN; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(c.x, c.y, 18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog(t, locked.a - 0.15, locked.a)); ctx.stroke(); ctx.restore();
+  } else {
+    crosshair(c.x, c.y, CYAN, 0.9, T * 2);
+  }
+  pointer(c.x, c.y);
+  // state readout
+  const state = locked ? 'TARGET LOCK' : 'ROAMING';
+  hudPanel(W - 250, 60, 220, 74, CYAN, prog(t, 0.3, 0.8), 'RETICLE STATE');
+  text(state, W - 236, 116, { font: `bold 16px ${MONO}`, color: locked ? AMBER : CYAN, alpha: prog(t, 0.3, 0.8) });
+  caption('01 / ADAPTIVE TARGETING RETICLE', 'Spring-animated brackets lock onto what you hover', '~120–200 ms dwell · text, images, controls, links', t, 0.3, T - 0.1 + 99);
+}
+
+// ---------- scene: peek ----------
+function scenePeek(t, T) {
+  wallpaper(T); taskbar(T, 'browser');
+  const boxes = {};
+  browserPage(boxes);
+  const c = { x: boxes.link.x + boxes.link.w * 0.45, y: boxes.link.y + 10 };
+  brackets(boxes.link, CYAN, 1, '[URL]');
+  // drawer
+  const o = springT(t, 0.6, 0.7);
+  const dx = boxes.link.x - 6, dy = boxes.link.y + boxes.link.h + 14;
+  const dw = 470, dh = lerp(0, 250, clamp(o, 0, 1.05));
+  // dwell arc
+  ctx.save(); glow(CYAN, 6); ctx.strokeStyle = CYAN; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(c.x, c.y, 18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog(t, 0, 0.6)); ctx.stroke(); ctx.restore();
+  if (dh > 4) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(dx - 20, dy - 10, dw + 40, dh + 20); ctx.clip();
+    hudPanel(dx, dy, dw, 250, CYAN, 1, '[LINK PEEK] · SANDBOXED PREVIEW');
+    const a = prog(t, 1.0, 1.5);
+    // preview thumbnail
+    const g = ctx.createLinearGradient(dx + 14, dy + 44, dx + 134, dy + 124);
+    g.addColorStop(0, '#0f2a44'); g.addColorStop(1, '#1f6f8b');
+    ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(dx + 14, dy + 44, 120, 80);
+    ctx.strokeStyle = CYAN; ctx.globalAlpha = a * 0.6; ctx.strokeRect(dx + 14.5, dy + 44.5, 119, 79);
+    ctx.globalAlpha = 1;
+    text('Spatial Computing Primer', dx + 148, dy + 62, { font: `600 16px ${UI}`, color: '#fff', alpha: a });
+    text('primer.example.org · TLS ok · no downloads', dx + 148, dy + 82, { font: `11px ${MONO}`, color: CYAN, alpha: a });
+    const sa = prog(t, 1.4, 2.4);
+    const sum = ['A plain-language intro to overlays, spatial', 'anchors and pointer semantics. 12 min read.'];
+    sum.forEach((l, i) => text(l, dx + 148, dy + 104 + i * 18, { font: `13px ${UI}`, color: '#c9d4e3', alpha: sa }));
+    text('Summary generated locally (Ollama) · page not opened in your browser', dx + 14, dy + 150, { font: `11px ${UI}`, color: '#7f8ea3', alpha: sa });
+    // actions
+    const acts = ['Copy', 'Summarize', 'Explain', 'Broadcast to Hive'];
+    let ax = dx + 14;
+    acts.forEach((s, i) => {
+      const aa = prog(t, 1.8 + i * 0.12, 2.1 + i * 0.12);
+      ctx.font = `12px ${MONO}`;
+      const w = ctx.measureText(s).width + 20;
+      const hot = i === 1 && t > 4.2 && t < 6.5;
+      ctx.save(); ctx.globalAlpha = aa;
+      rr(ax, dy + 168, w, 28, 4); ctx.fillStyle = hot ? 'rgba(0,240,255,0.25)' : 'rgba(0,240,255,0.08)'; ctx.fill();
+      ctx.strokeStyle = CYAN; ctx.lineWidth = 1; rr(ax, dy + 168, w, 28, 4); ctx.stroke();
+      text(s, ax + 10, dy + 187, { font: `12px ${MONO}`, color: '#e8fbff' });
+      ctx.restore();
+      ax += w + 8;
+    });
+    text('Tab stays put. Nothing switches, nothing loads in your session.', dx + 14, dy + 226, { font: `12px ${UI}`, color: '#9fb0c6', alpha: prog(t, 2.6, 3.2) });
+    ctx.restore();
+  }
+  pointer(c.x, c.y);
+  caption('02 / LINK PEEK', 'Live previews without switching tabs', 'Dwell or hold a modifier key on any link', t, 0.3, T + 99);
+}
+
+// ---------- scene: scan ----------
+const MAIL = { x: 50, y: 60, w: 720, h: 470 };
+function mailWindow(boxes) {
+  const { x, y, w, h } = MAIL;
+  appWindow(x, y, w, h, 'Inbox — Outlook');
+  // sidebar
+  ctx.fillStyle = '#f0f3f8'; ctx.fillRect(x, y + 34, 150, h - 34);
+  ['Inbox  3', 'Sent', 'Drafts', 'Archive'].forEach((s, i) => {
+    if (i === 0) { ctx.fillStyle = '#dbe7fb'; ctx.fillRect(x + 6, y + 50, 138, 28); }
+    text(s, x + 18, y + 69 + i * 34, { font: `13px ${UI}`, color: '#333' });
+  });
+  const px = x + 176, py = y + 70;
+  text('Sync confirmation — Thursday', px, py, { font: `bold 20px ${UI}`, color: '#111' });
+  ctx.fillStyle = '#5b7db1'; ctx.beginPath(); ctx.arc(px + 16, py + 42, 16, 0, 7); ctx.fill();
+  text('MV', px + 16, py + 47, { font: `bold 12px ${UI}`, color: '#fff', align: 'center' });
+  text('Marcus Vance', px + 42, py + 38, { font: `600 14px ${UI}`, color: '#222' });
+  text('To: Luke · 09:14', px + 42, py + 56, { font: `12px ${UI}`, color: '#888' });
+  const f = `16px ${UI}`, c = '#333';
+  const ly = py + 100, lh = 34;
+  richLine(['Hi Luke,'], px, ly, f, c, boxes);
+  richLine(['Confirming our ', { t: 'Thursday, Dec 17 sync at 14:30', id: 'date' }, ' with'], px, ly + lh * 1.5, f, c, boxes);
+  richLine([{ t: 'Marcus Vance', id: 'person' }, ' (', { t: 'marcus.vance@example.com', id: 'email' }, ' | ', { t: '719-555-0194', id: 'phone' }, ')'], px, ly + lh * 2.5, f, c, boxes);
+  richLine(['at ', { t: '415 S Sahwatch St, Colorado Springs, CO', id: 'addr' }, '.'], px, ly + lh * 3.5, f, c, boxes);
+  richLine(['Bring your laptop.'], px, ly + lh * 4.7, f, c, boxes);
+  richLine(['— M.'], px, ly + lh * 5.7, f, c, boxes);
+}
+function miniMap(x, y, w, h, t) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillStyle = '#071019'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(0,240,255,0.18)'; ctx.lineWidth = 1;
+  for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.moveTo(x + i * 36 - 10, y); ctx.lineTo(x + i * 36 + 20, y + h); ctx.stroke(); }
+  for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(x, y + i * 22 + 6); ctx.lineTo(x + w, y + i * 22 - 4); ctx.stroke(); }
+  // route
+  const pts = [[x + 20, y + h - 14], [x + 70, y + h - 30], [x + 110, y + 50], [x + 170, y + 44], [x + w - 50, y + 26]];
+  const p = clamp(t);
+  ctx.strokeStyle = AMBER; ctx.lineWidth = 2.5; glow(AMBER, 8);
+  ctx.setLineDash([6, 4]); ctx.lineDashOffset = -t * 30;
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  const n = Math.floor(p * (pts.length - 1));
+  for (let i = 1; i <= n; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  if (n < pts.length - 1) {
+    const f = p * (pts.length - 1) - n;
+    ctx.lineTo(lerp(pts[n][0], pts[n + 1][0], f), lerp(pts[n][1], pts[n + 1][1], f));
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+  const end = pts[pts.length - 1];
+  ctx.fillStyle = AMBER; ctx.beginPath(); ctx.arc(end[0], end[1], 5 * clamp(p * 3 - 2), 0, 7); ctx.fill();
+  noGlow();
+  ctx.restore();
+}
+function sceneScan(t, T) {
+  wallpaper(T); taskbar(T, 'mail');
+  const boxes = {};
+  mailWindow(boxes);
+  // hotkey
+  hotkeyChip('Ctrl + Alt + Space  ·  WINDOW SCAN', MAIL.x + MAIL.w / 2, 20, fade(t, 0.5, 3.2, 0.25, 0.4));
+  // scan sweep
+  const sp = prog(t, 1.0, 2.4);
+  if (sp > 0 && sp < 1) {
+    const sy = lerp(MAIL.y + 34, MAIL.y + MAIL.h, sp);
+    ctx.save();
+    const g = ctx.createLinearGradient(0, sy - 60, 0, sy);
+    g.addColorStop(0, 'rgba(0,240,255,0)'); g.addColorStop(1, 'rgba(0,240,255,0.25)');
+    ctx.fillStyle = g; ctx.fillRect(MAIL.x, sy - 60, MAIL.w, 60);
+    glow(CYAN, 16); ctx.fillStyle = CYAN; ctx.fillRect(MAIL.x, sy, MAIL.w, 2);
+    ctx.restore();
+  }
+  const fold = prog(t, 11.6, 12.6);   // panels fold back into the reticle
+  const ents = [
+    { id: 'date', tag: '[EVT]', at: 1.6 }, { id: 'person', tag: '[CNT]', at: 1.85 },
+    { id: 'email', tag: null, at: 1.95 }, { id: 'phone', tag: null, at: 2.05 }, { id: 'addr', tag: '[LOC]', at: 2.2 },
+  ];
+  ents.forEach(e => {
+    const s = springT(t, e.at, 0.55);
+    const b = boxes[e.id];
+    const from = { x: b.x + b.w / 2, y: b.y + b.h / 2, w: 0, h: 0 };
+    brackets(lerpBox(from, b, s), AMBER, clamp(s * 2) * (1 - fold), s > 0.7 ? e.tag : null, 4);
+  });
+  // entity counter
+  hudPanel(MAIL.x + MAIL.w - 300, MAIL.y + MAIL.h - 70, 280, 52, CYAN, fade(t, 2.4, 12.4), null);
+  text('5 ENTITIES · 1 EVT · 1 LOC · 1 CNT', MAIL.x + MAIL.w - 286, MAIL.y + MAIL.h - 38, { font: `bold 11px ${MONO}`, color: CYAN, alpha: fade(t, 2.4, 12.4) });
+
+  // panels
+  const PX = 800, PW = 440;
+  const panels = [
+    { y: 60, h: 150, title: '[CALENDAR WIRE]', at: 3.0 },
+    { y: 222, h: 170, title: '[MAP WIRE]', at: 3.35 },
+    { y: 404, h: 140, title: '[CONTACT WIRE]', at: 3.7 },
+  ];
+  const cur = { x: 0, y: 0 };
+  const cursorP = path([[0, 640, 560], [5.5, 640, 560], [6.6, PX + 80, 585], [10.4, PX + 80, 585], [11.0, PX + 80, 585]], t);
+  const execGlow = t > 7.3;
+  panels.forEach((p, i) => {
+    const s = springT(t, p.at, 0.7);
+    const x = lerp(W + 20, PX, clamp(s, 0, 1.08));
+    const fx = lerp(x, cursorP.x, easeInOut(fold)), fy = lerp(p.y, cursorP.y, easeInOut(fold));
+    const sc = 1 - easeInOut(fold);
+    if (sc <= 0.02) return;
+    ctx.save();
+    ctx.translate(fx, fy); ctx.scale(sc, sc); ctx.translate(-PX, -p.y);
+    hudPanel(PX, p.y, PW, p.h, AMBER, clamp(s * 1.5), p.title);
+    const a = prog(t, p.at + 0.4, p.at + 0.9);
+    const done = prog(t, 8.0 + i * 0.6, 8.3 + i * 0.6);
+    if (i === 0) {
+      text('Sync w/ Marcus Vance', PX + 14, p.y + 58, { font: `600 17px ${UI}`, color: '#fff', alpha: a });
+      text('Thu Dec 17 · 14:30–15:30', PX + 14, p.y + 80, { font: `14px ${MONO}`, color: '#c9d4e3', alpha: a });
+      text('✓ no conflicts', PX + 14, p.y + 102, { font: `12px ${MONO}`, color: GREEN, alpha: a });
+      actionBtn(PX + 14, p.y + 112, '+ Add event', a, done);
+    } else if (i === 1) {
+      miniMap(PX + 14, p.y + 42, 200, 114, prog(t, p.at + 0.4, p.at + 1.6));
+      text('415 S Sahwatch St', PX + 228, p.y + 60, { font: `600 15px ${UI}`, color: '#fff', alpha: a });
+      text('Colorado Springs, CO', PX + 228, p.y + 80, { font: `13px ${UI}`, color: '#c9d4e3', alpha: a });
+      text('ETA 18 min · 7.2 mi', PX + 228, p.y + 102, { font: `12px ${MONO}`, color: AMBER, alpha: a });
+      actionBtn(PX + 228, p.y + 120, 'Open route', a, done);
+      actionBtn(PX + 350, p.y + 120, 'Copy', a, done);
+    } else {
+      ctx.fillStyle = '#5b7db1'; ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(PX + 36, p.y + 66, 20, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+      text('MV', PX + 36, p.y + 71, { font: `bold 13px ${UI}`, color: '#fff', align: 'center', alpha: a });
+      text('Marcus Vance', PX + 68, p.y + 60, { font: `600 16px ${UI}`, color: '#fff', alpha: a });
+      text('marcus.vance@example.com · 719-555-0194', PX + 68, p.y + 80, { font: `12px ${MONO}`, color: '#c9d4e3', alpha: a });
+      actionBtn(PX + 14, p.y + 98, '+ Save contact', a, done);
+    }
+    ctx.restore();
+  });
+  // execute all + effect list
+  const ea = fade(t, 4.2, 12.2, 0.4, 0.5);
+  if (ea > 0) {
+    ctx.save(); ctx.globalAlpha = ea;
+    const ex = PX, ey = 560, ew = PW;
+    rr(ex, ey, ew, 50, 6);
+    ctx.fillStyle = execGlow ? 'rgba(255,176,0,0.28)' : 'rgba(255,176,0,0.12)'; ctx.fill();
+    glow(AMBER, execGlow ? 18 : 8); ctx.strokeStyle = AMBER; ctx.lineWidth = 1.5; rr(ex, ey, ew, 50, 6); ctx.stroke(); noGlow();
+    text('▶ EXECUTE ALL', ex + 16, ey + 31, { font: `bold 15px ${MONO}`, color: AMBER });
+    const allDone = t > 10.0;
+    text(allDone ? '3/3 done · 0 failed' : (t > 7.4 ? 'running…' : 'review 3 effects first'), ex + ew - 16, ey + 31, { font: `12px ${MONO}`, color: allDone ? GREEN : '#c9d4e3', align: 'right' });
+    ctx.restore();
+  }
+  // effect preview list (honest batch actions)
+  const la = fade(t, 6.0, 10.2, 0.3, 0.3);
+  if (la > 0) {
+    hudPanel(PX - 330, 440, 310, 112, AMBER, la, 'EXECUTE ALL WILL:');
+    ['1. Add event to Outlook calendar', '2. Copy address · open route in Maps', '3. Save contact to People'].forEach((s, i) =>
+      text(s, PX - 316, 440 + 54 + i * 20, { font: `12px ${MONO}`, color: '#e6edf6', alpha: la }));
+  }
+  // reticle absorbing
+  if (fold > 0) crosshair(cursorP.x, cursorP.y, AMBER, 1 - prog(t, 13, 14), T * 3);
+  pointer(cursorP.x, cursorP.y, t > 7.3 && t < 7.55 ? 1 : 0);
+  caption('03 / CONTEXT & ACTION ENGINE', 'One scan, three one-click panels', 'Calendar · Map · Contact, then Execute all', t, 0.3, T + 99);
+}
+function actionBtn(x, y, label, a, done) {
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.font = `bold 12px ${MONO}`;
+  const lab = done > 0.5 ? '✓ ' + label.replace(/^\+ /, '') : label;
+  const w = ctx.measureText(lab).width + 20;
+  const col = done > 0.5 ? GREEN : AMBER;
+  rr(x, y, w, 26, 4); ctx.fillStyle = done > 0.5 ? 'rgba(61,255,154,0.15)' : 'rgba(255,176,0,0.12)'; ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = 1; rr(x, y, w, 26, 4); ctx.stroke();
+  text(lab, x + 10, y + 17, { font: `bold 12px ${MONO}`, color: col });
+  ctx.restore();
+}
+
+// ---------- scene: wire bus ----------
+function sceneBus(t, T) {
+  ctx.fillStyle = '#04070b'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.globalAlpha = 0.08; ctx.strokeStyle = CYAN;
+  for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  ctx.restore();
+
+  // left: mini desktop with agent-driven HUD
+  const D = { x: 40, y: 70, w: 600, h: 380 };
+  ctx.save();
+  rr(D.x, D.y, D.w, D.h, 8); ctx.clip();
+  ctx.translate(D.x, D.y); ctx.scale(D.w / W, D.h / H);
+  wallpaper(T); taskbar(T, 'browser');
+  appWindow(120, 60, 1040, 560, 'Release checklist — Microsoft Edge');
+  const boxes = {};
+  const px = 200, py = 170;
+  text('Shipping v0.3 — checklist', px, py - 30, { font: `bold 30px ${UI}`, color: '#111' });
+  richLine(['Download the signed build: ', { t: 'get-update.example.biz/setup.exe', id: 'bad', color: '#0b62d6', underline: true }], px, py + 30, `22px ${UI}`, '#333', boxes);
+  richLine(['Then open ', { t: 'Settings', id: 's1' }, ' → ', { t: 'Privacy & security', id: 's2' }, ' → ', { t: 'Windows Update', id: 's3' }], px, py + 90, `22px ${UI}`, '#333', boxes);
+  rr(px, py + 140, 220, 50, 6); ctx.fillStyle = '#0b62d6'; ctx.fill();
+  text('Check for updates', px + 110, py + 172, { font: `600 18px ${UI}`, color: '#fff', align: 'center' });
+  boxes.s4 = { x: px, y: py + 140, w: 220, h: 50 };
+  // agent lock on suspicious link (AngeronaSuite)
+  const sl = springT(t, 3.2, 0.6);
+  if (t > 3.2) {
+    const b = boxes.bad;
+    brackets(lerpBox({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: 0, h: 0 }, b, sl), CRIMSON, clamp(sl * 2) * (1 - prog(t, 7.6, 8)), sl > 0.7 ? '[SEC]' : null, 10, 2);
+    const ca = fade(t, 3.6, 8, 0.4, 0.4);
+    hudPanel(b.x - 120, b.y + 40, 720, 150, CRIMSON, ca, '[THREAT TELEMETRY] · AngeronaSuite');
+    text('Domain registered 2 days ago · lookalike', b.x - 100, b.y + 112, { font: `28px ${UI}`, color: '#fff', alpha: ca });
+    text('risk 0.91 · do not download', b.x - 100, b.y + 158, { font: `26px ${MONO}`, color: CRIMSON, alpha: ca });
+  }
+  // guidance steps (Consilium AI)
+  const steps = ['s1', 's2', 's3', 's4'];
+  const gs = Math.floor(clamp((t - 8.2) / 0.65, 0, 3.99));
+  if (t > 8.2) {
+    const b = boxes[steps[gs]];
+    const sp = springT(t, 8.2 + gs * 0.65, 0.45);
+    const prev = gs > 0 ? boxes[steps[gs - 1]] : b;
+    brackets(lerpBox(prev, b, sp), CYAN, 1, `STEP ${gs + 1}/4`, 10, 2);
+  }
+  ctx.restore();
+  ctx.save(); ctx.strokeStyle = 'rgba(0,240,255,0.5)'; ctx.lineWidth = 1; rr(D.x, D.y, D.w, D.h, 8); ctx.stroke(); ctx.restore();
+  text('HUD OVERLAY', D.x, D.y - 12, { font: `bold 12px ${MONO}`, color: CYAN });
+
+  // right: wire bus diagram
+  const bx = 720, by = 70;
+  text('WIRE BUS · local IPC · scoped tokens', bx, by - 12, { font: `bold 12px ${MONO}`, color: CYAN });
+  const busX = 800;
+  ctx.save(); glow(CYAN, 10); ctx.strokeStyle = CYAN; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(busX, by + 10); ctx.lineTo(busX, by + 370); ctx.stroke(); ctx.restore();
+  const agents = [
+    { name: 'Consilium AI', role: 'reasoning', scopes: 'READ_WINDOW · SPAWN_OVERLAY', y: by + 40, color: CYAN },
+    { name: 'Ollama (local)', role: 'inference', scopes: 'READ_HOVER', y: by + 145, color: CYAN },
+    { name: 'AngeronaSuite', role: 'security', scopes: 'READ_HOVER · SPAWN_OVERLAY', y: by + 250, color: CRIMSON },
+  ];
+  agents.forEach((a, i) => {
+    const al = prog(t, 0.3 + i * 0.25, 0.8 + i * 0.25);
+    hudPanel(880, a.y, 360, 92, a.color, al, a.name.toUpperCase());
+    text(a.role, 894, a.y + 56, { font: `13px ${UI}`, color: '#c9d4e3', alpha: al });
+    text(a.scopes, 894, a.y + 78, { font: `11px ${MONO}`, color: a.color, alpha: al });
+    ctx.save(); ctx.globalAlpha = al; ctx.strokeStyle = 'rgba(0,240,255,0.5)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(busX, a.y + 46); ctx.lineTo(880, a.y + 46); ctx.stroke(); ctx.restore();
+  });
+  // connector from HUD to bus
+  ctx.save(); ctx.strokeStyle = 'rgba(0,240,255,0.5)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(D.x + D.w, by + 190); ctx.lineTo(busX, by + 190); ctx.stroke(); ctx.restore();
+  // packets
+  const packets = [
+    { at: 1.0, dir: 'out', to: 0, label: 'hud.window.entities', color: CYAN },
+    { at: 1.6, dir: 'out', to: 2, label: 'hud.pointer.target', color: CYAN },
+    { at: 2.4, dir: 'in', from: 2, label: 'hud.reticle.lock', color: CRIMSON },
+    { at: 2.9, dir: 'in', from: 2, label: 'hud.card.spawn', color: CRIMSON },
+    { at: 6.6, dir: 'out', to: 0, label: 'hud.selection.capture', color: CYAN },
+    { at: 7.4, dir: 'in', from: 0, label: 'hud.guidance.step', color: CYAN },
+  ];
+  packets.forEach(p => {
+    const pp = prog(t, p.at, p.at + 0.8);
+    if (pp <= 0 || pp >= 1) return;
+    const ay = agents[p.dir === 'out' ? p.to : p.from].y + 46;
+    // route: HUD(660,280) -> bus(800,280) -> bus(800,ay) -> agent(880,ay)
+    const route = [[D.x + D.w, by + 190], [busX, by + 190], [busX, ay], [880, ay]];
+    if (p.dir === 'in') route.reverse();
+    const segs = [];
+    let total = 0;
+    for (let i = 0; i < 3; i++) { const l = Math.hypot(route[i + 1][0] - route[i][0], route[i + 1][1] - route[i][1]); segs.push(l); total += l; }
+    let d = easeInOut(pp) * total, k = 0;
+    while (k < 2 && d > segs[k]) { d -= segs[k]; k++; }
+    const f = segs[k] ? d / segs[k] : 0;
+    const x = lerp(route[k][0], route[k + 1][0], f), y = lerp(route[k][1], route[k + 1][1], f);
+    ctx.save(); glow(p.color, 14); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.restore();
+  });
+  // log console
+  const LX = 40, LY = 470, LW = 1200, LH = 110;
+  hudPanel(LX, LY, LW, LH, CYAN, prog(t, 0.2, 0.6), 'BUS LOG');
+  const logs = [
+    [1.0, '→ stream  hud.window.entities      → consilium   {"links":1,"steps":4}', CYAN],
+    [1.6, '→ stream  hud.pointer.target       → angerona    {"url":"get-update.example.biz/setup.exe"}', CYAN],
+    [2.4, '← command hud.reticle.lock(bbox, "SEC", crimson)          from angerona   ✓ scope SPAWN_OVERLAY', CRIMSON],
+    [2.9, '← command hud.card.spawn({type:"threat", risk:0.91})       from angerona   ✓ scope SPAWN_OVERLAY', CRIMSON],
+    [7.4, '← command hud.guidance.step([Settings, Privacy, Update, Check])  from consilium  ✓ STEP 1/4', CYAN],
+  ];
+  const vis = logs.filter(l => t > l[0]);
+  vis.slice(-3).forEach((l, i) => text(l[1], LX + 14, LY + 54 + i * 20, { font: `12px ${MONO}`, color: l[2], alpha: prog(t, l[0], l[0] + 0.3) }));
+  caption('04 / BIDIRECTIONAL WIRE BUS', 'Agents read context and drive the HUD', 'Streams out, commands in, every client scoped', t, 0.3, T + 99);
+}
+
+// ---------- scene: trust ----------
+function sceneTrust(t, T) {
+  wallpaper(T); taskbar(T, 'mail');
+  const boxes = {};
+  mailWindow(boxes);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 0, W, H - 44);
+  // proposal card
+  const s = springT(t, 0.4, 0.7);
+  const cx = 720, cy = 110, cw = 500, ch = 330;
+  ctx.save();
+  ctx.translate(cx + cw / 2, cy + ch / 2); const sc = lerp(0.85, 1, clamp(s, 0, 1.05)); ctx.scale(sc, sc); ctx.translate(-(cx + cw / 2), -(cy + ch / 2));
+  hudPanel(cx, cy, cw, ch, AMBER, clamp(s * 2), 'AGENT PROPOSAL · NEEDS YOUR APPROVAL');
+  const a = prog(t, 0.8, 1.3);
+  const rows = [
+    ['agent', 'Consilium AI  (token #c-71, scoped)'],
+    ['action', 'hud.action.execute(calendar.add_event)'],
+    ['target', 'Outlook · Calendar'],
+    ['payload', 'Sync w/ Marcus Vance · Thu Dec 17 14:30'],
+    ['scope', 'EXECUTE_OS_ACTION'],
+    ['expires', ''],
+  ];
+  rows.forEach(([k, v], i) => {
+    text(k, cx + 16, cy + 62 + i * 26, { font: `12px ${MONO}`, color: '#7f8ea3', alpha: a });
+    let vv = v;
+    if (k === 'expires') vv = t < 3.6 ? `in ${Math.max(0, 30 - Math.floor((t - 0.8) * 1)).toString()} s` : 'approved before expiry';
+    text(vv, cx + 100, cy + 62 + i * 26, { font: `13px ${MONO}`, color: k === 'scope' ? AMBER : '#e6edf6', alpha: a });
+  });
+  // buttons
+  const pressed = t > 3.3 && t < 3.6;
+  const approved = t > 3.5;
+  ctx.save(); ctx.globalAlpha = a;
+  rr(cx + 16, cy + 230, 150, 38, 6); ctx.fillStyle = approved ? 'rgba(61,255,154,0.3)' : 'rgba(61,255,154,0.12)'; ctx.fill();
+  ctx.strokeStyle = GREEN; ctx.lineWidth = 1.5; rr(cx + 16, cy + 230, 150, 38, 6); ctx.stroke();
+  text(approved ? '✓ Approved' : 'Approve', cx + 91, cy + 254, { font: `bold 14px ${MONO}`, color: GREEN, align: 'center' });
+  rr(cx + 178, cy + 230, 120, 38, 6); ctx.fillStyle = 'rgba(255,42,85,0.08)'; ctx.fill();
+  ctx.strokeStyle = CRIMSON; rr(cx + 178, cy + 230, 120, 38, 6); ctx.stroke();
+  text('Deny', cx + 238, cy + 254, { font: `bold 14px ${MONO}`, color: CRIMSON, align: 'center' });
+  ctx.restore();
+  // pipeline
+  const stages = [['PROPOSE', 0.8], ['APPROVE', 3.5], ['RE-CHECK CONTEXT', 4.3], ['EXECUTE', 5.1], ['AUDIT', 5.8]];
+  let sx = cx + 16;
+  stages.forEach(([n, at], i) => {
+    const on = t > at;
+    const lab = (on ? '● ' : '○ ') + n;
+    text(lab, sx, cy + 300, { font: `bold 10px ${MONO}`, color: on ? (i === 0 ? AMBER : GREEN) : '#4a5668', alpha: a });
+    ctx.font = `bold 10px ${MONO}`; sx += ctx.measureText(lab).width + 14;
+  });
+  ctx.restore();
+  // audit log
+  const la = prog(t, 5.8, 6.3);
+  hudPanel(720, 456, 500, 70, CYAN, la, 'AUDIT');
+  text('14:02:31  consilium  calendar.add_event  approved by user  ✓ ok', 734, 506, { font: `11px ${MONO}`, color: '#c9d4e3', alpha: la });
+  // kill switch
+  const ks = t > 7.4;
+  hotkeyChip('Ctrl + Alt + K  ·  KILL SWITCH', 980, 560 - 8, fade(t, 7.0, 99, 0.3, 0.1), CRIMSON);
+  if (ks) {
+    const ka = prog(t, 7.4, 7.8);
+    ctx.save(); ctx.globalAlpha = ka;
+    ctx.fillStyle = 'rgba(255,42,85,0.08)'; ctx.fillRect(0, 0, W, H - 44);
+    ctx.strokeStyle = CRIMSON; ctx.lineWidth = 4; glow(CRIMSON, 20); ctx.strokeRect(2, 2, W - 4, H - 48); noGlow();
+    ctx.restore();
+    hudPanel(W / 2 - 230, 250, 460, 110, CRIMSON, ka, 'PERCEPTION PAUSED');
+    text('Screen reading and Wire Bus suspended.', W / 2 - 214, 312, { font: `16px ${UI}`, color: '#fff', alpha: ka });
+    text('Nothing is captured until you resume.', W / 2 - 214, 336, { font: `14px ${UI}`, color: '#c9d4e3', alpha: ka });
+  }
+  const cur = path([[0, 520, 600], [2.2, 520, 600], [3.2, cx + 91, cy + 250], [4.4, cx + 91, cy + 250], [5.6, 640, 610]], t);
+  pointer(cur.x, cur.y, pressed ? 1 : 0);
+  caption('05 / TRUST MODEL', 'Agents propose. You approve. Aurelia executes.', 'Re-checked, audited, one hotkey to stop', t, 0.3, T + 99);
+}
+
+// ---------- scene: outro ----------
+function sceneOutro(t, T) {
+  ctx.fillStyle = '#04070b'; ctx.fillRect(0, 0, W, H);
+  const a = prog(t, 0.2, 0.9);
+  text('AURELIA HUD', W / 2, 230, { font: `bold 52px ${MONO}`, color: '#fff', align: 'center', alpha: a });
+  const items = [
+    ['01', 'Adaptive targeting reticle'], ['02', 'Link Peek previews'], ['03', 'Context & action engine'],
+    ['04', 'Bidirectional Wire Bus'], ['05', 'Propose · approve · execute'],
+  ];
+  items.forEach(([n, s], i) => {
+    const ia = prog(t, 0.6 + i * 0.15, 1.0 + i * 0.15);
+    text(n, W / 2 - 170, 300 + i * 32, { font: `bold 15px ${MONO}`, color: CYAN, alpha: ia });
+    text(s, W / 2 - 130, 300 + i * 32, { font: `18px ${UI}`, color: '#e6edf6', alpha: ia });
+  });
+  const b = prog(t, 1.6, 2.2);
+  text('Concept mockup. Pre-alpha: no code has shipped yet.', W / 2, 500, { font: `bold 14px ${MONO}`, color: AMBER, align: 'center', alpha: b });
+  text('github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine', W / 2, 530, { font: `14px ${MONO}`, color: '#7f8ea3', align: 'center', alpha: b });
+  ctx.globalAlpha = 1;
+}
+
+const RENDER = { title: sceneTitle, reticle: sceneReticle, peek: scenePeek, scan: sceneScan, bus: sceneBus, trust: sceneTrust, outro: sceneOutro };
+
+window.renderFrame = function (T) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; noGlow();
+  ctx.clearRect(0, 0, W, H);
+  let sc = SCENES[SCENES.length - 1];
+  for (const s of SCENES) if (T >= s.start && T < s.end) { sc = s; break; }
+  const t = T - sc.start, dur = sc.end - sc.start;
+  ctx.save();
+  RENDER[sc.id](t, T);
+  ctx.restore();
+  // scene transition: fade through black
+  const fin = 1 - prog(t, 0, 0.35), fout = prog(t, dur - 0.35, dur);
+  const blk = Math.max(sc.id === 'title' ? 0 : fin, sc.id === 'outro' ? prog(t, dur - 0.6, dur) : fout);
+  if (blk > 0) { ctx.globalAlpha = blk; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  if (sc.id !== 'title' && sc.id !== 'outro') watermark();
+};
+</script>
+</body>
+</html>

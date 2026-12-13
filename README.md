@@ -5,6 +5,12 @@
 
 **Status: pre-alpha / design stage.** This repository holds the blueprint and roadmap. No code has shipped yet. Everything below describes what Aurelia is meant to do. The [Roadmap](#roadmap) section says what gets built first.
 
+## Concept demo
+
+[![Aurelia HUD concept demo: animated mockup of the reticle, Link Peek, window scan, Wire Bus and approval flow](media/aurelia-concept-demo.gif)](media/aurelia-concept-demo.mp4)
+
+**This is a concept mockup, not footage of working software.** It is a scripted animation that shows the planned behaviour: the targeting reticle, Link Peek, the window scan with Calendar, Map and Contact panels, the Wire Bus, and the propose, approve, execute trust model. Watch the [full-quality MP4](media/aurelia-concept-demo.mp4) (63 s). The animation source is in [`tools/concept-demo/`](tools/concept-demo/).
+
 ---
 
 ## What it is
