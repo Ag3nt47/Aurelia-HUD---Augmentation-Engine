@@ -1,6 +1,6 @@
 # Aurelia HUD — Augmentation Engine
 
-> A desktop overlay and live context engine for Windows and macOS.
+> A desktop overlay and live context engine for Windows (macOS support planned later).
 > Think of an Iron Man–style HUD laid over your normal desktop, with a JARVIS-style co-pilot behind it.
 
 **Status: pre-alpha / design stage.** This repository holds the blueprint and roadmap. No code has shipped yet. Everything below describes what Aurelia is meant to do. The [Roadmap](#roadmap) section says what gets built first.
@@ -9,7 +9,7 @@
 
 ## What it is
 
-Aurelia HUD is a Python + PySide6 app that runs in the background from login. It draws a transparent overlay that you can click straight through, and it adds three things to your desktop:
+Aurelia HUD is a Python + PySide6 app for **Windows 10/11** that runs in the background from login. Windows is the primary platform. macOS is a secondary target for after the Windows version is stable, so the code keeps OS-specific parts behind adapters. It draws a transparent overlay that you can click straight through, and it adds three things to your desktop:
 
 1. **Adaptive Targeting Reticle.** A reticle follows your pointer and uses spring-animated brackets to lock onto whatever you hover: text, links, images, or UI controls. Each lock gets a small entity tag (`[TXT]`, `[URL]`, `[EVT]`, `[LOC]`, `[CNT]`, `[SEC]`).
 2. **Context & Action Engine.** Aurelia scans the active window (an email, a document, a web page) for things you can act on, such as dates, addresses, people, phones and links. It shows one-click **Calendar**, **Map** and **Contact** panels side by side.
@@ -97,7 +97,9 @@ A tool that reads your screen and accepts commands from other programs needs fir
 
 ## Platform requirements
 
-| | Windows 10/11 | macOS 13+ |
+Windows 10/11 is the primary target. The macOS column shows the planned equivalents for a later port.
+
+| | Windows 10/11 (primary) | macOS 13+ (later) |
 |---|---|---|
 | Overlay | Qt frameless + `WS_EX_TRANSPARENT` / layered window | Qt frameless + `NSWindow.ignoresMouseEvents` |
 | Accessibility | UI Automation (`comtypes` / `uiautomation`) | AXUIElement (`pyobjc`), needs **Accessibility** permission |
@@ -113,7 +115,7 @@ Python 3.11+ and PySide6 6.6+ are expected.
 ```
 aurelia-hud/
 ├── core/          engine.py, wire_bus.py, hive_bridge.py, entity_parser.py, config.py
-├── startup/       windows_autostart.py, macos_autostart.py
+├── startup/       windows_autostart.py (macos_autostart.py later)
 ├── wires/         base.py, accessibility_wire.py, ocr_vision_wire.py,
 │                  calendar_wire.py, map_wire.py, contact_wire.py
 ├── ui/            overlay_window.py, reticle_renderer.py, link_peek_card.py, context_cluster.py
@@ -125,12 +127,13 @@ aurelia-hud/
 
 | Phase | Goal | Done when |
 |---|---|---|
-| **0 — Spikes** | Prove the risky parts on both OSes | Click-through overlay, AX/UIA hit-test at the cursor, and OCR on a region each work in a throwaway script |
-| **1 — Overlay + reticle** | Tray app, auto-start, animated reticle | Reticle runs at 60 FPS with low CPU; auto-start and the kill switch work |
-| **2 — Hover perception** | Snap to text and links via accessibility, with OCR fallback | Locks onto links in Chrome, Edge, Safari, Outlook and Mail |
+| **0 — Spikes** | Prove the risky parts on Windows | Click-through overlay, UI Automation hit-test at the cursor, and OCR on a region each work in a throwaway script |
+| **1 — Overlay + reticle** | Windows tray app, Task Scheduler auto-start, animated reticle | Reticle runs at 60 FPS with low CPU; auto-start and the kill switch work |
+| **2 — Hover perception** | Snap to text and links via UI Automation, with OCR fallback | Locks onto links in Chrome, Edge, Firefox and Outlook |
 | **3 — Window scan + action cluster** | Entity extraction plus Calendar, Map and Contact panels | The appointment-email demo works end to end |
 | **4 — Link Peek** | Preview drawer for hovered URLs | Title, domain and summary shown without switching tabs |
 | **5 — Wire Bus** | Local IPC with scoped tokens; Consilium AI and Ollama clients | An agent can read `hud.window.entities` and spawn a card |
+| **6 — macOS port** | Second set of OS adapters (AX, ScreenCaptureKit, Vision, LaunchAgent) | Phases 1–3 work on a signed, notarized macOS build |
 | **Later** | Voice, AngeronaSuite threat overlay, recall memory, protocol macros, cross-device handoff | See the design doc, section 10 |
 
 ## Visual language
