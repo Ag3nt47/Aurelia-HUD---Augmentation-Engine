@@ -1,4 +1,4 @@
-<p align="center"><img src="media/aurelia-icon.svg" width="150" alt="Aurelia intelligence core emblem"></p>
+<p align="center"><img src="media/aurelia-intro.svg" width="960" alt="AURELIA — Unified Personal Intelligence Platform. One intelligence. Every application. Every device."></p>
 
 # Aurelia — Unified Personal Intelligence Platform
 
