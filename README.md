@@ -6,7 +6,7 @@
 
 *One intelligence. Every application. Every device.*
 
-> A Windows-first spatial intelligence layer and future unified personal AI companion, with macOS support planned after the core stabilizes.
+> A Windows-first spatial intelligence layer and future unified personal AI companion. Windows is the only active delivery platform. macOS and Linux support are deferred until the Windows baseline is stable.
 > Aurelia will progressively absorb the existing JARVIS application into a single modular intelligence platform.
 
 **Status: pre-alpha / design stage.** This repository holds the blueprint and roadmap. No code has shipped yet. Everything below describes what Aurelia is meant to do. The [Roadmap](#roadmap) section says what gets built first.
@@ -29,7 +29,7 @@ See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.
 
 ## What it is
 
-Aurelia HUD is a Python + PySide6 app for **Windows 10/11** that runs in the background from login. Windows is the primary platform. macOS is a secondary target for after the Windows version is stable, so the code keeps OS-specific parts behind adapters. It draws a transparent overlay that you can click straight through, and it adds three things to your desktop:
+Aurelia HUD is a Python + PySide6 app for **Windows 10/11** that runs in the background from login. Current implementation, packaging, and verification focus on Windows. OS-specific behavior sits behind adapters for later ports. Aurelia draws a transparent, click-through overlay and adds three things to the desktop:
 
 1. **Adaptive Targeting Reticle.** A reticle follows your pointer and uses spring-animated brackets to lock onto whatever you hover: text, links, images, or UI controls. Each lock gets a small entity tag (`[TXT]`, `[URL]`, `[EVT]`, `[LOC]`, `[CNT]`, `[SEC]`).
 2. **Context & Action Engine.** Aurelia scans the active window (an email, a document, a web page) for things you can act on, such as dates, addresses, people, phones and links. It shows one-click **Calendar**, **Map** and **Contact** panels side by side.
@@ -69,7 +69,7 @@ Aurelia brackets the date `[EVT]`, the address `[LOC]` and the person `[CNT]` in
 │          monitor; input enabled only over active cards       │
 ├──────────────────────────────────────────────────────────────┤
 │ Layer 2  Perception Engine                                   │
-│          Accessibility wire: Windows UI Automation / macOS AX │
+│          Accessibility wire: Windows UI Automation          │
 │          Vision wire: screen capture + local OCR fallback    │
 ├──────────────────────────────────────────────────────────────┤
 │ Layer 3  Wire Bus                                            │
@@ -117,16 +117,16 @@ A tool that reads your screen and accepts commands from other programs needs fir
 
 ## Platform requirements
 
-Windows 10/11 is the primary target. The macOS column shows the planned equivalents for a later port.
+The current requirements apply to Windows 10/11. Define packaging and verification requirements for macOS and Linux when their port work begins.
 
-| | Windows 10/11 (primary) | macOS 13+ (later) |
-|---|---|---|
-| Overlay | Qt frameless + `WS_EX_TRANSPARENT` / layered window | Qt frameless + `NSWindow.ignoresMouseEvents` |
-| Accessibility | UI Automation (`comtypes` / `uiautomation`) | AXUIElement (`pyobjc`), needs **Accessibility** permission |
-| Screen capture | `mss` / Windows Graphics Capture | ScreenCaptureKit, needs **Screen Recording** permission |
-| OCR | Windows.Media.Ocr or PaddleOCR / RapidOCR | Apple Vision (`VNRecognizeTextRequest`) |
-| Auto-start | Task Scheduler (OnLogon) or Startup registry key | User LaunchAgent (`RunAtLoad`, `KeepAlive`) |
-| IPC | Named pipes | Unix domain sockets |
+| Capability | Windows 10/11 |
+|---|---|
+| Overlay | Qt frameless + `WS_EX_TRANSPARENT` / layered window |
+| Accessibility | UI Automation (`comtypes` / `uiautomation`) |
+| Screen capture | `mss` / Windows Graphics Capture |
+| OCR | Windows.Media.Ocr or PaddleOCR / RapidOCR |
+| Auto-start | Task Scheduler (OnLogon) or Startup registry key |
+| IPC | Named pipes |
 
 Python 3.11+ and PySide6 6.6+ are expected.
 
@@ -135,7 +135,7 @@ Python 3.11+ and PySide6 6.6+ are expected.
 ```
 aurelia-hud/
 ├── core/          engine.py, wire_bus.py, hive_bridge.py, entity_parser.py, config.py
-├── startup/       windows_autostart.py (macos_autostart.py later)
+├── startup/       windows_autostart.py
 ├── wires/         base.py, accessibility_wire.py, ocr_vision_wire.py,
 │                  calendar_wire.py, map_wire.py, contact_wire.py
 ├── ui/            overlay_window.py, reticle_renderer.py, link_peek_card.py, context_cluster.py
@@ -156,7 +156,7 @@ aurelia-hud/
 | **6 — JARVIS audit and bridge** | Inventory existing capabilities and establish a temporary adapter | Verified backup, feature inventory and scoped bridge tests |
 | **7 — JARVIS ingestion** | Migrate reusable capabilities into Aurelia modules | Feature parity, migration integrity, security and rollback pass |
 | **8 — Consolidation** | Retire standalone JARVIS and expand companion capabilities | Acceptance gates pass; original repository archived |
-| **9 — macOS port and ecosystem** | Stable OS adapters, specialized providers and cross-device handoff | Signed, notarized macOS core and authenticated integration tests |
+| **9 — Deferred macOS and Linux ports** | Port the verified Windows core and evaluate authenticated, opt-in cross-device handoff | Stable Windows baseline followed by platform-specific packaging and acceptance tests |
 | **10 — Research and optimization** | Semantic cursor, dynamic interfaces, predictive intent and benchmarking | Reproducible results against documented baselines |
 
 ## Visual language

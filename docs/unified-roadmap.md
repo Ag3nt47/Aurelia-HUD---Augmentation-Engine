@@ -4,7 +4,9 @@
 
 ## Approved development direction
 
-Build the Windows-first Aurelia HUD augmentation engine, then audit and progressively ingest the existing standalone JARVIS application. Aurelia becomes the single personal assistant identity and primary interface. This is a roadmap, not a claim of implemented capabilities. The concept video remains a scripted mockup.
+Windows is Aurelia’s only active delivery platform. Focus HUD implementation, packaging, and acceptance tests on Windows. Begin macOS and Linux port work after the Windows baseline is stable.
+
+Build the Aurelia HUD augmentation engine, then audit and progressively ingest the existing standalone JARVIS application. Aurelia becomes the single personal assistant identity and primary interface. The roadmap describes planned capabilities. The concept video remains a scripted mockup.
 
 ## Implementation and migration gates
 
@@ -16,7 +18,7 @@ Build the Windows-first Aurelia HUD augmentation engine, then audit and progress
 6. Validate regression tests, feature parity, data integrity, performance, security and rollback. Only after acceptance, retire the standalone installation and archive its original repository and Git history; do not permanently delete it.
 7. Expand the unified companion, mission control, predictive assistance and research capabilities.
 8. Integrate independent specialized providers: Consilium for multi-agent deliberation, Angerona for defensive diagnostics, Daedalus for engineering, and other authorized providers through Wire Bus adapters. Provider failures must not disable Aurelia.
-9. Port stable core capabilities to macOS and enable authenticated, opt-in cross-device handoff.
+9. After the Windows baseline is stable, plan and verify the deferred macOS and Linux ports. Evaluate authenticated, opt-in cross-device handoff as part of that work.
 10. Benchmark, optimize and investigate novel semantic interaction methods.
 
 ## Planned subsystem architecture
