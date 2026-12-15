@@ -17,6 +17,8 @@ Aurelia HUD is the first subsystem of the larger Aurelia platform. The approved 
 
 Consilium AI, AngeronaSuite and Daedalus remain independent specialized providers connected through scoped Wire Bus interfaces. Future capabilities include natural voice, encrypted local memory, proactive assistance, mission management, named operational protocols, multimodal interaction, cross-device coordination and controlled self-improvement.
 
+**Full specification:** the [Aurelia Unified Master Blueprint](docs/aurelia-unified-master-blueprint.md) is the single reference document. It merges the original master blueprint, the expanded blueprint and the ecosystem consolidation plan, and adds the focus, eye-tracking and instant-analysis design.
+
 See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.md) for the fifteen planned subsystems, sixteen companion capabilities, five research pillars, operating modes, autonomy levels, benchmark targets and migration acceptance gates.
 
 ## Concept demo
@@ -29,11 +31,12 @@ See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.
 
 ## What it is
 
-Aurelia HUD is a Python + PySide6 app for **Windows 10/11** that runs in the background from login. Windows is the primary platform. macOS is a secondary target for after the Windows version is stable, so the code keeps OS-specific parts behind adapters. It draws a transparent overlay that you can click straight through, and it adds three things to your desktop:
+Aurelia HUD is a Python + PySide6 app for **Windows 10/11** that runs in the background from login. Windows is the primary platform. macOS is a secondary target for after the Windows version is stable, so the code keeps OS-specific parts behind adapters. It draws a transparent overlay that you can click straight through, and it adds four things to your desktop:
 
 1. **Adaptive Targeting Reticle.** A reticle follows your pointer and uses spring-animated brackets to lock onto whatever you hover: text, links, images, or UI controls. Each lock gets a small entity tag (`[TXT]`, `[URL]`, `[EVT]`, `[LOC]`, `[CNT]`, `[SEC]`).
 2. **Context & Action Engine.** Aurelia scans the active window (an email, a document, a web page) for things you can act on, such as dates, addresses, people, phones and links. It shows one-click **Calendar**, **Map** and **Contact** panels side by side.
 3. **Bidirectional Wire Bus.** A local, permission-scoped API lets local LLMs (Ollama) and multi-agent systems (Consilium AI, AngeronaSuite, Project Cicero) *read* screen context and *drive* the HUD: point the reticle at things, spawn cards, and walk you through workflows step by step.
+4. **Look-to-lock focus and instant analysis.** The mouse and your eyes drive the same lock-on. Move the mouse and the reticle snaps to objects; let go and it snaps to whatever you look at, on any monitor. Each lock opens an analysis panel that is already filled in, because Aurelia analyzed the object before you looked.
 
 ## Example: an appointment email
 
@@ -51,13 +54,41 @@ Aurelia brackets the date `[EVT]`, the address `[LOC]` and the person `[CNT]` in
 
 **Execute all** runs all three actions with one click and folds the panels back into the reticle.
 
+## Look, lock, analyze
+
+This is the planned JARVIS-style interaction. Full detail is in [Part III of the blueprint](docs/aurelia-unified-master-blueprint.md#part-iii--focus-gaze-and-instant-analysis-new).
+
+**One focus pointer, two inputs.** Mouse and gaze feed a single focus point. Whichever moved last is in control. Any mouse movement takes over instantly; when the mouse goes quiet, gaze resumes. Everything downstream sees only "focus locked on target X".
+
+**Eye tracking that survives a monitor change.** One camera per monitor, all running all the time. A gaze arbiter picks the best camera every frame, so there is no switching delay when you turn to a screen that the first camera cannot see. A one-time calibration maps every camera into one shared screen space. A second machine (for example a Mac linked by Ethernet) runs a small sensor agent and joins the same space.
+
+**Lock-on that forgives imprecise gaze.** Aurelia waits for a fixation, snaps to the nearest target, and keeps the lock sticky so it does not flicker between neighbours. Looking never clicks; a key, button, voice command or deliberate dwell confirms.
+
+**Analysis panels that open instantly.** Panels come from a pre-built pool, so showing one takes a single frame. They fill in layers:
+
+| Tier | When | Content |
+|---|---|---|
+| 0 | Same frame as the lock | Outline, tag, label and cached basics |
+| 1 | Within a few hundred ms | Type, state, quick facts and actions from fast local analysis |
+| 2 | Streaming after | Deeper analysis from Consilium and larger models |
+
+Aurelia pre-analyzes visible targets in the background, within a resource budget, so a lock reveals what is already known. One live panel follows your focus, a key pins it, and panels always open beside the target.
+
+**Coordination view.** A docked strip shows which agent is working on which target, with attribution inside each panel and a queue of proposed actions waiting for your approval.
+
+| Sensor tier | Hardware | Good for |
+|---|---|---|
+| 1 | Webcams + software gaze estimation | Large targets and screen regions; the first build |
+| 2 | Infrared eye-tracker bar per monitor | Individual UI controls |
+| 3 | Eye-tracking glasses | Any screen, with no handoff at all |
+
 ## Reticle states
 
 | State | Trigger | Behaviour |
 |---|---|---|
-| Roaming | Pointer moving | Minimal crosshair follows the pointer |
-| Target lock | ~120–200 ms dwell | Brackets spring to the element's bounds and show a tag |
-| Peek | ~300–500 ms dwell or modifier key | Translucent drawer slides open with a link preview or text actions (Copy, Summarize, Explain, Broadcast to Hive) |
+| Roaming | Focus point moving (mouse or gaze) | Minimal crosshair follows the focus point |
+| Target lock | ~120–200 ms dwell (mouse) or a gaze fixation | Brackets spring to the element's bounds and show a tag |
+| Peek | ~300–500 ms dwell or modifier key | Translucent drawer slides open with a link preview, an analysis panel or text actions (Copy, Summarize, Explain, Broadcast to Hive) |
 | Window scan | Hotkey, focus change, or agent command | Scans the whole window in one pass and opens the action panels |
 
 ## Architecture
@@ -71,6 +102,7 @@ Aurelia brackets the date `[EVT]`, the address `[LOC]` and the person `[CNT]` in
 │ Layer 2  Perception Engine                                   │
 │          Accessibility wire: Windows UI Automation / macOS AX │
 │          Vision wire: screen capture + local OCR fallback    │
+│          Gaze wire: camera sensors + per-frame arbiter       │
 ├──────────────────────────────────────────────────────────────┤
 │ Layer 3  Wire Bus                                            │
 │          local IPC (named pipes / Unix sockets) + optional   │
@@ -92,6 +124,9 @@ Aurelia brackets the date `[EVT]`, the address `[LOC]` and the person `[CNT]` in
 | `hud.pointer.target` | Hovered element bounds, app name, UI role, text snippet or URL |
 | `hud.window.entities` | JSON of events, locations, contacts and links found in the focused window |
 | `hud.selection.capture` | Explicit text or region snapshots (dwell, hotkey or voice) |
+| `hud.focus.target` | The locked target, its input source (`mouse` or `gaze`), monitor and confidence |
+| `hud.panel.state` | Open panels, their targets, fill tier and pinned status |
+| `hud.agent.status` | Which agent is working on which target |
 
 **Commands** (what agents can drive):
 
@@ -101,8 +136,10 @@ Aurelia brackets the date `[EVT]`, the address `[LOC]` and the person `[CNT]` in
 | `hud.card.spawn(card_payload)` | Show a card (AI summary, diff, security alert) near the cursor |
 | `hud.guidance.step(workflow_steps)` | Walk the user through a UI flow (STEP 1/4, 2/4 …) |
 | `hud.action.execute(wire_id, payload)` | Run a Calendar, Map, Contact or Clipboard action, after a permission check |
+| `hud.panel.update(target_id, tier, payload)` | Stream analysis into the panel for a target |
+| `hud.agent.report(task_id, status)` | Report progress for the coordination view |
 
-Capability scopes: `READ_HOVER`, `READ_WINDOW`, `SPAWN_OVERLAY`, `EXECUTE_OS_ACTION`. Agents get only the scopes you grant them. Any OS action needs your confirmation unless you have explicitly allow-listed it.
+Capability scopes: `READ_HOVER`, `READ_WINDOW`, `READ_FOCUS`, `SPAWN_OVERLAY`, `UPDATE_PANEL`, `EXECUTE_OS_ACTION`. Raw gaze samples and camera frames are never published on the bus. Agents get only the scopes you grant them. Any OS action needs your confirmation unless you have explicitly allow-listed it.
 
 ## Privacy & safety
 
@@ -113,7 +150,10 @@ A tool that reads your screen and accepts commands from other programs needs fir
 - **Instant kill switch.** A global hotkey pauses all perception and the bus at once.
 - **Scoped agent trust.** Every bus client authenticates and receives the smallest set of capabilities it needs. LAN access is off by default.
 - **Treat screen text as untrusted.** Text Aurelia captures from the screen is data. It never becomes instructions for a connected agent without your confirmation, which guards against prompt injection from web pages and emails.
-- **Visible indicator.** The HUD always shows when it is capturing.
+- **Visible indicator.** The HUD always shows when it is capturing the screen or a camera.
+- **Gaze is opt-in and local.** Eye tracking is off until you enable it, per camera. Camera frames are processed in memory on the machine that captured them and are never stored or sent. Agents see only the target you locked, not where you looked.
+- **Looking never executes.** A confirm action is always separate from looking, and blocklisted windows are never gaze targets.
+- **Fair play.** Gaze lock-on in games is for single-player and offline use. Aurelia does not inject input into multiplayer or anti-cheat-protected sessions.
 
 ## Platform requirements
 
@@ -125,6 +165,7 @@ Windows 10/11 is the primary target. The macOS column shows the planned equivale
 | Accessibility | UI Automation (`comtypes` / `uiautomation`) | AXUIElement (`pyobjc`), needs **Accessibility** permission |
 | Screen capture | `mss` / Windows Graphics Capture | ScreenCaptureKit, needs **Screen Recording** permission |
 | OCR | Windows.Media.Ocr or PaddleOCR / RapidOCR | Apple Vision (`VNRecognizeTextRequest`) |
+| Camera (gaze) | Media Foundation / OpenCV | AVFoundation, needs **Camera** permission |
 | Auto-start | Task Scheduler (OnLogon) or Startup registry key | User LaunchAgent (`RunAtLoad`, `KeepAlive`) |
 | IPC | Named pipes | Unix domain sockets |
 
@@ -134,12 +175,16 @@ Python 3.11+ and PySide6 6.6+ are expected.
 
 ```
 aurelia-hud/
-├── core/          engine.py, wire_bus.py, hive_bridge.py, entity_parser.py, config.py
+├── core/          engine.py, focus_pointer.py, lock_on.py, wire_bus.py, hive_bridge.py,
+│                  entity_parser.py, preanalysis.py, config.py
+├── gaze/          sensor_base.py, webcam_sensor.py, ir_sensor.py, glasses_sensor.py,
+│                  arbiter.py, calibration.py, remote_agent.py
 ├── startup/       windows_autostart.py (macos_autostart.py later)
 ├── wires/         base.py, accessibility_wire.py, ocr_vision_wire.py,
 │                  calendar_wire.py, map_wire.py, contact_wire.py
-├── ui/            overlay_window.py, reticle_renderer.py, link_peek_card.py, context_cluster.py
-├── extensions/    future modules: voice, telemetry, recall memory, 3D sandbox, protocol macros
+├── ui/            overlay_window.py, reticle_renderer.py, link_peek_card.py, context_cluster.py,
+│                  panel_pool.py, analysis_panel.py, coordination_view.py
+├── extensions/    future modules: voice and gestures, telemetry, recall memory, 3D sandbox, protocol macros
 └── main.py        daemon entry point, wire registry, tray UI
 ```
 
@@ -147,17 +192,19 @@ aurelia-hud/
 
 | Phase | Goal | Done when |
 |---|---|---|
-| **0 — Spikes** | Prove the risky parts on Windows | Click-through overlay, UI Automation hit-test at the cursor, and OCR on a region each work in a throwaway script |
+| **0 — Spikes** | Prove the risky parts on Windows | Click-through overlay, UI Automation hit-test at the cursor, OCR on a region, and a single-webcam gaze-region test each work in a throwaway script |
 | **1 — Overlay + reticle** | Windows tray app, Task Scheduler auto-start, animated reticle | Reticle runs at 60 FPS with low CPU; auto-start and the kill switch work |
-| **2 — Hover perception** | Snap to text and links via UI Automation, with OCR fallback | Locks onto links in Chrome, Edge, Firefox and Outlook |
+| **2 — Hover perception + lock-on** | Snap to text and links via UI Automation, with OCR fallback; focus pointer and lock-on engine driven by the mouse | Locks onto links in Chrome, Edge, Firefox and Outlook; sticky lock does not flicker |
 | **3 — Window scan + action cluster** | Entity extraction plus Calendar, Map and Contact panels | The appointment-email demo works end to end |
-| **4 — Link Peek** | Preview drawer for hovered URLs | Title, domain and summary shown without switching tabs |
-| **5 — Wire Bus** | Local IPC with scoped tokens; Consilium AI and Ollama clients | An agent can read `hud.window.entities` and spawn a card |
-| **6 — JARVIS audit and bridge** | Inventory existing capabilities and establish a temporary adapter | Verified backup, feature inventory and scoped bridge tests |
-| **7 — JARVIS ingestion** | Migrate reusable capabilities into Aurelia modules | Feature parity, migration integrity, security and rollback pass |
-| **8 — Consolidation** | Retire standalone JARVIS and expand companion capabilities | Acceptance gates pass; original repository archived |
-| **9 — macOS port and ecosystem** | Stable OS adapters, specialized providers and cross-device handoff | Signed, notarized macOS core and authenticated integration tests |
-| **10 — Research and optimization** | Semantic cursor, dynamic interfaces, predictive intent and benchmarking | Reproducible results against documented baselines |
+| **4 — Link Peek + instant analysis panels** | Preview drawer, panel pool, layered fill, background pre-analysis | Tier 0 appears within a frame of a lock; pin, follow and dismiss work |
+| **5 — Wire Bus + coordination view** | Local IPC with scoped tokens; Consilium AI and Ollama clients; agent strip | An agent reads `hud.focus.target` and streams a panel update |
+| **6 — Gaze input (single camera)** | Webcam sensor, calibration, hold-to-engage, mouse/gaze takeover | Look-to-lock works on one monitor for large targets; nothing activates from looking alone |
+| **7 — Multi-camera and cross-machine handoff** | Gaze arbiter, shared screen space, sensor agent on a second machine | The lock survives moving between monitors and between machines |
+| **8 — JARVIS audit and bridge** | Inventory existing capabilities and establish a temporary adapter | Verified backup, feature inventory and scoped bridge tests |
+| **9 — JARVIS ingestion** | Migrate reusable capabilities into Aurelia modules | Feature parity, migration integrity, security and rollback pass |
+| **10 — Consolidation** | Retire standalone JARVIS and expand companion capabilities | Acceptance gates pass; original repository archived |
+| **11 — macOS port and ecosystem** | Stable OS adapters, specialized providers and cross-device handoff | Signed, notarized macOS core and authenticated integration tests |
+| **12 — Research and optimization** | Semantic cursor, dynamic interfaces, focus fusion, predictive intent and benchmarking | Reproducible results against documented baselines |
 
 ## Visual language
 
