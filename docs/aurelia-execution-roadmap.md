@@ -1,6 +1,6 @@
 # Aurelia execution roadmap
 
-This document turns the [Unified Master Blueprint](aurelia-unified-master-blueprint.md) into testable delivery gates. It reconciles the council-reviewed Windows roadmap from pull request #4 with the product, focus, gaze, panel and migration design merged in pull request #5.
+This document turns the [Unified Master Blueprint](aurelia-unified-master-blueprint.md) into testable delivery gates. It reconciles the Windows roadmap proposed in pull request #4 with the product, focus, gaze, panel and migration design merged in pull request #5. Current contract and migration evidence is linked below; an open pull request is candidate evidence, not an accepted baseline.
 
 The documents have different jobs:
 
@@ -24,11 +24,12 @@ This table distinguishes repository state from live or branch-only evidence. A l
 
 | Capability | Current evidence | Remaining gate |
 |---|---|---|
-| Reticle, UI Automation hover, OCR fallback, appointment cards and tray Enable/Pause | Windows candidate demonstrated against Notepad under #879 | Publish the reviewed implementation, then repeat installed-build acceptance |
-| Automatic Calendar, Map and Contact windows beside the source app | In progress under #1579 | Focus-loss, same-tab reopen and wrong-window tests |
-| Wire Bus proposal and approval fixtures | Contract work tracked by #878/#880 | Accept the contract, implement the native bridge and prove runtime enforcement |
+| Reticle, UI Automation hover, OCR fallback, appointment cards and tray Enable/Pause | [PR #6](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/pull/6) at `8c290c6`; Windows Notepad candidate demonstrated under #879 | Review and merge the candidate, then repeat installed-build acceptance |
+| Automatic Calendar, Map and Contact windows beside the source app | Same PR #6 candidate; live Windows acceptance confirmed automatic side windows, preserved Notepad focus and Pause closing all three | Add automated wrong-window and Notepad same-window/different-tab tests; repeat against an installed build |
+| Wire Bus proposal, approval and structured-result fixtures | Wire Bus v1 merged in [PR #7](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/pull/7) at `a550a63`; canonical digest contract is [PR #14](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/pull/14) at `cf30793` | Merge the digest contract, implement the authenticated local bridge and prove runtime enforcement end to end |
 | Consilium coordination | Task and provider routing exists in Consilium | Prove an authenticated, scoped Aurelia round trip without making Consilium an execution authority |
-| Standalone JARVIS | Existing app; inventory incomplete | Inventory, backup and parity baseline under #882 |
+| Standalone JARVIS | Audit and parity ledger merged in [PR #10](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/pull/10) at `ca4089c`; read-only migration candidate is [PR #12](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/pull/12) and transactional Apply/Verify/Rollback candidate is [PR #13](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/pull/13) at `9950061` | Windows review, representative-data Apply/Verify/Rollback, fresh JARVIS launch and a signed recovery baseline |
+| Palamedes provider and Tool Center | Least-privilege Palamedes provider merged to its `main` at `368ac21`; Tool Center evidence contracts merged in [PR #11](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/pull/11) at `48a1712` | Publish a signed provider release and pass installed launch, outage and rollback acceptance before marking it compatible |
 | Voice, personal memory and proactive briefings | Planned | Implement only after the narrow HUD and action gates pass |
 | Mouse focus, panel pool and layered analysis | Designed in the master blueprint | Implement and measure before adding gaze as an input |
 | Gaze and cross-machine handoff | Designed; no implementation evidence | Single-camera local gate, then multi-camera and cross-machine gates |
@@ -53,7 +54,7 @@ This is a delivery queue, not permission to integrate or publish private data.
 | Provider | First scoped capability | Entry condition |
 |---|---|---|
 | Consilium | Read task status, then return one structured proposal | Accepted Wire Bus contract and runtime context-grant enforcement |
-| Palamedes | `project.status.read`: installed version, health source and observation time | Verified Windows install and owner-confirmed health source |
+| Palamedes | `project.status.read`: installed version, health source and observation time | Merged least-privilege provider plus a signed release, verified Windows install and owner-confirmed health source |
 | Optimus | Published, installed and shortcut-target versions reported separately | Install and verify the current release |
 | Daedalus | Last successful engineering run with commit and time | Confirm authoritative build/test status |
 | Angerona | Release and installed status | Published release and stable health source |
