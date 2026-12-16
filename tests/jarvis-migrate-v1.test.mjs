@@ -148,6 +148,20 @@ test("inspect and dry-run are deterministic, read-only, and transform tasks and 
   });
 });
 
+test("legacy desktop settings use the source default when privacy mode is absent", () => {
+  withFixture({ settings: settings => { delete settings.desktop.privacy_mode_enabled; } }, fixture => {
+    const result = runMigration("dry-run", fixture);
+    assert.equal(result.status, 0);
+    assert.equal(result.report.settings.desktop.privacy_mode_enabled, false);
+  });
+  withFixture({ settings: settings => { settings.desktop.privacy_mode_enabled = null; } }, fixture => {
+    const result = runMigration("dry-run", fixture);
+    assert.equal(result.status, 2);
+    assert.ok(result.report.findings.some(finding =>
+      finding.code === "invalid_setting" && finding.location === "settings.desktop.privacy_mode_enabled"));
+  });
+});
+
 test("unknown and sensitive settings are excluded and missing roots require review", () => {
   withFixture({
     settings(settings) {
