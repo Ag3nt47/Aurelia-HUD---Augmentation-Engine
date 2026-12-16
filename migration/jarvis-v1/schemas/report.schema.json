@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurelia.local/schemas/jarvis-v1/report.schema.json",
+  "title": "Aurelia JARVIS migration report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "mode", "status", "source", "settings", "domains", "findings"],
+  "properties": {
+    "format": { "const": "aurelia.jarvis-migration-report" },
+    "version": { "const": 1 },
+    "mode": { "enum": ["inspect", "dry-run"] },
+    "status": { "enum": ["ready", "review_required", "blocked"] },
+    "source": {
+      "type": "object",
+      "required": ["application", "read_only"],
+      "properties": {
+        "application": { "const": "jarvis" },
+        "read_only": { "const": true },
+        "settings_sha256": { "$ref": "#/$defs/sha256" },
+        "database_sha256": { "$ref": "#/$defs/sha256" },
+        "database_user_version": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source_identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["application", "instance_id", "instance_name", "activate_as_aurelia_identity"],
+          "properties": {
+            "application": { "const": "jarvis" },
+            "instance_id": { "type": ["string", "null"], "format": "uuid" },
+            "instance_name": { "type": ["string", "null"] },
+            "activate_as_aurelia_identity": { "const": false }
+          }
+        },
+        "federation_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "transport": { "type": "string" },
+            "compute_enabled": { "type": "boolean" },
+            "data_enabled": { "type": "boolean" },
+            "admin_capable": { "type": "boolean" },
+            "require_target_approval": { "type": "boolean" },
+            "peer_route_count": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "shared_roots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source_index", "path_sha256", "available", "permissions", "requires_approval"],
+            "properties": {
+              "source_index": { "type": "integer", "minimum": 0 },
+              "path_sha256": { "$ref": "#/$defs/sha256" },
+              "available": { "type": "boolean" },
+              "permissions": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "enum": ["list", "read", "compute"] }
+              },
+              "requires_approval": { "const": true }
+            }
+          }
+        },
+        "desktop": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "adaptive_dashboard_enabled": { "type": "boolean" },
+            "gesture_control_enabled": { "type": "boolean" },
+            "gesture_low_power_mode": { "type": "boolean" },
+            "privacy_mode_enabled": { "type": "boolean" },
+            "transparent_globe_enabled": { "type": "boolean" },
+            "transparent_globe_size": { "type": "integer" },
+            "transparent_globe_position": { "type": "string" },
+            "companion_layout_version": { "type": "integer" }
+          }
+        },
+        "integrations": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" }
+        },
+        "unknown_fields": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "excluded_sensitive_fields": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+      }
+    },
+    "domains": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tasks": { "$ref": "#/$defs/domain" },
+        "projects": { "$ref": "#/$defs/domain" }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "code", "location", "message"],
+        "properties": {
+          "severity": { "enum": ["review", "block"] },
+          "code": { "type": "string", "minLength": 1 },
+          "location": { "type": "string", "minLength": 1 },
+          "message": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "domain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seen", "accepted", "rejected", "records_sha256"],
+      "properties": {
+        "seen": { "type": "integer", "minimum": 0 },
+        "accepted": { "type": "integer", "minimum": 0 },
+        "rejected": { "type": "integer", "minimum": 0 },
+        "records_sha256": { "$ref": "#/$defs/sha256" },
+        "records": { "type": "array", "items": { "type": "object" } },
+        "rejections": { "type": "array", "items": { "type": "object" } }
+      }
+    }
+  }
+}

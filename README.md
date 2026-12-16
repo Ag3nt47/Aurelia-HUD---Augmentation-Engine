@@ -9,7 +9,9 @@
 > A Windows-first spatial intelligence layer and future unified personal AI companion, with macOS support planned after the core stabilizes.
 > Aurelia will progressively absorb the existing JARVIS application into a single modular intelligence platform.
 
-**Status: pre-alpha / design stage.** This public repository is the chosen home for the Aurelia core as well as its blueprint and roadmap. No code has shipped yet. Everything below describes what Aurelia is meant to do. The [Roadmap](#roadmap) section says what gets built first.
+**Status: pre-alpha.** This public repository is home to the Aurelia core, blueprint, roadmap,
+public contracts and scoped verification and migration tools. The [Roadmap](#roadmap) section
+covers the planned runtime and build order. No end-user Aurelia runtime has shipped.
 
 ## Unified vision and JARVIS ingestion
 
@@ -19,7 +21,7 @@ Consilium AI, AngeronaSuite and Daedalus remain independent specialized provider
 
 **Full specification:** the [Aurelia Unified Master Blueprint](docs/aurelia-unified-master-blueprint.md) is the single reference document. It merges the original master blueprint, the expanded blueprint and the ecosystem consolidation plan, and adds the focus, eye-tracking and instant-analysis design. The [Tool Center release contract](tool-center/v1/README.md) keeps provider discovery separate from signed-installer, compatibility and rollback acceptance.
 
-See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.md) for the fifteen planned subsystems, sixteen companion capabilities, five research pillars, operating modes, autonomy levels, benchmark targets and migration acceptance gates. The [JARVIS migration audit and parity ledger](docs/jarvis-migration-audit.md) pins the first source baseline, maps settings and durable data, and names the evidence required before archive approval.
+See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.md) for the fifteen planned subsystems, sixteen companion capabilities, five research pillars, operating modes, autonomy levels, benchmark targets and migration acceptance gates. The [JARVIS migration audit and parity ledger](docs/jarvis-migration-audit.md) pins the first source baseline, maps settings and durable data, and names the evidence required before archive approval. The [read-only JARVIS migration v1 tool](migration/jarvis-v1/README.md) implements deterministic inspection and dry-run transformation for non-secret settings, tasks and projects; it has no apply or archive operation.
 
 See the [Aurelia execution roadmap](docs/aurelia-execution-roadmap.md) for current candidate evidence, provider order and the exact acceptance gates required before work is promoted. The implementation phases below describe build order; execution gate numbers are separate.
 
