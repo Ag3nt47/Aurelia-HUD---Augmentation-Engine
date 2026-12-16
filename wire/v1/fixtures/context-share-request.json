@@ -18,7 +18,7 @@
     "context_id": "22222222-2222-4222-8222-222222222222",
     "context_revision": 7,
     "captured_at": "2026-12-16T14:59:59Z",
-    "context_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "context_sha256": "26bc1fa44df7203f438692551464066a28e2ac11cd313dcce5b529ff537f2f07",
     "classification": "private",
     "provider_id": "consilium",
     "requested_scopes": ["READ_WINDOW"],
