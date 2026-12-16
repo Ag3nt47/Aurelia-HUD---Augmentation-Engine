@@ -388,7 +388,8 @@ def inspect_settings(path: Path, findings: list[dict[str, str]]) -> dict[str, An
         "privacy_mode_enabled",
         "transparent_globe_enabled",
     ):
-        value = desktop.get(field)
+        # Older JARVIS preference files predate privacy mode. JARVIS loads them with it disabled.
+        value = desktop.get(field, False) if field == "privacy_mode_enabled" else desktop.get(field)
         if expect_type(value, bool, f"settings.desktop.{field}", findings):
             desktop_report[field] = value
     for field in ("transparent_globe_size", "companion_layout_version"):

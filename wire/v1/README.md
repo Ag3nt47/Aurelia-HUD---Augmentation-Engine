@@ -48,9 +48,14 @@ expressed inside one JSON Schema document:
 - Match the envelope endpoints to the authenticated transport identities.
   Deliver only to the approved provider and accept results only from the
   provider instance that received the delivery.
-- `context_sha256` identifies the retained local context snapshot that was
-  approved. Aurelia checks it against the current snapshot before sharing. Match
-  the context ID, revision and digest across the exchange.
+- For an appointment share, `context_sha256` is the lowercase hexadecimal
+  SHA-256 digest of the RFC 8785 (JSON Canonicalization Scheme) canonical UTF-8
+  encoding of the delivery's `payload.content` value. Canonicalization does not
+  normalize Unicode. Aurelia computes this digest when retaining the snapshot,
+  checks the current snapshot against it immediately before sharing, and sends
+  that same digest in the request, decision, and delivery. The provider
+  recomputes it from `payload.content` before processing or replay lookup. Match
+  the context ID, revision, and digest across the exchange.
 - A delivery or result must arrive before its own deadline and the grant
   expiry.
 - Message IDs and idempotency keys are deduplicated. Replays return the prior
@@ -73,8 +78,13 @@ expressed inside one JSON Schema document:
 
 `fixtures/manifest.json` maps each example to its schema. The tests validate
 all wire examples and check approval binding, deadlines, and failure
-behavior. [The transport-offline fixture](fixtures/local/transport-offline.json)
-describes a local outcome with an empty outbound message list.
+behavior. The appointment delivery is a digest vector; its content hashes to
+`26bc1fa44df7203f438692551464066a28e2ac11cd313dcce5b529ff537f2f07`.
+[The Unicode digest vector](fixtures/digest-vectors/appointment-unicode.json)
+exercises RFC 8785 UTF-16 property ordering, string escaping, supplementary
+characters, and the requirement not to normalize Unicode. [The
+transport-offline fixture](fixtures/local/transport-offline.json) describes a
+local outcome with an empty outbound message list.
 
 ```sh
 npm ci --ignore-scripts

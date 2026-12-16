@@ -4,6 +4,8 @@
 
 > **The full specification is the [Aurelia Unified Master Blueprint](aurelia-unified-master-blueprint.md).** This page is the short roadmap summary. Where the two differ, the blueprint governs.
 
+The [Aurelia execution roadmap](aurelia-execution-roadmap.md) records current evidence and the acceptance gates for promoting work. Its gate numbers are intentionally separate from the conceptual implementation phases below.
+
 ## Approved development direction
 
 Build the Windows-first Aurelia HUD augmentation engine, then audit and progressively ingest the existing standalone JARVIS application. Aurelia becomes the single personal assistant identity and primary interface. This is a roadmap, not a claim of implemented capabilities. The concept video remains a scripted mockup.
@@ -78,6 +80,6 @@ Proposed Aurelia Semantic Interaction Benchmark (ASIB) targets, not measured res
 
 The canonical project emblem is [media/aurelia-icon.svg](../media/aurelia-icon.svg). Use it for README branding and future tray, executable, installer and app assets; derive size-specific platform icons when packaging exists.
 
-Public repository: showcase, approved documentation, concept media and public releases. Recommended private core repository: implementation, migration internals and proprietary research. Do not publish private code, credentials, logs or user data. No license change is implied.
+Public repository: approved documentation, the Aurelia core, concept media and public releases. Keep credentials, personal data, machine-specific configuration, sensitive migration inventories and proprietary Forge research private. No license change is implied.
 
 Milestones: 0.x augmentation engine; 1.0 contextual desktop intelligence; 2.0 unified assistant following JARVIS migration; 3.0 distributed intelligence; 4.0 predictive permission-controlled autonomy; 5.0 adaptive computing environment. These are conceptual milestones, not release dates.

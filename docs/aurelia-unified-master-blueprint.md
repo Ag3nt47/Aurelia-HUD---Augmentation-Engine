@@ -15,6 +15,8 @@ This is the single reference document for Aurelia. It merges three earlier docum
 
 **Nothing in this document has shipped.** Every capability is planned. Every number is a proposed target, not a measurement. The concept video in this repository is a scripted mockup.
 
+The [Aurelia execution roadmap](aurelia-execution-roadmap.md) records current candidate evidence and the acceptance gates used to promote implementations. This blueprint owns architecture and safety; the execution roadmap owns release evidence.
+
 **Where sources disagreed, this document applies these rules:**
 
 - The corrected engineering requirements (Section 17) replace the original blueprint's real-time scheduling, CPU pinning, memory locking and "zero latency" language.
@@ -112,7 +114,7 @@ These are subjective concept ratings from a preliminary assessment. They are not
 
 Build one coherent intelligence ecosystem from multiple independently functioning applications. Aurelia is the flagship desktop assistant and primary interface. Consilium is the central reasoning and delegation engine. Other applications provide specialized capabilities. Do not merge the ecosystem into one executable, and do not force every tool to depend on Aurelia.
 
-Conceptual flow: Human ↔ Aurelia HUD ↔ permission-controlled Wire Bus ↔ specialized agents and OS adapters.
+Conceptual flow: Human ↔ Aurelia HUD and approval broker ↔ permission-controlled Wire Bus ↔ specialized agents and OS adapters. Consilium may deliberate and propose, but only Aurelia can collect the user's approval and dispatch a local action.
 
 ### 3.1 Layers
 
@@ -129,7 +131,7 @@ Conceptual flow: Human ↔ Aurelia HUD ↔ permission-controlled Wire Bus ↔ sp
 | System | Role |
 |---|---|
 | Aurelia HUD | Eyes and interface: semantic perception, presentation, guidance |
-| Consilium AI | Brain: collective reasoning, deliberation, task routing |
+| Consilium AI | Council: collective reasoning, deliberation, task routing and structured proposals; never the action authority |
 | Angerona Suite | Security: link and system telemetry, risk signals |
 | Daedalus AI Engineering Suite | Engineering: development and debugging workflows |
 | Daedalus Forge | Private research and experimentation |
@@ -309,6 +311,9 @@ Use authenticated local IPC by default, opt-in LAN connections and version-negot
 - Keep secrets in OS credential stores. Scope tokens per app and capability. Treat captured screen content and tool output as untrusted data. Separate proposals, approvals and execution.
 - Maintain a standalone mode and adapter contract tests for every app. Avoid direct cross-app database writes; use owned service APIs and explicit data migrations.
 - Use supervised workers, bounded queues, circuit breakers and resource budgets. An unavailable provider degrades gracefully and never crashes the HUD or the council.
+- Bind every observation to a session generation, source window and document or tab, observation time and expiry. Focus, tab, permission or provider changes invalidate stale work.
+- Bind approval to the exact operation, parameters, target, scope, observation and expiry. Recompute and verify the digest of the exact context bytes immediately before dispatch.
+- Deduplicate retries by action ID. If dispatch may have occurred, reconcile the outcome before retrying. Store only redacted local receipts, and report provider health separately from link health.
 
 ### 8.4 Tool Center
 
@@ -761,6 +766,8 @@ Publish task definitions, the test harness, anonymized measurements, configurati
 
 Durations are rough planning estimates, not commitments. Each phase lists its exit test.
 
+These phases describe subsystem construction order. The [execution roadmap](aurelia-execution-roadmap.md) defines cross-cutting delivery gates, current evidence and the exact release receipts; its gate numbers intentionally do not correspond one-to-one with the phase numbers below.
+
 | Phase | Goal | Done when |
 |---|---|---|
 | **0 — Spikes** | Prove the risky parts on Windows | Click-through overlay, UI Automation hit-test at the cursor, OCR on a region, and a single-webcam gaze-region test each work in a throwaway script |
@@ -870,7 +877,7 @@ These stages govern the ecosystem. The phases in Section 22 govern Aurelia itsel
 
 ### 27.3 First Council assignment
 
-Read this document. Assign workstream owners. Produce the complete app inventory, proposed ownership matrix, dependency diagram and interface specification. Then implement a small vertical integration slice before broad refactors. Preserve the existing public demo and private source boundaries. Report blockers and request approval before any destructive consolidation.
+Read this document. Assign workstream owners. Produce the complete app inventory, proposed ownership matrix, dependency diagram and interface specification. Then implement a small vertical integration slice before broad refactors. The Aurelia core belongs in this public repository by the owner's decision; preserve the boundaries around credentials, personal data, private migration material and proprietary Forge research. Report blockers and request approval before any destructive consolidation.
 
 ## 28. Later additions
 
@@ -904,9 +911,9 @@ Once the core phases are stable, expand through the modular `extensions/` layer.
 
 ## 29. Commercialization and research strategy
 
-- **Public repository:** showcase, approved documentation, concept media and public releases.
-- **Recommended private core repository:** implementation, migration internals and proprietary research. Do not publish private code, credentials, logs or user data.
-- If intellectual-property protection is a goal, keep core R&D private at first. Maintain dated design records, experiment logs, dependency and license inventories, and clean-room notes where appropriate. **Obtain professional IP review before public disclosure of any design for which patent protection is being considered.** This applies to Part III of this document as well.
+- **Public repository:** approved documentation, the Aurelia core, concept media and public releases. This is the owner's chosen code home.
+- **Private material:** keep credentials, personal data, machine-specific configuration, migration inventories containing sensitive details and proprietary Forge research out of this repository. Public implementation does not authorize disclosure of those materials.
+- If intellectual-property protection is a goal, keep the relevant R&D private until reviewed. Maintain dated design records, experiment logs, dependency and license inventories, and clean-room notes where appropriate. **Obtain professional IP review before public disclosure of any design for which patent protection is being considered.** This applies to Part III of this document as well.
 - A public SDK and a reproducible benchmark could later encourage adoption without disclosing private Forge research.
 - No license has been chosen. Until one is added, all rights are reserved.
 
@@ -938,3 +945,4 @@ Aurelia is a candidate for a differentiated product category, not a proven comme
 | 15 Dec 2026 | Added Part III: unified focus pointer, eye tracking, multi-camera handoff, lock-on engine, instant analysis panels, coordination view |
 | 15 Dec 2026 | Added gaze and panel entries to the Wire Bus, module layout, feasibility table, privacy controls, research pillars, benchmark and roadmap |
 | 15 Dec 2026 | Renamed remaining "Netrunner" identifiers to Aurelia; applied the corrected scheduling requirements throughout |
+| 16 Dec 2026 | Reconciled the council-reviewed Windows roadmap: added release gates, made Aurelia the sole approval and dispatch authority, strengthened stale-context and retry rules, and recorded the owner's public-core decision |
