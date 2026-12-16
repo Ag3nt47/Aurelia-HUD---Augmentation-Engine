@@ -1,0 +1,330 @@
+using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+
+        using var hud = new Hud();
+        if (args.Length == 1 && args[0] == "--smoke")
+        {
+            hud.CheckControls();
+            HoverProbe.CheckFixture();
+            LocalOcr.CheckFixture();
+            AppointmentPreview.CheckFixture();
+            return;
+        }
+
+        Application.Run(hud);
+    }
+}
+
+internal sealed class Hud : ApplicationContext
+{
+    private readonly StopHotkey hotkey;
+    private readonly Reticle reticle = new();
+    private readonly HoverTracker hover = new();
+    private readonly Timer timer = new() { Interval = 16 };
+    private readonly ContextMenuStrip menu = new();
+    private readonly ToolStripMenuItem toggle = new("Enable HUD");
+    private readonly ToolStripMenuItem appointment = new("Preview synthetic appointment") { Enabled = false };
+    private AppointmentPreview? preview;
+    private readonly AppointmentShortcut scanShortcut;
+    private readonly NotifyIcon tray;
+
+    public Hud()
+    {
+        hotkey = new StopHotkey(Stop);
+        toggle.Click += (_, _) =>
+        {
+            if (timer.Enabled) Stop();
+            else Enable();
+        };
+        timer.Tick += (_, _) => FollowCursor();
+        menu.Items.Add(toggle);
+        appointment.Click += (_, _) => OpenAppointmentPreview();
+        menu.Items.Add(appointment);
+        scanShortcut = new AppointmentShortcut(ScanNotepad);
+        menu.Items.Add(new ToolStripLabel(scanShortcut.Registered
+            ? "Scan Notepad: Ctrl+Alt+Shift+F11"
+            : "Notepad scan shortcut unavailable"));
+        menu.Items.Add("Exit", null, (_, _) => ExitThread());
+        tray = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = "Aurelia HUD | Stop with Ctrl+Alt+Shift+F12",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+    }
+
+    private void Enable()
+    {
+        FollowCursor();
+        reticle.Show();
+        timer.Start();
+        toggle.Text = "Pause HUD";
+        appointment.Enabled = true;
+    }
+
+    private void Stop()
+    {
+        timer.Stop();
+        hover.Reset();
+        reticle.Hide();
+        toggle.Text = "Enable HUD";
+        appointment.Enabled = false;
+        preview?.Close();
+    }
+
+    private void ScanNotepad()
+    {
+        if (!timer.Enabled || preview?.Scanning == true) return;
+        var source = NotepadAppointment.FromForeground();
+        if (source is null)
+        {
+            tray.ShowBalloonTip(2500, "Aurelia", "Focus a Windows Notepad document before scanning.",
+                ToolTipIcon.Info);
+            return;
+        }
+        ShowAppointmentPreview(new AppointmentPreview(source));
+    }
+
+    private void OpenAppointmentPreview()
+    {
+        if (!timer.Enabled) return;
+        if (preview is { IsSynthetic: true })
+        {
+            preview.Activate();
+            return;
+        }
+
+        ShowAppointmentPreview(new AppointmentPreview());
+    }
+
+    private void ShowAppointmentPreview(AppointmentPreview window)
+    {
+        preview?.Close();
+        preview = window;
+        window.FormClosed += (_, _) =>
+        {
+            if (ReferenceEquals(preview, window)) preview = null;
+        };
+        window.Open();
+    }
+
+    private void FollowCursor()
+    {
+        Point pointer = Cursor.Position;
+        reticle.Place(pointer, hover.Update(pointer));
+    }
+
+    public void CheckControls()
+    {
+        CheckState(false);
+        toggle.PerformClick();
+        CheckState(true);
+        hotkey.CheckWindowMessage();
+        CheckState(false);
+        toggle.PerformClick();
+        CheckState(true);
+        toggle.PerformClick();
+        CheckState(false);
+        Console.WriteLine("PASS: starts paused; tray enable, stop message, re-enable and tray pause.");
+    }
+
+    private void CheckState(bool active)
+    {
+        if (reticle.Visible != active || timer.Enabled != active || appointment.Enabled != active ||
+            (!active && preview is not null))
+            throw new InvalidOperationException($"Unexpected HUD state. Expected active={active}.");
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            preview?.Close();
+            scanShortcut.Dispose();
+            hotkey.Dispose();
+            timer.Dispose();
+            reticle.Dispose();
+            tray.Dispose();
+            menu.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
+
+internal sealed class Reticle : Form
+{
+    private const int ToolWindow = 0x80;
+    private const int ClickThrough = 0x20;
+    private const int Layered = 0x80000;
+    private const int NoActivate = 0x08000000;
+    private const int RingSize = 44;
+    private string? label;
+
+    public Reticle()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = false;
+        TopMost = true;
+        ClientSize = new Size(RingSize, RingSize);
+        BackColor = TransparencyKey = Color.Magenta;
+        DoubleBuffered = true;
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams parameters = base.CreateParams;
+            parameters.ExStyle |= ToolWindow | Layered | ClickThrough | NoActivate;
+            return parameters;
+        }
+    }
+
+    public void Place(Point pointer, HoverTarget? target)
+    {
+        Rectangle nextBounds = target is HoverTarget hit
+            ? Rectangle.Inflate(hit.Bounds, 6, 6)
+            : new Rectangle(pointer.X - RingSize / 2, pointer.Y - RingSize / 2, RingSize, RingSize);
+
+        string? nextLabel = target?.Label;
+        bool repaint = nextLabel != label || nextBounds.Size != Size;
+        label = nextLabel;
+        if (Bounds != nextBounds) Bounds = nextBounds;
+        if (repaint) Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var outline = new Pen(Color.FromArgb(17, 38, 45), 4);
+        using var accent = new Pen(Color.FromArgb(102, 237, 247), 2);
+        if (label is not null)
+        {
+            var frame = new Rectangle(3, 3, ClientSize.Width - 7, ClientSize.Height - 7);
+            e.Graphics.DrawRectangle(outline, frame);
+            e.Graphics.DrawRectangle(accent, frame);
+            if (frame.Width >= 38 && frame.Height >= 18)
+            {
+                var tag = new Rectangle(frame.X + 2, frame.Y + 2, 34, 16);
+                using var fill = new SolidBrush(Color.FromArgb(17, 38, 45));
+                e.Graphics.FillRectangle(fill, tag);
+                TextRenderer.DrawText(e.Graphics, label, SystemFonts.MessageBoxFont, tag,
+                    accent.Color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+            return;
+        }
+
+        var ring = new Rectangle(7, 7, ClientSize.Width - 14, ClientSize.Height - 14);
+        for (int angle = 20; angle < 360; angle += 90)
+        {
+            e.Graphics.DrawArc(outline, ring, angle, 50);
+            e.Graphics.DrawArc(accent, ring, angle, 50);
+        }
+    }
+}
+
+internal sealed class StopHotkey : NativeWindow, IDisposable
+{
+    private const int Id = 1;
+    private const int HotkeyMessage = 0x0312;
+    private const uint AltCtrlShiftNoRepeat = 0x4007;
+    private readonly Action stop;
+
+    public StopHotkey(Action stop)
+    {
+        this.stop = stop;
+        CreateHandle(new CreateParams { Parent = new IntPtr(-3) });
+        if (!RegisterHotKey(Handle, Id, AltCtrlShiftNoRepeat, (uint)Keys.F12))
+        {
+            int error = Marshal.GetLastWin32Error();
+            DestroyHandle();
+            throw new Win32Exception(error, "Could not register Ctrl+Alt+Shift+F12.");
+        }
+    }
+
+    public void CheckWindowMessage() =>
+        SendMessage(Handle, HotkeyMessage, new IntPtr(Id), IntPtr.Zero);
+
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == HotkeyMessage && message.WParam == new IntPtr(Id))
+            stop();
+        else
+            base.WndProc(ref message);
+    }
+
+    public void Dispose()
+    {
+        if (Handle == IntPtr.Zero) return;
+        UnregisterHotKey(Handle, Id);
+        DestroyHandle();
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr window, int id);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+}
+internal sealed class AppointmentShortcut : NativeWindow, IDisposable
+{
+    private const int HotkeyId = 1;
+    private const int HotkeyMessage = 0x0312;
+    private const uint CtrlAltShiftNoRepeat = 0x4007;
+    private readonly Action scan;
+
+    public AppointmentShortcut(Action scan)
+    {
+        this.scan = scan;
+        CreateHandle(new CreateParams { Parent = new IntPtr(-3) });
+        Registered = RegisterHotKey(Handle, HotkeyId, CtrlAltShiftNoRepeat, (uint)Keys.F11);
+        if (!Registered) DestroyHandle();
+    }
+
+    public bool Registered { get; }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == HotkeyMessage && message.WParam == new IntPtr(HotkeyId))
+        {
+            scan();
+            return;
+        }
+        base.WndProc(ref message);
+    }
+
+    public void Dispose()
+    {
+        if (Handle == IntPtr.Zero) return;
+        UnregisterHotKey(Handle, HotkeyId);
+        DestroyHandle();
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnregisterHotKey(IntPtr window, int id);
+}
