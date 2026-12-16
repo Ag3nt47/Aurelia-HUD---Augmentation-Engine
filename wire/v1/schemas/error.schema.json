@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurelia.local/wire/v1/error.schema.json",
+  "title": "Aurelia Wire Bus safe failure",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "aurelia.wire.error" },
+        "payload": {
+          "type": "object",
+          "required": [
+            "failed_message_id",
+            "code",
+            "message",
+            "retryable",
+            "context_shared",
+            "fallback",
+            "details"
+          ],
+          "properties": {
+            "failed_message_id": { "type": "string", "format": "uuid" },
+            "code": {
+              "enum": [
+                "approval_denied",
+                "stale_context",
+                "provider_offline",
+                "deadline_exceeded",
+                "version_unsupported"
+              ]
+            },
+            "message": { "type": "string", "minLength": 1, "maxLength": 320 },
+            "retryable": { "type": "boolean" },
+            "context_shared": { "type": "boolean" },
+            "fallback": { "enum": ["none", "standalone", "local_cache"] },
+            "details": {
+              "type": "object",
+              "properties": {
+                "request_message_id": { "type": "string", "format": "uuid" },
+                "denial_code": {
+                  "enum": ["human_denied", "policy_denied", "scope_denied"]
+                },
+                "context_id": { "type": "string", "format": "uuid" },
+                "expected_revision": { "type": "integer", "minimum": 1 },
+                "actual_revision": { "type": "integer", "minimum": 1 },
+                "actual_sha256": {
+                  "$ref": "envelope.schema.json#/$defs/sha256"
+                },
+                "provider_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,63}$"
+                },
+                "retry_after": { "type": "string", "format": "date-time" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "type": "object",
+                "properties": { "code": { "const": "approval_denied" } },
+                "required": ["code"]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "retryable": { "const": false },
+                  "context_shared": { "const": false }
+                },
+                "required": ["retryable", "context_shared"],
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "details": {
+                        "type": "object",
+                        "required": ["request_message_id", "denial_code"]
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "type": "object",
+                "properties": { "code": { "const": "stale_context" } },
+                "required": ["code"]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "retryable": { "const": true },
+                  "context_shared": { "const": false },
+                  "fallback": { "const": "standalone" }
+                },
+                "required": ["retryable", "context_shared", "fallback"],
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "details": {
+                        "type": "object",
+                        "required": [
+                          "context_id",
+                          "expected_revision",
+                          "actual_revision",
+                          "actual_sha256"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "type": "object",
+                "properties": { "code": { "const": "provider_offline" } },
+                "required": ["code"]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "retryable": { "const": true },
+                  "context_shared": { "const": false },
+                  "fallback": { "const": "standalone" }
+                },
+                "required": ["retryable", "context_shared", "fallback"],
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "details": {
+                        "type": "object",
+                        "required": ["provider_id", "retry_after"]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "wire_version": "1.0",
+  "message_id": "88888888-8888-4888-8888-888888888888",
+  "message_type": "aurelia.context.share.decision",
+  "correlation_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "causation_id": "99999999-9999-4999-8999-999999999999",
+  "source": {
+    "client_id": "aurelia-approval",
+    "instance_id": "local"
+  },
+  "destination": {
+    "client_id": "aurelia-wire",
+    "instance_id": "windows-primary"
+  },
+  "sent_at": "2026-12-16T16:00:10Z",
+  "expires_at": "2026-12-16T16:01:10Z",
+  "idempotency_key": "context-denial:selection-9:r1",
+  "payload": {
+    "request_message_id": "99999999-9999-4999-8999-999999999999",
+    "context_id": "aaaaaaaa-1111-4111-8111-111111111111",
+    "context_revision": 1,
+    "context_sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    "provider_id": "consilium",
+    "decision": "denied",
+    "decided_at": "2026-12-16T16:00:09Z",
+    "decided_by": "human",
+    "denial_code": "human_denied",
+    "reason": "The user chose not to share this selection."
+  }
+}
