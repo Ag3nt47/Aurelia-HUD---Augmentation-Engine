@@ -150,26 +150,43 @@ internal sealed class AppointmentShareWire
 
         var result = Property(payload, "result");
         var cards = Property(result, "cards");
+        int cardCount = cards.ValueKind == JsonValueKind.Array ? cards.GetArrayLength() : 0;
         if (!HasOnlyProperties(result, "schema_id", "summary", "cards", "confidence", "proposals") ||
             Text(result, "schema_id") != "aurelia.result.cards.v1" ||
             Text(result, "summary") is not { Length: <= 4000 } ||
-            cards.ValueKind != JsonValueKind.Array || cards.GetArrayLength() != 3)
+            cardCount is < 3 or > 32)
         {
             return null;
         }
 
-        var data = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var required = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var card in cards.EnumerateArray())
         {
+            var cardData = Property(card, "data");
             if (!HasOnlyProperties(card, "card_id", "kind", "title", "data") ||
                 !Guid.TryParseExact(Text(card, "card_id"), "D", out _) ||
                 Text(card, "title") is not { Length: > 0 and <= 160 } ||
-                Text(card, "kind") is not { } kind || !data.TryAdd(kind, Property(card, "data")))
+                cardData.ValueKind != JsonValueKind.Object ||
+                Text(card, "kind") is not { } kind)
                 return null;
+
+            switch (kind)
+            {
+                case "calendar":
+                case "map":
+                case "contact":
+                    if (!required.TryAdd(kind, cardData)) return null;
+                    break;
+                case "analysis":
+                case "warning":
+                    break;
+                default:
+                    return null;
+            }
         }
-        if (!data.TryGetValue("calendar", out var calendar) ||
-            !data.TryGetValue("map", out var map) ||
-            !data.TryGetValue("contact", out var contact))
+        if (!required.TryGetValue("calendar", out var calendar) ||
+            !required.TryGetValue("map", out var map) ||
+            !required.TryGetValue("contact", out var contact))
         {
             return null;
         }
