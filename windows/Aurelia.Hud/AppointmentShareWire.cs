@@ -22,7 +22,8 @@ internal sealed class AppointmentShareWire
     private readonly object wire;
     private readonly object provider;
 
-    public DateTimeOffset ExpiresAt { get; }
+    internal static readonly TimeSpan RequestLifetime = TimeSpan.FromSeconds(90);
+    private DateTimeOffset ExpiresAt { get; }
 
     public AppointmentShareWire(
         JsonElement content, string digest, int byteLength,
@@ -34,7 +35,7 @@ internal sealed class AppointmentShareWire
         this.requestedAt = requestedAt;
         wire = new { client_id = "aurelia-wire", instance_id = providerInstanceId };
         provider = new { client_id = "consilium", instance_id = providerInstanceId };
-        ExpiresAt = requestedAt.AddSeconds(90);
+        ExpiresAt = requestedAt + RequestLifetime;
 
         request = Frame("aurelia.context.share.request", requestId, null, Hud, Approval,
             requestedAt, ExpiresAt, new
@@ -60,8 +61,7 @@ internal sealed class AppointmentShareWire
     // Call only after explicit consent and a matching reread of the same Notepad tab.
     public JsonElement? CreateApprovedExchange(DateTimeOffset decidedAt, DateTimeOffset deliverAt)
     {
-        var deadline = decidedAt.AddSeconds(45);
-        if (deadline > ExpiresAt) deadline = ExpiresAt;
+        var deadline = DeliveryDeadline(ExpiresAt, decidedAt);
         if (capturedAt > requestedAt || decidedAt < requestedAt ||
             deliverAt < decidedAt || deliverAt >= deadline)
         {
@@ -98,6 +98,12 @@ internal sealed class AppointmentShareWire
                 content
             });
         return JsonSerializer.SerializeToElement(new { request, decision, delivery });
+    }
+
+    internal static DateTimeOffset DeliveryDeadline(DateTimeOffset expiresAt, DateTimeOffset decidedAt)
+    {
+        var grantExpiresAt = decidedAt.AddSeconds(45);
+        return grantExpiresAt < expiresAt ? grantExpiresAt : expiresAt;
     }
 
     internal sealed record Cards(string StartsAt, string Place, string Person);
