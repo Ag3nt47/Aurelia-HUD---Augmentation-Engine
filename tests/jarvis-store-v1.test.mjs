@@ -223,6 +223,42 @@ with open(path, "w", encoding="utf-8") as handle:
   });
 });
 
+test("apply hashes the same report bytes it imports", () => {
+  withFixture(fixture => {
+    const reviewedReportSha256 = sha256(fixture.report);
+    const replaceAfterRead = String.raw`
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import jarvis_store
+
+report = pathlib.Path(sys.argv[2]).resolve()
+original = jarvis_store.load_json_snapshot
+
+def replace_after_snapshot(path, label):
+    value, digest = original(path, label)
+    if path == report and label == "migration report":
+        path.write_text('{"replaced_after_snapshot":true}\n', encoding="utf-8")
+    return value, digest
+
+jarvis_store.load_json_snapshot = replace_after_snapshot
+raise SystemExit(jarvis_store.main(sys.argv[3:]))
+`;
+    const result = spawnSync(python, [
+      "-c", replaceAfterRead, path.join(root, "tools"), fixture.report,
+      "apply", "--target", fixture.target, "--manifest", fixture.manifest,
+      "--settings", fixture.settings, "--database", fixture.database,
+      "--report", fixture.report,
+    ], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    const operation = JSON.parse(result.stdout);
+    assert.equal(validateOperation(operation), true, JSON.stringify(validateOperation.errors));
+    assert.equal(operation.status, "succeeded");
+    assert.notEqual(sha256(fixture.report), reviewedReportSha256);
+    assert.equal(assertManifest(fixture.manifest).report_sha256, reviewedReportSha256);
+    assert.equal(readStore(fixture.target).receipts, 1);
+  });
+});
+
 test("a partial domain failure restores the exact pre-import target", () => {
   withFixture(fixture => {
     const setup = String.raw`

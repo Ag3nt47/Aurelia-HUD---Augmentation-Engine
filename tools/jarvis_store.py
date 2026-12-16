@@ -111,15 +111,20 @@ def ensure_regular_file(path: Path, label: str) -> None:
         raise StoreError("missing_input", f"{label} is not a regular file")
 
 
-def load_json(path: Path, label: str) -> dict[str, Any]:
+def load_json_snapshot(path: Path, label: str) -> tuple[dict[str, Any], str]:
     ensure_regular_file(path, label)
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        contents = path.read_bytes()
+        value = json.loads(contents.decode("utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise StoreError("invalid_json", f"{label} is not valid JSON") from exc
     if not isinstance(value, dict):
         raise StoreError("invalid_json", f"{label} must contain one JSON object")
-    return value
+    return value, sha256_bytes(contents)
+
+
+def load_json(path: Path, label: str) -> dict[str, Any]:
+    return load_json_snapshot(path, label)[0]
 
 
 def source_hashes(settings_path: Path, database_path: Path) -> dict[str, str]:
@@ -523,7 +528,7 @@ def apply_report(args: argparse.Namespace) -> dict[str, Any]:
     manifest_path = args.manifest.resolve()
     settings_path = args.settings.resolve()
     database_path = args.database.resolve()
-    report = load_json(report_path, "migration report")
+    report, report_sha256 = load_json_snapshot(report_path, "migration report")
     validate_report(report)
     source = validate_source_hashes(report["source"], settings_path, database_path)
     require_distinct_paths(
@@ -575,7 +580,6 @@ def apply_report(args: argparse.Namespace) -> dict[str, Any]:
             domain: import_domain(connection, domain, report["domains"][domain]["records"])
             for domain in DOMAINS
         }
-        report_sha256 = sha256_file(report_path)
         applied_at = utc_now()
         receipt_id = str(uuid.uuid5(MIGRATION_NAMESPACE, f"receipt:{report_sha256}"))
         with connection:
