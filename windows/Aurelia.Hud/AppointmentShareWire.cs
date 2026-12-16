@@ -23,7 +23,7 @@ internal sealed class AppointmentShareWire
     private readonly object provider;
 
     internal static readonly TimeSpan RequestLifetime = TimeSpan.FromSeconds(90);
-    private DateTimeOffset ExpiresAt { get; }
+    public DateTimeOffset ExpiresAt { get; }
 
     public AppointmentShareWire(
         JsonElement content, string digest, int byteLength,
