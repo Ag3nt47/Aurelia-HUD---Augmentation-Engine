@@ -15,8 +15,9 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
 
-        using var hud = new Hud();
-        if (args.Length == 1 && args[0] == "--smoke")
+        bool smoke = args.Length == 1 && args[0] == "--smoke";
+        using var hud = new Hud(registerHotkeys: !smoke);
+        if (smoke)
         {
             hud.CheckControls();
             HoverProbe.CheckFixture();
@@ -52,9 +53,9 @@ internal sealed class Hud : ApplicationContext
     private readonly AppointmentShortcut scanShortcut;
     private readonly NotifyIcon tray;
 
-    public Hud()
+    public Hud(bool registerHotkeys = true)
     {
-        hotkey = new StopHotkey(Stop);
+        hotkey = new StopHotkey(Stop, registerHotkeys);
         toggle.Click += (_, _) =>
         {
             if (timer.Enabled) Stop();
@@ -65,7 +66,7 @@ internal sealed class Hud : ApplicationContext
         menu.Items.Add(toggle);
         appointment.Click += (_, _) => OpenAppointmentPreview();
         menu.Items.Add(appointment);
-        scanShortcut = new AppointmentShortcut(ScanNotepad);
+        scanShortcut = new AppointmentShortcut(ScanNotepad, registerHotkeys);
         menu.Items.Add(new ToolStripLabel(scanShortcut.Registered
             ? "Scan Notepad: Ctrl+Alt+Shift+F11"
             : "Notepad scan shortcut unavailable"));
@@ -237,6 +238,8 @@ internal sealed class Hud : ApplicationContext
 
     public void CheckControls()
     {
+        if (hotkey.Registered || scanShortcut.Registered)
+            throw new InvalidOperationException("The HUD smoke test must leave global hotkeys alone.");
         CheckState(false);
         toggle.PerformClick();
         CheckState(true);
@@ -246,7 +249,7 @@ internal sealed class Hud : ApplicationContext
         CheckState(true);
         toggle.PerformClick();
         CheckState(false);
-        Console.WriteLine("PASS: starts paused; tray enable, stop message, re-enable and tray pause.");
+        Console.WriteLine("PASS: starts paused; tray enable, stop message, re-enable and tray pause without registering global hotkeys.");
     }
 
     private void CheckState(bool active)
@@ -356,17 +359,21 @@ internal sealed class StopHotkey : NativeWindow, IDisposable
     private const uint AltCtrlShiftNoRepeat = 0x4007;
     private readonly Action stop;
 
-    public StopHotkey(Action stop)
+    public StopHotkey(Action stop, bool register = true)
     {
         this.stop = stop;
         CreateHandle(new CreateParams { Parent = new IntPtr(-3) });
+        if (!register) return;
         if (!RegisterHotKey(Handle, Id, AltCtrlShiftNoRepeat, (uint)Keys.F12))
         {
             int error = Marshal.GetLastWin32Error();
             DestroyHandle();
             throw new Win32Exception(error, "Could not register Ctrl+Alt+Shift+F12.");
         }
+        Registered = true;
     }
+
+    public bool Registered { get; }
 
     public void CheckWindowMessage() =>
         SendMessage(Handle, HotkeyMessage, new IntPtr(Id), IntPtr.Zero);
@@ -382,7 +389,7 @@ internal sealed class StopHotkey : NativeWindow, IDisposable
     public void Dispose()
     {
         if (Handle == IntPtr.Zero) return;
-        UnregisterHotKey(Handle, Id);
+        if (Registered) UnregisterHotKey(Handle, Id);
         DestroyHandle();
     }
 
@@ -402,9 +409,10 @@ internal sealed class AppointmentShortcut : NativeWindow, IDisposable
     private const uint CtrlAltShiftNoRepeat = 0x4007;
     private readonly Action scan;
 
-    public AppointmentShortcut(Action scan)
+    public AppointmentShortcut(Action scan, bool register = true)
     {
         this.scan = scan;
+        if (!register) return;
         CreateHandle(new CreateParams { Parent = new IntPtr(-3) });
         Registered = RegisterHotKey(Handle, HotkeyId, CtrlAltShiftNoRepeat, (uint)Keys.F11);
         if (!Registered) DestroyHandle();
