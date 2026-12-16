@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-16T18:00:00Z",
+  "wire_version": "1.0",
+  "rows": [
+    {
+      "app_id": "palamedes",
+      "source_revision": "69106c351390630b476ed4b150820a078629ddab",
+      "release_version": null,
+      "provider_id": "palamedes",
+      "wire_versions": ["1.0"],
+      "status": "blocked",
+      "release_candidate": "fixtures/palamedes-candidate.json",
+      "standalone_required": true,
+      "blockers": [
+        "The provider source is not part of a published Palamedes release.",
+        "Signed-installer and installed rollback evidence are missing."
+      ],
+      "evidence": [
+        "https://github.com/Ag3nt47/Palamedes/pull/12"
+      ]
+    },
+    {
+      "app_id": "consilium",
+      "source_revision": "1c9fb252770ab1b6a9d28e5855d00cfa4aad092f",
+      "release_version": "0.3.79",
+      "provider_id": "consilium",
+      "wire_versions": [],
+      "status": "blocked",
+      "release_candidate": null,
+      "standalone_required": true,
+      "blockers": [
+        "Consilium 0.3.79 does not contain the #880 Wire Bus provider integration.",
+        "No exact signed-installer and rollback candidate has completed Tool Center acceptance."
+      ],
+      "evidence": [
+        "https://github.com/Ag3nt47/consilium-ai/releases/tag/v0.3.79"
+      ]
+    }
+  ]
+}

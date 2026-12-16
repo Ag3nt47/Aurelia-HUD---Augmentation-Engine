@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "app_id": "palamedes",
+  "display_name": "Palamedes",
+  "source_revision": "69106c351390630b476ed4b150820a078629ddab",
+  "release_version": null,
+  "status": "blocked",
+  "provider": {
+    "provider_id": "palamedes",
+    "wire_versions": ["1.0"],
+    "capabilities": ["project.status.read"],
+    "permissions": {
+      "screen": false,
+      "workspace": false,
+      "network": false,
+      "execution": false
+    }
+  },
+  "standalone": {
+    "without_aurelia": true,
+    "without_consilium": true
+  },
+  "platforms": [
+    {
+      "os": "windows",
+      "architectures": ["x86_64"],
+      "artifact": null,
+      "signature": { "status": "missing", "schemes": [], "identity": null, "evidence": null },
+      "installed_smoke": { "status": "pending", "evidence": null },
+      "rollback": { "status": "pending", "evidence": null, "prior_version_preserved": false }
+    },
+    {
+      "os": "macos",
+      "architectures": ["x86_64", "aarch64"],
+      "artifact": null,
+      "signature": { "status": "missing", "schemes": [], "identity": null, "evidence": null },
+      "installed_smoke": { "status": "pending", "evidence": null },
+      "rollback": { "status": "pending", "evidence": null, "prior_version_preserved": false }
+    },
+    {
+      "os": "linux",
+      "architectures": ["x86_64"],
+      "artifact": null,
+      "signature": { "status": "missing", "schemes": [], "identity": null, "evidence": null },
+      "installed_smoke": { "status": "pending", "evidence": null },
+      "rollback": { "status": "pending", "evidence": null, "prior_version_preserved": false }
+    }
+  ],
+  "blockers": [
+    "Merge the provider candidate and publish it in a new Palamedes release.",
+    "Produce and verify signed or notarized installers for every supported platform.",
+    "Pass installed standalone, provider-handshake, update and rollback acceptance on every platform."
+  ],
+  "evidence": [
+    "https://github.com/Ag3nt47/Palamedes/pull/12"
+  ]
+}

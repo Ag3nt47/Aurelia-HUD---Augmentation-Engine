@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/blob/main/tool-center/v1/release-candidate.schema.json",
+  "title": "Aurelia Tool Center release candidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "app_id",
+    "display_name",
+    "source_revision",
+    "release_version",
+    "status",
+    "provider",
+    "standalone",
+    "platforms",
+    "blockers"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "app_id": { "$ref": "#/$defs/id" },
+    "display_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "source_revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "release_version": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$" }
+      ]
+    },
+    "status": { "enum": ["staged", "blocked", "ready"] },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id", "wire_versions", "capabilities", "permissions"],
+      "properties": {
+        "provider_id": { "$ref": "#/$defs/id" },
+        "wire_versions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[1-9][0-9]*\\.[0-9]+$" }
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9]+(?:[._-][a-z0-9]+)*$" }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["screen", "workspace", "network", "execution"],
+          "properties": {
+            "screen": { "type": "boolean" },
+            "workspace": { "type": "boolean" },
+            "network": { "type": "boolean" },
+            "execution": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "standalone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["without_aurelia", "without_consilium"],
+      "properties": {
+        "without_aurelia": { "const": true },
+        "without_consilium": { "const": true }
+      }
+    },
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": { "$ref": "#/$defs/platform" }
+    },
+    "blockers": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": { "type": "string", "format": "uri", "pattern": "^https://" },
+      "default": []
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "status": { "const": "ready" } },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "release_version": { "type": "string" },
+          "blockers": { "type": "array", "maxItems": 0 },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "artifact": { "type": "object" },
+                "signature": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "const": "verified" },
+                    "schemes": { "type": "array", "minItems": 1 },
+                    "identity": { "type": "string", "minLength": 1 },
+                    "evidence": { "type": "string" }
+                  }
+                },
+                "installed_smoke": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "const": "passed" },
+                    "evidence": { "type": "string" }
+                  }
+                },
+                "rollback": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "const": "passed" },
+                    "evidence": { "type": "string" },
+                    "prior_version_preserved": { "const": true }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "evidence"],
+      "properties": {
+        "status": { "enum": ["pending", "passed", "failed"] },
+        "evidence": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "format": "uri", "pattern": "^https://" }
+          ]
+        }
+      }
+    },
+    "platform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "os",
+        "architectures",
+        "artifact",
+        "signature",
+        "installed_smoke",
+        "rollback"
+      ],
+      "properties": {
+        "os": { "enum": ["windows", "macos", "linux"] },
+        "architectures": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["x86_64", "aarch64"] }
+        },
+        "artifact": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "sha256"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+              }
+            }
+          ]
+        },
+        "signature": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "schemes", "identity", "evidence"],
+          "properties": {
+            "status": { "enum": ["missing", "pending", "verified", "failed"] },
+            "schemes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["authenticode", "apple-developer-id", "apple-notarization", "minisign-ed25519", "gpg", "package-repository"] }
+            },
+            "identity": { "type": ["string", "null"], "maxLength": 300 },
+            "evidence": {
+              "oneOf": [
+                { "type": "null" },
+                { "type": "string", "format": "uri", "pattern": "^https://" }
+              ]
+            }
+          }
+        },
+        "installed_smoke": { "$ref": "#/$defs/check" },
+        "rollback": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "evidence", "prior_version_preserved"],
+          "properties": {
+            "status": { "enum": ["pending", "passed", "failed"] },
+            "evidence": {
+              "oneOf": [
+                { "type": "null" },
+                { "type": "string", "format": "uri", "pattern": "^https://" }
+              ]
+            },
+            "prior_version_preserved": { "type": "boolean" }
+          }
+        }
+      }
+    }
+  }
+}
