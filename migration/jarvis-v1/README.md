@@ -35,6 +35,10 @@ use a separate local approval before activating any of them.
   apply, verify and rollback.
 - Each settings, tasks and projects domain imports in its own transaction. Any failed apply restores
   the exact pre-import target before returning; stable UUIDv5 mappings preserve source identity.
+- Apply builds and hashes a sibling staging store, durably records both the pre-import and applied
+  hashes, and only then atomically replaces the target.
+- Rollback records its transition before restoring. An interrupted apply or rollback can be resumed
+  only while the target still matches the recorded applied or restored state.
 - Verify and rollback refuse a target changed after apply, so rollback cannot overwrite later work.
 
 ## Command line
@@ -84,6 +88,8 @@ results. The SQLite store is migration staging, not a live Aurelia preferences d
 - apply creates stable source-ID mappings and leaves settings staged;
 - verify detects source or target changes;
 - failed partial imports restore the exact target;
+- interrupted apply and rollback transitions resume from their durable recovery states without
+  overwriting newer target data;
 - rollback restores an existing store, including unrelated metadata, or removes a newly created
   store.
 

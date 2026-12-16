@@ -62,6 +62,30 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def fsync_parent(path: Path) -> None:
+    """Persist a directory entry after an atomic replace or unlink where supported."""
+    if os.name == "nt":
+        return
+    descriptor = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def fsync_file(path: Path) -> None:
+    with path.open("rb") as handle:
+        os.fsync(handle.fileno())
+
+
+def unlink_durable(path: Path) -> None:
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return
+    fsync_parent(path)
+
+
 def digest_value(value: Any) -> str:
     return sha256_bytes(canonical_json(value).encode("utf-8"))
 
@@ -496,6 +520,7 @@ def write_json_atomic(path: Path, value: dict[str, Any]) -> None:
             os.fsync(handle.fileno())
         os.chmod(temporary, 0o600)
         os.replace(temporary, path)
+        fsync_parent(path)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -515,11 +540,33 @@ def restore_pre_import(
         try:
             shutil.copy2(backup_path, temporary)
             os.chmod(temporary, 0o600)
+            fsync_file(temporary)
             os.replace(temporary, target)
+            fsync_parent(target)
         finally:
             temporary.unlink(missing_ok=True)
     else:
-        target.unlink(missing_ok=True)
+        unlink_durable(target)
+
+
+def target_matches(target: Path, expected_sha256: str | None) -> bool:
+    if expected_sha256 is None:
+        return not target.exists()
+    if not target.is_file():
+        return False
+    require_offline_target(target)
+    return sha256_file(target) == expected_sha256
+
+
+def require_pre_import_target(
+    target: Path, target_existed: bool, pre_target_sha256: str | None
+) -> None:
+    if target_matches(target, pre_target_sha256 if target_existed else None):
+        return
+    raise StoreError(
+        "target_hash_mismatch",
+        "Aurelia target changed while Apply was preparing the migration",
+    )
 
 
 def apply_report(args: argparse.Namespace) -> dict[str, Any]:
@@ -563,17 +610,24 @@ def apply_report(args: argparse.Namespace) -> dict[str, Any]:
         shutil.copy2(target, backup_path)
         os.chmod(backup_path, 0o600)
     backup_sha256 = sha256_file(backup_path) if backup_path is not None else None
+    if backup_path is not None:
+        fsync_file(backup_path)
+        fsync_parent(backup_path)
 
     restored = False
     connection: sqlite3.Connection | None = None
+    staging_path = target.with_name(f".{target.name}.{uuid.uuid4().hex}.apply")
     try:
-        connection = sqlite3.connect(target)
+        if target_existed:
+            shutil.copy2(target, staging_path)
+            os.chmod(staging_path, 0o600)
+        connection = sqlite3.connect(staging_path)
         configure_connection(connection)
         if target_existed:
             validate_store(connection)
         else:
             initialize_store(connection)
-            os.chmod(target, 0o600)
+            os.chmod(staging_path, 0o600)
 
         settings_digest = import_settings(connection, report["settings"])
         domain_digests = {
@@ -604,23 +658,29 @@ def apply_report(args: argparse.Namespace) -> dict[str, Any]:
         connection.execute("PRAGMA optimize")
         connection.close()
         connection = None
-        require_offline_target(target)
+        require_offline_target(staging_path)
         source = validate_source_hashes(report["source"], settings_path, database_path)
-        applied_target_sha256 = sha256_file(target)
+        applied_target_sha256 = sha256_file(staging_path)
         manifest = {
             "format": MANIFEST_FORMAT,
             "version": FORMAT_VERSION,
-            "status": "applied",
+            "status": "prepared",
             "created_at": applied_at,
             "target_path_sha256": resolved_path_hash(target),
             "target_existed": target_existed,
             "pre_target_sha256": pre_target_sha256,
             "backup_file": backup_path.name if backup_path is not None else None,
             "backup_sha256": backup_sha256,
+            "staging_file": staging_path.name,
             "applied_target_sha256": applied_target_sha256,
             "report_sha256": report_sha256,
             "source": source,
         }
+        write_json_atomic(manifest_path, manifest)
+        require_pre_import_target(target, target_existed, pre_target_sha256)
+        os.replace(staging_path, target)
+        fsync_parent(target)
+        manifest["status"] = "applied"
         write_json_atomic(manifest_path, manifest)
         return operation(
             "apply",
@@ -637,13 +697,16 @@ def apply_report(args: argparse.Namespace) -> dict[str, Any]:
     except (StoreError, sqlite3.Error, OSError) as exc:
         if connection is not None:
             connection.close()
+        staging_path.unlink(missing_ok=True)
         try:
             restore_pre_import(target, target_existed, backup_path, backup_sha256)
             restored = True
         except (StoreError, OSError):
             restored = False
         if backup_path is not None and restored:
-            backup_path.unlink(missing_ok=True)
+            unlink_durable(backup_path)
+        if restored:
+            unlink_durable(manifest_path)
         if isinstance(exc, StoreError):
             raise StoreError(exc.code, str(exc)) from ApplyFailure(restored)
         raise StoreError("apply_failed", "Aurelia import failed") from ApplyFailure(restored)
@@ -661,13 +724,41 @@ def load_manifest(manifest_path: Path, target: Path) -> dict[str, Any]:
     manifest = load_json(manifest_path, "backup manifest")
     if manifest.get("format") != MANIFEST_FORMAT or manifest.get("version") != FORMAT_VERSION:
         raise StoreError("invalid_manifest", "Backup manifest format is unsupported")
-    if manifest.get("status") not in ("applied", "rolled_back"):
+    if manifest.get("status") not in ("prepared", "applied", "rolling_back", "rolled_back"):
         raise StoreError("invalid_manifest", "Backup manifest status is invalid")
-    if manifest.get("target_path_sha256") != resolved_path_hash(target):
+    if (
+        not valid_sha256(manifest.get("target_path_sha256"))
+        or manifest["target_path_sha256"] != resolved_path_hash(target)
+    ):
         raise StoreError("target_path_mismatch", "Manifest belongs to another target path")
     source = manifest.get("source")
-    if not isinstance(source, dict):
+    if (
+        not isinstance(source, dict)
+        or not valid_sha256(source.get("settings_sha256"))
+        or not valid_sha256(source.get("database_sha256"))
+        or not valid_sha256(manifest.get("report_sha256"))
+        or not valid_sha256(manifest.get("applied_target_sha256"))
+        or not isinstance(manifest.get("target_existed"), bool)
+        or not isinstance(manifest.get("staging_file"), str)
+        or not manifest["staging_file"]
+        or Path(manifest["staging_file"]).name != manifest["staging_file"]
+    ):
         raise StoreError("invalid_manifest", "Manifest source evidence is invalid")
+    if manifest["target_existed"]:
+        backup_file = manifest.get("backup_file")
+        if (
+            not valid_sha256(manifest.get("pre_target_sha256"))
+            or not valid_sha256(manifest.get("backup_sha256"))
+            or not isinstance(backup_file, str)
+            or not backup_file
+            or Path(backup_file).name != backup_file
+        ):
+            raise StoreError("invalid_manifest", "Manifest backup evidence is invalid")
+    elif any(
+        manifest.get(field) is not None
+        for field in ("pre_target_sha256", "backup_file", "backup_sha256")
+    ):
+        raise StoreError("invalid_manifest", "Manifest has a backup for a new target")
     return manifest
 
 
@@ -770,18 +861,38 @@ def rollback_store(args: argparse.Namespace) -> dict[str, Any]:
         database=args.database,
     )
     manifest = load_manifest(manifest_path, target)
-    if manifest["status"] != "applied":
+    if manifest["status"] == "rolled_back":
         raise StoreError("already_rolled_back", "Migration has already been rolled back")
     source = validate_source_hashes(
         manifest["source"], args.settings.resolve(), args.database.resolve()
     )
-    ensure_regular_file(target, "Aurelia target")
-    require_offline_target(target)
-    if sha256_file(target) != manifest.get("applied_target_sha256"):
+    applied = target_matches(target, manifest["applied_target_sha256"])
+    restored = target_matches(
+        target,
+        manifest["pre_target_sha256"] if manifest["target_existed"] else None,
+    )
+    if manifest["status"] == "applied" and not applied:
         raise StoreError(
             "target_hash_mismatch",
             "Aurelia target changed after apply; refusing to overwrite newer state",
         )
+    if manifest["status"] in ("prepared", "rolling_back") and not (applied or restored):
+        raise StoreError(
+            "target_hash_mismatch",
+            "Interrupted migration target does not match its applied or restored state",
+        )
+
+    staging_path = target.parent / manifest["staging_file"]
+    if staging_path.exists():
+        if (
+            not staging_path.is_file()
+            or sha256_file(staging_path) != manifest["applied_target_sha256"]
+        ):
+            raise StoreError(
+                "staging_hash_mismatch",
+                "Interrupted Apply staging file changed; refusing to remove it",
+            )
+        unlink_durable(staging_path)
 
     backup_path: Path | None = None
     backup_sha256 = manifest.get("backup_sha256")
@@ -794,13 +905,23 @@ def rollback_store(args: argparse.Namespace) -> dict[str, Any]:
         ):
             raise StoreError("invalid_manifest", "Backup reference is invalid")
         backup_path = manifest_path.parent / backup_file
-    restore_pre_import(
-        target,
-        bool(manifest.get("target_existed")),
-        backup_path,
-        backup_sha256 if isinstance(backup_sha256, str) else None,
-    )
+    if manifest["status"] != "rolling_back":
+        manifest["status"] = "rolling_back"
+        manifest["rollback_started_at"] = utc_now()
+        write_json_atomic(manifest_path, manifest)
+    if applied:
+        restore_pre_import(
+            target,
+            bool(manifest.get("target_existed")),
+            backup_path,
+            backup_sha256 if isinstance(backup_sha256, str) else None,
+        )
     restored_sha256 = sha256_file(target) if target.exists() else None
+    if not target_matches(
+        target,
+        manifest["pre_target_sha256"] if manifest["target_existed"] else None,
+    ):
+        raise StoreError("restore_failed", "Rollback did not restore the recorded target state")
     source_error: StoreError | None = None
     try:
         source = validate_source_hashes(

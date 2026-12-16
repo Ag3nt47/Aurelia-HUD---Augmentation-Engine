@@ -14,6 +14,7 @@
     "pre_target_sha256",
     "backup_file",
     "backup_sha256",
+    "staging_file",
     "applied_target_sha256",
     "report_sha256",
     "source"
@@ -21,14 +22,16 @@
   "properties": {
     "format": { "const": "aurelia.jarvis-backup-manifest" },
     "version": { "const": 1 },
-    "status": { "enum": ["applied", "rolled_back"] },
+    "status": { "enum": ["prepared", "applied", "rolling_back", "rolled_back"] },
     "created_at": { "type": "string", "format": "date-time" },
+    "rollback_started_at": { "type": "string", "format": "date-time" },
     "rolled_back_at": { "type": "string", "format": "date-time" },
     "target_path_sha256": { "$ref": "#/$defs/sha256" },
     "target_existed": { "type": "boolean" },
     "pre_target_sha256": { "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
     "backup_file": { "type": ["string", "null"], "pattern": "^[^/\\\\]+$" },
     "backup_sha256": { "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+    "staging_file": { "type": "string", "pattern": "^[^/\\\\]+$" },
     "applied_target_sha256": { "$ref": "#/$defs/sha256" },
     "restored_target_sha256": { "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
     "source_unchanged": { "type": "boolean" },
@@ -59,6 +62,13 @@
           "backup_file": { "type": "null" },
           "backup_sha256": { "type": "null" }
         }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "rolling_back" } } },
+      "then": {
+        "properties": { "rollback_started_at": {} },
+        "required": ["rollback_started_at"]
       }
     },
     {

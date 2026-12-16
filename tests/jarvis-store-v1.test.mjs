@@ -122,6 +122,25 @@ function assertManifest(pathname) {
   return manifest;
 }
 
+function createExistingTarget(fixture) {
+  const setup = String.raw`
+import sqlite3, sys
+sys.path.insert(0, sys.argv[1])
+import jarvis_store
+connection = sqlite3.connect(sys.argv[2])
+jarvis_store.configure_connection(connection)
+jarvis_store.initialize_store(connection)
+with connection:
+    connection.execute("INSERT INTO metadata VALUES('sentinel', 'keep-me')")
+connection.close()
+`;
+  const prepared = spawnSync(python, [
+    "-c", setup, path.join(root, "tools"), fixture.target,
+  ], { encoding: "utf8" });
+  assert.equal(prepared.status, 0, prepared.stderr);
+  return fs.readFileSync(fixture.target);
+}
+
 test("apply, verify, and rollback preserve the reviewed JARVIS source", () => {
   withFixture(fixture => {
     const sourceBefore = { settings: sha256(fixture.settings), database: sha256(fixture.database) };
@@ -259,6 +278,80 @@ raise SystemExit(jarvis_store.main(sys.argv[3:]))
   });
 });
 
+test("a prepared manifest recovers an Apply interrupted before target replacement", () => {
+  withFixture(fixture => {
+    const interrupt = String.raw`
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import jarvis_store
+
+target = pathlib.Path(sys.argv[2]).resolve()
+original = jarvis_store.os.replace
+
+def interrupt_before_target(source, destination):
+    if pathlib.Path(destination).resolve() == target and str(source).endswith(".apply"):
+        raise SystemExit(91)
+    return original(source, destination)
+
+jarvis_store.os.replace = interrupt_before_target
+raise SystemExit(jarvis_store.main(sys.argv[3:]))
+`;
+    const interrupted = spawnSync(python, [
+      "-c", interrupt, path.join(root, "tools"), fixture.target,
+      "apply", "--target", fixture.target, "--manifest", fixture.manifest,
+      "--settings", fixture.settings, "--database", fixture.database,
+      "--report", fixture.report,
+    ], { encoding: "utf8" });
+    assert.equal(interrupted.status, 91, interrupted.stderr);
+    const prepared = assertManifest(fixture.manifest);
+    assert.equal(prepared.status, "prepared");
+    assert.equal(fs.existsSync(fixture.target), false);
+    assert.equal(fs.existsSync(path.join(fixture.directory, prepared.staging_file)), true);
+
+    const rolledBack = runStore("rollback", fixture);
+    assert.equal(rolledBack.status, 0, rolledBack.stderr);
+    assert.equal(fs.existsSync(fixture.target), false);
+    assert.equal(fs.existsSync(path.join(fixture.directory, prepared.staging_file)), false);
+    assert.equal(assertManifest(fixture.manifest).status, "rolled_back");
+  });
+});
+
+test("a prepared manifest recovers an Apply interrupted after target replacement", () => {
+  withFixture(fixture => {
+    const interrupt = String.raw`
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import jarvis_store
+
+manifest = pathlib.Path(sys.argv[2]).resolve()
+original = jarvis_store.write_json_atomic
+
+def interrupt_before_applied(path, value):
+    if pathlib.Path(path).resolve() == manifest and value.get("status") == "applied":
+        raise SystemExit(92)
+    return original(path, value)
+
+jarvis_store.write_json_atomic = interrupt_before_applied
+raise SystemExit(jarvis_store.main(sys.argv[3:]))
+`;
+    const interrupted = spawnSync(python, [
+      "-c", interrupt, path.join(root, "tools"), fixture.manifest,
+      "apply", "--target", fixture.target, "--manifest", fixture.manifest,
+      "--settings", fixture.settings, "--database", fixture.database,
+      "--report", fixture.report,
+    ], { encoding: "utf8" });
+    assert.equal(interrupted.status, 92, interrupted.stderr);
+    const prepared = assertManifest(fixture.manifest);
+    assert.equal(prepared.status, "prepared");
+    assert.equal(sha256(fixture.target), prepared.applied_target_sha256);
+
+    const rolledBack = runStore("rollback", fixture);
+    assert.equal(rolledBack.status, 0, rolledBack.stderr);
+    assert.equal(fs.existsSync(fixture.target), false);
+    assert.equal(assertManifest(fixture.manifest).status, "rolled_back");
+  });
+});
+
 test("a partial domain failure restores the exact pre-import target", () => {
   withFixture(fixture => {
     const setup = String.raw`
@@ -297,21 +390,7 @@ connection.close()
 
 test("rollback restores an existing target and its unrelated Aurelia data", () => {
   withFixture(fixture => {
-    const setup = String.raw`
-import sqlite3, sys
-sys.path.insert(0, sys.argv[1])
-import jarvis_store
-connection = sqlite3.connect(sys.argv[2])
-jarvis_store.configure_connection(connection)
-jarvis_store.initialize_store(connection)
-with connection:
-    connection.execute("INSERT INTO metadata VALUES('sentinel', 'keep-me')")
-connection.close()
-`;
-    const prepared = spawnSync(python, [
-      "-c", setup, path.join(root, "tools"), fixture.target,
-    ], { encoding: "utf8" });
-    assert.equal(prepared.status, 0, prepared.stderr);
+    createExistingTarget(fixture);
     const before = sha256(fixture.target);
 
     const applied = runStore("apply", fixture);
@@ -332,6 +411,56 @@ connection.close()
     assert.equal(check.status, 0, check.stderr);
     assert.equal(check.stdout.trim(), "keep-me");
   });
+});
+
+test("an interrupted rollback resumes without overwriting newer target data", () => {
+  for (const targetExisted of [false, true]) {
+    withFixture(fixture => {
+      const before = targetExisted ? createExistingTarget(fixture) : null;
+      const applied = runStore("apply", fixture);
+      assert.equal(applied.status, 0, applied.stderr);
+
+      const interrupt = String.raw`
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import jarvis_store
+
+manifest = pathlib.Path(sys.argv[2]).resolve()
+original = jarvis_store.write_json_atomic
+
+def interrupt_after_restore(path, value):
+    if pathlib.Path(path).resolve() == manifest and value.get("status") == "rolled_back":
+        raise SystemExit(93)
+    return original(path, value)
+
+jarvis_store.write_json_atomic = interrupt_after_restore
+raise SystemExit(jarvis_store.main(sys.argv[3:]))
+`;
+      const interrupted = spawnSync(python, [
+        "-c", interrupt, path.join(root, "tools"), fixture.manifest,
+        "rollback", "--target", fixture.target, "--manifest", fixture.manifest,
+        "--settings", fixture.settings, "--database", fixture.database,
+      ], { encoding: "utf8" });
+      assert.equal(interrupted.status, 93, interrupted.stderr);
+      assert.equal(assertManifest(fixture.manifest).status, "rolling_back");
+      if (targetExisted) assert.deepEqual(fs.readFileSync(fixture.target), before);
+      else assert.equal(fs.existsSync(fixture.target), false);
+
+      fs.writeFileSync(fixture.target, "newer-unrelated-state", "utf8");
+      const refused = runStore("rollback", fixture);
+      assert.equal(refused.status, 2);
+      assert.equal(refused.operation.error.code, "target_hash_mismatch");
+      assert.equal(fs.readFileSync(fixture.target, "utf8"), "newer-unrelated-state");
+
+      if (targetExisted) fs.writeFileSync(fixture.target, before);
+      else fs.rmSync(fixture.target);
+      const resumed = runStore("rollback", fixture);
+      assert.equal(resumed.status, 0, resumed.stderr);
+      assert.equal(assertManifest(fixture.manifest).status, "rolled_back");
+      if (targetExisted) assert.deepEqual(fs.readFileSync(fixture.target), before);
+      else assert.equal(fs.existsSync(fixture.target), false);
+    });
+  }
 });
 
 test("verify and rollback refuse a target changed after apply", () => {
