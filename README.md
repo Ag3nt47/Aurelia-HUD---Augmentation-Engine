@@ -17,9 +17,9 @@ Aurelia HUD is the first subsystem of the larger Aurelia platform. The approved 
 
 Consilium AI, AngeronaSuite and Daedalus remain independent specialized providers connected through scoped Wire Bus interfaces. Future capabilities include natural voice, encrypted local memory, proactive assistance, mission management, named operational protocols, multimodal interaction, cross-device coordination and controlled self-improvement.
 
-**Full specification:** the [Aurelia Unified Master Blueprint](docs/aurelia-unified-master-blueprint.md) is the single reference document. It merges the original master blueprint, the expanded blueprint and the ecosystem consolidation plan, and adds the focus, eye-tracking and instant-analysis design.
+**Full specification:** the [Aurelia Unified Master Blueprint](docs/aurelia-unified-master-blueprint.md) is the single reference document. It merges the original master blueprint, the expanded blueprint and the ecosystem consolidation plan, and adds the focus, eye-tracking and instant-analysis design. The [Tool Center release contract](tool-center/v1/README.md) keeps provider discovery separate from signed-installer, compatibility and rollback acceptance.
 
-See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.md) for the fifteen planned subsystems, sixteen companion capabilities, five research pillars, operating modes, autonomy levels, benchmark targets and migration acceptance gates.
+See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.md) for the fifteen planned subsystems, sixteen companion capabilities, five research pillars, operating modes, autonomy levels, benchmark targets and migration acceptance gates. The [JARVIS migration audit and parity ledger](docs/jarvis-migration-audit.md) pins the first source baseline, maps settings and durable data, and names the evidence required before archive approval.
 
 See the [Aurelia execution roadmap](docs/aurelia-execution-roadmap.md) for current candidate evidence, provider order and the exact acceptance gates required before work is promoted. The implementation phases below describe build order; execution gate numbers are separate.
 
@@ -118,6 +118,12 @@ Aurelia pre-analyzes visible targets in the background, within a resource budget
 ```
 
 ### Wire Bus contract (draft)
+
+The first executable contract is now published in [`wire/v1/`](wire/v1/):
+JSON Schema definitions, approval/denial and failure fixtures, and contract
+tests for approved context sharing, structured results, stale context, and an
+offline Consilium provider. The topic and command catalog below remains the
+broader planned surface; v1 deliberately starts with the narrow Council link.
 
 **Streams** (what agents can read; each needs a scope):
 

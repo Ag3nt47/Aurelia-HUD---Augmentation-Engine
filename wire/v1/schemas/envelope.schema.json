@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurelia.local/wire/v1/envelope.schema.json",
+  "title": "Aurelia Wire Bus v1 envelope",
+  "type": "object",
+  "required": [
+    "wire_version",
+    "message_id",
+    "message_type",
+    "correlation_id",
+    "source",
+    "destination",
+    "sent_at",
+    "expires_at",
+    "idempotency_key",
+    "payload"
+  ],
+  "properties": {
+    "wire_version": { "const": "1.0" },
+    "message_id": { "type": "string", "format": "uuid" },
+    "message_type": {
+      "type": "string",
+      "pattern": "^aurelia\\.[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9]*)+$",
+      "maxLength": 96
+    },
+    "correlation_id": { "type": "string", "format": "uuid" },
+    "causation_id": { "type": "string", "format": "uuid" },
+    "source": { "$ref": "#/$defs/endpoint" },
+    "destination": { "$ref": "#/$defs/endpoint" },
+    "sent_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" },
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]+$",
+      "minLength": 8,
+      "maxLength": 128
+    },
+    "payload": { "type": "object" }
+  },
+  "$defs": {
+    "endpoint": {
+      "type": "object",
+      "required": ["client_id", "instance_id"],
+      "properties": {
+        "client_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,63}$"
+        },
+        "instance_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scope": {
+      "enum": [
+        "READ_HOVER",
+        "READ_WINDOW",
+        "READ_FOCUS",
+        "SPAWN_OVERLAY",
+        "UPDATE_PANEL",
+        "EXECUTE_OS_ACTION"
+      ]
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurelia.local/wire/v1/context-share-request.schema.json",
+  "title": "Aurelia context-share request",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "aurelia.context.share.request" },
+        "payload": {
+          "type": "object",
+          "required": [
+            "context_id",
+            "context_revision",
+            "captured_at",
+            "context_sha256",
+            "classification",
+            "provider_id",
+            "requested_scopes",
+            "purpose",
+            "descriptor"
+          ],
+          "properties": {
+            "context_id": { "type": "string", "format": "uuid" },
+            "context_revision": { "type": "integer", "minimum": 1 },
+            "captured_at": { "type": "string", "format": "date-time" },
+            "context_sha256": {
+              "$ref": "envelope.schema.json#/$defs/sha256"
+            },
+            "classification": {
+              "enum": ["public", "private", "sensitive"]
+            },
+            "provider_id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,63}$"
+            },
+            "requested_scopes": {
+              "type": "array",
+              "items": { "$ref": "envelope.schema.json#/$defs/scope" },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "purpose": { "type": "string", "minLength": 1, "maxLength": 240 },
+            "descriptor": {
+              "type": "object",
+              "required": ["source_app", "content_kind", "byte_length"],
+              "properties": {
+                "source_app": { "type": "string", "minLength": 1, "maxLength": 120 },
+                "content_kind": {
+                  "enum": ["semantic-target", "window-entities", "selection"]
+                },
+                "byte_length": { "type": "integer", "minimum": 0 },
+                "summary": { "type": "string", "maxLength": 160 }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

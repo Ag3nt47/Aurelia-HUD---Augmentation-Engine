@@ -1,0 +1,37 @@
+[
+  {
+    "file": "context-share-request.json",
+    "schema": "context-share-request.schema.json",
+    "case": "context share request without captured content"
+  },
+  {
+    "file": "context-share-approved.json",
+    "schema": "context-share-decision.schema.json",
+    "case": "approval bound to one context revision"
+  },
+  {
+    "file": "context-share-delivery.json",
+    "schema": "context-share-delivery.schema.json",
+    "case": "exact approved context delivered as untrusted data"
+  },
+  {
+    "file": "structured-result.json",
+    "schema": "structured-result.schema.json",
+    "case": "structured declarative provider result"
+  },
+  {
+    "file": "context-share-denied.json",
+    "schema": "context-share-decision.schema.json",
+    "case": "explicit denial without a grant"
+  },
+  {
+    "file": "stale-context.json",
+    "schema": "error.schema.json",
+    "case": "stale context is not shared"
+  },
+  {
+    "file": "provider-offline.json",
+    "schema": "error.schema.json",
+    "case": "offline provider preserves standalone mode"
+  }
+]
