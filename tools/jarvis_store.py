@@ -74,7 +74,8 @@ def fsync_parent(path: Path) -> None:
 
 
 def fsync_file(path: Path) -> None:
-    with path.open("rb") as handle:
+    # Windows requires write access to flush an existing file. r+b keeps its bytes intact.
+    with path.open("r+b") as handle:
         os.fsync(handle.fileno())
 
 
@@ -978,6 +979,10 @@ def main(argv: list[str] | None = None) -> int:
         cause = exc.__cause__
         restored = cause.restored if isinstance(cause, ApplyFailure) else None
         result = failed_operation(args.mode, exc, restored=restored)
+    except (OSError, sqlite3.Error):
+        result = failed_operation(args.mode, StoreError(
+            "store_io_failed", "Could not access the offline Aurelia migration store or its files",
+        ))
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0 if result["status"] == "succeeded" else 2
 

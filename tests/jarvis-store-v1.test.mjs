@@ -352,6 +352,38 @@ raise SystemExit(jarvis_store.main(sys.argv[3:]))
   });
 });
 
+test("a backup flush error produces a structured, path-safe result", () => {
+  withFixture(fixture => {
+    createExistingTarget(fixture);
+    const before = sha256(fixture.target);
+    const failFlush = String.raw`
+import errno, sys
+sys.path.insert(0, sys.argv.pop(1))
+import jarvis_store
+
+def fail(path):
+    raise OSError(errno.EBADF, "flush failed", str(path))
+
+jarvis_store.fsync_file = fail
+raise SystemExit(jarvis_store.main())
+`;
+    const result = spawnSync(python, [
+      "-B", "-c", failFlush, path.dirname(storeTool), "apply",
+      "--target", fixture.target, "--manifest", fixture.manifest,
+      "--settings", fixture.settings, "--database", fixture.database, "--report", fixture.report,
+    ], { encoding: "utf8" });
+    assert.equal(result.status, 2);
+    const operation = JSON.parse(result.stdout);
+    assert.equal(validateOperation(operation), true, JSON.stringify(validateOperation.errors));
+    assert.equal(operation.status, "failed");
+    assert.equal(operation.error.code, "store_io_failed");
+    assert.doesNotMatch(result.stdout, /aurelia-jarvis-store-v1-/);
+    assert.equal(result.stderr, "");
+    assert.equal(fs.existsSync(fixture.manifest), false);
+    assert.equal(sha256(fixture.target), before);
+  });
+});
+
 test("a partial domain failure restores the exact pre-import target", () => {
   withFixture(fixture => {
     const setup = String.raw`
