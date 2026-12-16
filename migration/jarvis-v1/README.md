@@ -1,14 +1,22 @@
-# JARVIS migration v1: inspect and dry run
+# JARVIS migration v1: inspect, apply, verify and rollback
 
-This is Aurelia's first executable JARVIS migration slice. It is intentionally read-only and has
-only two modes:
+This is Aurelia's first executable JARVIS migration slice. It has two commands with separate trust
+boundaries:
 
-- `inspect` validates source compatibility and reports settings, table counts and record digests.
-- `dry-run` performs the same checks and emits transformed task and project records in the report.
+- `tools/jarvis_migrate.py inspect` validates source compatibility and reports settings, table
+  counts and record digests.
+- `tools/jarvis_migrate.py dry-run` performs the same checks and emits transformed task and project
+  records in a reviewable report.
+- `tools/jarvis_store.py apply` imports one reviewed, `ready` report into an offline Aurelia-owned
+  SQLite store, with a pre-import backup when the target already exists.
+- `tools/jarvis_store.py verify` checks the source hashes, import receipt, stable source-ID mappings,
+  staged settings, record counts and canonical record digests.
+- `tools/jarvis_store.py rollback` restores the exact pre-import target or removes a target that did
+  not exist before apply.
 
-There is no `apply` mode. This tool cannot activate settings, copy credentials, write an Aurelia
-database, update JARVIS, uninstall JARVIS or authorize repository archival. Its rollback is to
-discard the generated report; both source files are hashed before and after every run.
+The tools cannot activate imported settings, copy credentials, update JARVIS, uninstall JARVIS or
+authorize repository archival. Imported settings remain `staged`; a future Aurelia runtime must
+use a separate local approval before activating any of them.
 
 ## Security boundary
 
@@ -20,17 +28,33 @@ discard the generated report; both source files are hashed before and after ever
 - Shared-root paths are represented by SHA-256 only. Missing roots are reported and never created;
   all roots require a new approval before Aurelia may use them.
 - JARVIS remains the owner of its database. Aurelia never shares or writes it.
+- Apply refuses to use the report, manifest or either JARVIS source file as its writable target.
+- Apply re-hashes both JARVIS files before opening the target and accepts only a version 1 `ready`
+  dry-run whose counts and canonical record digests still match its records.
+- The Aurelia target must be offline. Non-empty target WAL, shared-memory or journal sidecars block
+  apply, verify and rollback.
+- Each settings, tasks and projects domain imports in its own transaction. Any failed apply restores
+  the exact pre-import target before returning; stable UUIDv5 mappings preserve source identity.
+- Verify and rollback refuse a target changed after apply, so rollback cannot overwrite later work.
 
 ## Command line
 
 ```text
 python3 tools/jarvis_migrate.py inspect --settings /path/settings.json --database /path/jarvis.sqlite3
 python3 tools/jarvis_migrate.py dry-run --settings /path/settings.json --database /path/jarvis.sqlite3 --pretty
+python3 tools/jarvis_store.py apply --report /path/dry-run.json --settings /path/settings.json --database /path/jarvis.sqlite3 --target /path/aurelia.sqlite3 --manifest /path/backup-manifest.json
+python3 tools/jarvis_store.py verify --settings /path/settings.json --database /path/jarvis.sqlite3 --target /path/aurelia.sqlite3 --manifest /path/backup-manifest.json
+python3 tools/jarvis_store.py rollback --settings /path/settings.json --database /path/jarvis.sqlite3 --target /path/aurelia.sqlite3 --manifest /path/backup-manifest.json
 ```
 
 The command writes one deterministic JSON report to standard output. Exit code `0` means `ready`;
 exit code `2` means the report is `review_required` or `blocked`. Unreadable input also returns a
 redacted blocked report rather than a traceback.
+
+The store command writes one `aurelia.jarvis-migration-operation` JSON object. Exit code `0` means
+the operation succeeded and exit code `2` means it failed safely. Apply creates an adjacent
+`aurelia.jarvis-backup-manifest`. Keep the manifest and its named backup together until the rollback
+window closes.
 
 ## Versioned target contracts
 
@@ -45,9 +69,9 @@ minimum future Aurelia-owned settings boundary:
 - approvals remain local, expire, and cannot be disabled by imported settings;
 - the audit chain names its digest algorithm and records immutable import receipts.
 
-This schema is a contract, not a claim that live settings or apply/rollback storage exists yet.
-The next slice must add an Aurelia-owned transactional store, backup, apply, verify and restore
-operations before any representative user data is changed.
+[`schemas/backup-manifest.schema.json`](schemas/backup-manifest.schema.json) and
+[`schemas/operation.schema.json`](schemas/operation.schema.json) cover recovery evidence and command
+results. The SQLite store is migration staging, not a live Aurelia preferences database.
 
 ## Acceptance gates covered
 
@@ -57,5 +81,12 @@ operations before any representative user data is changed.
 - missing roots require review;
 - source file hashes do not change;
 - task and project counts plus canonical record digests are stable.
+- apply creates stable source-ID mappings and leaves settings staged;
+- verify detects source or target changes;
+- failed partial imports restore the exact target;
+- rollback restores an existing store, including unrelated metadata, or removes a newly created
+  store.
 
-JARVIS retirement remains blocked by every unmet gate in `docs/jarvis-migration-audit.md`.
+These checks pass on synthetic fixtures. Representative Windows-data acceptance, a fresh JARVIS
+launch after rollback, feature parity and every other gate in `docs/jarvis-migration-audit.md` remain
+required before retirement.

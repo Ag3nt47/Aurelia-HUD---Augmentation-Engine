@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurelia.local/schemas/jarvis-v1/operation.schema.json",
+  "title": "Aurelia JARVIS migration operation v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "mode", "status"],
+  "properties": {
+    "format": { "const": "aurelia.jarvis-migration-operation" },
+    "version": { "const": 1 },
+    "mode": { "enum": ["apply", "verify", "rollback"] },
+    "status": { "enum": ["succeeded", "failed"] },
+    "restored": { "type": "boolean" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["settings_sha256", "database_sha256"],
+      "properties": {
+        "settings_sha256": { "$ref": "#/$defs/sha256" },
+        "database_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exists": { "type": "boolean" },
+        "sha256": { "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "tasks": { "type": "integer", "minimum": 0 },
+        "projects": { "type": "integer", "minimum": 0 },
+        "settings_activation": { "const": "staged" }
+      }
+    },
+    "manifest_sha256": { "$ref": "#/$defs/sha256" },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "succeeded" } } },
+      "then": {
+        "properties": { "source": {}, "target": {}, "manifest_sha256": {} },
+        "required": ["source", "target", "manifest_sha256"]
+      },
+      "else": {
+        "properties": { "error": {} },
+        "required": ["error"]
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}
