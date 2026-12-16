@@ -1,8 +1,11 @@
 # JARVIS migration audit and parity ledger
 
-Status: audit baseline; no archive approval requested  
-Audit date: 16 December 2026  
-JARVIS baseline: [`8ea657a4e88e4572d55cd534980a688a30856c2e`](https://github.com/Ag3nt47/JARVIS-Local/tree/8ea657a4e88e4572d55cd534980a688a30856c2e)  
+Status: audit baseline; no archive approval requested
+
+Audit date: 16 December 2026
+
+JARVIS baseline: [`8ea657a4e88e4572d55cd534980a688a30856c2e`](https://github.com/Ag3nt47/JARVIS-Local/tree/8ea657a4e88e4572d55cd534980a688a30856c2e)
+
 Aurelia baseline: [`d0b15f1`](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/tree/d0b15f1)
 
 ## Decision
