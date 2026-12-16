@@ -1,0 +1,49 @@
+{
+  "messages": [
+    {
+      "wire_version": 1,
+      "kind": "context.share.request",
+      "message_id": "00000000-0000-4000-8000-000000000001",
+      "request_id": "00000000-0000-4000-8000-000000000100",
+      "sender": "consilium",
+      "recipient": "aurelia",
+      "sent_at_ms": 1800000000000,
+      "expires_at_ms": 1800000030000,
+      "payload": {
+        "topic": "hud.window.entities",
+        "scope": "READ_WINDOW",
+        "purpose": "Summarize the appointment in the focused document."
+      }
+    },
+    {
+      "wire_version": 1,
+      "kind": "context.share.decision",
+      "message_id": "00000000-0000-4000-8000-000000000002",
+      "request_id": "00000000-0000-4000-8000-000000000100",
+      "sender": "aurelia",
+      "recipient": "consilium",
+      "sent_at_ms": 1800000000001,
+      "expires_at_ms": 1800000030000,
+      "payload": {
+        "decision": "approved",
+        "topic": "hud.window.entities",
+        "scope": "READ_WINDOW",
+        "context_id": "00000000-0000-4000-8000-000000000200",
+        "revision": 4
+      }
+    },
+    {
+      "wire_version": 1,
+      "kind": "wire.error",
+      "message_id": "00000000-0000-4000-8000-000000000003",
+      "request_id": "00000000-0000-4000-8000-000000000100",
+      "sender": "aurelia",
+      "recipient": "consilium",
+      "sent_at_ms": 1800000000002,
+      "expires_at_ms": 1800000030000,
+      "payload": {
+        "code": "stale_context"
+      }
+    }
+  ]
+}

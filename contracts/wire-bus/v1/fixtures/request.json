@@ -1,0 +1,19 @@
+{
+  "messages": [
+    {
+      "wire_version": 1,
+      "kind": "context.share.request",
+      "message_id": "00000000-0000-4000-8000-000000000001",
+      "request_id": "00000000-0000-4000-8000-000000000100",
+      "sender": "consilium",
+      "recipient": "aurelia",
+      "sent_at_ms": 1800000000000,
+      "expires_at_ms": 1800000030000,
+      "payload": {
+        "topic": "hud.window.entities",
+        "scope": "READ_WINDOW",
+        "purpose": "Summarize the appointment in the focused document."
+      }
+    }
+  ]
+}

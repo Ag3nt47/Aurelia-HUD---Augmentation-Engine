@@ -1,0 +1,10 @@
+{
+  "name": "aurelia-wire-bus-v1-contract-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test contract.test.cjs"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0"
+  }
+}
