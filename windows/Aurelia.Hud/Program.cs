@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal static class Program
@@ -20,6 +22,7 @@ internal static class Program
             HoverProbe.CheckFixture();
             LocalOcr.CheckFixture();
             AppointmentPreview.CheckFixture();
+            AppointmentCards.CheckFixture();
             return;
         }
 
@@ -32,11 +35,18 @@ internal sealed class Hud : ApplicationContext
     private readonly StopHotkey hotkey;
     private readonly Reticle reticle = new();
     private readonly HoverTracker hover = new();
-    private readonly Timer timer = new() { Interval = 16 };
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
+    private readonly System.Windows.Forms.Timer appointmentTimer = new() { Interval = 1000 };
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem toggle = new("Enable HUD");
     private readonly ToolStripMenuItem appointment = new("Preview synthetic appointment") { Enabled = false };
     private AppointmentPreview? preview;
+    private AppointmentCards? automaticCards;
+    private CancellationTokenSource? automaticScan;
+    private IntPtr automaticSource;
+    private IntPtr suppressedSource;
+    private IntPtr lastScannedSource;
+    private DateTime lastScannedAt;
     private readonly AppointmentShortcut scanShortcut;
     private readonly NotifyIcon tray;
 
@@ -49,6 +59,7 @@ internal sealed class Hud : ApplicationContext
             else Enable();
         };
         timer.Tick += (_, _) => FollowCursor();
+        appointmentTimer.Tick += async (_, _) => await DetectAppointmentAsync();
         menu.Items.Add(toggle);
         appointment.Click += (_, _) => OpenAppointmentPreview();
         menu.Items.Add(appointment);
@@ -71,18 +82,26 @@ internal sealed class Hud : ApplicationContext
         FollowCursor();
         reticle.Show();
         timer.Start();
+        appointmentTimer.Start();
         toggle.Text = "Pause HUD";
         appointment.Enabled = true;
+        _ = DetectAppointmentAsync();
     }
 
     private void Stop()
     {
         timer.Stop();
+        appointmentTimer.Stop();
+        automaticScan?.Cancel();
         hover.Reset();
         reticle.Hide();
         toggle.Text = "Enable HUD";
         appointment.Enabled = false;
         preview?.Close();
+        CloseAutomaticCards();
+        automaticSource = IntPtr.Zero;
+        suppressedSource = IntPtr.Zero;
+        lastScannedSource = IntPtr.Zero;
     }
 
     private void ScanNotepad()
@@ -121,6 +140,71 @@ internal sealed class Hud : ApplicationContext
         window.Open();
     }
 
+    private async Task DetectAppointmentAsync()
+    {
+        if (!timer.Enabled || automaticScan is not null || preview?.Scanning == true) return;
+        NotepadAppointment? source = NotepadAppointment.FromForeground();
+        if (source is null) return;
+        if (suppressedSource != IntPtr.Zero && suppressedSource != source.Window)
+            suppressedSource = IntPtr.Zero;
+        if (source.Window == suppressedSource ||
+            (automaticCards is not null && source.Window == automaticSource))
+            return;
+
+        DateTime now = DateTime.UtcNow;
+        if (source.Window == lastScannedSource && now - lastScannedAt < TimeSpan.FromSeconds(5))
+            return;
+        lastScannedSource = source.Window;
+        lastScannedAt = now;
+
+        var scan = new CancellationTokenSource();
+        automaticScan = scan;
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(scan.Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(8));
+            var result = await source.ReadAsync(DateOnly.FromDateTime(DateTime.Today), deadline.Token);
+            if (!timer.Enabled || result.Match is not Appointment match) return;
+
+            CloseAutomaticCards();
+            var cards = new AppointmentCards(match, source.Window);
+            automaticCards = cards;
+            automaticSource = source.Window;
+            cards.Closed += (_, _) =>
+            {
+                if (!ReferenceEquals(automaticCards, cards)) return;
+                automaticCards = null;
+                suppressedSource = source.Window;
+            };
+            cards.Open();
+        }
+        catch (OperationCanceledException)
+        {
+            // Pause, shutdown and the scan deadline all leave the current app untouched.
+        }
+        catch (Exception)
+        {
+            // A transient UI Automation/OCR failure is retried after the bounded cooldown.
+            if (automaticSource == source.Window)
+            {
+                CloseAutomaticCards();
+                automaticSource = IntPtr.Zero;
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(automaticScan, scan)) automaticScan = null;
+            scan.Dispose();
+        }
+    }
+
+    private void CloseAutomaticCards()
+    {
+        AppointmentCards? cards = automaticCards;
+        automaticCards = null;
+        cards?.Dispose();
+    }
+
     private void FollowCursor()
     {
         Point pointer = Cursor.Position;
@@ -155,6 +239,9 @@ internal sealed class Hud : ApplicationContext
             preview?.Close();
             scanShortcut.Dispose();
             hotkey.Dispose();
+            automaticScan?.Cancel();
+            CloseAutomaticCards();
+            appointmentTimer.Dispose();
             timer.Dispose();
             reticle.Dispose();
             tray.Dispose();

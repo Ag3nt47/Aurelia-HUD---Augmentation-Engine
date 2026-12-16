@@ -15,6 +15,8 @@ internal sealed class NotepadAppointment
     private readonly IntPtr window;
     private readonly uint processId;
 
+    public IntPtr Window => window;
+
     private NotepadAppointment(IntPtr window, uint processId)
     {
         this.window = window;
