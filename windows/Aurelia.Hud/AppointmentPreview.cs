@@ -147,6 +147,11 @@ internal sealed class AppointmentPreview : Form
         {
             DateOnly today = DateOnly.FromDateTime(DateTime.Today);
             var result = await source.ReadAsync(today, stop).WaitAsync(stop);
+            if (!await Task.Run(source.IsCurrent, stop).WaitAsync(stop))
+            {
+                if (!IsDisposed && !Disposing) Close();
+                return;
+            }
             match = result.Match;
             heading = result.UsedOcr ? "Appointment from Notepad OCR" : "Appointment from Notepad text";
         }

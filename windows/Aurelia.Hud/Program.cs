@@ -36,17 +36,19 @@ internal sealed class Hud : ApplicationContext
     private readonly Reticle reticle = new();
     private readonly HoverTracker hover = new();
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
-    private readonly System.Windows.Forms.Timer appointmentTimer = new() { Interval = 1000 };
+    private readonly System.Windows.Forms.Timer appointmentTimer = new() { Interval = 250 };
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem toggle = new("Enable HUD");
     private readonly ToolStripMenuItem appointment = new("Preview synthetic appointment") { Enabled = false };
     private AppointmentPreview? preview;
     private AppointmentCards? automaticCards;
     private CancellationTokenSource? automaticScan;
-    private IntPtr automaticSource;
-    private IntPtr suppressedSource;
-    private IntPtr lastScannedSource;
+    private NotepadAppointment? observedSource;
+    private NotepadAppointment.DocumentKey? suppressedSource;
+    private NotepadAppointment.DocumentKey? lastScannedSource;
     private DateTime lastScannedAt;
+    private int sourceGeneration;
+    private bool probingSource;
     private readonly AppointmentShortcut scanShortcut;
     private readonly NotifyIcon tray;
 
@@ -92,22 +94,19 @@ internal sealed class Hud : ApplicationContext
     {
         timer.Stop();
         appointmentTimer.Stop();
-        automaticScan?.Cancel();
         hover.Reset();
         reticle.Hide();
         toggle.Text = "Enable HUD";
         appointment.Enabled = false;
         preview?.Close();
-        CloseAutomaticCards();
-        automaticSource = IntPtr.Zero;
-        suppressedSource = IntPtr.Zero;
-        lastScannedSource = IntPtr.Zero;
+        SelectSource(null);
     }
 
-    private void ScanNotepad()
+    private async void ScanNotepad()
     {
-        if (!timer.Enabled || preview?.Scanning == true) return;
-        var source = NotepadAppointment.FromForeground();
+        if (!timer.Enabled || probingSource || automaticScan is not null || preview?.Scanning == true) return;
+        var source = await ProbeSourceAsync();
+        if (!timer.Enabled) return;
         if (source is null)
         {
             tray.ShowBalloonTip(2500, "Aurelia", "Focus a Windows Notepad document before scanning.",
@@ -142,21 +141,19 @@ internal sealed class Hud : ApplicationContext
 
     private async Task DetectAppointmentAsync()
     {
-        if (!timer.Enabled || automaticScan is not null || preview?.Scanning == true) return;
-        NotepadAppointment? source = NotepadAppointment.FromForeground();
-        if (source is null) return;
-        if (suppressedSource != IntPtr.Zero && suppressedSource != source.Window)
-            suppressedSource = IntPtr.Zero;
-        if (source.Window == suppressedSource ||
-            (automaticCards is not null && source.Window == automaticSource))
+        if (!timer.Enabled || probingSource) return;
+        NotepadAppointment? source = await ProbeSourceAsync();
+        if (source is null || automaticScan is not null || preview?.Scanning == true ||
+            source.Key == suppressedSource || automaticCards is not null)
             return;
 
         DateTime now = DateTime.UtcNow;
-        if (source.Window == lastScannedSource && now - lastScannedAt < TimeSpan.FromSeconds(5))
+        if (source.Key == lastScannedSource && now - lastScannedAt < TimeSpan.FromSeconds(5))
             return;
-        lastScannedSource = source.Window;
+        lastScannedSource = source.Key;
         lastScannedAt = now;
 
+        int generation = sourceGeneration;
         var scan = new CancellationTokenSource();
         automaticScan = scan;
         try
@@ -164,17 +161,18 @@ internal sealed class Hud : ApplicationContext
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(scan.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
             var result = await source.ReadAsync(DateOnly.FromDateTime(DateTime.Today), deadline.Token);
-            if (!timer.Enabled || result.Match is not Appointment match) return;
+            if (result.Match is not Appointment match ||
+                !await Task.Run(source.IsCurrent, deadline.Token) ||
+                !timer.Enabled || generation != sourceGeneration || !source.IsForeground()) return;
 
             CloseAutomaticCards();
             var cards = new AppointmentCards(match, source.Window);
             automaticCards = cards;
-            automaticSource = source.Window;
             cards.Closed += (_, _) =>
             {
                 if (!ReferenceEquals(automaticCards, cards)) return;
                 automaticCards = null;
-                suppressedSource = source.Window;
+                suppressedSource = source.Key;
             };
             cards.Open();
         }
@@ -185,17 +183,42 @@ internal sealed class Hud : ApplicationContext
         catch (Exception)
         {
             // A transient UI Automation/OCR failure is retried after the bounded cooldown.
-            if (automaticSource == source.Window)
-            {
-                CloseAutomaticCards();
-                automaticSource = IntPtr.Zero;
-            }
+            if (observedSource?.Key == source.Key) CloseAutomaticCards();
         }
         finally
         {
             if (ReferenceEquals(automaticScan, scan)) automaticScan = null;
             scan.Dispose();
         }
+    }
+
+    private async Task<NotepadAppointment?> ProbeSourceAsync()
+    {
+        probingSource = true;
+        int generation = sourceGeneration;
+        try
+        {
+            NotepadAppointment? source = await Task.Run(NotepadAppointment.FromForeground);
+            if (!timer.Enabled || generation != sourceGeneration) return null;
+            if (source is not null && !source.IsForeground()) source = null;
+            if (observedSource?.Key != source?.Key) SelectSource(source);
+            return source;
+        }
+        finally
+        {
+            probingSource = false;
+        }
+    }
+
+    private void SelectSource(NotepadAppointment? source)
+    {
+        sourceGeneration++;
+        observedSource = source;
+        automaticScan?.Cancel();
+        suppressedSource = null;
+        lastScannedSource = null;
+        if (preview is { IsSynthetic: false }) preview.Close();
+        CloseAutomaticCards();
     }
 
     private void CloseAutomaticCards()
@@ -207,6 +230,7 @@ internal sealed class Hud : ApplicationContext
 
     private void FollowCursor()
     {
+        if (observedSource is { } source && !source.IsForeground()) SelectSource(null);
         Point pointer = Cursor.Position;
         reticle.Place(pointer, hover.Update(pointer));
     }
@@ -236,11 +260,9 @@ internal sealed class Hud : ApplicationContext
     {
         if (disposing)
         {
-            preview?.Close();
+            Stop();
             scanShortcut.Dispose();
             hotkey.Dispose();
-            automaticScan?.Cancel();
-            CloseAutomaticCards();
             appointmentTimer.Dispose();
             timer.Dispose();
             reticle.Dispose();
