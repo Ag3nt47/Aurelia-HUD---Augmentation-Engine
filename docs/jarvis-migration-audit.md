@@ -192,8 +192,8 @@ Do not request archive approval until all of these are true:
 ## First migration implementation
 
 The repository now contains a candidate
-[JARVIS migration v1](../migration/jarvis-v1/README.md) command and schemas. It implements the
-read-only part of this ledger's first slice:
+[JARVIS migration v1](../migration/jarvis-v1/README.md) commands and schemas. They implement this
+ledger's first settings/tasks/projects slice:
 
 - deterministic `inspect` and `dry-run` reports for non-secret `settings.json` values plus tasks
   and projects;
@@ -203,9 +203,15 @@ read-only part of this ledger's first slice:
 - blocking evidence for a newer source schema, malformed rows, duplicate source IDs and an active
   SQLite WAL;
 - source hashes before and after the run and repeated-run tests proving no JARVIS mutation.
+- an offline Aurelia-owned SQLite staging store, stable source-ID mappings and immutable import
+  receipts;
+- staged settings that no runtime can silently activate;
+- pre-import target backups, per-domain transactions, post-import verification and guarded rollback;
+- exact restoration after a simulated partial-domain failure and preservation of unrelated target
+  metadata.
 
-This is migration tooling, not feature parity. It has no apply mode, Aurelia store, live workflow,
-backup restore or JARVIS archive authority.
+This is migration tooling, not feature parity. It does not activate imported settings, replace live
+workflows, migrate the other 18 JARVIS tables or grant JARVIS archive authority.
 
 ## Next implementation slice
 
@@ -214,12 +220,13 @@ backup restore or JARVIS archive authority.
 2. Rebase, merge and finish the appointment HUD candidate so Aurelia has a real runtime owner and
    data path. Connect approved context and structured results through the Wire Bus in #880 without
    giving the provider direct screen, database, network or execution access.
-3. Add an Aurelia-owned transactional store and explicit backup manifest without changing the
-   read-only JARVIS source contract.
-4. Implement **Apply**, **Verify** and **Rollback** for the already dry-run settings, tasks and
-   projects. Require one transaction per domain and stable source-ID mappings.
-5. Exercise those operations against a representative copy of the real Windows data, including a
+3. Exercise inspect, dry-run, apply, verify and rollback against a representative copy of the real
+   Windows data, including a
    failed partial import, restore of the pre-import Aurelia snapshot and a fresh JARVIS launch.
+4. Add feature-parity adapters and acceptance suites for tasks, projects and settings before any
+   staged preference becomes live.
+5. Extend the versioned export/import contract to the remaining accepted durable domains one at a
+   time, preserving the same backup and rollback boundary.
 
 This is the narrowest slice that creates migration evidence without coupling Aurelia to JARVIS's
 database or prematurely retiring a working standalone application.
