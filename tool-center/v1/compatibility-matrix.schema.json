@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/blob/main/tool-center/v1/compatibility-matrix.schema.json",
+  "title": "Aurelia Tool Center compatibility matrix",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generated_at", "wire_version", "rows"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "wire_version": { "type": "string", "pattern": "^[1-9][0-9]*\\.[0-9]+$" },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app_id",
+          "source_revision",
+          "release_version",
+          "provider_id",
+          "wire_versions",
+          "status",
+          "release_candidate",
+          "standalone_required",
+          "blockers",
+          "evidence"
+        ],
+        "properties": {
+          "app_id": { "$ref": "#/$defs/id" },
+          "source_revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+          "release_version": {
+            "oneOf": [
+              { "type": "null" },
+              { "$ref": "#/$defs/semver" }
+            ]
+          },
+          "provider_id": { "$ref": "#/$defs/id" },
+          "wire_versions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[1-9][0-9]*\\.[0-9]+$" }
+          },
+          "status": { "enum": ["blocked", "candidate", "compatible"] },
+          "release_candidate": {
+            "oneOf": [
+              { "type": "null" },
+              { "type": "string", "pattern": "^fixtures/[a-z0-9-]+\\.json$" }
+            ]
+          },
+          "standalone_required": { "const": true },
+          "blockers": {
+            "type": "array",
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+          },
+          "evidence": {
+            "type": "array",
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": { "type": "string", "format": "uri", "pattern": "^https://" }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "status": { "const": "compatible" } },
+              "required": ["status"]
+            },
+            "then": {
+              "properties": {
+                "release_version": { "$ref": "#/$defs/semver" },
+                "release_candidate": { "type": "string" },
+                "wire_versions": { "type": "array", "minItems": 1 },
+                "blockers": { "type": "array", "maxItems": 0 },
+                "evidence": { "type": "array", "minItems": 1 }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    }
+  }
+}

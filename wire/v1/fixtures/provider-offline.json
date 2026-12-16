@@ -1,0 +1,30 @@
+{
+  "wire_version": "1.0",
+  "message_id": "bbbbbbbb-2222-4222-8222-222222222222",
+  "message_type": "aurelia.wire.error",
+  "correlation_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "causation_id": "cccccccc-1111-4111-8111-111111111111",
+  "source": {
+    "client_id": "aurelia-wire",
+    "instance_id": "windows-primary"
+  },
+  "destination": {
+    "client_id": "aurelia-hud",
+    "instance_id": "windows-primary"
+  },
+  "sent_at": "2026-12-16T17:00:00Z",
+  "expires_at": "2026-12-16T17:00:30Z",
+  "idempotency_key": "provider-offline:consilium:1700",
+  "payload": {
+    "failed_message_id": "cccccccc-1111-4111-8111-111111111111",
+    "code": "provider_offline",
+    "message": "Consilium is offline; Aurelia remains available in standalone mode.",
+    "retryable": true,
+    "context_shared": false,
+    "fallback": "standalone",
+    "details": {
+      "provider_id": "consilium",
+      "retry_after": "2026-12-16T17:00:30Z"
+    }
+  }
+}
