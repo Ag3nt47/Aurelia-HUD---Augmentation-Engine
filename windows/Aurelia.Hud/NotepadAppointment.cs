@@ -90,8 +90,8 @@ internal sealed class NotepadAppointment
                 new PropertyCondition(AutomationElement.ProcessIdProperty, (int)processId),
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
                 new PropertyCondition(SelectionItemPattern.IsSelectedProperty, true));
-            AutomationElement? selected = AutomationElement.FromHandle(window)?.FindFirst(TreeScope.Descendants, selectedTab);
-            int[]? identity = selected?.GetRuntimeId();
+            var selected = AutomationElement.FromHandle(window)?.FindAll(TreeScope.Descendants, selectedTab);
+            int[]? identity = selected is { Count: 1 } ? selected[0].GetRuntimeId() : null;
             return identity is { Length: > 0 } ? string.Join(",", identity) : null;
         }
         catch (Exception error) when (error is ElementNotAvailableException or COMException or InvalidOperationException or UnauthorizedAccessException)
@@ -126,6 +126,77 @@ internal sealed class NotepadAppointment
         }
     }
 
+    internal sealed record ShareCandidate(string EditorId, AppointmentShareContent Content);
+
+    public Task<ShareCandidate?> ReadShareCandidateAsync(DateOnly today, TimeZoneInfo zone, CancellationToken stop) =>
+        Task.Run(() => ReadShareCandidate(today, zone, stop), stop);
+
+    private ShareCandidate? ReadShareCandidate(DateOnly today, TimeZoneInfo zone, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        if (!IsCurrent()) return null;
+
+        try
+        {
+            if (FindFocusedEditor() is not { } editor || EditorId(editor.Element) is not { } editorId)
+                return null;
+
+            var root = AutomationElement.FromHandle(window);
+            if (!IsWithinWindow(root, editor.Element, stop) || !IsCurrent()) return null;
+            stop.ThrowIfCancellationRequested();
+
+            string text = editor.Pattern.DocumentRange.GetText(4001);
+            stop.ThrowIfCancellationRequested();
+            if (!IsCurrent() || FindFocusedEditor() is not { } current ||
+                EditorId(current.Element) != editorId || !IsForeground() ||
+                Appointment.Read(text, today) is not { } appointment)
+            {
+                return null;
+            }
+
+            var content = AppointmentShareContent.Capture(
+                appointment.Person, appointment.Address, appointment.Date, appointment.Time, zone);
+            return content is null ? null : new ShareCandidate(editorId, content);
+        }
+        catch (Exception error) when (error is ElementNotAvailableException or COMException or
+            ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string? EditorId(AutomationElement element) =>
+        element.GetRuntimeId() is { Length: > 0 } id ? string.Join(",", id) : null;
+
+    private static bool IsWithinWindow(
+        AutomationElement root, AutomationElement element, CancellationToken stop)
+    {
+        var walker = TreeWalker.RawViewWalker;
+        for (AutomationElement? parent = element; parent is not null; parent = walker.GetParent(parent))
+        {
+            stop.ThrowIfCancellationRequested();
+            if (root.Equals(parent)) return true;
+        }
+
+        return false;
+    }
+
+    private (AutomationElement Element, TextPattern Pattern)? FindFocusedEditor()
+    {
+        AutomationElement? focused = AutomationElement.FocusedElement;
+        if (focused is null) return null;
+
+        var properties = focused.Current;
+        if (properties.ProcessId != processId || properties.IsPassword ||
+            (properties.ControlType != ControlType.Document && properties.ControlType != ControlType.Edit) ||
+            !focused.TryGetCurrentPattern(TextPattern.Pattern, out object pattern))
+        {
+            return null;
+        }
+
+        return (focused, (TextPattern)pattern);
+    }
+
     private string? ReadFocusedText(CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
@@ -133,20 +204,9 @@ internal sealed class NotepadAppointment
 
         try
         {
-            AutomationElement? focused = AutomationElement.FocusedElement;
-            if (focused is null) return null;
-
-            var properties = focused.Current;
-            if (properties.ProcessId != processId || properties.IsPassword ||
-                (properties.ControlType != ControlType.Document &&
-                 properties.ControlType != ControlType.Edit) ||
-                !focused.TryGetCurrentPattern(TextPattern.Pattern, out object pattern))
-            {
-                return null;
-            }
-
+            var editor = FindFocusedEditor();
             stop.ThrowIfCancellationRequested();
-            return IsCurrent() ? ((TextPattern)pattern).DocumentRange.GetText(4001) : null;
+            return editor is { } focused && IsCurrent() ? focused.Pattern.DocumentRange.GetText(4001) : null;
         }
         catch (Exception error) when (error is ElementNotAvailableException or COMException)
         {

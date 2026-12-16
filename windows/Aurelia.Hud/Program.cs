@@ -30,7 +30,7 @@ internal static class Program
     }
 }
 
-internal sealed class Hud : ApplicationContext
+internal sealed partial class Hud : ApplicationContext
 {
     private readonly StopHotkey hotkey;
     private readonly Reticle reticle = new();
@@ -61,7 +61,7 @@ internal sealed class Hud : ApplicationContext
             else Enable();
         };
         timer.Tick += (_, _) => FollowCursor();
-        appointmentTimer.Tick += async (_, _) => await DetectAppointmentAsync();
+        appointmentTimer.Tick += async (_, _) => await RefreshAppointmentsAsync();
         menu.Items.Add(toggle);
         appointment.Click += (_, _) => OpenAppointmentPreview();
         menu.Items.Add(appointment);
@@ -69,6 +69,10 @@ internal sealed class Hud : ApplicationContext
         menu.Items.Add(new ToolStripLabel(scanShortcut.Registered
             ? "Scan Notepad: Ctrl+Alt+Shift+F11"
             : "Notepad scan shortcut unavailable"));
+        shareShortcut = new AppointmentShortcut(ShareAppointment, Keys.F10);
+        menu.Items.Add(new ToolStripLabel(shareShortcut.Registered
+            ? "Share Notepad appointment: Ctrl+Alt+Shift+F10"
+            : "Notepad share shortcut unavailable"));
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         tray = new NotifyIcon
         {
@@ -94,6 +98,7 @@ internal sealed class Hud : ApplicationContext
     {
         timer.Stop();
         appointmentTimer.Stop();
+        shareAttempt?.Cancel();
         hover.Reset();
         reticle.Hide();
         toggle.Text = "Enable HUD";
@@ -104,9 +109,10 @@ internal sealed class Hud : ApplicationContext
 
     private async void ScanNotepad()
     {
-        if (!timer.Enabled || probingSource || automaticScan is not null || preview?.Scanning == true) return;
+        if (!timer.Enabled || shareAttempt is not null ||
+            probingSource || automaticScan is not null || preview?.Scanning == true) return;
         var source = await ProbeSourceAsync();
-        if (!timer.Enabled) return;
+        if (!timer.Enabled || shareAttempt is not null) return;
         if (source is null)
         {
             tray.ShowBalloonTip(2500, "Aurelia", "Focus a Windows Notepad document before scanning.",
@@ -118,7 +124,7 @@ internal sealed class Hud : ApplicationContext
 
     private void OpenAppointmentPreview()
     {
-        if (!timer.Enabled) return;
+        if (!timer.Enabled || shareAttempt is not null) return;
         if (preview is { IsSynthetic: true })
         {
             preview.Activate();
@@ -141,9 +147,9 @@ internal sealed class Hud : ApplicationContext
 
     private async Task DetectAppointmentAsync()
     {
-        if (!timer.Enabled || probingSource) return;
+        if (!timer.Enabled || shareAttempt is not null || probingSource) return;
         NotepadAppointment? source = await ProbeSourceAsync();
-        if (source is null || automaticScan is not null || preview?.Scanning == true ||
+        if (source is null || shareAttempt is not null || automaticScan is not null || preview?.Scanning == true ||
             source.Key == suppressedSource || automaticCards is not null)
             return;
 
@@ -163,7 +169,7 @@ internal sealed class Hud : ApplicationContext
             var result = await source.ReadAsync(DateOnly.FromDateTime(DateTime.Today), deadline.Token);
             if (result.Match is not Appointment match ||
                 !await Task.Run(source.IsCurrent, deadline.Token) ||
-                !timer.Enabled || generation != sourceGeneration || !source.IsForeground()) return;
+                !timer.Enabled || shareAttempt is not null || generation != sourceGeneration || !source.IsForeground()) return;
 
             CloseAutomaticCards();
             var cards = new AppointmentCards(match, source.Window);
@@ -219,6 +225,7 @@ internal sealed class Hud : ApplicationContext
         lastScannedSource = null;
         if (preview is { IsSynthetic: false }) preview.Close();
         CloseAutomaticCards();
+        CloseSharedCards();
     }
 
     private void CloseAutomaticCards()
@@ -262,6 +269,7 @@ internal sealed class Hud : ApplicationContext
         {
             Stop();
             scanShortcut.Dispose();
+            shareShortcut.Dispose();
             hotkey.Dispose();
             appointmentTimer.Dispose();
             timer.Dispose();
@@ -402,11 +410,11 @@ internal sealed class AppointmentShortcut : NativeWindow, IDisposable
     private const uint CtrlAltShiftNoRepeat = 0x4007;
     private readonly Action scan;
 
-    public AppointmentShortcut(Action scan)
+    public AppointmentShortcut(Action scan, Keys key = Keys.F11)
     {
         this.scan = scan;
         CreateHandle(new CreateParams { Parent = new IntPtr(-3) });
-        Registered = RegisterHotKey(Handle, HotkeyId, CtrlAltShiftNoRepeat, (uint)Keys.F11);
+        Registered = RegisterHotKey(Handle, HotkeyId, CtrlAltShiftNoRepeat, (uint)key);
         if (!Registered) DestroyHandle();
     }
 
