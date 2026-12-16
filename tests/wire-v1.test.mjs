@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
@@ -13,6 +14,28 @@ const fixtureDir = path.join(root, "wire", "v1", "fixtures");
 
 const readJson = async (file) => JSON.parse(await readFile(file, "utf8"));
 const clone = (value) => structuredClone(value);
+
+function canonicalJson(value) {
+  if (value === null || typeof value === "boolean" || typeof value === "string") {
+    return JSON.stringify(value);
+  }
+  if (typeof value === "number") {
+    assert.ok(Number.isFinite(value), "RFC 8785 rejects non-finite numbers");
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  assert.equal(typeof value, "object", "RFC 8785 supports JSON values only");
+  return `{${Object.keys(value)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+    .join(",")}}`;
+}
+
+function contextDigest(content) {
+  return createHash("sha256").update(canonicalJson(content), "utf8").digest("hex");
+}
 
 const schemaFiles = (await readdir(schemaDir))
   .filter((file) => file.endsWith(".schema.json"))
@@ -146,6 +169,26 @@ test("the approval and result remain bound to the exact requested context", () =
   staleResult.payload.context_revision += 1;
   changed.set("structured-result.json", staleResult);
   assert.throws(() => assertFixtureSetInvariants(changed));
+});
+
+test("appointment digests bind the approval to the canonical delivered content", () => {
+  const delivery = fixtures.get("context-share-delivery.json");
+  assert.equal(contextDigest(delivery.payload.content), delivery.payload.context_sha256);
+
+  const edited = clone(delivery.payload.content);
+  edited.data.entities[0].starts_at = "2026-12-18T17:00:01-07:00";
+  assert.notEqual(contextDigest(edited), delivery.payload.context_sha256);
+});
+
+test("the Unicode appointment digest vector follows RFC 8785", async () => {
+  const vector = await readJson(
+    path.join(fixtureDir, "digest-vectors", "appointment-unicode.json"),
+  );
+  assert.equal(
+    Buffer.from(canonicalJson(vector.content), "utf8").toString("hex"),
+    vector.canonical_utf8_hex,
+  );
+  assert.equal(contextDigest(vector.content), vector.context_sha256);
 });
 
 test("a request and grant have bounded lifetimes", () => {
