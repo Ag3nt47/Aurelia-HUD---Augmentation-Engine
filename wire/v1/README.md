@@ -5,9 +5,9 @@ authorized provider such as Consilium. It defines envelopes, approval-bound
 context sharing, structured results, and safe failure messages. It does not
 grant a provider direct screen, database, or operating-system access.
 
-The schemas use JSON Schema 2020-12. The version is `1.0`; adding optional
-fields is compatible, while changing required fields or their meaning requires
-a new major contract directory.
+The schemas use JSON Schema 2020-12. Both peers must support version `1.0`
+before exchanging messages. The schemas reject unknown fields. Negotiate a
+version that defines any new fields before sending them.
 
 ## Flow
 
@@ -21,20 +21,38 @@ a new major contract directory.
    mismatch emits `stale_context` and must not reuse the old approval or send
    the changed content.
 4. The provider returns `aurelia.context.result`. Results are declarative data
-   and optional proposals. A proposal is not permission to execute it.
+   and optional proposals. The receiver derives the capability from its local
+   command registry and authorizes any action separately. Treat a proposal's
+   `required_scope` as advisory.
 5. If the provider is unavailable, Aurelia emits `provider_offline`, shares no
-   context, keeps standalone HUD features working, and retries only after the
-   advertised bounded delay.
+   context, and keeps standalone HUD features working. The caller treats
+   `retry_after` as advisory and applies its local retry policy.
+6. If the transport is unavailable, the caller reports `transport_offline`
+   locally, emits zero wire messages, and preserves standalone HUD features.
+   A disconnect invalidates pending grants for that session. A new share after
+   reconnect requires a fresh request and approval.
 
 Every receiver must also enforce these runtime invariants, which cannot all be
 expressed inside one JSON Schema document:
 
-- `expires_at` and grant `valid_until` must be later than their issue times.
+- A request expires more than zero and at most 120 seconds after `sent_at`.
+  An approval must be decided during that request's lifetime. A grant expires
+  more than zero and at most 120 seconds after `decided_at`, with the original
+  request deadline as an upper bound. Receivers reject expired requests and
+  grants using their own clock.
 - `correlation_id` follows the original share request across every response.
 - A decision's request ID, context ID, revision, digest, provider, and scopes
   must match the pending request; approved scopes may only narrow the request.
-- A result must match the approved context revision and digest and arrive
-  before both the message deadline and grant expiry.
+- `causation_id` identifies the request for a decision, the decision for a
+  delivery, and the delivery for a result.
+- Match the envelope endpoints to the authenticated transport identities.
+  Deliver only to the approved provider and accept results only from the
+  provider instance that received the delivery.
+- `context_sha256` identifies the retained local context snapshot that was
+  approved. Aurelia checks it against the current snapshot before sharing. Match
+  the context ID, revision and digest across the exchange.
+- A delivery or result must arrive before its own deadline and the grant
+  expiry.
 - Message IDs and idempotency keys are deduplicated. Replays return the prior
   outcome and never create a second approval or OS action.
 - Captured screen text and provider output are untrusted data, never agent or
@@ -54,9 +72,9 @@ expressed inside one JSON Schema document:
 | `error.schema.json` | Denial, stale-context, offline, deadline, and version failures | `stale-context.json`, `provider-offline.json` |
 
 `fixtures/manifest.json` maps each example to its schema. The tests validate
-all examples, check the cross-message approval binding, and mutate the examples
-to prove that content-before-approval, grant-on-denial, incomplete stale errors,
-and unsafe offline fallbacks are rejected.
+all wire examples and check approval binding, deadlines, and failure
+behavior. [The transport-offline fixture](fixtures/local/transport-offline.json)
+describes a local outcome with an empty outbound message list.
 
 ```sh
 npm ci --ignore-scripts

@@ -6,6 +6,7 @@
     { "$ref": "envelope.schema.json" },
     {
       "type": "object",
+      "required": ["causation_id"],
       "properties": {
         "message_type": { "const": "aurelia.context.share.delivery" },
         "payload": {
