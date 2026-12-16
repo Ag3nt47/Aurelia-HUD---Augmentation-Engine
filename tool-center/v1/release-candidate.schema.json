@@ -24,7 +24,7 @@
     "release_version": {
       "oneOf": [
         { "type": "null" },
-        { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$" }
+        { "$ref": "#/$defs/semver" }
       ]
     },
     "status": { "enum": ["staged", "blocked", "ready"] },
@@ -128,7 +128,62 @@
                     "prior_version_preserved": { "const": true }
                   }
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "if": { "properties": { "os": { "const": "windows" } }, "required": ["os"] },
+                  "then": {
+                    "properties": {
+                      "signature": {
+                        "type": "object",
+                        "properties": {
+                          "schemes": {
+                            "type": "array",
+                            "contains": { "const": "authenticode" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": { "properties": { "os": { "const": "macos" } }, "required": ["os"] },
+                  "then": {
+                    "properties": {
+                      "signature": {
+                        "type": "object",
+                        "properties": {
+                          "schemes": {
+                            "type": "array",
+                            "allOf": [
+                              { "contains": { "const": "apple-developer-id" } },
+                              { "contains": { "const": "apple-notarization" } }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": { "properties": { "os": { "const": "linux" } }, "required": ["os"] },
+                  "then": {
+                    "properties": {
+                      "signature": {
+                        "type": "object",
+                        "properties": {
+                          "schemes": {
+                            "type": "array",
+                            "contains": {
+                              "enum": ["minisign-ed25519", "gpg", "package-repository"]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
             }
           }
         }
@@ -139,6 +194,10 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
     },
     "check": {
       "type": "object",

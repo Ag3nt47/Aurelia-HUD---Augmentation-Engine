@@ -63,6 +63,41 @@ test("ready status requires signed artifacts, installed smoke, and rollback proo
   candidate.status = "ready";
   assert.equal(validateCandidate(candidate), false);
   assert.ok(readyErrors(candidate).length >= candidate.platforms.length * 3);
+
+  candidate.release_version = "1.0.0";
+  candidate.blockers = [];
+  for (const platform of candidate.platforms) {
+    platform.artifact = { name: `palamedes-${platform.os}-1.0.0`, sha256: "a".repeat(64) };
+    platform.signature = {
+      status: "verified",
+      schemes: platform.os === "windows" ? ["authenticode"]
+        : platform.os === "macos" ? ["apple-developer-id", "apple-notarization"]
+          : ["gpg"],
+      identity: "Palamedes release identity",
+      evidence: "https://example.test/signature",
+    };
+    platform.installed_smoke = { status: "passed", evidence: "https://example.test/smoke" };
+    platform.rollback = {
+      status: "passed",
+      evidence: "https://example.test/rollback",
+      prior_version_preserved: true,
+    };
+  }
+  assert.equal(validateCandidate(candidate), true, JSON.stringify(validateCandidate.errors));
+  assert.deepEqual(readyErrors(candidate), []);
+
+  candidate.platforms[0].signature.schemes = ["gpg"];
+  assert.equal(validateCandidate(candidate), false, "Windows readiness requires Authenticode");
+});
+
+test("release versions use strict SemVer", () => {
+  const candidate = read("fixtures/palamedes-candidate.json");
+  for (const version of ["01.0.0", "1.0.0-01", "1.0.0-alpha..1", "1.0.0+"]) {
+    candidate.release_version = version;
+    assert.equal(validateCandidate(candidate), false, version);
+  }
+  candidate.release_version = "1.0.0-rc.1+build.7";
+  assert.equal(validateCandidate(candidate), true, JSON.stringify(validateCandidate.errors));
 });
 
 test("compatible rows must match a ready release and the matrix Wire Bus version", () => {
@@ -71,6 +106,9 @@ test("compatible rows must match a ready release and the matrix Wire Bus version
   const row = matrix.rows.find(item => item.app_id === "palamedes");
   row.status = "compatible";
   row.blockers = [];
+  assert.equal(validateMatrix(matrix), false, "compatible rows require a released candidate");
+  row.release_version = "1.0.0";
+  assert.equal(validateMatrix(matrix), true, JSON.stringify(validateMatrix.errors));
 
   const errors = [];
   if (candidate.status !== "ready") errors.push("candidate is not ready");

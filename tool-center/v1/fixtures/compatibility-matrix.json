@@ -5,7 +5,7 @@
   "rows": [
     {
       "app_id": "palamedes",
-      "source_revision": "69106c351390630b476ed4b150820a078629ddab",
+      "source_revision": "bf4b58981376e0728813b23c65bc1869c73c39c1",
       "release_version": null,
       "provider_id": "palamedes",
       "wire_versions": ["1.0"],
