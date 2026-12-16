@@ -126,7 +126,7 @@ internal sealed class AppointmentShareWire
             !Guid.TryParseExact(Text(reply, "message_id"), "D", out _) ||
             Text(reply, "correlation_id") != Text(delivery, "correlation_id") ||
             Text(reply, "causation_id") != deliveryId ||
-            Text(reply, "idempotency_key") != $"consilium-result-{deliveryId}" ||
+            !IsValidIdempotencyKey(Text(reply, "idempotency_key")) ||
             !MatchesProperty(reply, "source", delivery.GetProperty("destination")) ||
             !MatchesProperty(reply, "destination", request.GetProperty("source")) ||
             !Timestamp(reply, "sent_at", out var sentAt) ||
@@ -182,6 +182,65 @@ internal sealed class AppointmentShareWire
             person is not null && person == approved.Person
                 ? new Cards(startsAt, place, person)
                 : null;
+    }
+
+    private static bool IsValidIdempotencyKey(string? key) =>
+        key is { Length: >= 8 and <= 128 } &&
+        key.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or ':' or '-');
+
+    public static void CheckFixture()
+    {
+        var approved = new AppointmentShareContent("Alex Morgan", "Civic Center", "2026-12-18T17:00:00-07:00");
+        var requested = new DateTimeOffset(2026, 12, 16, 15, 0, 0, TimeSpan.Zero);
+        var content = approved.ToWireContent();
+        var wire = new AppointmentShareWire(content, AppointmentShareContent.ComputeContextSha256(content),
+            System.Text.Encoding.UTF8.GetByteCount(content.GetRawText()), requested, requested, NewId());
+        var decided = requested.AddSeconds(1);
+        var delivered = requested.AddSeconds(2);
+        var now = requested.AddSeconds(3);
+        var exchange = wire.CreateApprovedExchange(decided, delivered) ?? throw new InvalidOperationException("No approved fixture exchange.");
+        var delivery = exchange.GetProperty("delivery");
+        var payload = delivery.GetProperty("payload");
+        var result = new
+        {
+            schema_id = "aurelia.result.cards.v1",
+            summary = "Prepared three declarative cards for the selected appointment.",
+            cards = new object[]
+            {
+                new { card_id = NewId(), kind = "calendar", title = "Calendar", data = new { starts_at = approved.StartsAt, duration_minutes = 30 } },
+                new { card_id = NewId(), kind = "map", title = "Map", data = new { search_text = approved.Place } },
+                new { card_id = NewId(), kind = "contact", title = "Contact", data = new { display_name = approved.Person } }
+            }
+        };
+        JsonElement Reply(string key) => JsonSerializer.SerializeToElement(new
+        {
+            wire_version = "1.0",
+            message_id = NewId(),
+            message_type = "aurelia.context.result",
+            correlation_id = delivery.GetProperty("correlation_id"),
+            causation_id = delivery.GetProperty("message_id"),
+            source = delivery.GetProperty("destination"),
+            destination = exchange.GetProperty("request").GetProperty("source"),
+            sent_at = now,
+            expires_at = delivery.GetProperty("expires_at"),
+            idempotency_key = key,
+            payload = new
+            {
+                request_message_id = payload.GetProperty("request_message_id"),
+                grant_id = payload.GetProperty("grant_id"),
+                context_id = payload.GetProperty("context_id"),
+                context_revision = payload.GetProperty("context_revision"),
+                context_sha256 = payload.GetProperty("context_sha256"),
+                status = "complete",
+                result
+            }
+        });
+
+        var expected = new Cards(approved.StartsAt, approved.Place, approved.Person);
+        if (ReadCards(Reply("context-result:appointment-42:r7"), exchange, approved, now) != expected ||
+            ReadCards(Reply("invalid result key"), exchange, approved, now) is not null)
+            throw new InvalidOperationException("The HUD rejected a Wire v1 result key or accepted an invalid key.");
+        Console.WriteLine("PASS: the HUD accepts Wire v1 result keys and rejects invalid keys.");
     }
 
     private Dictionary<string, object> Frame(

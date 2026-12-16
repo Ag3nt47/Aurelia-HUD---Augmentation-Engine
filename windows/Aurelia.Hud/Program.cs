@@ -23,6 +23,7 @@ internal static class Program
             LocalOcr.CheckFixture();
             AppointmentPreview.CheckFixture();
             AppointmentCards.CheckFixture();
+            AppointmentShareWire.CheckFixture();
             return;
         }
 
