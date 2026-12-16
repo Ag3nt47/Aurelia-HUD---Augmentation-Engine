@@ -198,6 +198,46 @@ test("an active SQLite WAL blocks an incomplete immutable read", () => {
   });
 });
 
+test("missing input reports are structured and never disclose their paths", () => {
+  withFixture({}, fixture => {
+    const privatePath = path.join(fixture.directory, "private-customer-settings.json");
+    const result = runMigration("inspect", { ...fixture, settings: privatePath });
+    assert.equal(result.status, 2);
+    assert.equal(result.report.status, "blocked");
+    assert.equal(result.report.findings[0].code, "source_unreadable");
+    assert.equal(result.report.findings[0].message, "Required JARVIS settings file is unavailable");
+    assert.doesNotMatch(result.stdout, /private-customer-settings|aurelia-jarvis-v1/);
+    assert.equal(result.stderr, "");
+  });
+});
+
+test("a WAL removed during inspection cannot escape as a traceback", () => {
+  withFixture({}, fixture => {
+    const probe = String.raw`
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location("jarvis_migrate", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+original_stat = pathlib.Path.stat
+def racing_stat(self, *args, **kwargs):
+    if str(self).endswith("-wal"):
+        raise FileNotFoundError(str(self))
+    return original_stat(self, *args, **kwargs)
+pathlib.Path.stat = racing_stat
+raise SystemExit(module.main(["inspect", "--settings", sys.argv[2], "--database", sys.argv[3]]))
+`;
+    const result = spawnSync(python, ["-c", probe, tool, fixture.settings, fixture.database], {
+      encoding: "utf8",
+    });
+    assert.equal(result.signal, null, result.stderr);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    const report = JSON.parse(result.stdout);
+    assert.equal(validateReport(report), true, JSON.stringify(validateReport.errors));
+    assert.equal(report.status, "ready");
+  });
+});
+
 test("the first slice blocks unbounded domain exports", () => {
   const extraSql = `
 WITH RECURSIVE sequence(number) AS (
