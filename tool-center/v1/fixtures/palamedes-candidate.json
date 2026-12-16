@@ -47,7 +47,7 @@
     }
   ],
   "blockers": [
-    "Merge the provider candidate and publish it in a new Palamedes release.",
+    "Publish the merged provider in a new Palamedes release.",
     "Produce and verify signed or notarized installers for every supported platform.",
     "Pass installed standalone, provider-handshake, update and rollback acceptance on every platform."
   ],

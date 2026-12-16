@@ -55,9 +55,9 @@ the provider's declared versions.
 ## Current staging result
 
 Palamedes PR #12 supplies a least-privilege read-only provider candidate at source revision
-`bf4b58981376e0728813b23c65bc1869c73c39c1`. Its local 92-test suite and production build pass, but
-the refreshed hosted checks, merge, signed release and installed rollback acceptance remain gates.
-The matrix therefore keeps it blocked.
+`bf4b58981376e0728813b23c65bc1869c73c39c1`. Its local 92-test suite, production build and refreshed
+hosted checks pass, and it is merged into Palamedes `main` at `368ac21016db6db5ce54f1f8653872d1912d42ed`.
+A signed release and installed rollback acceptance remain gates, so the matrix keeps it blocked.
 
 Consilium 0.3.79 is listed only to make the pending integration explicit. The released build does not
 contain #880, so it is not Wire Bus-compatible in this matrix.
