@@ -82,7 +82,24 @@ def resolved_path_hash(path: Path) -> str:
 
 def require_distinct_paths(**paths: Path) -> None:
     resolved = {label: path.resolve() for label, path in paths.items()}
-    if len(set(resolved.values())) != len(resolved):
+    aliases = len(set(resolved.values())) != len(resolved)
+    if not aliases:
+        candidates = list(resolved.values())
+        for index, left in enumerate(candidates):
+            for right in candidates[index + 1 :]:
+                try:
+                    aliases = os.path.samefile(left, right)
+                except FileNotFoundError:
+                    continue
+                except OSError as exc:
+                    raise StoreError(
+                        "unsafe_path", "Could not verify distinct migration paths"
+                    ) from exc
+                if aliases:
+                    break
+            if aliases:
+                break
+    if aliases:
         raise StoreError(
             "unsafe_path",
             "Source, report, target, and recovery paths must all be distinct",

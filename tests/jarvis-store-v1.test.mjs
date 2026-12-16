@@ -186,6 +186,21 @@ test("apply cannot use either JARVIS source file as its writable target", () => 
   });
 });
 
+test("apply rejects hard-link aliases to either JARVIS source", () => {
+  for (const sourceName of ["settings", "database"]) {
+    withFixture(fixture => {
+      const source = fixture[sourceName];
+      const sourceBefore = sha256(source);
+      fs.linkSync(source, fixture.target);
+      const result = runStore("apply", fixture);
+      assert.equal(result.status, 2);
+      assert.equal(result.operation.error.code, "unsafe_path");
+      assert.equal(sha256(source), sourceBefore, `${sourceName} changed through a hard-link alias`);
+      assert.equal(fs.existsSync(fixture.manifest), false);
+    });
+  }
+});
+
 test("apply revalidates target records even when a report digest is recomputed", () => {
   withFixture(fixture => {
     const tamper = String.raw`
