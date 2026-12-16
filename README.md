@@ -117,6 +117,12 @@ Aurelia pre-analyzes visible targets in the background, within a resource budget
 
 ### Wire Bus contract (draft)
 
+The first executable contract is now published in [`wire/v1/`](wire/v1/):
+JSON Schema definitions, approval/denial and failure fixtures, and contract
+tests for approved context sharing, structured results, stale context, and an
+offline Consilium provider. The topic and command catalog below remains the
+broader planned surface; v1 deliberately starts with the narrow Council link.
+
 **Streams** (what agents can read; each needs a scope):
 
 | Topic | Payload |

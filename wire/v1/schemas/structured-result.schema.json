@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurelia.local/wire/v1/structured-result.schema.json",
+  "title": "Aurelia structured provider result",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["causation_id"],
+      "properties": {
+        "message_type": { "const": "aurelia.context.result" },
+        "payload": {
+          "type": "object",
+          "required": [
+            "request_message_id",
+            "grant_id",
+            "context_id",
+            "context_revision",
+            "context_sha256",
+            "status",
+            "result"
+          ],
+          "properties": {
+            "request_message_id": { "type": "string", "format": "uuid" },
+            "grant_id": { "type": "string", "format": "uuid" },
+            "context_id": { "type": "string", "format": "uuid" },
+            "context_revision": { "type": "integer", "minimum": 1 },
+            "context_sha256": {
+              "$ref": "envelope.schema.json#/$defs/sha256"
+            },
+            "status": { "enum": ["complete", "partial"] },
+            "result": {
+              "type": "object",
+              "required": ["schema_id", "summary", "cards"],
+              "properties": {
+                "schema_id": { "const": "aurelia.result.cards.v1" },
+                "summary": { "type": "string", "maxLength": 4000 },
+                "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+                "cards": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["card_id", "kind", "title", "data"],
+                    "properties": {
+                      "card_id": { "type": "string", "format": "uuid" },
+                      "kind": {
+                        "enum": ["calendar", "map", "contact", "analysis", "warning"]
+                      },
+                      "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+                      "data": { "type": "object" }
+                    },
+                    "additionalProperties": false
+                  },
+                  "maxItems": 32
+                },
+                "proposals": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "proposal_id",
+                      "title",
+                      "command",
+                      "required_scope",
+                      "parameters"
+                    ],
+                    "properties": {
+                      "proposal_id": { "type": "string", "format": "uuid" },
+                      "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+                      "command": {
+                        "type": "string",
+                        "pattern": "^hud\\.[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9]*)+$",
+                        "maxLength": 96
+                      },
+                      "required_scope": {
+                        "$ref": "envelope.schema.json#/$defs/scope"
+                      },
+                      "parameters": { "type": "object" }
+                    },
+                    "additionalProperties": false
+                  },
+                  "maxItems": 32
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

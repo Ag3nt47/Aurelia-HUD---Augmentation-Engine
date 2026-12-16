@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurelia.local/wire/v1/context-share-decision.schema.json",
+  "title": "Aurelia context-share approval or denial",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["causation_id"],
+      "properties": {
+        "message_type": { "const": "aurelia.context.share.decision" },
+        "payload": {
+          "type": "object",
+          "required": [
+            "request_message_id",
+            "context_id",
+            "context_revision",
+            "context_sha256",
+            "provider_id",
+            "decision",
+            "decided_at",
+            "decided_by"
+          ],
+          "properties": {
+            "request_message_id": { "type": "string", "format": "uuid" },
+            "context_id": { "type": "string", "format": "uuid" },
+            "context_revision": { "type": "integer", "minimum": 1 },
+            "context_sha256": {
+              "$ref": "envelope.schema.json#/$defs/sha256"
+            },
+            "provider_id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,63}$"
+            },
+            "decision": { "enum": ["approved", "denied"] },
+            "decided_at": { "type": "string", "format": "date-time" },
+            "decided_by": { "const": "human" },
+            "grant_id": { "type": "string", "format": "uuid" },
+            "approved_scopes": {
+              "type": "array",
+              "items": { "$ref": "envelope.schema.json#/$defs/scope" },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "valid_until": { "type": "string", "format": "date-time" },
+            "denial_code": {
+              "enum": ["human_denied", "policy_denied", "scope_denied"]
+            },
+            "reason": { "type": "string", "minLength": 1, "maxLength": 240 }
+          },
+          "allOf": [
+            {
+              "if": {
+                "type": "object",
+                "properties": { "decision": { "const": "approved" } },
+                "required": ["decision"]
+              },
+              "then": {
+                "type": "object",
+                "required": ["grant_id", "approved_scopes", "valid_until"],
+                "not": {
+                  "anyOf": [
+                    { "required": ["denial_code"] },
+                    { "required": ["reason"] }
+                  ]
+                }
+              },
+              "else": {
+                "type": "object",
+                "required": ["denial_code", "reason"],
+                "not": {
+                  "anyOf": [
+                    { "required": ["grant_id"] },
+                    { "required": ["approved_scopes"] },
+                    { "required": ["valid_until"] }
+                  ]
+                }
+              }
+            }
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}
