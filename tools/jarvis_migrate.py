@@ -121,10 +121,23 @@ def sha256_bytes(value: bytes) -> str:
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while chunk := handle.read(1024 * 1024):
-            digest.update(chunk)
+    try:
+        with path.open("rb") as handle:
+            while chunk := handle.read(1024 * 1024):
+                digest.update(chunk)
+    except OSError as exc:
+        raise MigrationInputError("Could not read a required JARVIS source file safely") from exc
     return digest.hexdigest()
+
+
+def file_has_content(path: Path) -> bool:
+    """Check a transient sidecar without an exists/stat race."""
+    try:
+        return path.stat().st_size > 0
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise MigrationInputError("Could not inspect the SQLite WAL safely") from exc
 
 
 def digest_value(value: Any) -> str:
@@ -230,7 +243,7 @@ def inspect_settings(path: Path, findings: list[dict[str, str]]) -> dict[str, An
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise MigrationInputError(f"Could not read JARVIS settings: {exc}") from exc
+        raise MigrationInputError("Could not read JARVIS settings safely") from exc
     if not isinstance(payload, dict):
         raise MigrationInputError("JARVIS settings must contain one JSON object")
 
@@ -639,7 +652,7 @@ def inspect_database(
     path: Path, findings: list[dict[str, str]], *, include_records: bool
 ) -> tuple[int | None, dict[str, Any]]:
     wal_path = Path(f"{path}-wal")
-    if wal_path.exists() and wal_path.stat().st_size:
+    if file_has_content(wal_path):
         add_finding(
             findings,
             "block",
@@ -656,7 +669,7 @@ def inspect_database(
         uri = f"{path.resolve().as_uri()}?mode=ro&immutable=1"
         connection = sqlite3.connect(uri, uri=True)
     except sqlite3.Error as exc:
-        raise MigrationInputError(f"Could not open JARVIS database read-only: {exc}") from exc
+        raise MigrationInputError("Could not open the JARVIS database read-only") from exc
     connection.row_factory = sqlite3.Row
     if hasattr(connection, "setlimit"):
         connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_SQLITE_VALUE_BYTES)
@@ -711,7 +724,7 @@ def inspect_database(
         )
         return user_version, {"tasks": tasks, "projects": projects}
     except sqlite3.Error as exc:
-        raise MigrationInputError(f"Could not inspect JARVIS database: {exc}") from exc
+        raise MigrationInputError("Could not inspect the JARVIS database safely") from exc
     finally:
         connection.close()
 
@@ -719,7 +732,7 @@ def inspect_database(
 def build_report(mode: str, settings_path: Path, database_path: Path) -> dict[str, Any]:
     for label, path in (("settings", settings_path), ("database", database_path)):
         if not path.is_file():
-            raise MigrationInputError(f"JARVIS {label} file does not exist: {path}")
+            raise MigrationInputError(f"Required JARVIS {label} file is unavailable")
 
     settings_before = sha256_file(settings_path)
     database_before = sha256_file(database_path)
@@ -746,7 +759,7 @@ def build_report(mode: str, settings_path: Path, database_path: Path) -> dict[st
             "Database changed during inspection; retry from a stable snapshot",
         )
     wal_path = Path(f"{database_path}-wal")
-    if wal_path.exists() and wal_path.stat().st_size:
+    if file_has_content(wal_path):
         add_finding(
             findings,
             "block",
