@@ -1,0 +1,28 @@
+{
+  "instance_name": "JARVIS Test",
+  "instance_id": "11111111-1111-4111-8111-111111111111",
+  "federation": {
+    "enabled": false,
+    "transport": "tailscale",
+    "peer_urls": [],
+    "compute_enabled": true,
+    "data_enabled": false,
+    "admin_capable": false,
+    "require_target_approval": true,
+    "shared_roots": []
+  },
+  "desktop": {
+    "adaptive_dashboard_enabled": true,
+    "gesture_control_enabled": false,
+    "gesture_low_power_mode": false,
+    "privacy_mode_enabled": false,
+    "transparent_globe_enabled": false,
+    "transparent_globe_size": 720,
+    "transparent_globe_position": "bottom_right",
+    "companion_layout_version": 2
+  },
+  "integrations": {
+    "angerona": true,
+    "ollama": true
+  }
+}

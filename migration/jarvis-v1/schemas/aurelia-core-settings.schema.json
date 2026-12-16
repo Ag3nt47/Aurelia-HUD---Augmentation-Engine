@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurelia.local/schemas/jarvis-v1/aurelia-core-settings.schema.json",
+  "title": "Aurelia core settings v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "identity", "approvals", "audit"],
+  "properties": {
+    "version": { "const": 1 },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instance_id", "source_identities"],
+      "properties": {
+        "instance_id": { "type": "string", "format": "uuid" },
+        "source_identities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["application", "instance_id"],
+            "properties": {
+              "application": { "const": "jarvis" },
+              "instance_id": { "type": "string", "format": "uuid" }
+            }
+          }
+        }
+      }
+    },
+    "approvals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["require_local_confirmation", "default_ttl_seconds"],
+      "properties": {
+        "require_local_confirmation": { "const": true },
+        "default_ttl_seconds": { "type": "integer", "minimum": 30, "maximum": 3600 }
+      }
+    },
+    "audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest", "source_imports"],
+      "properties": {
+        "digest": { "const": "sha256" },
+        "source_imports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["report_sha256", "source_database_sha256", "mode"],
+            "properties": {
+              "report_sha256": { "$ref": "#/$defs/sha256" },
+              "source_database_sha256": { "$ref": "#/$defs/sha256" },
+              "mode": { "enum": ["inspect", "dry-run", "apply", "rollback"] }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}
