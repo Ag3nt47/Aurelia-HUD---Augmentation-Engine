@@ -6,7 +6,7 @@ Audit date: 16 December 2026
 
 JARVIS baseline: [`8ea657a4e88e4572d55cd534980a688a30856c2e`](https://github.com/Ag3nt47/JARVIS-Local/tree/8ea657a4e88e4572d55cd534980a688a30856c2e)
 
-Aurelia baseline: [`d0b15f1`](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/tree/d0b15f1)
+Aurelia baseline: [`a550a63`](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/tree/a550a634f03e8af5f878e5b887a7e73f0b70f7d8)
 
 ## Decision
 
@@ -16,8 +16,9 @@ excluded, and rollback has been exercised. The repository and Git history are pr
 retirement. This audit does not authorize uninstalling JARVIS, deleting its data, or archiving its
 repository.
 
-No JARVIS source has been copied into Aurelia in this change. The next implementation slice should
-start only after Aurelia has one canonical Wire Bus contract and an owned runtime/data layout.
+No JARVIS source has been copied into Aurelia in this change. Aurelia now has one canonical Wire Bus
+v1 contract. The next implementation slice still requires an Aurelia-owned runtime and data layout;
+the contract alone is not migration or parity evidence.
 
 ## Evidence collected
 
@@ -42,7 +43,11 @@ At this baseline JARVIS contains:
 derived Aurelia distribution. Dependency ranges are not a reproducible lock file; a dependency
 snapshot and license report are required before code reuse.
 
-Aurelia `main` contains the blueprint and concept material, not a runnable assistant. The Windows
+Aurelia `main` contains the blueprint, concept material and the merged
+[Wire Bus v1 contract](../wire/v1/README.md), not a runnable assistant. Wire Bus v1 binds approval to
+one provider, context revision, digest, capability list and expiry; rejects stale or replayed
+context; accepts only declarative results; and preserves standalone behavior during provider or
+transport outages. It grants no direct screen, database or operating-system access. The Windows
 appointment HUD is an implementation candidate in [PR #6](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/pull/6),
 not part of the audited Aurelia baseline. It reads a Notepad appointment and displays Calendar, Map
 and Contact previews; it is not a replacement for any JARVIS subsystem yet.
@@ -169,7 +174,8 @@ Do not request archive approval until all of these are true:
 
 - A signed recovery tag and restorable JARVIS installer/source artifact exist for the audited
   baseline, with checksums and dependency/license inventory.
-- One canonical Wire Bus contract is merged and Aurelia has a versioned data directory and schema.
+- The canonical Wire Bus v1 contract remains merged and Aurelia has a versioned data directory and
+  schema.
 - Every capability row is `passed`, `deliberately excluded with approval`, `retained standalone` or
   `deferred with an owner`; no row remains `Not started`, `Candidate` or `Bridge first`.
 - Settings verification accounts for runtime TOML/environment values, operator preferences,
@@ -185,8 +191,11 @@ Do not request archive approval until all of these are true:
 
 ## Next implementation slice
 
-1. Select and merge one Wire Bus v1 PR; close the duplicate contract PR.
-2. Merge and finish the appointment HUD candidate so Aurelia has a real runtime owner and data path.
+1. Keep Wire Bus v1 at the merged `a550a63` baseline and require its approval binding, deadlines,
+   idempotency, declarative-result and standalone-outage tests in every adapter.
+2. Rebase, merge and finish the appointment HUD candidate so Aurelia has a real runtime owner and
+   data path. Connect approved context and structured results through the Wire Bus in #880 without
+   giving the provider direct screen, database, network or execution access.
 3. Define a minimal Aurelia settings/data schema for identity, approvals and audit.
 4. Implement **Inspect** and **Dry run** for JARVIS `settings.json` plus the `tasks` and `projects`
    tables. This slice must be read-only toward JARVIS and contain no secret migration.
