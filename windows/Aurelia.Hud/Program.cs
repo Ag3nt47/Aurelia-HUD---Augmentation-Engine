@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -25,6 +26,7 @@ internal static class Program
             AppointmentPreview.CheckFixture();
             AppointmentCards.CheckFixture();
             AppointmentShareWire.CheckFixture();
+            AppointmentObservation.CheckFixture();
             return;
         }
 
@@ -43,12 +45,13 @@ internal sealed partial class Hud : ApplicationContext
     private readonly ToolStripMenuItem toggle = new("Enable HUD");
     private readonly ToolStripMenuItem appointment = new("Preview synthetic appointment") { Enabled = false };
     private AppointmentPreview? preview;
-    private AppointmentCards? automaticCards;
+    private sealed record DisplayedAutomaticAppointment(AppointmentCards Cards, AppointmentObservation Observation);
+    private DisplayedAutomaticAppointment? automaticCards;
     private CancellationTokenSource? automaticScan;
     private NotepadAppointment? observedSource;
     private NotepadAppointment.DocumentKey? suppressedSource;
     private NotepadAppointment.DocumentKey? lastScannedSource;
-    private DateTime lastScannedAt;
+    private long lastScannedAt;
     private int sourceGeneration;
     private bool probingSource;
     private readonly AppointmentShortcut scanShortcut;
@@ -152,11 +155,13 @@ internal sealed partial class Hud : ApplicationContext
         if (!timer.Enabled || shareAttempt is not null || probingSource) return;
         NotepadAppointment? source = await ProbeSourceAsync();
         if (source is null || shareAttempt is not null || automaticScan is not null || preview?.Scanning == true ||
-            source.Key == suppressedSource || automaticCards is not null)
+            source.Key == suppressedSource)
             return;
 
-        DateTime now = DateTime.UtcNow;
-        if (source.Key == lastScannedSource && now - lastScannedAt < TimeSpan.FromSeconds(5))
+        var displayed = automaticCards;
+        var policy = AppointmentObservation.ReadPolicy(displayed?.Observation);
+        long now = Stopwatch.GetTimestamp();
+        if (source.Key == lastScannedSource && Stopwatch.GetElapsedTime(lastScannedAt, now) < policy.Delay)
             return;
         lastScannedSource = source.Key;
         lastScannedAt = now;
@@ -168,17 +173,30 @@ internal sealed partial class Hud : ApplicationContext
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(scan.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
-            var result = await source.ReadAsync(DateOnly.FromDateTime(DateTime.Today), deadline.Token);
-            if (result.Match is not Appointment match ||
-                !await Task.Run(source.IsCurrent, deadline.Token) ||
-                !timer.Enabled || shareAttempt is not null || generation != sourceGeneration || !source.IsForeground()) return;
+            // Recheck UIA cards without falling back to OCR at the shorter text cadence.
+            var result = await source.ReadAsync(DateOnly.FromDateTime(DateTime.Today), deadline.Token,
+                allowOcr: policy.AllowOcr).WaitAsync(deadline.Token);
+            if (!ReferenceEquals(automaticCards, displayed)) return;
+            if (result is null ||
+                !await Task.Run(source.IsCurrent, deadline.Token).WaitAsync(deadline.Token) ||
+                !timer.Enabled || shareAttempt is not null || generation != sourceGeneration || !source.IsForeground())
+            {
+                if (ReferenceEquals(automaticCards, displayed)) CloseAutomaticCards();
+                return;
+            }
+
+            // A card dismissed during revalidation must not reopen, and a changed source
+            // is handled by its own scan. An unchanged appointment keeps its existing windows.
+            if (!ReferenceEquals(automaticCards, displayed) || source.Key == suppressedSource ||
+                displayed?.Observation == result) return;
 
             CloseAutomaticCards();
-            var cards = new AppointmentCards(match, source.Window);
-            automaticCards = cards;
+            var cards = new AppointmentCards(result.Match, source.Window);
+            var current = new DisplayedAutomaticAppointment(cards, result);
+            automaticCards = current;
             cards.Closed += (_, _) =>
             {
-                if (!ReferenceEquals(automaticCards, cards)) return;
+                if (!ReferenceEquals(automaticCards, current)) return;
                 automaticCards = null;
                 suppressedSource = source.Key;
             };
@@ -186,16 +204,18 @@ internal sealed partial class Hud : ApplicationContext
         }
         catch (OperationCanceledException)
         {
-            // Pause, shutdown and the scan deadline all leave the current app untouched.
+            // A failed or cancelled recheck must not leave previously displayed fields visible.
+            if (generation == sourceGeneration) CloseAutomaticCards();
         }
         catch (Exception)
         {
             // A transient UI Automation/OCR failure is retried after the bounded cooldown.
-            if (observedSource?.Key == source.Key) CloseAutomaticCards();
+            if (generation == sourceGeneration) CloseAutomaticCards();
         }
         finally
         {
             if (ReferenceEquals(automaticScan, scan)) automaticScan = null;
+            if (generation == sourceGeneration) lastScannedAt = Stopwatch.GetTimestamp();
             scan.Dispose();
         }
     }
@@ -204,13 +224,23 @@ internal sealed partial class Hud : ApplicationContext
     {
         probingSource = true;
         int generation = sourceGeneration;
+        var probe = Task.Run(NotepadAppointment.FromForeground);
         try
         {
-            NotepadAppointment? source = await Task.Run(NotepadAppointment.FromForeground);
+            NotepadAppointment? source = await probe.WaitAsync(TimeSpan.FromSeconds(2));
             if (!timer.Enabled || generation != sourceGeneration) return null;
             if (source is not null && !source.IsForeground()) source = null;
             if (observedSource?.Key != source?.Key) SelectSource(source);
             return source;
+        }
+        catch (TimeoutException)
+        {
+            if (generation == sourceGeneration) SelectSource(null);
+            // UI Automation can block in a provider. Keep the probe gate until the original
+            // call finishes so repeated timer ticks cannot accumulate worker tasks.
+            try { await probe; }
+            catch (Exception) { }
+            return null;
         }
         finally
         {
@@ -232,9 +262,9 @@ internal sealed partial class Hud : ApplicationContext
 
     private void CloseAutomaticCards()
     {
-        AppointmentCards? cards = automaticCards;
+        var displayed = automaticCards;
         automaticCards = null;
-        cards?.Dispose();
+        displayed?.Cards.Dispose();
     }
 
     private void FollowCursor()

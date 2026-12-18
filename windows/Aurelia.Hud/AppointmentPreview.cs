@@ -152,8 +152,8 @@ internal sealed class AppointmentPreview : Form
                 if (!IsDisposed && !Disposing) Close();
                 return;
             }
-            match = result.Match;
-            heading = result.UsedOcr ? "Appointment from Notepad OCR" : "Appointment from Notepad text";
+            match = result?.Match;
+            heading = result?.UsedOcr == true ? "Appointment from Notepad OCR" : "Appointment from Notepad text";
         }
 
         stop.ThrowIfCancellationRequested();

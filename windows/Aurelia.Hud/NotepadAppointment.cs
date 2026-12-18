@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal sealed class NotepadAppointment
 {
-    public readonly record struct DocumentKey(IntPtr Window, uint ProcessId, string Document);
+    public readonly record struct DocumentKey(IntPtr Window, uint ProcessId, string Document, string? Editor);
 
     private const uint QueryLimitedInformation = 0x1000;
     private const string NotepadPackage = "Microsoft.WindowsNotepad_8wekyb3d8bbwe";
@@ -26,7 +26,7 @@ internal sealed class NotepadAppointment
         this.window = window;
         this.processId = processId;
         this.tabbed = tabbed;
-        Key = new DocumentKey(window, processId, document);
+        Key = new DocumentKey(window, processId, document, ReadFocusedEditorIdentity());
     }
 
     public static NotepadAppointment? FromForeground()
@@ -74,6 +74,7 @@ internal sealed class NotepadAppointment
 
     public bool IsCurrent() => IsForeground() &&
         string.Equals(Key.Document, ReadDocumentKey(window, processId, tabbed), StringComparison.Ordinal) &&
+        string.Equals(Key.Editor, ReadFocusedEditorIdentity(), StringComparison.Ordinal) &&
         IsForeground();
 
     private static string? ReadDocumentKey(IntPtr window, uint processId, bool tabbed)
@@ -100,8 +101,8 @@ internal sealed class NotepadAppointment
         }
     }
 
-    public async Task<(Appointment? Match, bool UsedOcr)> ReadAsync(
-        DateOnly today, CancellationToken stop)
+    public async Task<AppointmentObservation?> ReadAsync(
+        DateOnly today, CancellationToken stop, bool allowOcr = true)
     {
         if (Interlocked.CompareExchange(ref scanInProgress, 1, 0) != 0)
             throw new InvalidOperationException("A Notepad scan is already in progress.");
@@ -110,15 +111,18 @@ internal sealed class NotepadAppointment
         {
             string? text = await Task.Run(() => ReadFocusedText(stop), stop).ConfigureAwait(false);
             stop.ThrowIfCancellationRequested();
-            if (!await Task.Run(IsCurrent, stop).ConfigureAwait(false)) return (null, false);
+            if (!await Task.Run(IsCurrent, stop).ConfigureAwait(false)) return null;
 
             Appointment? match = text is null ? null : Appointment.Read(text, today);
-            if (match is not null) return (match, false);
+            if (match is not null) return new AppointmentObservation(match, UsedOcr: false);
+            if (!allowOcr) return null;
 
             string captured = await LocalOcr.ReadClientAsync(window, stop, IsCurrent)
                 .ConfigureAwait(false);
             stop.ThrowIfCancellationRequested();
-            return (await Task.Run(IsCurrent, stop).ConfigureAwait(false) ? Appointment.Read(captured, today) : null, true);
+            if (!await Task.Run(IsCurrent, stop).ConfigureAwait(false)) return null;
+            match = Appointment.Read(captured, today);
+            return match is null ? null : new AppointmentObservation(match, UsedOcr: true);
         }
         finally
         {
@@ -134,25 +138,11 @@ internal sealed class NotepadAppointment
     private ShareCandidate? ReadShareCandidate(DateOnly today, TimeZoneInfo zone, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        if (!IsCurrent()) return null;
-
         try
         {
-            if (FindFocusedEditor() is not { } editor || EditorId(editor.Element) is not { } editorId)
-                return null;
-
-            var root = AutomationElement.FromHandle(window);
-            if (!IsWithinWindow(root, editor.Element, stop) || !IsCurrent()) return null;
-            stop.ThrowIfCancellationRequested();
-
-            string text = editor.Pattern.DocumentRange.GetText(4001);
-            stop.ThrowIfCancellationRequested();
-            if (!IsCurrent() || FindFocusedEditor() is not { } current ||
-                EditorId(current.Element) != editorId || !IsForeground() ||
+            if (Key.Editor is not { } editorId || ReadFocusedText(stop) is not { } text ||
                 Appointment.Read(text, today) is not { } appointment)
-            {
                 return null;
-            }
 
             var content = AppointmentShareContent.Capture(
                 appointment.Person, appointment.Address, appointment.Date, appointment.Time, zone);
@@ -181,20 +171,34 @@ internal sealed class NotepadAppointment
         return false;
     }
 
-    private (AutomationElement Element, TextPattern Pattern)? FindFocusedEditor()
+    private AutomationElement? FindFocusedEditorElement()
     {
         AutomationElement? focused = AutomationElement.FocusedElement;
         if (focused is null) return null;
 
         var properties = focused.Current;
         if (properties.ProcessId != processId || properties.IsPassword ||
-            (properties.ControlType != ControlType.Document && properties.ControlType != ControlType.Edit) ||
-            !focused.TryGetCurrentPattern(TextPattern.Pattern, out object pattern))
+            (properties.ControlType != ControlType.Document && properties.ControlType != ControlType.Edit))
         {
             return null;
         }
 
-        return (focused, (TextPattern)pattern);
+        return focused;
+    }
+
+    private string? ReadFocusedEditorIdentity()
+    {
+        try
+        {
+            var editor = FindFocusedEditorElement();
+            return editor is not null && IsWithinWindow(AutomationElement.FromHandle(window), editor, CancellationToken.None)
+                ? EditorId(editor) : null;
+        }
+        catch (Exception error) when (error is ElementNotAvailableException or COMException or
+            ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private string? ReadFocusedText(CancellationToken stop)
@@ -204,11 +208,23 @@ internal sealed class NotepadAppointment
 
         try
         {
-            var editor = FindFocusedEditor();
+            var editor = FindFocusedEditorElement();
+            if (editor is null || EditorId(editor) is not { } editorId || editorId != Key.Editor ||
+                !editor.TryGetCurrentPattern(TextPattern.Pattern, out object pattern) ||
+                !IsWithinWindow(AutomationElement.FromHandle(window), editor, stop) || !IsCurrent())
+            {
+                return null;
+            }
+
             stop.ThrowIfCancellationRequested();
-            return editor is { } focused && IsCurrent() ? focused.Pattern.DocumentRange.GetText(4001) : null;
+            string text = ((TextPattern)pattern).DocumentRange.GetText(4001);
+            stop.ThrowIfCancellationRequested();
+            return IsCurrent() && FindFocusedEditorElement() is { } current &&
+                EditorId(current) == editorId && current.TryGetCurrentPattern(TextPattern.Pattern, out _) &&
+                IsForeground() ? text : null;
         }
-        catch (Exception error) when (error is ElementNotAvailableException or COMException)
+        catch (Exception error) when (error is ElementNotAvailableException or COMException or
+            ArgumentException or InvalidOperationException or UnauthorizedAccessException)
         {
             return null;
         }
@@ -235,4 +251,31 @@ internal sealed class NotepadAppointment
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool QueryFullProcessImageName(
         SafeProcessHandle process, uint flags, StringBuilder name, ref uint length);
+}
+
+internal sealed record AppointmentObservation(Appointment Match, bool UsedOcr)
+{
+    public static (TimeSpan Delay, bool AllowOcr) ReadPolicy(AppointmentObservation? displayed) =>
+        displayed is { UsedOcr: false } ? (TimeSpan.FromSeconds(1), false) : (TimeSpan.FromSeconds(5), true);
+
+    public static void CheckFixture()
+    {
+        var appointment = new Appointment(new DateOnly(2026, 12, 17), new TimeOnly(14, 30),
+            "Alex Morgan", "alex.morgan@example.com", "719-555-0194", "123 Example St, Sample City, CO");
+        var text = new AppointmentObservation(appointment, UsedOcr: false);
+        var ocr = new AppointmentObservation(appointment, UsedOcr: true);
+        var key = new NotepadAppointment.DocumentKey(new IntPtr(1), 1, "tab-1", "editor-1");
+        if (text != new AppointmentObservation(appointment, UsedOcr: false) ||
+            text == text with { Match = appointment with { Person = "Morgan Alex" } } ||
+            text == text with { Match = appointment with { Email = "morgan@example.com" } } ||
+            text == text with { Match = appointment with { Phone = "719-555-0182" } } ||
+            key == key with { Editor = "editor-2" } || key == key with { Document = "tab-2" } ||
+            ReadPolicy(text) != (TimeSpan.FromSeconds(1), false) ||
+            ReadPolicy(ocr) != (TimeSpan.FromSeconds(5), true) ||
+            ReadPolicy(null) != (TimeSpan.FromSeconds(5), true))
+        {
+            throw new InvalidOperationException("Automatic appointment observations lost their source or refresh boundary.");
+        }
+        Console.WriteLine("PASS: automatic card observations track editor and appointment changes with distinct UIA/OCR refresh intervals.");
+    }
 }
