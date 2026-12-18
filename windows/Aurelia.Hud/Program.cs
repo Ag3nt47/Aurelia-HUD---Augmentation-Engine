@@ -27,6 +27,7 @@ internal static class Program
             AppointmentCards.CheckFixture();
             AppointmentShareWire.CheckFixture();
             AppointmentObservation.CheckFixture();
+            Hud.CheckAutomationLeaseFixture();
             return;
         }
 
@@ -169,16 +170,26 @@ internal sealed partial class Hud : ApplicationContext
         int generation = sourceGeneration;
         var scan = new CancellationTokenSource();
         automaticScan = scan;
+        Task? pendingOperation = null;
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(scan.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
             // Recheck UIA cards without falling back to OCR at the shorter text cadence.
-            var result = await source.ReadAsync(DateOnly.FromDateTime(DateTime.Today), deadline.Token,
-                allowOcr: policy.AllowOcr).WaitAsync(deadline.Token);
+            var read = source.ReadAsync(DateOnly.FromDateTime(DateTime.Today), deadline.Token,
+                allowOcr: policy.AllowOcr);
+            pendingOperation = read;
+            var result = await read.WaitAsync(deadline.Token);
             if (!ReferenceEquals(automaticCards, displayed)) return;
+            bool currentSource = false;
+            if (result is not null)
+            {
+                var check = Task.Run(source.IsCurrent, deadline.Token);
+                pendingOperation = check;
+                currentSource = await check.WaitAsync(deadline.Token);
+            }
             if (result is null ||
-                !await Task.Run(source.IsCurrent, deadline.Token).WaitAsync(deadline.Token) ||
+                !currentSource ||
                 !timer.Enabled || shareAttempt is not null || generation != sourceGeneration || !source.IsForeground())
             {
                 if (ReferenceEquals(automaticCards, displayed)) CloseAutomaticCards();
@@ -214,6 +225,9 @@ internal sealed partial class Hud : ApplicationContext
         }
         finally
         {
+            // WaitAsync stops waiting at the deadline, but the underlying UIA call may still
+            // be running. Keep the single automatic scan lease until that call really exits.
+            if (pendingOperation is not null) await DrainAutomationAsync(pendingOperation);
             if (ReferenceEquals(automaticScan, scan)) automaticScan = null;
             if (generation == sourceGeneration) lastScannedAt = Stopwatch.GetTimestamp();
             scan.Dispose();
@@ -238,14 +252,40 @@ internal sealed partial class Hud : ApplicationContext
             if (generation == sourceGeneration) SelectSource(null);
             // UI Automation can block in a provider. Keep the probe gate until the original
             // call finishes so repeated timer ticks cannot accumulate worker tasks.
-            try { await probe; }
-            catch (Exception) { }
+            await DrainAutomationAsync(probe);
             return null;
         }
         finally
         {
             probingSource = false;
         }
+    }
+
+    private static async Task DrainAutomationAsync(Task operation)
+    {
+        try { await operation.ConfigureAwait(false); }
+        catch (Exception) { }
+    }
+
+    internal static void CheckAutomationLeaseFixture()
+    {
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var deadline = new CancellationTokenSource();
+        deadline.Cancel();
+        try
+        {
+            pending.Task.WaitAsync(deadline.Token).GetAwaiter().GetResult();
+            throw new InvalidOperationException("A canceled UIA wait unexpectedly completed.");
+        }
+        catch (OperationCanceledException) { }
+
+        var drain = DrainAutomationAsync(pending.Task);
+        if (drain.IsCompleted) throw new InvalidOperationException("The UIA operation was released before it exited.");
+        pending.SetResult();
+        drain.GetAwaiter().GetResult();
+        DrainAutomationAsync(Task.FromException(new InvalidOperationException("fixture provider failure")))
+            .GetAwaiter().GetResult();
+        Console.WriteLine("PASS: canceled UIA waits retain the operation until it actually exits.");
     }
 
     private void SelectSource(NotepadAppointment? source)
