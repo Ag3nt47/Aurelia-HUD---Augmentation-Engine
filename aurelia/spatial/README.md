@@ -105,6 +105,17 @@ wire_bus.py  ── ws://127.0.0.1:8765, token from scene-bus.json ─┤
 
 The contract, with every field, is in [`wire/scene/v1`](../../wire/scene/v1/README.md).
 
+### Consilium
+
+Consilium plugs in as the provider `consilium` and keeps to that role. Its AIs are told how to
+write a scene only while this bus is up; it checks what they write against a copy of
+`scene.schema.json` taken unchanged from this repository, sends it here, and shows a small chip
+in its chat. It draws no scene of its own. Resting on a line in that chip points the HUD at the
+element, resting on an element here lights the line there, and a choice picked here is reported
+to the AI that drew the scene. While Consilium is reading a reply aloud it asks for
+`voice: "off"`, so only one of the two speaks. When the contract changes, Consilium re-copies it
+with its `scripts/sync-aurelia-scene.mjs`.
+
 A theme is a token dict (`themes.py`). A JSON file with the same keys, and optionally
 `"extends": "glass"`, replaces any of them, which is how a theme from the shared design bundle
 is applied without touching the drawing code.
