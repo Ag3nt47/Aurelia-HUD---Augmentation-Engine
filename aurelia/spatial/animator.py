@@ -1,0 +1,103 @@
+"""The three-phase reveal, and its reverse.
+
+    line sweep     a leader line runs out from the anchor to where the window will be
+    box expand     the window opens from a line: across, then down
+    content        what is inside arrives, a chart drawing its line and a list row by row
+
+A window leaves the same way backwards, toward the dock, so the person sees where it went.
+With motion off (the person's setting, or the system's reduce-motion) each phase jumps to its end.
+"""
+
+from __future__ import annotations
+
+from typing import Callable, Optional
+
+from PySide6.QtCore import QEasingCurve, QObject, QPointF, QRect, QVariantAnimation
+
+from .link_overlay import LinkOverlay, Sweep
+from .widgets import BaseFrame
+
+SWEEP_MS = 260
+EXPAND_MS = 300
+POPULATE_MS = 520
+RETRACT_MS = 280
+
+
+class Animator(QObject):
+    def __init__(self, overlay: LinkOverlay, *, motion: bool = True, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.overlay = overlay
+        self.motion = motion
+        self._running: dict[str, QVariantAnimation] = {}
+
+    def _run(self, key: str, duration: int, step: Callable[[float], None], done: Optional[Callable[[], None]] = None,
+             easing=QEasingCurve.Type.OutCubic) -> None:
+        self.cancel(key)
+        if not self.motion or duration <= 0:
+            step(1.0)
+            if done:
+                done()
+            return
+        animation = QVariantAnimation(self)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setDuration(duration)
+        animation.setEasingCurve(easing)
+        animation.valueChanged.connect(lambda value: step(float(value)))
+
+        def finished() -> None:
+            if self._running.get(key) is animation:
+                del self._running[key]
+            animation.deleteLater()
+            if done:
+                done()
+
+        animation.finished.connect(finished)
+        self._running[key] = animation
+        animation.start()
+
+    def cancel(self, key: str) -> None:
+        animation = self._running.pop(key, None)
+        if animation:
+            animation.finished.disconnect()
+            animation.stop()
+            animation.deleteLater()
+
+    def busy(self, key: str) -> bool:
+        return key in self._running
+
+    def reveal(self, key: str, frame: BaseFrame, origin: QPointF, done: Optional[Callable[[], None]] = None) -> None:
+        """Sweep, expand, populate. ``key`` names the window so a second call replaces the first."""
+        frame.set_expand(0.0)
+        frame.content.set_populate(0.0)
+        target = QRect(frame.geometry())
+
+        def populate() -> None:
+            self.overlay.set_sweep(key, None)
+            self._run(key, POPULATE_MS, frame.content.set_populate, done)
+
+        def expand() -> None:
+            frame.show()
+            self._run(key, EXPAND_MS, frame.set_expand, populate)
+
+        def sweep(amount: float) -> None:
+            self.overlay.set_sweep(key, Sweep(origin, target, amount))
+
+        self._run(key, SWEEP_MS, sweep, expand, QEasingCurve.Type.InOutSine)
+
+    def retract(self, key: str, frame: BaseFrame, toward: QPointF, done: Optional[Callable[[], None]] = None) -> None:
+        """The window folds back to a line and the line runs home to ``toward`` (the dock)."""
+        target = QRect(frame.geometry())
+
+        def gone() -> None:
+            self.overlay.set_sweep(key, None)
+            frame.hide()
+            if done:
+                done()
+
+        def line() -> None:
+            frame.hide()
+            self._run(key, SWEEP_MS, lambda amount: self.overlay.set_sweep(key, Sweep(toward, target, 1.0 - amount)), gone,
+                      QEasingCurve.Type.InOutSine)
+
+        self._run(key, RETRACT_MS, lambda amount: frame.set_expand(1.0 - amount), line, QEasingCurve.Type.InCubic)

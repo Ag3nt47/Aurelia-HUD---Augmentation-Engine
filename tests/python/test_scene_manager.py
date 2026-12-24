@@ -1,0 +1,381 @@
+"""The HUD itself, drawn without a display: what opens, what is in focus, what is sent back."""
+
+import json
+from datetime import datetime, time
+
+import pytest
+
+pytest.importorskip("PySide6")
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QImage
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from aurelia.spatial import themes, widgets
+from aurelia.spatial.briefing import BriefingPolicy
+from aurelia.spatial.journal import Journal
+from aurelia.spatial.link_overlay import route
+from aurelia.spatial.narrator import BriefingDirector, SilentVoice
+from aurelia.spatial.scene_manager import SceneManager
+from aurelia.spatial.schema import accept, window_keys
+from aurelia.spatial.widgets.image_canvas import decode
+from conftest import FIXTURES
+
+load = lambda name: json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+SCREEN = QRect(0, 0, 1600, 900)
+
+
+@pytest.fixture(scope="session")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def hud(app, tmp_path):
+    """A HUD with no motion, so every reveal and retraction is finished the moment it starts."""
+    sent = []
+    manager = SceneManager("aurelia", journal=Journal(tmp_path / "storylines.jsonl"), voice=SilentVoice(), motion=False,
+                           screen=SCREEN, pointer=lambda: QPoint(800, 400))
+    manager.outbound.connect(sent.append)
+    manager.sent = sent
+    yield manager
+    manager.shutdown()
+    app.processEvents()
+
+
+def settle(ms=80):
+    QTest.qWait(ms)
+
+
+def story(hud, storyline_id="story_9042"):
+    return hud.stories[storyline_id]
+
+
+def test_every_component_builds_and_knows_where_its_keys_are(app):
+    tokens = themes.resolve("aurelia")
+    for name in ("scene-spawn.json", "scene-spawn-minimal.json", "scene-spawn-map.json"):
+        for spec in accept(load(name)).message.windows:
+            frame = widgets.build(spec, tokens, "consilium")
+            frame.place(QRect(100, 100, 420, 300))
+            assert frame.content.keys() == window_keys(spec), spec.component
+            for key in window_keys(spec):
+                rect = frame.key_rect_global(key)
+                assert rect is not None and frame.geometry().intersects(rect), (spec.component, key)
+            assert frame.key_rect_global("*") == frame.geometry()
+            assert frame.key_rect_global("nope") is None
+            assert not frame.grab().toImage().isNull()
+            frame.deleteLater()
+
+
+def test_every_theme_draws_the_same_scene(app):
+    spec = accept(load("scene-spawn.json")).message.windows[0]
+    seen = set()
+    for name in themes.THEMES:
+        frame = widgets.build(spec, themes.resolve(name))
+        frame.place(QRect(0, 0, 440, 290))
+        image = frame.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        seen.add(bytes(image.constBits())[:40000])
+        frame.deleteLater()
+    assert len(seen) == len(themes.THEMES)
+
+
+def test_text_is_never_read_as_markup(app):
+    raw = load("scene-spawn-minimal.json")
+    raw["windows"][0]["title"] = "<img src=x onerror=alert(1)><b>bold</b>"
+    raw["windows"][0]["payload"]["rows"][0]["label"] = "<a href='http://example.com'>link</a>"
+    frame = widgets.build(accept(raw).message.windows[0], themes.resolve("glass"))
+    frame.place(QRect(0, 0, 440, 200))
+    # Nothing in a window is a rich-text widget: all of it is painted as plain characters.
+    from PySide6.QtWidgets import QLabel, QTextEdit
+    assert not frame.findChildren(QLabel) and not frame.findChildren(QTextEdit)
+    assert not frame.grab().toImage().isNull()
+    frame.deleteLater()
+
+
+def test_an_image_is_decoded_only_when_it_is_safe(app):
+    good = load("scene-spawn-map.json")["windows"][1]["payload"]["image"]
+    assert decode(good).width() == 48
+    assert decode("https://example.com/a.png") is None
+    assert decode("data:image/svg+xml;base64,PHN2Zy8+") is None
+    assert decode("data:image/png;base64,AAAA") is None
+    assert decode("data:image/png;base64,not-base64!") is None
+    assert decode(None) is None
+
+
+def test_a_storyline_opens_told_beat_by_beat(hud):
+    assert hud.handle({**load("scene-spawn.json"), "provider": "consilium"})
+    settle()
+    opened = story(hud)
+    # The first beat is about the chart, so that is the only window open yet.
+    assert opened.revealed == {"win_metric"} and hud.director.index == 0
+    assert hud.caption.isVisible() and "tripled" in hud.caption.sentence
+    assert "From consilium" in hud.caption.footnote and "09:16" in hud.caption.footnote
+    assert hud.current_focus() == ("narration", "story_9042", "win_metric", "09:10")
+    hud.director.next(); settle()
+    assert opened.revealed == {"win_metric", "win_events"}
+    # The second beat points at the deploy; the line runs to the chart point it is linked to.
+    assert hud.current_focus()[2:] == ("win_events", "ev_1")
+    assert {(l.relation) for l in hud.overlay.leaders} == {"CAUSAL_SUSPECT"}
+    hud.director.next(); hud.director.next(); hud.director.next(); settle()
+    assert not hud.director.active and opened.revealed == {"win_metric", "win_events", "win_commit", "win_actions"}
+    assert not hud.caption.isVisible() and hud.current_focus() is None and hud.overlay.reticle is None
+    rects = [frame.geometry() for frame in opened.frames.values()]
+    assert all(SCREEN.contains(rect) for rect in rects)
+    assert not any(a.intersects(b) for i, a in enumerate(rects) for b in rects[i + 1:])
+    assert hud.sent == []  # a briefing is Aurelia talking, not the person pointing
+
+
+def test_hover_and_lock_cross_reference_and_are_reported(hud):
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); settle()
+    hud._local_hover("story_9042", "win_events", "ev_1", True)
+    opened = story(hud)
+    assert opened.frames["win_events"].content.marks == {"ev_1": "source"}
+    assert opened.frames["win_metric"].content.marks == {"09:10": "target"}
+    assert opened.frames["win_commit"].whole_mark == "target"
+    assert len(hud.overlay.leaders) == 2 and hud.overlay.isVisible()
+    settle()
+    assert hud.sent[-1] == {"type": "SYNC_FOCUS", "storyline_id": "story_9042", "source_window": "win_events",
+                            "focus_key": "ev_1", "active": True, "lock": False}
+    hud._local_hover("story_9042", "win_events", "ev_1", False); settle()
+    assert hud.sent[-1]["active"] is False and hud.overlay.leaders == [] and not hud.overlay.isVisible()
+    assert opened.frames["win_metric"].content.marks == {}
+    # A click locks the focus; a passing hover elsewhere is then shown but not reported.
+    hud._local_lock("story_9042", "win_metric", "09:10"); settle()
+    assert hud.sent[-1]["lock"] is True and opened.frames["win_metric"].content.marks == {"09:10": "lock"}
+    count = len(hud.sent)
+    hud._local_hover("story_9042", "win_commit", "pool", True); settle()
+    assert len(hud.sent) == count and hud.current_focus()[0] == "hover"
+    hud._local_hover("story_9042", "win_commit", "pool", False)
+    assert hud.current_focus()[0] == "lock"
+    hud._local_lock("story_9042", "win_metric", "09:10"); settle()
+    assert hud.current_focus() is None and hud.sent[-1]["active"] is False
+    for message in hud.sent:
+        accept(message)  # everything the HUD sends is itself a valid message
+
+
+def test_a_fast_sweep_reports_only_where_the_pointer_settles(hud):
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); settle()
+    for key in ("09:00", "09:05", "09:10", "09:15"):
+        hud._local_hover("story_9042", "win_metric", key, True)
+    settle()
+    assert [message["focus_key"] for message in hud.sent] == ["09:15"]
+
+
+def test_a_providers_focus_is_shown_and_never_echoed(hud):
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); settle()
+    assert hud.handle(load("sync-focus.json"))
+    assert hud.current_focus() == ("remote", "story_9042", "win_metric", "09:10")
+    assert story(hud).frames["win_events"].content.marks == {"ev_1": "target"}
+    # The person's own pointer wins while it is on something.
+    hud._local_hover("story_9042", "win_commit", "pool", True)
+    assert hud.current_focus()[0] == "hover"
+    hud._local_hover("story_9042", "win_commit", "pool", False)
+    assert hud.current_focus()[0] == "remote"
+    hud.handle({**load("sync-focus.json"), "active": False})
+    assert hud.current_focus() is None
+    # A key that is not in the window is ignored rather than guessed at.
+    hud.handle({**load("sync-focus.json"), "focus_key": "23:59"})
+    assert hud.current_focus() is None
+    settle()
+    assert [m for m in hud.sent if m["type"] == "SYNC_FOCUS" and m["source_window"] == "win_metric"] == []
+
+
+def test_a_click_on_a_choice_is_reported_once_and_runs_nothing(hud):
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); settle()
+    deck = story(hud).frames["win_actions"].content
+    centre = deck.regions["rollback"].center().toPoint()
+    QTest.mouseClick(deck, Qt.MouseButton.LeftButton, pos=centre)
+    QTest.mouseClick(deck, Qt.MouseButton.LeftButton, pos=deck.regions["hold"].center().toPoint())
+    actions = [message for message in hud.sent if message["type"] == "USER_ACTION"]
+    assert actions == [{"type": "USER_ACTION", "storyline_id": "story_9042", "source_window": "win_actions", "action_id": "rollback"}]
+    assert deck.chosen == "rollback"
+
+
+def test_closing_windows_and_acknowledging(hud):
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); settle()
+    hud._local_hover("story_9042", "win_commit", "pool", True)
+    hud.close_window("story_9042", "win_commit")
+    assert hud.sent[-1] == {"type": "WINDOW_CLOSED", "storyline_id": "story_9042", "window_id": "win_commit", "reason": "user"}
+    assert hud.current_focus() is None and "win_commit" not in story(hud).revealed
+    hud.acknowledge("story_9042")
+    assert hud.sent[-1]["type"] == "SCENE_RESOLVE" and hud.sent[-1]["resolved_by"] == "user"
+    assert story(hud).state == "resolved" and story(hud).frames == {}
+    assert [pill.state for pill in hud.dock.pills] == ["resolved"] and hud.dock.isVisible()
+    assert hud.journal.earlier("story_9042").resolved_by == "user"
+
+
+def test_closing_every_window_ends_the_storyline_without_a_pill(hud):
+    hud.handle(load("scene-spawn-minimal.json")); hud.director.stop(); settle()
+    hud.close_window("ab-1", "ab")
+    assert [message["type"] for message in hud.sent] == ["WINDOW_CLOSED", "SCENE_RESOLVE"]
+    assert hud.sent[-1]["collapse_mode"] == "dismiss" and "ab-1" not in hud.stories and hud.dock.pills == []
+
+
+def test_resolve_from_the_provider_folds_to_a_pill_and_can_be_read_again(hud):
+    hud.handle(load("scene-spawn.json")); settle()
+    assert hud.handle(load("scene-resolve.json"))
+    assert not hud.director.active and not hud.caption.isVisible()
+    assert hud.dock.pills[0].text.startswith("Spike traced to Deploy v2.4.1")
+    assert hud.sent == []  # the provider resolved it; there is nothing to tell it
+    assert not hud.handle(load("sync-focus.json")) or hud.current_focus() is None
+    # Opened again from the dock it is for reading only: nothing done in it is reported.
+    hud.open_pill("story_9042"); settle()
+    again = story(hud)
+    assert again.state == "open" and again.local_only and len(again.revealed) == 4 and not hud.director.active
+    hud._local_hover("story_9042", "win_events", "ev_1", True); settle()
+    deck = again.frames["win_actions"].content
+    QTest.mouseClick(deck, Qt.MouseButton.LeftButton, pos=deck.regions["rollback"].center().toPoint())
+    hud.acknowledge("story_9042")
+    assert hud.sent == [] and hud.dock.pills[0].state == "resolved"
+
+
+def test_a_storyline_grows_from_hypothesis_to_chain_to_compare(hud):
+    hud.handle(load("scene-spawn-triage.json")); settle()
+    assert hud.caption.tag == "TRIAGE" and hud.caption.sentence.startswith("Latency is up")
+    assert hud.dock.pills[0].state == "triage" and story(hud).frames == {}
+    hud.handle(load("scene-spawn.json")); settle()
+    assert hud.dock.pills == [] and hud.director.active and story(hud).revealed == {"win_metric"}
+    hud.director.stop(); settle()
+    assert len(story(hud).revealed) == 4
+    kept = story(hud).frames["win_metric"]
+    hud.handle({"type": "SCENE_SPAWN", "storyline_id": "story_9042", "phase": "COMPARE", "windows": [
+        {"id": "win_pool", "component": "split_diff", "title": "Pool before and after", "payload": {
+            "left_label": "v2.4.0", "right_label": "v2.4.1", "rows": [{"key": "pool", "label": "Pool size", "left": 64, "right": 8}]}}]})
+    settle()
+    grown = story(hud)
+    assert grown.scene.phase == "COMPARE" and "win_pool" in grown.revealed and grown.frames["win_metric"] is kept
+    rects = [frame.geometry() for frame in grown.frames.values()]
+    assert not any(a.intersects(b) for i, a in enumerate(rects) for b in rects[i + 1:])
+    # The new window shares the key "pool" with the commit card, so they cross-reference unlinked.
+    hud._local_hover("story_9042", "win_pool", "pool", True)
+    assert grown.frames["win_commit"].content.marks == {"pool": "target"}
+
+
+def test_an_updated_window_is_redrawn_in_place(hud):
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); settle()
+    before = story(hud).frames["win_metric"]
+    place = before.geometry()
+    update = load("scene-spawn.json")
+    update["windows"] = [update["windows"][0]]
+    update["windows"][0]["payload"]["current"]["values"] = [13, 15, 48, 90]
+    del update["briefing"], update["links"]
+    hud.handle(update); settle()
+    after = story(hud).frames["win_metric"]
+    assert after is not before and after.geometry() == place and after.isVisible()
+    assert after.content.data.current.values[-1] == 90 and len(story(hud).frames) == 4
+
+
+def test_quiet_hours_hold_a_storyline_as_a_pill_until_asked_for(app, tmp_path):
+    night = lambda: datetime(2026, 12, 24, 23, 30)
+    hud = SceneManager("aurelia", policy=BriefingPolicy(quiet_from=time(22, 0), quiet_to=time(7, 0)), voice=SilentVoice(),
+                       journal=Journal(tmp_path / "j.jsonl"), motion=False, screen=SCREEN, pointer=lambda: QPoint(800, 400), now=night)
+    sent = []
+    hud.outbound.connect(sent.append)
+    hud.handle(load("scene-spawn.json")); settle()
+    held = hud.stories["story_9042"]
+    assert held.state == "held" and held.frames == {} and not hud.caption.isVisible() and not hud.director.active
+    assert [(pill.state, pill.severity) for pill in hud.dock.pills] == [("held", "warning")]
+    hud.open_pill("story_9042"); settle()
+    assert held.state == "open" and hud.director.active and hud.dock.pills == []
+    hud.director.stop()
+    # A held storyline that is waved away tells its provider so.
+    hud.handle(load("scene-spawn-minimal.json")); hud.dismiss_pill("ab-1")
+    assert sent[-1]["type"] == "SCENE_RESOLVE" and sent[-1]["collapse_mode"] == "dismiss" and "ab-1" not in hud.stories
+    hud.shutdown()
+
+
+def test_expiry_folds_a_storyline_away_but_never_under_the_pointer(hud):
+    raw = {**load("scene-spawn-minimal.json"), "ttl_seconds": 5}
+    hud.handle(raw); hud.director.stop(); settle()
+    opened = story(hud, "ab-1")
+    assert opened.timer.isActive() and opened.timer.interval() == 5000
+    opened.under_pointer.add("ab")
+    hud._expire(opened)
+    assert opened.state == "open" and opened.timer.isActive()
+    opened.under_pointer.clear()
+    hud._expire(opened)
+    assert opened.state == "resolved" and hud.dock.pills[0].state == "expired"
+    assert hud.sent[-1] == {"type": "SCENE_RESOLVE", "storyline_id": "ab-1", "summary_badge": "Plan A against plan B",
+                            "collapse_mode": "retract_to_pill", "resolved_by": "ttl"}
+    never = {**load("scene-spawn-map.json")}
+    hud.handle(never); hud.director.stop()
+    assert story(hud, "outage-7").timer is None
+
+
+def test_a_refused_message_changes_nothing(hud):
+    for name in ("styled-payload", "duplicate-window", "trace-length", "remote-image"):
+        assert hud.handle(load(f"invalid/{name}.json")) is False
+    assert hud.handle("nonsense") is False and hud.handle(load("user-action.json")) is False
+    assert hud.stories == {} and hud.surfaces() == [] and hud.sent == []
+
+
+def test_a_second_storyline_opens_at_once_and_is_told_after_the_first(hud):
+    hud.handle(load("scene-spawn.json")); settle()
+    hud.handle(load("scene-spawn-map.json")); settle()
+    assert hud.director.storyline == "story_9042" and len(story(hud, "outage-7").revealed) == 2
+    hud.director.stop("story_9042"); settle()
+    assert hud.director.storyline == "outage-7" and "Affected sites" in hud.caption.sentence
+    taken = [frame.geometry() for s in hud.stories.values() for frame in s.frames.values()]
+    assert not any(a.intersects(b) for i, a in enumerate(taken) for b in taken[i + 1:])
+
+
+def test_a_storyline_that_returns_is_introduced_by_how_it_ended(hud):
+    hud.handle(load("scene-spawn.json")); hud.handle(load("scene-resolve.json")); settle()
+    hud.handle(load("scene-spawn.json")); settle()
+    assert hud.caption.sentence == "Following up on Spike traced to Deploy v2.4.1 — rolled back."
+    assert hud.dock.pills == []
+
+
+def test_brief_me_tells_the_story_so_far(hud):
+    hud.handle(load("scene-spawn.json")); hud.handle(load("scene-resolve.json"))
+    hud.handle(load("scene-spawn-map.json")); hud.director.stop(); settle()
+    hud.brief_me(); settle()
+    assert "SO FAR" in hud.caption.tag and hud.caption.sentence == "2 storylines so far."
+    hud.director.next(); settle()
+    assert hud.caption.sentence == "Latency spike on the edge gateway: Spike traced to Deploy v2.4.1 — rolled back."
+    hud.director.next(); settle()
+    assert hud.caption.sentence == "Still open: Affected sites."
+
+
+def test_mute_carries_on_in_captions_and_caption_controls_work(hud):
+    hud.handle(load("scene-spawn.json")); settle()
+    hud._on_control("mute")
+    assert hud.policy.muted and hud.caption.muted and hud.director.active and hud.director.index == 0
+    hud._on_control("next"); assert hud.director.index == 1
+    hud._on_control("back"); assert hud.director.index == 0
+    hud._on_control("pause"); assert hud.director.paused and hud.caption.paused
+    QTest.qWait(1900)
+    assert hud.director.index == 0  # paused: the beat does not run out
+    hud._on_control("pause"); assert not hud.director.paused
+    hud._on_control("stop"); settle()
+    assert not hud.director.active and len(story(hud).revealed) == 4
+
+
+def test_the_director_times_beats_by_itself(app):
+    from aurelia.spatial.schema import Beat
+    director = BriefingDirector(SilentVoice())
+    seen, done = [], []
+    director.beat.connect(lambda storyline, index, total, beat: seen.append((storyline, index, total)))
+    director.finished.connect(done.append)
+    director.brief("a", [Beat(id="1", say="One.", hold_ms=800), Beat(id="2", say="Two.", hold_ms=800)], False)
+    director.brief("b", [Beat(id="1", say="Other.", hold_ms=800)], False)
+    QTest.qWait(4200)
+    assert seen == [("a", 0, 2), ("a", 1, 2), ("b", 0, 1)] and done == ["a", "b"] and not director.active
+    director.brief("c", [], False)
+    assert done[-1] == "c"
+
+
+def test_theme_can_change_while_storylines_are_open(hud):
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); settle()
+    for name in themes.THEMES:
+        hud.set_theme(name)
+        assert all(frame.tokens["name"] == name for frame in story(hud).frames.values())
+        assert hud.overlay.tokens["name"] == name and hud.dock.tokens["name"] == name
+
+
+def test_leader_lines_run_level_then_diagonal_then_level():
+    path = route(QPointF(0, 0), QPointF(100, 40))
+    assert [(p.x(), p.y()) for p in path] == [(0, 0), (30, 0), (70, 40), (100, 40)]
+    assert len(route(QPointF(0, 0), QPointF(100, 0))) == 2
+    tall = route(QPointF(0, 0), QPointF(20, 100))
+    assert tall[1].x() == 0 and tall[2].x() == 20

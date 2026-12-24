@@ -11,7 +11,9 @@
 
 **Status: pre-alpha.** This public repository is home to the Aurelia core, blueprint, roadmap,
 public contracts and scoped verification and migration tools. The [Roadmap](#roadmap) section
-covers the planned runtime and build order. No end-user Aurelia runtime has shipped.
+covers the planned runtime and build order. No end-user Aurelia runtime has shipped. The first
+Python part of the HUD, [storyline scenes](aurelia/spatial/README.md), runs from source and is
+not yet verified on a real desktop.
 
 ## Unified vision and JARVIS ingestion
 
@@ -30,6 +32,27 @@ See the [Aurelia execution roadmap](docs/aurelia-execution-roadmap.md) for curre
 [![Aurelia HUD concept demo: animated mockup of the reticle, Link Peek, window scan, Wire Bus and approval flow](media/aurelia-concept-demo.gif)](media/aurelia-concept-demo.mp4)
 
 **This is a concept mockup, not footage of working software.** It is a scripted animation that shows the planned behaviour: the targeting reticle, Link Peek, the window scan with Calendar, Map and Contact panels, the Wire Bus, and the propose, approve, execute trust model. Watch the [full-quality MP4](media/aurelia-concept-demo.mp4) (63 s). The animation source is in [`tools/concept-demo/`](tools/concept-demo/).
+
+---
+
+## Storyline scenes
+
+An app such as Consilium sends Aurelia a **storyline** as plain data: a few linked windows, what
+ties them together, and the order to tell it in. Aurelia opens the windows beside what you are
+looking at, draws leader lines between the elements that match, and narrates it one beat and
+one window at a time, with back, pause, voice-off and quiet hours under your control.
+
+![A storyline being told by the Aurelia HUD](media/storyline-briefing.png)
+
+*The real code, drawn without a display. Not yet recorded on a Windows or macOS desktop.*
+
+- **Run it:** `python -m pip install -e ".[hud]"` then `python -m aurelia.spatial --demo`.
+  See [`aurelia/spatial`](aurelia/spatial/README.md).
+- **Send it a scene:** the [Scene v1 contract](wire/scene/v1/README.md) defines the messages
+  and the local bus at `ws://127.0.0.1:8765`. A scene says what things mean, never how they
+  look, so it is drawn in whichever theme is active.
+- **Trust:** a scene is data. Nothing in one is run, fetched or read as markup, and a choice
+  you click is only reported to the app that asked.
 
 ---
 

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurelia.local/wire/scene/v1/bus.schema.json",
+  "title": "Aurelia scene bus control frame",
+  "description": "What a peer and the bus say to each other around the scene messages: the greeting, who is present, and refusals.",
+  "oneOf": [
+    { "$ref": "#/$defs/hello" },
+    { "$ref": "#/$defs/welcome" },
+    { "$ref": "#/$defs/presence" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "hello": {
+      "description": "The first frame a peer sends. Nothing else is read before it.",
+      "type": "object",
+      "required": ["type", "protocol", "role", "client_id", "token"],
+      "properties": {
+        "type": { "const": "HELLO" },
+        "protocol": { "const": "aurelia.scene/1" },
+        "role": { "enum": ["provider", "hud"] },
+        "client_id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,63}$" },
+        "token": { "type": "string", "minLength": 32, "maxLength": 128, "pattern": "^[A-Za-z0-9_-]+$" }
+      },
+      "additionalProperties": false
+    },
+    "welcome": {
+      "type": "object",
+      "required": ["type", "protocol", "hud_online"],
+      "properties": {
+        "type": { "const": "WELCOME" },
+        "protocol": { "const": "aurelia.scene/1" },
+        "hud_online": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "presence": {
+      "description": "Sent to providers when the first HUD arrives or the last one leaves.",
+      "type": "object",
+      "required": ["type", "hud_online"],
+      "properties": {
+        "type": { "const": "PRESENCE" },
+        "hud_online": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "required": ["type", "code", "message"],
+      "properties": {
+        "type": { "const": "ERROR" },
+        "code": {
+          "enum": [
+            "bad_hello",
+            "bad_token",
+            "bad_origin",
+            "invalid_message",
+            "not_allowed",
+            "not_owner",
+            "unknown_storyline",
+            "too_many_storylines",
+            "rate_limited"
+          ]
+        },
+        "message": { "type": "string", "maxLength": 300 },
+        "storyline_id": { "type": "string", "maxLength": 64 }
+      },
+      "additionalProperties": false
+    }
+  }
+}
