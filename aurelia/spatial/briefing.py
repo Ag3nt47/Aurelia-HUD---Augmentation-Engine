@@ -120,7 +120,7 @@ def script_for(scene: SceneSpawn, earlier: Optional[Entry] = None) -> list[Beat]
     beats: list[Beat] = []
     if earlier and (earlier.summary or earlier.title):
         beats.append(Beat(id="follows", say=f"Following up on {earlier.summary or earlier.title}."[:400]))
-    if scene.briefing:
+    if scene.briefing and scene.briefing.beats:
         return (beats + list(scene.briefing.beats))[:24]
     opening = scene.title or scene.hypothesis
     if opening:

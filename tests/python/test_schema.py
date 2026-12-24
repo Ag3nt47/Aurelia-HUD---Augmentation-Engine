@@ -87,3 +87,13 @@ def test_the_same_key_in_a_sibling_window_is_a_target():
 def test_wire_form_leaves_out_what_was_not_given():
     wire = to_wire(accept(load("scene-resolve.json")).message)
     assert "resolved_by" not in wire and wire["collapse_mode"] == "retract_to_pill"
+
+
+def test_a_follow_up_is_held_to_the_same_rules_as_a_first_message():
+    """Replacing windows by id must not hide two windows that share one."""
+    open_scene = accept(load("scene-spawn.json")).message
+    with pytest.raises(SceneError, match="both called"):
+        accept(load("invalid/duplicate-window.json"), onto=open_scene)
+    for name in ("trace-length", "duplicate-key"):
+        with pytest.raises(SceneError):
+            accept(load(f"invalid/{name}.json"), onto=open_scene)

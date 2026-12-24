@@ -74,7 +74,7 @@ it must have; `npm test` checks the schemas against it and `pytest` checks the H
 | `anchor` | the pointer | `cursor_or_reticle`, `cursor`, `reticle`, `screen` or `edge_dock`. `screen_coords` `[x, y]` places it exactly. |
 | `windows` | none | Up to 12. Each has an `id`, a `component`, a `title`, a `slot` (`primary_left`, `secondary_right`, `bottom_strip`, `float_anchor`), a `severity` (`neutral`, `info`, `warning`, `critical`) and its `payload`. |
 | `links` | none | Up to 64. `relation` is a word: `CORRELATED` (default), `CAUSAL_SUSPECT`, `CAUSES`, `BEFORE_AFTER`, `SAME_ENTITY`, `REFERENCES`, `CONTRADICTS`. An unknown word is drawn as `CORRELATED`. |
-| `briefing` | written by the HUD | The beats to narrate. Without one the HUD writes them from the scene. `voice: "off"` asks for captions only. `sources` are shown under every beat. |
+| `briefing` | written by the HUD | The beats to narrate. Without beats the HUD writes them from the scene. `voice: "off"` asks for captions only, with or without beats, for a provider that is already speaking. `sources` are shown under every beat. |
 | `provider` | set by the bus | Which app opened the storyline. A provider's own value is replaced. |
 
 ### Components and their keys

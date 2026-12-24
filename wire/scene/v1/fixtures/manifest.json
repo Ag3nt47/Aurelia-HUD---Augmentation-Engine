@@ -33,6 +33,17 @@
     }
   },
   {
+    "file": "scene-spawn-captions-only.json",
+    "schema": "scene.schema.json",
+    "case": "voice off with no beats: the HUD writes the telling and captions it",
+    "valid": true,
+    "accepted": {
+      "windows": 1,
+      "links": 0,
+      "beats": 0
+    }
+  },
+  {
     "file": "scene-spawn-map.json",
     "schema": "scene.schema.json",
     "case": "pins and an embedded image that never expire",

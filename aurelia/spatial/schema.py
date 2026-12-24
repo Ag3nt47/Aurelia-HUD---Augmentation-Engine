@@ -211,7 +211,7 @@ class Source(_Model):
 class Briefing(_Model):
     headline: Line = ""
     voice: Literal["auto", "off"] = "auto"
-    beats: list[Beat] = Field(min_length=1, max_length=24)
+    beats: list[Beat] = Field(default_factory=list, max_length=24)
     sources: list[Source] = Field(default_factory=list, max_length=8)
 
 
@@ -390,7 +390,12 @@ def merge_spawn(open_scene: SceneSpawn, update: SceneSpawn) -> SceneSpawn:
     over. That is how a storyline goes from a hypothesis to a chain of windows to a comparison
     without closing what the person is already reading.
     """
-    replaced = {window.id: window for window in update.windows}
+    replaced: dict[str, WindowSpec] = {}
+    for window in update.windows:
+        # Checked here because replacing by id would otherwise quietly keep only the last one.
+        if window.id in replaced:
+            raise SceneError(f"Two windows are both called \"{window.id}\".")
+        replaced[window.id] = window
     windows = [replaced.pop(window.id, window) for window in open_scene.windows] + list(replaced.values())
     if len(windows) > 12:
         raise SceneError("A storyline holds at most 12 windows.")

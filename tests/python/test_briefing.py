@@ -147,3 +147,12 @@ def test_themes_are_complete_and_extendable(tmp_path):
     assert themes.resolve(str(token_file))["chamfer"] == 2
     assert themes.link_color(themes.AURELIA, "CAUSAL_SUSPECT") == "#ffb000"
     assert themes.link_color(themes.AURELIA, "SOMETHING_NEW") == themes.AURELIA["link"]["default"]
+
+
+def test_voice_off_without_beats_still_gets_a_written_telling():
+    """A provider that speaks for itself asks for captions only and leaves the wording to the HUD."""
+    scene = accept(load("scene-spawn-captions-only.json")).message
+    assert scene.briefing.voice == "off" and scene.briefing.beats == []
+    beats = script_for(scene)
+    assert beats and beats[-1].window == "ab" and beats[-1].focus_key == "cost"
+    assert BriefingPolicy().mode(datetime(2026, 12, 24, 12, 0), wants_voice=False) == "silent"
