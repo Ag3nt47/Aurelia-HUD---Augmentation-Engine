@@ -393,7 +393,7 @@ def scenes_from_consilium():
 
 def test_the_consilium_fixture_has_every_kind_of_card():
     kinds = {card["type"] for card, _ in scenes_from_consilium()}
-    assert kinds == set(CONSILIUM["types"]) and len(kinds) == 15
+    assert kinds == set(CONSILIUM["types"]) and len(kinds) == 16
     assert kinds == set(COMPONENT_OF) | set(NOT_CARRIED)
     assert set(COMPONENT_OF.values()) == set(CARDS) | {"map_pin"}
 

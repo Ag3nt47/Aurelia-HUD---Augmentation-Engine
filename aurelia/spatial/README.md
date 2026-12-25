@@ -109,7 +109,8 @@ same four pieces of work. `--demo cards` sends a newer version of two of its car
 seconds, to show an update in place.
 
 Not carried from Consilium: `diagram` (Mermaid source, which Qt cannot draw without a web
-engine) and `model` (3D). Its `map` card is shown by the existing `map_pin`, and its `timeline`
+engine), `model` (3D) and `dashboard` (a layout of other cards with no data of its own; each
+of its cards goes to the HUD by itself). Its `map` card is shown by the existing `map_pin`, and its `timeline`
 is `schedule` here. The field-by-field mapping is in
 [the contract](../../wire/scene/v1/README.md#consiliums-cards).
 

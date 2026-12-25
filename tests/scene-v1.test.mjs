@@ -36,7 +36,7 @@ const CONSILIUM_CARDS = "consilium-cards.json";
 // The components that hold a card, and what Consilium calls the two that are named differently here.
 const CARDS = ["chart", "table", "stats", "steps", "kanban", "tree", "matrix", "poll", "form", "diff", "approval", "schedule"];
 const CARD_COMPONENT = { timeline: "schedule", map: "map_pin" };
-const NOT_CARRIED = ["diagram", "model"];
+const NOT_CARRIED = ["diagram", "model", "dashboard"];
 
 test("every fixture file is declared in the manifest", async () => {
   const onDisk = [
@@ -156,7 +156,7 @@ test("an answer is a name, a version and a little bounded data", () => {
 
 test("Consilium's cards are all accounted for", async () => {
   const { types, cards } = await readJson(path.join(fixtureDir, CONSILIUM_CARDS));
-  assert.equal(types.length, 15);
+  assert.equal(types.length, 16);
   for (const type of types) assert.ok(cards.some(({ card }) => card.type === type), `no example of a ${type} card`);
   for (const { card } of cards) {
     for (const field of ["id", "type", "version", "title", "state"]) assert.ok(field in card, `${card.type} card has no ${field}`);

@@ -42,6 +42,7 @@ COMPONENT_OF = {
 NOT_CARRIED = {
     "diagram": "A diagram card is Mermaid source, and the HUD has no web engine to draw Mermaid with.",
     "model": "A 3D model card is not carried yet: the HUD has no view for one.",
+    "dashboard": "A dashboard arranges other cards and holds no data of its own: show each of its cards on the HUD by itself.",
 }
 
 #: Consilium's checker hands back four fields under another name than the one they are written with.

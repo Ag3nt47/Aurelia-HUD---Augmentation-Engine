@@ -229,6 +229,7 @@ A `loading` or `error` card sent for a card that is already open leaves its wind
 | `timeline` | `schedule` | unchanged. The name differs because `timeline` was already a component here: events down a rail. |
 | `map` | `map_pin` | one pin: `{ "id": "place", "label": the card's label or its title, "lat": latitude, "lon": longitude }`. `zoom` is not carried: `map_pin` loads no map tiles and frames its pins by itself. |
 | `diagram` | not carried | The card is Mermaid source. Qt cannot draw Mermaid without a web engine, and the HUD has none. |
+| `dashboard` | not carried | A dashboard arranges other cards in a grid and holds no data of its own. Each card it names can be shown on the HUD by itself; a storyline that places several windows is this contract's own way to show cards together. |
 | `model` | not carried | A 3D model has no view on the HUD yet. Its parts carry colours, which a payload here may not, and it comes with animations, sounds and music the HUD has no player for. It needs a design of its own, not a half view. |
 
 The four renames exist because a payload here uses the names a card is *written* with
@@ -245,7 +246,7 @@ leaves three differences:
 - A key is one element. Two rows with the same first cell are both drawn, and only the first
   can be pointed at.
 
-**Not carried in this version.** Besides `diagram`, `model`, `theme` and `zoom`:
+**Not carried in this version.** Besides `diagram`, `model`, `dashboard`, `theme` and `zoom`:
 
 - The task buttons on Consilium's `tree` (pause, resume, retry), `kanban` (move a card) and
   `steps` (retry) cards, and "request a change" on every card. The HUD shows those cards and
@@ -254,7 +255,7 @@ leaves three differences:
   later changes no message.
 
 **Keeping the two in step.** `fixtures/consilium-cards.json` holds what Consilium's real
-`parseWidget` emits for examples of all fifteen kinds of card. It is written by
+`parseWidget` emits for examples of all sixteen kinds of card. It is written by
 `node tools/consilium-cards.mjs <Consilium checkout>`, which only reads that checkout, and
 `--check` says whether it is out of date. `python tools/consilium_scenes.py` then writes
 `scene-spawn-from-consilium.json` and `scene-spawn-from-consilium-more.json`: one window for

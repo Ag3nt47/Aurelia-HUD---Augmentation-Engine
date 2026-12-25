@@ -56,6 +56,7 @@ const EXAMPLES = [
   ["tests/genui.test.mjs", envelope("good-tree", "tree", "A widget", { nodes: [{ id: "root", label: "Release" }, { id: "a", parent: "root", label: "Build", owner: "Ada", status: "running" }] })],
   ["tests/genui.test.mjs", envelope("good-diagram", "diagram", "A widget", { code: "graph TD; A-->B" })],
   ["tests/genui.test.mjs", envelope("good-model", "model", "A widget", { units: "mm", parts: [{ name: "Tire", shape: "lathe", profile: [[2, 0], [3, 0.5], [3, 1.5], [2, 2]], color: "#222222" }, { shape: "box", size: [1, 2, 3], position: [0, 1, 0], rotation: [0, 45, 0] }] })],
+  ["tests/genui.test.mjs", envelope("good-dashboard", "dashboard", "A widget", { columns: 2, note: "The last hour.", items: [{ widget: "latency", span: 2 }, { widget: "errors" }, { widget: "todo", height: "tall" }] })],
   ["tests/genui.test.mjs", envelope("good-map", "map", "A widget", { latitude: 27.8, longitude: -81.7, zoom: 6, label: "Florida" })],
   ["tests/genui.test.mjs", envelope("good-table", "table", "A widget", { columns: ["Endpoint", "p95 ms"], rows: [["/thumb", 61], ["/render", 480]] })],
   ["tests/genui.test.mjs", envelope("good-kanban", "kanban", "A widget", { columns: [{ id: "todo", title: "To do", cards: [{ id: "c1", title: "Fix the cache key", owner: "Ada" }] }, { id: "done", title: "Done", cards: [] }] })],
