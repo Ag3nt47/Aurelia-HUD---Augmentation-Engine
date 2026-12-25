@@ -267,6 +267,7 @@ class BriefingPolicy:
     quiet_from: Optional[clock_time] = None
     quiet_to: Optional[clock_time] = None
     snoozed_until: Optional[datetime] = None
+    away: bool = False          # out of the way of a full-screen app
 
     def quiet(self, now: datetime) -> bool:
         if self.quiet_from is None or self.quiet_to is None or self.quiet_from == self.quiet_to:
@@ -279,7 +280,7 @@ class BriefingPolicy:
     def mode(self, now: datetime, wants_voice: bool = True) -> Mode:
         """``held``: nothing opens or speaks, the storyline waits in the dock.
         ``silent``: windows and captions, no voice. ``full``: windows, captions and voice."""
-        if (self.snoozed_until and now < self.snoozed_until) or self.quiet(now):
+        if self.away or (self.snoozed_until and now < self.snoozed_until) or self.quiet(now):
             return "held"
         return "silent" if self.muted or not wants_voice else "full"
 

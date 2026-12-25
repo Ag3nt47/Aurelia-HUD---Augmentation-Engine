@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QPainter, QPen
+from PySide6.QtGui import QFontMetricsF, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from .widgets import paint
@@ -49,6 +49,7 @@ class EdgeDock(QWidget):
         self.setMouseTracking(True)
         self.tokens, self._screen, self._limit = tokens, screen, limit
         self.pills: list[Pill] = []
+        self.away = False  # nothing is shown for now
         self._hover: Optional[int] = None
 
     def set_tokens(self, tokens: dict[str, Any]) -> None:
@@ -69,11 +70,16 @@ class EdgeDock(QWidget):
         if not self.pills:
             self.hide()
             return
+        if self.away:
+            return
         screen = _screen_rect(self._screen)
         height = len(self.pills) * (PILL_H + PILL_GAP) - PILL_GAP
         self.setGeometry(screen.right() - PILL_W - 12, screen.top() + max(12, (screen.height() - height) // 3), PILL_W, height)
         self.show()
         self.update()
+
+    def refresh(self) -> None:
+        self._arrange()
 
     def home(self, storyline_id: Optional[str] = None) -> QPointF:
         """Where a storyline's pill is, or will appear: where its windows retract to."""
@@ -138,6 +144,7 @@ class EdgeDock(QWidget):
 
 CONTROLS = ("back", "pause", "next", "mute", "stop")
 BAR_W, BAR_H = 760, 74
+_WRAP = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap)
 TYPE_MS = 14
 
 
@@ -155,7 +162,9 @@ class CaptionBar(QWidget):
         self.tag, self.sentence, self.footnote = "AURELIA", "", ""
         self.paused = self.muted = False
         self.controls = True
+        self.away = False  # nothing is shown for now
         self._typed = 0
+        self._room = 34.0
         self._hot: Optional[str] = None
         self._typing = QTimer(self)
         self._typing.setInterval(TYPE_MS)
@@ -174,9 +183,13 @@ class CaptionBar(QWidget):
         self._typed = 0 if self.motion else len(sentence)
         screen = _screen_rect(self._screen)
         width = min(BAR_W, screen.width() - 40)
-        self.setGeometry(screen.left() + (screen.width() - width) // 2, screen.bottom() - BAR_H - 18, width, BAR_H)
-        self.show()
-        self.raise_()
+        room = QFontMetricsF(paint.font(self.tokens, 1)).boundingRect(QRectF(0, 0, width - 33, 2000), _WRAP, sentence).height()
+        self._room = min(room + 2, screen.height() * 0.4)  # as tall as the sentence needs, and no taller than is sensible
+        height = max(BAR_H, round(26 + self._room + (20 if footnote else 10)))
+        self.setGeometry(screen.left() + (screen.width() - width) // 2, screen.bottom() - height - 18, width, height)
+        if not self.away:
+            self.show()
+            self.raise_()
         self._typing.start() if self.motion else self._typing.stop()
         self._linger.start(linger_ms) if linger_ms else self._linger.stop()
         self.update()
@@ -232,8 +245,7 @@ class CaptionBar(QWidget):
         paint.text(painter, QRectF(16, 8, right - 16, 18), f"{self.tag}  ▸")
         painter.setFont(paint.font(tokens, 1))
         painter.setPen(paint.color(tokens["text"]))
-        painter.drawText(QRectF(16, 26, rect.width() - 32, 34), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap),
-                         self.sentence[:self._typed])
+        painter.drawText(QRectF(16, 26, rect.width() - 32, self._room), _WRAP, self.sentence[:self._typed])
         if self.footnote:
             painter.setFont(paint.font(tokens, -3))
             painter.setPen(paint.color(tokens["text_dim"]))

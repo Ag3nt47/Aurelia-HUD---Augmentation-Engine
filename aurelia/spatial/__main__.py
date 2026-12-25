@@ -49,11 +49,23 @@ def _assistant_menu(menu, assistant, settings) -> None:
     from ..control.policy import AUTONOMY
 
     menu.addSeparator()
-    menu.addAction("Talk or type\tCtrl+Alt+Space", lambda: assistant.key("talk"))
-    menu.addAction("Live storyboard\tCtrl+Alt+B", lambda: assistant.key("board"))
-    menu.addAction("Stop everything\tCtrl+Alt+Shift+F12", lambda: assistant.key("stop"))
-    reticle = menu.addAction("Reticle on or off\tCtrl+Alt+R", lambda: assistant.key("reticle"))
-    reticle.setToolTip("Turning it off brings the system's pointer back")
+    keyed = {menu.addAction(words, lambda name=name: assistant.key(name)): (words, name) for name, words in
+             (("talk", "Talk or type"), ("board", "Live storyboard"), ("stop", "Stop everything"), ("reticle", "Reticle on or off"))}
+
+    def name_keys() -> None:  # those it really got: another app may have had the usual ones
+        for action, (words, name) in keyed.items():
+            action.setText(f"{words}\t{assistant.words(name)}".rstrip())
+
+    assistant.changed.connect(name_keys)
+    menu.addAction("Keys and commands", assistant.help)
+    aside = QAction("Step aside for games and full-screen apps", menu, checkable=True, checked=assistant.step_aside)
+
+    def step_aside(on: bool) -> None:
+        assistant.set_step_aside(on)
+        settings.setValue("step_aside", on)
+
+    aside.toggled.connect(step_aside)
+    menu.addAction(aside)
     away = QAction("Look away", menu, checkable=True)
     away.triggered.connect(assistant.look_away)
     menu.addAction(away)
@@ -71,7 +83,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
         def show() -> None:
             for action in group.actions():
                 action.setChecked(action.data() == current())
-            away.setChecked(assistant.senses.paused)
+            away.setChecked(assistant.looks_away)
 
         assistant.changed.connect(show)
         show()
@@ -121,6 +133,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     helper.add_argument("--listen", choices=["off", "hold", "open"], help="the microphone: never, while the command bar is open, or always (call it by name)")
     helper.add_argument("--private", action="append", default=[], metavar="WORD", help="never look at windows with this word in their name (can be given again)")
     helper.add_argument("--touch", choices=["auto", "on", "off"], default="auto", help="mark what is tapped instead of following a pointer (auto: when a finger is used, on Windows)")
+    helper.add_argument("--stay", action="store_true", help="do not step aside for games and other full-screen apps")
     helper.add_argument("--keep-pointer", action="store_true", help="show the system's pointer together with the reticle")
     options = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(name)s: %(message)s")
@@ -161,6 +174,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             manager, profile=options.profile, brain=options.brain or settings.value("brain", "auto"), brain_model=options.brain_model, brain_url=options.brain_url,
             effort=options.effort, autonomy=options.autonomy or settings.value("autonomy", "assistant"), pace=options.pace,
             listen=options.listen or settings.value("listen", "hold"), private=tuple(options.private), replace_cursor=not options.keep_pointer, touch=options.touch,
+            step_aside=not options.stay and settings.value("step_aside", True, type=bool),
             keep_story=not options.no_journal)
         client.message.connect(lambda message: outside_only(message) and manager.handle(message))
         manager.outbound.connect(lambda message: outside_only(message) and client.send(message))

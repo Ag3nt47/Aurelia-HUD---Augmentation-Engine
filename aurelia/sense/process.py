@@ -9,13 +9,15 @@ import os
 import signal
 import sys
 import threading
+import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Iterable, Optional
 
 from ..child import Child, Pipe
 from .privacy import Privacy
 from .profile import PROFILES, Profile
-from .watch import Change, Focus, Watch
+from .watch import Focus, Watch
 
 log = logging.getLogger("aurelia.sense")
 
@@ -37,9 +39,9 @@ class Look:
 
 
 class Senses:
-    def __init__(self, profile: Profile, *, on_focus: Callable[[Focus], None], on_change: Callable[[Change], None] = lambda change: None,
+    def __init__(self, profile: Profile, *, on_focus: Callable[[Focus], None],
                  own: Callable[[], Iterable[tuple[int, int, int, int]]] = tuple, hide: Iterable[str] = ()) -> None:
-        self.profile, self._on_focus, self._on_change, self._own = profile, on_focus, on_change, own
+        self.profile, self._on_focus, self._own = profile, on_focus, own
         self.paused = False
         self.words_from = "none"
         self.lost = False
@@ -84,6 +86,9 @@ class Senses:
             self._told = boxes
             self._child.send(("own", boxes))
 
+    def clicked(self) -> None:
+        self._child.send(("clicked",))
+
     def ask(self, what: str, by: int = 0) -> None:
         self._child.send(("ask", what, by))
 
@@ -114,8 +119,6 @@ class Senses:
         what, *rest = message
         if what == "focus":
             self._on_focus(rest[0])
-        elif what == "change":
-            self._on_change(rest[0])
         elif what == "ready":
             self.words_from = rest[0]
         elif what == "look":
@@ -124,6 +127,24 @@ class Senses:
                 if rest[1] is not None:
                     answer.append(rest[1])
                 event.set()
+
+
+class Drawn:
+    """Where Aurelia draws, and drew a moment ago: a capture can be a frame or two older than what
+    was told last, and a piece of the reticle left in it would be taken for a thing on the screen."""
+
+    LAG_S = 0.07
+
+    def __init__(self) -> None:
+        self._told: deque[tuple[float, list]] = deque(maxlen=16)
+
+    def now(self, boxes: list) -> None:
+        self._told.append((time.monotonic(), boxes))
+
+    def boxes(self) -> set:
+        told, since = list(self._told), time.monotonic() - self.LAG_S
+        # Each held until the next was told, so what counts is when it was replaced.
+        return {tuple(box) for index, (_, boxes) in enumerate(told) if index + 1 == len(told) or told[index + 1][0] >= since for box in boxes}
 
 
 def main(argv: list[str]) -> None:
@@ -142,29 +163,31 @@ def main(argv: list[str]) -> None:
     else:
         os.nice(5)
     profile, parent, privacy = PROFILES[argv[0]], int(argv[1]), Privacy(argv[2:])
-    own: list[tuple[int, int, int, int]] = []
+    own = Drawn()
 
     def finder():
         from .elements import open_finder
         return open_finder(privacy, {os.getpid(), parent})
 
-    watch = Watch(profile, on_focus=lambda focus: pipe.send(("focus", focus)), on_change=lambda change: pipe.send(("change", change)),
+    watch = Watch(profile, on_focus=lambda focus: pipe.send(("focus", focus)),
                   on_look=lambda number, look: pipe.send(("look", number, look)), on_ready=lambda words: pipe.send(("ready", words)),
-                  own=lambda: list(own), privacy=privacy, finder=finder)
+                  own=own.boxes, privacy=privacy, finder=finder)
     watch.start()
     while (message := pipe.receive()) is not None:
         what, *rest = message
         if what == "point":
-            own[:] = rest[2]
+            own.now(rest[2])
             watch.point(rest[0], rest[1])
+        elif what == "clicked":
+            watch.clicked()
         elif what == "own":
-            own[:] = rest[0]
+            own.now(rest[0])
         elif what == "ask":
             watch.ask(*rest)
         elif what == "pause":
-            watch.paused = rest[0]
+            watch.pause(rest[0])
         elif what == "look":
-            own[:] = rest[3]
+            own.now(rest[3])
             watch.look(rest[0], rest[1], rest[2])
     watch.stop()
     os._exit(0)  # without waiting for an app that does not answer

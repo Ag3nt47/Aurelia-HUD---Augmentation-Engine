@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -25,6 +26,8 @@ from ..sense.profile import Profile
 log = logging.getLogger("aurelia.mind")
 CLAUDE_MODEL = "claude-opus-5-6"
 OLLAMA = "http://127.0.0.1:11434/v1"
+KEEP = "10m"       # how long Ollama keeps the model in memory after it was used
+WARM_S = 300.0     # used this recently, it is still there
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,12 @@ class Brain:
 
     def think(self, on_text: Callable[[str, str], None], stop: threading.Event) -> Reply:
         raise NotImplementedError
+
+    def warm(self) -> None:
+        """Something will be asked soon: whatever can be made ready now shortens the wait. May take a while."""
+
+    def release(self) -> None:
+        """Gives back what it holds of this computer, such as the graphics card's memory."""
 
 
 class ClaudeBrain(Brain):
@@ -196,9 +205,35 @@ class OpenBrain(Brain):
         self._system = {"role": "system", "content": system}
         self._tools = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.schema}} for t in tools]
         self.messages: list[dict] = []
+        self._used = -1e9
 
     def reset(self) -> None:
         self.messages = []
+
+    def _ollama_body(self, messages: list[dict], most: int) -> dict[str, Any]:
+        # The size of the conversation is the same each time: another one makes Ollama load the model anew.
+        return {"model": self.model, "messages": [_for_ollama(message) for message in messages], "tools": self._tools, "keep_alive": KEEP,
+                "options": {"num_ctx": self.context_tokens, "num_predict": most}, "think": False}
+
+    def warm(self) -> None:
+        """Has Ollama load the model and read the instructions, the slow part of a first answer on a
+        small card. It keeps both, so the question that follows only adds to them."""
+        if not self._ollama or time.monotonic() - self._used < WARM_S:
+            return
+        self._used = time.monotonic()
+        self._quietly({**self._ollama_body([*self._fitting(), {"role": "user", "content": "Ready?"}], 1), "stream": False})
+
+    def release(self) -> None:
+        if self._ollama and time.monotonic() - self._used < WARM_S * 2:
+            self._used = -1e9
+            self._quietly({"model": self.model, "messages": [], "keep_alive": 0, "stream": False})
+
+    def _quietly(self, body: dict) -> None:
+        import httpx
+        try:
+            self._client.post(self._url, json=body)
+        except httpx.HTTPError as error:
+            log.info("The model could not be made ready or put away: %s", error)
 
     def _content(self, text: str, jpeg: Optional[bytes]) -> Any:
         if not jpeg or not self.sees:
@@ -241,16 +276,15 @@ class OpenBrain(Brain):
 
     def think(self, on_text: Callable[[str, str], None], stop: threading.Event) -> Reply:
         import httpx
-        body: dict[str, Any] = {"model": self.model, "messages": self._fitting(), "stream": True}
+        body: dict[str, Any] = {"model": self.model, "messages": self._fitting()}
         if self._tools:
             body["tools"] = self._tools
         if self._ollama:
-            body["messages"] = [_for_ollama(message) for message in body["messages"]]
-            body["keep_alive"] = "10m"
-            body["options"] = {"num_ctx": self.context_tokens, "num_predict": 1500}
-            body["think"] = False  # a small model answers at once instead of thinking aloud for a minute
+            # Without "think" a small model answers at once instead of thinking aloud for a minute.
+            body, self._used = self._ollama_body(body["messages"], 1500), time.monotonic()
         else:
             body["max_tokens"] = 1500 if self.local else 8000
+        body["stream"] = True
         text, parts, why = "", {}, "end"
         hidden = _Hidden()
         try:

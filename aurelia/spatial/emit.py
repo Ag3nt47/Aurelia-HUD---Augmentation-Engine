@@ -39,7 +39,9 @@ async def send(messages: Iterable[dict[str, Any]], *, client_id: str = "aurelia-
         deadline = asyncio.get_running_loop().time() + max(wait, 0.25)
         while (left := deadline - asyncio.get_running_loop().time()) > 0:
             try:
-                replies.append(await peer.receive(left))
+                reply = await peer.receive(left)
+                if reply.get("type") != "PRESENCE":  # that a HUD came or went answers nothing that was sent
+                    replies.append(reply)
             except asyncio.TimeoutError:
                 break
     finally:

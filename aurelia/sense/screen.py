@@ -1,8 +1,8 @@
 """The picture of the screen, taken cheaply and with Aurelia itself left out of it.
 
 ``Eyes`` grabs only the piece asked for. Where one of Aurelia's own windows covers the picture,
-the pixels last seen there are kept, so the reticle never snaps to its own brackets and a model
-is never shown them. ``Glance`` watches the whole screen through a tiny copy to know that
+the pixels last seen there are kept (or, where none were, the colour around them), so the reticle never snaps to its own brackets and a model
+is never shown them. ``Glance`` watches one piece of it through a tiny copy to know that
 something changed, and where, without keeping or sending anything.
 """
 
@@ -17,6 +17,22 @@ import numpy as np
 Box = tuple[int, int, int, int]  # left, top, width, height
 
 
+def _groups(boxes: list[tuple[int, int, int, int]], gap: int) -> list[tuple[int, int, int, int]]:
+    """Boxes (left, top, right, bottom) that touch, or nearly, joined into one."""
+    out: list[tuple[int, int, int, int]] = []
+    for box in boxes:
+        joined = True
+        while joined:
+            joined = False
+            for other in out:
+                if box[0] <= other[2] + 2 * gap and other[0] <= box[2] + 2 * gap and box[1] <= other[3] + 2 * gap and other[1] <= box[3] + 2 * gap:
+                    out.remove(other)
+                    box, joined = (min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3])), True
+                    break
+        out.append(box)
+    return out
+
+
 class Eyes:
     """Use one from one thread. ``own`` gives the boxes Aurelia is drawing in right now."""
 
@@ -28,6 +44,12 @@ class Eyes:
         self.origin = (whole["left"], whole["top"])
         self.size = (whole["width"], whole["height"])
         self._clean: Optional[np.ndarray] = None
+        self._known: Optional[np.ndarray] = None
+
+    def forget(self) -> None:
+        """What was seen before is out of date: nothing was looked at for a while."""
+        if self._known is not None:
+            self._known[:] = False
 
     def desktop(self) -> Box:
         return (*self.origin, *self.size)
@@ -47,16 +69,49 @@ class Eyes:
     def _without_self(self, fresh: np.ndarray, left: int, top: int) -> np.ndarray:
         if self._clean is None:
             self._clean = np.zeros((self.size[1], self.size[0], 3), np.uint8)
+            self._known = np.zeros((self.size[1], self.size[0]), bool)
         x, y = left - self.origin[0], top - self.origin[1]
         height, width = fresh.shape[:2]
-        behind = self._clean[y:y + height, x:x + width]
+        behind, known = self._clean[y:y + height, x:x + width], self._known[y:y + height, x:x + width]
+        boxes = []
         for own in self._own():
             ox, oy = int(own[0]) - left, int(own[1]) - top
             a, b, c, d = max(0, ox), max(0, oy), min(width, ox + int(own[2])), min(height, oy + int(own[3]))
             if c > a and d > b:
-                fresh[b:d, a:c] = behind[b:d, a:c]
+                boxes.append((a, b, c, d))
+        covered = np.zeros((height, width), np.uint8)
+        for a, b, c, d in boxes:
+            covered[b:d, a:c] = 1
+        # Only the pieces around what is drawn are worked on: a screen is large and a reticle small.
+        for a, b, c, d in _groups(boxes, 4):
+            piece = (slice(max(0, b - 4), d + 4), slice(max(0, a - 4), c + 4))
+            self._mend(fresh[piece], behind[piece], known[piece], covered[piece])
+        covered = covered.astype(bool)
+        known |= ~covered
         behind[:] = fresh
         return fresh
+
+    @staticmethod
+    def _mend(fresh: np.ndarray, behind: np.ndarray, known: np.ndarray, covered: np.ndarray) -> None:
+        """Puts what is really there where Aurelia draws, as far as that is known."""
+        import cv2
+        # What was seen here before counts only while the edge around it looks as it did then: a
+        # window may have opened, or a page moved on, since.
+        inside = covered.astype(bool)
+        edge = (cv2.dilate(covered, np.ones((7, 7), np.uint8)) > covered) & known
+        then, now = behind[edge].astype(np.int16), fresh[edge]
+        if len(now) and (np.abs(now - then).max(axis=1) > 14).mean() > 0.12:
+            known &= ~inside
+        fresh[inside] = behind[inside]
+        holes = inside & ~known
+        if holes.any() and not holes.all():
+            # Each takes the colour of the nearest pixel that is known: no shape and no word comes of that.
+            _, nearest = cv2.distanceTransformWithLabels(holes.astype(np.uint8), cv2.DIST_L2, 3, labelType=cv2.DIST_LABEL_PIXEL)
+            colours = np.zeros((int(nearest.max()) + 1, 3), np.uint8)
+            colours[nearest[~holes]] = fresh[~holes]
+            fresh[holes] = colours[nearest[holes]]
+        elif holes.any():
+            fresh[:] = 128
 
 
 def to_jpeg(picture: np.ndarray, longest: int, quality: int = 82) -> tuple[bytes, float]:
@@ -82,7 +137,7 @@ def blank(picture: np.ndarray, corner: tuple[int, int], boxes: Iterable[Box]) ->
 
 
 class Glance:
-    """Tells what part of the screen changed, from a copy 96 cells wide.
+    """Tells what part of a picture changed since the last one, from a copy 96 cells wide.
 
     A blinking caret or a clock is below its notice; a new window, page or message is not."""
 

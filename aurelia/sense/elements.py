@@ -15,7 +15,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, replace
-from typing import Optional
+from typing import Iterator, Optional
 
 from .privacy import Privacy, redact
 from .snap import Rect, Target
@@ -66,6 +66,10 @@ class NoElements:
     def at(self, x: int, y: int, window: Optional[Window] = None) -> list[Target]:
         return []
 
+    def focused(self) -> Optional[Target]:
+        """What the keyboard acts on now, if an app says so."""
+        return None
+
 
 class AtspiElements:
     """Linux under X11. Only for a process with no toolkit in it: a toolkit's own loop would run this
@@ -86,7 +90,8 @@ class AtspiElements:
         self.privacy = privacy or Privacy()
         self.own = own_pids or {os.getpid()}
         self._atoms = {name: self._display.intern_atom(name) for name in
-                       ("_NET_CLIENT_LIST_STACKING", "_NET_WM_PID", "_NET_WM_NAME", "_NET_FRAME_EXTENTS", "_GTK_FRAME_EXTENTS")}
+                       ("_NET_CLIENT_LIST_STACKING", "_NET_WM_PID", "_NET_WM_NAME", "_NET_FRAME_EXTENTS", "_GTK_FRAME_EXTENTS", "_NET_ACTIVE_WINDOW")}
+        self._held: Optional[tuple] = None  # the window last asked for, and its frame
 
     def _property(self, window, name: str):
         found = window.get_full_property(self._atoms[name], self._x.AnyPropertyType)
@@ -94,7 +99,10 @@ class AtspiElements:
 
     def windows(self) -> list[Window]:
         """Every visible app window, topmost first."""
-        out = []
+        return list(self._each())
+
+    def _each(self) -> Iterator[Window]:
+        """The same one at a time: whoever needs only the topmost does not wait for the others."""
         for handle in reversed(list(self._property(self._root, "_NET_CLIENT_LIST_STACKING") or [])):
             try:
                 window = self._display.create_resource_object("window", handle)
@@ -111,15 +119,27 @@ class AtspiElements:
                 title = title.decode("utf-8", "replace") if isinstance(title, bytes) else (window.get_wm_name() or "")
                 app = (window.get_wm_class() or ("", ""))[1]
                 rect = (corner.x + left, corner.y + top, size.width - left - right, size.height - top - bottom)
-                out.append(Window(app, title[:300], pid, rect, handle, self.privacy.private(app, title)))
+                found = Window(app, title[:300], pid, rect, handle, self.privacy.private(app, title))
             except Exception:  # it closed while being read
                 continue
-        return out
+            yield found
 
     def window_at(self, x: int, y: int) -> Optional[Window]:
-        return next((w for w in self.windows() if w.rect[0] <= x < w.rect[0] + w.rect[2] and w.rect[1] <= y < w.rect[1] + w.rect[3]), None)
+        return next((w for w in self._each() if w.rect[0] <= x < w.rect[0] + w.rect[2] and w.rect[1] <= y < w.rect[1] + w.rect[3]), None)
 
     def _frame(self, window: Window):
+        """The window as accessibility knows it. Finding it means asking every app, so it is kept."""
+        if self._held and self._held[0] == (window.handle, window.pid):
+            try:
+                if self._held[1].get_state_set().contains(self._a.StateType.SHOWING):
+                    return self._held[1]
+            except Exception:
+                pass
+        frame = self._search(window)
+        self._held = ((window.handle, window.pid), frame) if frame is not None else None
+        return frame
+
+    def _search(self, window: Window):
         desktop = self._a.get_desktop(0)
         best, best_gap = None, 1e9
         for index in range(desktop.get_child_count()):
@@ -193,6 +213,20 @@ class AtspiElements:
             if not target.private:
                 out += self._words(node, x, y, target, tuple(path))
         return out
+
+    def focused(self) -> Optional[Target]:
+        active = self._property(self._root, "_NET_ACTIVE_WINDOW")
+        window = next((w for w in self._each() if w.handle == active[0]), None) if active else None
+        if window is None or window.private:
+            return None
+        try:
+            kinds, everything = self._a.CollectionMatchType, self._a.CollectionMatchType.ALL
+            rule = self._a.MatchRule.new(self._a.StateSet.new([self._a.StateType.FOCUSED]), kinds.ALL, {}, everything, [], everything, [], everything, False)
+            found = self._frame(window).get_collection_iface().get_matches(rule, self._a.CollectionSortOrder.CANONICAL, 1, True)
+            return self._target(found[0], window, (window.app or window.title,)) if found else None
+        except Exception as error:  # not every app can be searched
+            log.debug("The keyboard's place is not known: %s", error)
+            return None
 
     def _target(self, node, window: Window, path: tuple[str, ...]) -> Optional[Target]:
         role = node.get_role_name()
@@ -298,7 +332,10 @@ class UiaElements:
     def _chain(self, x: int, y: int) -> list:
         """The element at the point and everything around it, window first."""
         from ctypes import wintypes
-        node, chain = self._auto.ElementFromPoint(wintypes.POINT(int(x), int(y))), []
+        return self._around(self._auto.ElementFromPoint(wintypes.POINT(int(x), int(y))))
+
+    def _around(self, node) -> list:
+        chain: list = []
         root = self._auto.GetRootElement()
         while node and len(chain) < MAX_DEPTH and not self._auto.CompareElements(node, root):
             chain.append(node)
@@ -350,24 +387,40 @@ class UiaElements:
         out, path = [shell], [window.app or window.title]
         for node in chain[1:]:
             try:
-                role = self.ROLES.get(node.CurrentControlType, "custom")
-                secret = bool(node.CurrentIsPassword)
-                rect = self._rect(node.CurrentBoundingRectangle)
-                if rect[2] <= 1 or rect[3] <= 1 or node.CurrentIsOffscreen:
+                target = self._target(node, window, tuple(path))
+                if target is None:
                     continue
-                label = "Password field" if secret else redact(node.CurrentName or node.CurrentHelpText or "")
-                text = "" if secret else redact(self._value(node))
-                states = tuple(name for name, on in (("focused", node.CurrentHasKeyboardFocus), ("disabled", not node.CurrentIsEnabled)) if on)
-                target = Target(kind_of(role), rect, label=label[:300], role=role, text=text, app=window.app, window=window.title, path=tuple(path),
-                                pid=window.pid, states=states, private=secret)
                 out.append(target)
-                if label:
-                    path.append(label[:60])
-                if not secret:
+                if target.label:
+                    path.append(target.label[:60])
+                if not target.private:
                     out += self._words(node, x, y, target, tuple(path))
             except Exception as error:  # it went away while being read
                 log.debug("An element could not be read: %s", error)
         return out
+
+    def _target(self, node, window: Window, path: tuple[str, ...]) -> Optional[Target]:
+        role = self.ROLES.get(node.CurrentControlType, "custom")
+        secret = bool(node.CurrentIsPassword)
+        rect = self._rect(node.CurrentBoundingRectangle)
+        if rect[2] <= 1 or rect[3] <= 1 or node.CurrentIsOffscreen:
+            return None
+        label = "Password field" if secret else redact(node.CurrentName or node.CurrentHelpText or "")
+        text = "" if secret else redact(self._value(node))
+        states = tuple(name for name, on in (("focused", node.CurrentHasKeyboardFocus), ("disabled", not node.CurrentIsEnabled)) if on)
+        return Target(kind_of(role), rect, label=label[:300], role=role, text=text, app=window.app, window=window.title, path=path,
+                      pid=window.pid, states=states, private=secret)
+
+    def focused(self) -> Optional[Target]:
+        try:
+            chain = self._around(self._auto.GetFocusedElement())
+            window = self._window(chain)
+            if window is None or window.private or len(chain) < 2:
+                return None
+            return self._target(chain[-1], window, (window.app or window.title,))
+        except Exception as error:
+            log.debug("The keyboard's place is not known: %s", error)
+            return None
 
     def _value(self, node) -> str:
         pattern = node.GetCurrentPattern(self.VALUE_PATTERN)

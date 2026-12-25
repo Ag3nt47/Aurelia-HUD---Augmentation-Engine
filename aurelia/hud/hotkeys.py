@@ -11,15 +11,17 @@ from PySide6.QtCore import QAbstractNativeEventFilter, QCoreApplication, QObject
 
 log = logging.getLogger("aurelia.hud")
 
-#: What each does, its keys, and the key's name under X11 and number under Windows.
+#: What each does: the keys wanted, and those taken instead when another app has them (graphics
+#: drivers like to keep Ctrl+Alt+arrows). Each with its name under X11, its number under Windows,
+#: and whether Shift goes with it.
 KEYS = {
-    "talk": ("Ctrl+Alt+Space", "space", 0x20, False),
-    "pin": ("Ctrl+Alt+L", "l", 0x4C, False),
-    "widen": ("Ctrl+Alt+Up", "Up", 0x26, False),
-    "narrow": ("Ctrl+Alt+Down", "Down", 0x28, False),
-    "board": ("Ctrl+Alt+B", "b", 0x42, False),
-    "reticle": ("Ctrl+Alt+R", "r", 0x52, False),
-    "stop": ("Ctrl+Alt+Shift+F12", "F12", 0x7B, True),
+    "talk": (("Ctrl+Alt+Space", "space", 0x20, False), ("Ctrl+Alt+Enter", "Return", 0x0D, False)),
+    "pin": (("Ctrl+Alt+L", "l", 0x4C, False), ("Ctrl+Alt+K", "k", 0x4B, False)),
+    "widen": (("Ctrl+Alt+Up", "Up", 0x26, False), ("Ctrl+Alt+PgUp", "Prior", 0x21, False)),
+    "narrow": (("Ctrl+Alt+Down", "Down", 0x28, False), ("Ctrl+Alt+PgDn", "Next", 0x22, False)),
+    "board": (("Ctrl+Alt+B", "b", 0x42, False), ("Ctrl+Alt+J", "j", 0x4A, False)),
+    "reticle": (("Ctrl+Alt+R", "r", 0x52, False), ("Ctrl+Alt+Y", "y", 0x59, False)),
+    "stop": (("Ctrl+Alt+Shift+F12", "F12", 0x7B, True), ("Ctrl+Alt+Shift+F11", "F11", 0x7A, True)),
 }
 
 
@@ -42,7 +44,8 @@ class Hotkeys(QObject):
 
     def __init__(self) -> None:
         super().__init__()
-        self.missing: list[str] = []        # keys another app has already taken
+        #: The keys that work for each, or "" where other apps have both.
+        self.words = {name: wanted[0][0] for name, wanted in KEYS.items()}
         self._names = list(KEYS)
         self._stop = threading.Event()
         self._thread = None
@@ -55,37 +58,46 @@ class Hotkeys(QObject):
             elif sys.platform.startswith("linux") and os.environ.get("DISPLAY"):
                 self._x11()
             else:
-                self.missing = [KEYS[name][0] for name in self._names]
+                self.words = dict.fromkeys(KEYS, "")
         except Exception as error:
             log.warning("The keys could not be set up: %s", error)
-            self.missing = [KEYS[name][0] for name in self._names]
+            self.words = dict.fromkeys(KEYS, "")
+
+    @property
+    def missing(self) -> list[str]:
+        return [name for name, words in self.words.items() if not words]
 
     def _windows(self) -> None:
         import ctypes
         self._filter = _Filter(lambda number: 0 <= number - 0x4100 < len(self._names) and self.pressed.emit(self._names[number - 0x4100]))
         QCoreApplication.instance().installNativeEventFilter(self._filter)
         for index, name in enumerate(self._names):
-            words, _, code, shift = KEYS[name]
-            if not ctypes.windll.user32.RegisterHotKey(None, 0x4100 + index, 0x0001 | 0x0002 | (0x0004 if shift else 0) | 0x4000, code):
-                self.missing.append(words)
+            self.words[name] = next((words for words, _, code, shift in KEYS[name]
+                                     if ctypes.windll.user32.RegisterHotKey(None, 0x4100 + index, 0x0001 | 0x0002 | (0x0004 if shift else 0) | 0x4000, code)), "")
 
     def _x11(self) -> None:
         from Xlib import X, XK, display, error
         screen = display.Display()
         root = screen.screen().root
         codes = {}
-        for name in self._names:
-            words, key, _, shift = KEYS[name]
+        locks = (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask)  # with Caps Lock or Num Lock on as well
+
+        def take(name: str, key: str, shift: bool) -> bool:
             code = screen.keysym_to_keycode(XK.string_to_keysym(key))
             mask = X.ControlMask | X.Mod1Mask | (X.ShiftMask if shift else 0)
             caught = error.CatchError(error.BadAccess)
-            for extra in (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask):  # with Caps Lock or Num Lock on as well
+            for extra in locks:
                 root.grab_key(code, mask | extra, True, X.GrabModeAsync, X.GrabModeAsync, onerror=caught)
             screen.sync()
             if caught.get_error():
-                self.missing.append(words)
-            else:
-                codes[(code, mask)] = name
+                for extra in locks:
+                    root.ungrab_key(code, mask | extra)
+                return False
+            codes[(code, mask)] = name
+            return True
+
+        for name in self._names:
+            self.words[name] = next((words for words, key, _, shift in KEYS[name] if take(name, key, shift)), "")
 
         def listen() -> None:
             import select

@@ -622,6 +622,28 @@ class SceneManager(QObject):
                   if window.id in story.frames and story.frames[window.id].isVisible()]
         return frames + [surface for surface in (self.dock, self.caption, self.overlay) if surface.isVisible()]
 
+    def tuck(self, away: bool) -> None:
+        """Takes everything off the screen, and puts it back. What arrives meanwhile waits in the dock."""
+        if away == self.policy.away:
+            return
+        if away:
+            self._tucked = [piece for piece in self.surfaces() if piece is not self.caption or self.director.active]
+            self._tour_waits = self.director.active and not self.director.paused
+            if self._tour_waits:
+                self.director.toggle_pause()
+        self.policy.away = self.dock.away = self.caption.away = away
+        if away:
+            for piece in self.surfaces():
+                piece.hide()
+            return
+        there = {id(frame) for story in self.stories.values() for frame in story.frames.values()} | {id(self.overlay), id(self.caption)}
+        for piece in self._tucked:
+            if id(piece) in there:  # one that expired meanwhile stays gone
+                piece.show()
+        self.dock.refresh()
+        if self._tour_waits and self.director.active and self.director.paused:
+            self.director.toggle_pause()
+
     def shutdown(self) -> None:
         self.director.stop()
         for story in list(self.stories.values()):

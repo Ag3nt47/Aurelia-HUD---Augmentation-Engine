@@ -33,7 +33,17 @@ def from_pixels(rect: tuple[float, float, float, float]) -> QRectF:
 
 
 def rect_to_pixels(rect: QRectF) -> tuple[int, int, int, int]:
-    left, top = to_pixels(rect.topLeft())
-    screen = QGuiApplication.screenAt(rect.center().toPoint()) or QGuiApplication.primaryScreen()
-    scale = screen.devicePixelRatio()
-    return left, top, round(rect.width() * scale), round(rect.height() * scale)
+    return rects_to_pixels([rect])[0]
+
+
+def rects_to_pixels(rects: list[QRectF]) -> list[tuple[int, int, int, int]]:
+    """Many at once, each by the screen its middle is on. The screens are asked once: this runs
+    for every window of the reticle in every frame."""
+    main = QGuiApplication.primaryScreen()
+    screens = [(*map(float, screen.geometry().getRect()), screen.devicePixelRatio()) for screen in (main, *(s for s in QGuiApplication.screens() if s is not main))]
+    out = []
+    for rect in rects:
+        x, y, wide, tall = rect.getRect()
+        left, top, _, _, scale = next((s for s in screens if s[0] <= x + wide / 2 < s[0] + s[2] and s[1] <= y + tall / 2 < s[1] + s[3]), screens[0])
+        out.append((round(left + (x - left) * scale), round(top + (y - top) * scale), round(wide * scale), round(tall * scale)))
+    return out

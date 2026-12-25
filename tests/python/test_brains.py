@@ -148,3 +148,27 @@ def test_stopping_drops_the_half_reply():
     brain = claude([events([({"type": "text", "text": ""}, [{"type": "text_delta", "text": "Hello"}])], "end_turn")], [])
     reply, _ = say(brain, stop=stop)
     assert reply.why == "stopped" and len(brain.messages) == 1
+
+
+def test_ollama_is_made_ready_once_and_put_away():
+    seen = []
+    brain = OpenBrain("system", definitions(("look",)), model="qwen3:4b", context_tokens=8192, client=server([(200, "{}"), (200, "{}")], seen))
+    brain.release()  # it holds nothing yet
+    assert seen == []
+    brain.warm()
+    brain.warm()
+    assert len(seen) == 1
+    body = seen[0][1]
+    # The same beginning and size as a real question, or Ollama would start over for that.
+    assert body["messages"][0] == {"role": "system", "content": "system"} and body["tools"] and body["options"] == {"num_ctx": 8192, "num_predict": 1}
+    assert brain.messages == []
+    brain.release()
+    assert seen[1][1]["keep_alive"] == 0 and seen[1][1]["messages"] == []
+
+
+def test_no_other_server_is_warmed_or_put_away():
+    seen = []
+    brain = OpenBrain("s", [], model="m", base_url="http://127.0.0.1:8080/v1", client=server([], seen))
+    brain.warm()
+    brain.release()
+    assert seen == []

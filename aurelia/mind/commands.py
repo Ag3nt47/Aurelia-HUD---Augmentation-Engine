@@ -12,6 +12,7 @@ CALLED = re.compile(r"^\s*(?:hey |ok(?:ay)? |hi )?(?:aurelia|orelia|aurellia|aur
 #: from crashing" is a request.
 _PATTERNS: tuple[tuple[str, str], ...] = (
     ("stop", r"(stop|halt|abort|freeze|cancel( that| it)?|enough|stop (it|that|everything|now|talking)|never ?mind|be quiet|quiet|shut up|hush)"),
+    ("help", r"(help( me)?|what can (you|i) (do|say|ask)( here)?|(show me |what are )?(the |your |my )?(keys|commands|shortcuts)|how do(es)? (this|you) work)"),
     ("brief", r"(brief me|give me (a |the )?(brief|briefing|rundown|summary)|catch me up|what('s| is) (the story|going on|happening)( so far)?|where (are|were) we|status( report)?|sitrep)"),
     ("what", r"(what('s| is) (this|that|here)|what am i (looking at|pointing at|on))"),
     ("compare", r"(compare( (this|these|them|both))?|what('s| is) (different|the difference)|what (changed|has changed)|do (they|these) (agree|match))"),

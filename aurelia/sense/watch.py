@@ -4,6 +4,9 @@ It asks the cheapest finder first. Accessibility is asked while the pointer move
 searched for shapes only where accessibility has nothing small to offer; text is read off the
 pixels only once the pointer rests. When a pass takes long the next one waits longer, so on a
 slow or busy computer the reticle gets a little later and the computer never gets stuck.
+
+At rest it looks again only where something changed: a small copy of the window in question is
+compared twice a second or so, which costs far less than asking an app the same thing over.
 """
 
 from __future__ import annotations
@@ -12,9 +15,10 @@ import logging
 import threading
 import time
 import zlib
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Optional
 
+from .person import open_person
 from .privacy import Privacy, redact
 from .profile import Profile
 from .shapes import WordReader, find_shapes, set_threads
@@ -22,7 +26,10 @@ from .snap import Snapper, Target, distance
 
 log = logging.getLogger("aurelia.sense")
 REST_MS = 180
-AGAIN_MS = 700
+AGAIN_MS = 3000          # looked at again after this long though nothing seemed to change
+BLIND_AGAIN_MS = 700     # the same where the screen cannot be captured, so no change is seen
+KEYS_MS = 160            # how often the keyboard's place is asked for while keys are being used
+AWAY_S = 60.0            # nobody has touched anything for this long
 SMALL_KINDS = {"word", "link", "control", "image", "shape", "line"}
 
 
@@ -36,32 +43,29 @@ class Focus:
     rungs: tuple[Target, ...] = ()
     point: tuple[int, int] = (0, 0)
     at: float = 0.0
-
-
-@dataclass(frozen=True)
-class Change:
-    share: float
-    box: Optional[tuple[int, int, int, int]]
-    app: str = ""
-    window: str = ""
-    at: float = field(default_factory=time.time)
+    keyboard: bool = False      # the keyboard led here, and the pointer is somewhere else
 
 
 class Watch:
-    """``on_focus`` and ``on_change`` are called on this thread; a Qt signal carries them over."""
+    """``on_focus`` is called on this thread; a Qt signal carries it over."""
 
-    def __init__(self, profile: Profile, *, on_focus: Callable[[Focus], None], on_change: Callable[[Change], None] = lambda change: None,
+    def __init__(self, profile: Profile, *, on_focus: Callable[[Focus], None],
                  on_look: Callable = lambda number, look: None, on_ready: Callable[[str], None] = lambda words: None, own: Callable[[], Iterable[tuple[int, int, int, int]]] = tuple, privacy: Optional[Privacy] = None,
-                 finder: Optional[Callable] = None, eyes: Optional[Callable] = None, reader: Optional[Callable] = None) -> None:
-        self.profile, self._on_focus, self._on_change = profile, on_focus, on_change
+                 finder: Optional[Callable] = None, eyes: Optional[Callable] = None, reader: Optional[Callable] = None,
+                 person: Optional[Callable] = None) -> None:
+        self.profile, self._on_focus = profile, on_focus
         self._on_look, self._on_ready = on_look, on_ready
         self._looks: list[tuple] = []
         self._own, self.privacy = own, privacy or Privacy()
-        self._make_finder, self._make_eyes, self._make_reader = finder, eyes, reader
+        self._make_finder, self._make_eyes, self._make_reader, self._make_person = finder, eyes, reader, person
         self.snapper = Snapper()
         self.paused = False
+        self._anew = False
         self._point = (0, 0)
         self._moved_at = 0.0
+        self._lead: Optional[Target] = None       # what the keyboard is on, while it leads
+        self._keys_on: Optional[tuple] = None     # what it was on when the pointer came to rest, so that a change is noticed
+        self._keys_seen = 0.0
         self._ask: list[tuple[str, int]] = []
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -84,8 +88,17 @@ class Watch:
 
     def point(self, x: int, y: int) -> None:
         if (x, y) != self._point:
-            self._point, self._moved_at = (x, y), time.monotonic()
+            self._point, self._moved_at, self._lead, self._keys_on = (x, y), time.monotonic(), None, None
             self._wake.set()
+
+    def clicked(self) -> None:
+        """A mouse button went down or up. What a click brings forward is not the keyboard's doing."""
+        self._moved_at, self._lead, self._keys_on = time.monotonic(), None, None
+        self._wake.set()
+
+    def pause(self, on: bool) -> None:
+        self.paused, self._anew = on, not on  # afterwards everything is told again, though it be the same
+        self._wake.set()
 
     def ask(self, what: str, by: int = 0) -> None:
         """``climb`` (by 1 or -1), ``pin``, ``unpin`` or ``again``, done on the next pass."""
@@ -112,8 +125,11 @@ class Watch:
         reader = (self._make_reader or WordReader)()
         self.words_from = reader.kind or finder.name
         self._on_ready(self.words_from)
-        glance = Glance()
+        person = (self._make_person or open_person)()
+        glance, region = Glance(), None
         last_seen, last_glance, last_told = 0.0, 0.0, None
+        stale = False               # something changed where the reticle is
+        again = AGAIN_MS if eyes is not None else BLIND_AGAIN_MS
         seen_point = None
         period = 1.0 / self.profile.sense_hz
         while not self._stop.is_set():
@@ -130,27 +146,40 @@ class Watch:
                     picture = None
                 self._on_look(number, picture)
             now = time.monotonic()
-            x, y = self._point
+            if self._anew:
+                self._anew, stale, last_told = False, True, None
+                if eyes is not None and hasattr(eyes, "forget"):
+                    eyes.forget()
+            idle = person.idle() if not self.paused else float("inf")
+            if not self.paused and self._keyboard(finder, now, idle):
+                stale = True
+            lead = self._lead
+            x, y = (round(v) for v in lead.centre) if lead else self._point
+            away = min(idle, now - self._moved_at) > AWAY_S
             rested = (now - self._moved_at) * 1000 >= REST_MS
-            settling = not self.snapper.locked and now - self._moved_at < 1.0
-            due = bool(seen_point != (x, y) or self._ask or settling or (rested and (now - last_seen) * 1000 >= AGAIN_MS))
+            settling = not self.snapper.locked and (now - self._moved_at < 1.0 or self.snapper.held_ms(now * 1000) < 1000)
+            due = bool(seen_point != (x, y) or self._ask or stale or settling or (rested and (now - last_seen) * 1000 >= again * (4 if away else 1)))
             if not self.paused and due:
-                began = time.perf_counter()
+                began, stale = time.perf_counter(), False
                 try:
-                    focus = self._look(finder, eyes, reader, x, y, rested)
+                    focus = self._look(finder, eyes, reader, x, y, rested, lead)
                 except Exception:
                     log.exception("A look at the screen failed")
                     focus = Focus(None, point=(x, y))
                 self.pass_ms = (time.perf_counter() - began) * 1000
                 last_seen, seen_point = time.monotonic(), (x, y)
-                told = (focus.target.key() if focus.target else None, focus.target and focus.target.rect, focus.locked, focus.pinned)
+                told = (focus.target.key() if focus.target else None, focus.target and focus.target.rect, focus.locked, focus.pinned, focus.keyboard)
                 if told != last_told:
                     last_told = told
                     self._on_focus(focus)
-            if eyes is not None and not self.paused and now - last_glance >= 1.0 / self.profile.glance_hz:
+            if eyes is not None and not self.paused and now - last_glance >= (4 if away else 1) / self.profile.glance_hz:
                 last_glance = now
                 try:
-                    self._glance(glance, eyes, finder)
+                    # On the move everything is looked at, so that what the reticle comes to cover has just been seen.
+                    here = self._region(x, y) if rested else eyes.desktop()
+                    share, box = glance.look(eyes.grab(here)[0])
+                    stale = stale or (here == region and box is not None and share >= 0.001)
+                    region = here
                 except Exception:
                     log.exception("A glance at the screen failed")
             # At least as long at rest as at work, however slow this computer is.
@@ -161,7 +190,32 @@ class Watch:
             else:
                 self._wake.wait(0.08)
 
-    def _look(self, finder, eyes, reader, x: int, y: int, rested: bool) -> Focus:
+    def _keyboard(self, finder, now: float, idle: float) -> bool:
+        """Whether the keyboard has just moved on to something else than what it was on."""
+        still = now - self._moved_at
+        if still < 0.3 or self.snapper.pinned or now - self._keys_seen < KEYS_MS / 1000:
+            return False
+        if self._keys_on is not None and (idle > 0.8 or idle > still - 0.15):
+            return False  # nothing was pressed since the pointer came to rest
+        self._keys_seen = now
+        found = finder.focused()
+        on = (found.key(),) if found else ()
+        before, self._keys_on = self._keys_on, on
+        if before is None or on == before:
+            return False
+        # Under the pointer it needs no leading there.
+        self._lead = found if found and distance(found.rect, *self._point) > 0 else None
+        return True
+
+    def _region(self, x: int, y: int) -> tuple[int, int, int, int]:
+        """The piece of screen whose changing matters: the window the reticle is in."""
+        window = next((t.rect for t in self.snapper.rungs if t.kind == "window"), None)
+        if window:
+            return tuple(int(v) for v in window)
+        wide, tall = self.profile.patch
+        return x - wide // 2, y - tall // 2, wide, tall
+
+    def _look(self, finder, eyes, reader, x: int, y: int, rested: bool, lead: Optional[Target] = None) -> Focus:
         now_ms = time.monotonic() * 1000
         found = finder.at(x, y)
         private = any(t.private and t.kind == "window" for t in found)
@@ -187,7 +241,11 @@ class Watch:
                         continue
                     found.append(replace(target, label=redact(target.label), text=redact(target.text), app=inside.app if inside else "",
                                          window=inside.window if inside else "", pid=inside.pid if inside else 0, path=(inside.app,) if inside else ()))
-        self.snapper.see(found, x, y, now_ms)
+        lead = lead and finder.focused()  # where it is by now
+        if lead is not None:
+            self.snapper.hold(lead, found, x, y, now_ms)
+        else:
+            self.snapper.see(found, x, y, now_ms)
         with self._lock:
             asked, self._ask = self._ask, []
         for what, by in asked:
@@ -197,7 +255,7 @@ class Watch:
                 self.snapper.pin(True)
             elif what == "unpin":
                 self.snapper.pin(False)
-        return Focus(self.snapper.current, self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time())
+        return Focus(self.snapper.current, self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time(), lead is not None)
 
     def _named(self, finder, eyes, reader, x: int, y: int) -> list[Target]:
         """Everything known to be at a point, smallest first, for an action aimed there."""
@@ -222,13 +280,3 @@ class Watch:
         jpeg, scale = to_jpeg(picture, longest)
         seen = tuple((w.app, w.title, tuple(int(v) for v in w.rect)) for w in windows if not w.private)
         return Look(jpeg, corner[0], corner[1], scale, picture.shape[1], picture.shape[0], len(secret), seen)
-
-    def _glance(self, glance, eyes, finder) -> None:
-        picture, corner = eyes.grab(eyes.desktop())
-        share, box = glance.look(picture)
-        if not box or share < 0.004:
-            return
-        box = (box[0] + corner[0], box[1] + corner[1], box[2], box[3])
-        window = finder.window_at(int(box[0] + box[2] / 2), int(box[1] + box[3] / 2))
-        private = bool(window and window.private)
-        self._on_change(Change(share, box, "" if private or not window else window.app, "" if private or not window else window.title))

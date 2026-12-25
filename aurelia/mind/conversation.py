@@ -146,7 +146,8 @@ class Conversation:
 
     def _turn(self, text: str) -> None:
         if self.brain is None:
-            self._tell("trouble", "I have no model to think with yet, so I can brief you, compare and mark things, but not discuss them.")
+            self._tell("trouble", "I have no model to think with yet, so I can brief you and compare things, but not discuss them. "
+                                  "Start Ollama with a model on this computer, or choose Claude in the menu.")
             return
         self.hands.done = None
         self._open(text)

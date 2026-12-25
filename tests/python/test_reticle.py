@@ -195,3 +195,70 @@ def test_nothing_is_left_behind(bench):
 def test_the_number_of_ghosts_is_a_setting(bench):
     assert len(bench(timing=Timing(ghosts=0)).reticle.ghosts) == 0
     assert len(bench(timing=Timing(ghosts=8)).reticle.ghosts) == 8
+
+
+def test_the_ring_goes_where_the_keyboard_is_and_back_to_the_pointer(bench):
+    b = bench()
+    b.run(3)
+    b.reticle.show_focus(Focus(WORD, True, keyboard=True))
+    b.run(90)
+    assert b.reticle.follower.at == (530, 509) and b.reticle._at.x() == 300  # the dot stays: a click lands there
+    assert {"Corner", "Tag"} <= b.shown()
+    b.at = QPoint(301, 300)
+    b.run(90)
+    assert b.reticle.follower.at == (301, 300)
+
+
+def test_the_ring_steps_back_for_reading_and_returns_with_the_pointer(bench):
+    b = bench()
+    b.on(BUTTON)
+    b.run(40)
+    assert b.reticle.calm == 1.0
+    b.run(60)
+    assert b.reticle.calm == b.reticle.timing.calm
+    b.at = QPoint(302, 300)
+    b.run()
+    assert b.reticle.calm == 1.0
+    b.run(120)
+    b.reticle.set_state("act")
+    b.run()
+    assert b.reticle.calm == 1.0
+
+
+def test_one_message_tells_of_a_move(bench):
+    b, told = bench(), []
+    b.run(2)
+    b.reticle.moved.connect(lambda x, y: told.append(("moved", b.reticle.dot.x())))
+    b.reticle.placed.connect(lambda: told.append("placed"))
+    b.at = QPoint(400, 300)
+    b.run()
+    assert told == [("moved", 387)]  # after the drawing: its boxes are already right
+
+
+def test_a_curving_sweep_is_not_painted_anew_in_every_frame(bench):
+    import math
+    b, seen = bench(), set()
+    for frame in range(120):
+        b.at = QPoint(round(800 + 400 * math.cos(frame / 12)), round(500 + 300 * math.sin(frame / 12)))
+        b.run()
+        seen.add(b.reticle.follower.fringe())
+    assert len(seen) <= 17
+
+
+def test_when_nobody_is_there_the_pointer_is_looked_for_less(bench):
+    b = bench()
+    b.run(2)
+    b.now += 61_000
+    b.run(2)
+    assert b.reticle._timer.interval() == 50
+    b.at = QPoint(310, 300)
+    b.run()
+    assert b.reticle._timer.interval() == 16
+
+
+def test_the_tag_stays_near_the_reticle_in_something_tall(bench):
+    b = bench()
+    b.at = QPoint(300, 500)
+    b.on(Target("window", (10, 10, 600, 560), "Notes", app="demo"))
+    b.run(90)
+    assert 0 < 500 - b.reticle.tag.geometry().bottom() < 60

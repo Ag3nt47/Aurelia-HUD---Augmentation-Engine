@@ -42,7 +42,12 @@ class Timing:
     decrypt_step_ms: float = 40.0   # the glyphs change this often
     decrypt_steps: int = 9          # and a label of any length has settled after this many changes
     veil: int = 3                   # scrambled glyphs running ahead of the settled ones
+    # reading under it: a while after the lock the ring and the tether step back
+    calm_after_ms: float = 900.0
+    calm_ms: float = 240.0
+    calm: float = 0.25              # how much of them is left; 1 leaves them as they are
     touch_poll_ms: int = 50         # with a finger nothing follows; this only notices the next tap
+    away_ms: float = 60_000.0       # nothing has moved for so long: the pointer is looked for this seldom too
 
     def __post_init__(self) -> None:
         if not 0 < self.lerp <= 1 or not 0 <= self.ghosts <= 16 or self.sweep not in ("down", "across"):
@@ -117,8 +122,10 @@ class Follower:
         width = timing.fringe_px * min(1.0, max(0.0, (self.speed - timing.fringe_from) / (timing.fringe_full - timing.fringe_from)))
         if width <= 0:
             return 0, 0
-        width = max(1.0, width)
-        return round(self.heading[0] * width), round(self.heading[1] * width)
+        # One of eight ways, so that a curving sweep is not painted anew in every frame.
+        turn = round(math.atan2(self.heading[1], self.heading[0]) / (math.pi / 4)) * math.pi / 4
+        width = round(max(1.0, width))
+        return round(math.cos(turn) * width), round(math.sin(turn) * width)
 
 
 class Phase(Enum):
@@ -227,6 +234,12 @@ def trace(start: Point, end: Point, cut: float = 10.0) -> list[Point]:
     across, down = math.copysign(cut, to_x - x), math.copysign(cut, to_y - y)
     points = [start, (x, to_y - down), (x + across, to_y), end]
     return [point for index, point in enumerate(points) if index == 0 or point != points[index - 1]]
+
+
+def calmed(rested_ms: float, timing: Timing = Timing()) -> float:
+    """How much of the ring and the tether shows after resting on a locked target for so long, in tenths."""
+    part = min(1.0, max(0.0, (rested_ms - timing.calm_after_ms) / timing.calm_ms)) if timing.calm_ms else float(rested_ms >= timing.calm_after_ms)
+    return round(1 - (1 - timing.calm) * part, 1 if part < 1 else 3)
 
 
 def along(points: list[Point], part: float) -> list[Point]:

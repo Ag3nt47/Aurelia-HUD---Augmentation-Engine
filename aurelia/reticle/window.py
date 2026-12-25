@@ -29,7 +29,7 @@ from ..sense.watch import Focus
 from ..spatial.widgets import paint
 from . import space
 from .cursor import NoCursor, open_cursor
-from .motion import Follower, Phase, Sequence, Timing, along, decipher, trace
+from .motion import Follower, Phase, Sequence, Timing, along, calmed, decipher, trace
 
 DOT, RING, ARM = 26, 64, 34
 ELBOW = 7.0                     # a bracket's corner inside its window, with room for the glitch around it
@@ -143,6 +143,7 @@ class _Ring(_Piece):
                 way = QPointF(dx, dy)
                 painter.drawLine(middle + way * (radius + 2), middle + way * (radius + 6))
 
+        painter.setOpacity(own.calm)
         shape(QPen(paint.color(own.tokens["backing"], 0.92 if own.locked else 0.75), 4.6 if own.locked else 3.6))
         _parted(painter, paint.color(own.tone().name(), 0.95), own.parting(), lambda colour: shape(QPen(colour, 1.5)))
         if own.level > 0.02:  # how loudly the person is speaking
@@ -234,11 +235,12 @@ class _Tether(_Piece):
         self.move(round(left), round(top))
         self.whole = part >= 1
         self.points = [(x - round(left), y - round(top)) for x, y in along(points, part)]
-        self.looks(tuple((round(x), round(y)) for x, y in self.points), size)
+        self.looks(tuple((round(x), round(y)) for x, y in self.points), size, self.owner.calm)
 
     def draw(self, painter: QPainter) -> None:
         line = QPolygonF([QPointF(*point) for point in self.points])
         tone = paint.color(self.owner.tokens["accent"])
+        painter.setOpacity(self.owner.calm)
         for pen in (QPen(paint.color(self.owner.tokens["backing"], 0.8), 3.4), QPen(tone, 1.3)):
             painter.setPen(pen)
             painter.drawPolyline(line)
@@ -291,14 +293,16 @@ class _Tag(_Piece):
 
 
 class Reticle(QObject):
-    """``moved`` tells where the pointer is, in screen pixels, each time it moves.
+    """``moved`` tells where the pointer is, in screen pixels, each time it moves, once everything
+    is drawn in its new place. ``placed`` tells of a frame in which only the drawing changed.
 
     ``touch`` is ``auto``, ``on`` or ``off``. ``clock`` gives milliseconds and is there for tests and
     for watching the design in slow motion."""
 
     moved = Signal(int, int)
-    #: Its windows are somewhere else than they were, though the pointer may not have moved.
     placed = Signal()
+    #: A mouse button went down or up.
+    clicked = Signal()
 
     def __init__(self, tokens: dict[str, Any], *, hz: int = 60, motion: bool = True, replace_cursor: bool = True, touch: str = "auto",
                  timing: Timing = Timing(), cursor=None, pointer=None, clock: Optional[Callable[[], float]] = None, parent: Optional[QObject] = None) -> None:
@@ -324,6 +328,9 @@ class Reticle(QObject):
         self._speed = [0.0] * 4
         self._at = QPointF(-1, -1)
         self._where: tuple = ()
+        self.calm = 1.0        # how much of the ring and the tether shows
+        self._calm_from = 0.0  # when the pointer came to rest, or the target was locked
+        self._led: Optional[tuple[float, float]] = None  # where the keyboard took the reticle
         self._stirred = True   # something was changed from outside since the last frame
         self.ghosts = [_Ghost(self, index) for index in range(timing.ghosts)]
         self.ring, self.dot = _Ring(self), _Dot(self)
@@ -370,7 +377,7 @@ class Reticle(QObject):
             return
         self.on = True
         self._at = QPointF(-1, -1)
-        self._last = self._clock()
+        self._last = self._calm_from = self._clock()
         self.follower.jump((float(self._pointer().x()), float(self._pointer().y())), self._last)
         if self.replace_cursor and self._touch_wanted != "on":  # with touch there is no dot to stand in for it
             self.cursor.hide()
@@ -402,7 +409,7 @@ class Reticle(QObject):
         for piece in self.pieces():
             if piece.isVisible() and piece.lit:
                 out += piece.strips() if piece is self.tether else [QRectF(piece.geometry())]
-        return [space.rect_to_pixels(box) for box in out]
+        return space.rects_to_pixels(out)
 
     def set_tokens(self, tokens: dict[str, Any]) -> None:
         self.tokens = tokens
@@ -456,6 +463,7 @@ class Reticle(QObject):
         now = self._clock()
         before, self.focus = self.focus.target if self.focus else None, focus
         target = focus.target
+        self._led = None
         if target is None:
             self.private = False
             self._let_go()
@@ -464,9 +472,12 @@ class Reticle(QObject):
                 before.key() == target.key() or before.kind == target.kind and overlap(before.rect, target.rect) > (0.1 if before.label == target.label != "" else 0.5))
             self.private = target.private
             self._goal = space.from_pixels(target.rect)
+            if focus.keyboard:
+                self._led = (self._goal.center().x(), self._goal.center().y())
             if not same:
                 self.scan.hide(), self.tether.hide(), self.tag.hide()
                 self.sequence.enter(focus.locked, now)
+                self._calm_from = now
                 self._box, self._speed = QRectF(self._goal), [0.0] * 4
             elif focus.locked:
                 self.sequence.confirm(True)
@@ -492,18 +503,23 @@ class Reticle(QObject):
         down = self.cursor.pressed()
         if down != self.pressed:
             self.set_pressed(down)
-        if here != self._at:
-            self._at = here
+            self.clicked.emit()
+        went = here != self._at
+        if went:
+            self._at, self._led, self._calm_from = here, None, now
             self.dot.centre_on(here.x(), here.y())
-            self.moved.emit(*space.to_pixels(here))
             self._stirred = True
-        aim = (here.x(), here.y())
+        aim = self._led or (here.x(), here.y())
         grip = 1.0 if self._goal is not None else 0.0
         busy = self.sequence.busy(now) or self._box != self._goal
         turning = self.motion and self.state in ("think", "listen", "act")
-        if not (self._stirred or busy or turning or self.grip != grip or not self.follower.still):
-            self._pace(busy)
+        calm = calmed(now - self._calm_from, self.timing) if self.sequence.phase is Phase.LOCKED and self.state == "seek" else 1.0
+        if not self.motion:
+            calm = self.timing.calm if calm < 1 else 1.0
+        if not (self._stirred or busy or turning or self.grip != grip or calm != self.calm or not self.follower.still):
+            self._pace(busy, now)
             return  # nothing moves: a frame at rest costs a look at the pointer and no more
+        self.calm = calm
         self._stirred = busy  # so the frame after the last of a movement is drawn too, settled
         if self.motion and not self.touch:
             self.follower.step(aim, now)
@@ -520,13 +536,16 @@ class Reticle(QObject):
         self._place(now)
         self._look()
         where = tuple((piece.isVisible() and piece.lit, piece.x(), piece.y(), piece.width()) for piece in self.pieces())
-        if where != self._where:
-            self._where = where
+        changed, self._where = where != self._where, where
+        if went:
+            self.moved.emit(*space.to_pixels(here))
+        elif changed:
             self.placed.emit()
-        self._pace(busy)
+        self._pace(busy, now)
 
-    def _pace(self, busy: bool) -> None:
-        pace = self.timing.touch_poll_ms if self.touch and not busy else self._fast
+    def _pace(self, busy: bool, now: float) -> None:
+        away = now - self._calm_from > self.timing.away_ms
+        pace = self.timing.touch_poll_ms if (self.touch or away) and not busy else self._fast
         if self._timer.interval() != pace:
             self._timer.setInterval(pace)
 
@@ -534,7 +553,7 @@ class Reticle(QObject):
         """Has each window painted again if, and only if, it would look different."""
         tone, phase = self.tone().name(), self.sequence.phase
         self.dot.looks(tone, self.pressed)
-        self.ring.looks(tone, round(self.grip, 2), round(self.turn), self.state, self.locked, self.parting())
+        self.ring.looks(tone, round(self.grip, 2), round(self.turn), self.state, self.locked, self.parting(), self.calm)
         fringe = self.follower.fringe()
         for ghost in self.ghosts:
             ghost.looks(ghost.lit, tone, fringe) if ghost.lit else ghost.looks(False)
@@ -615,6 +634,8 @@ class Reticle(QObject):
         screen = QRectF((QGuiApplication.screenAt(box.center().toPoint()) or QGuiApplication.primaryScreen()).geometry())
         wide, tall = self.tag.width(), self.tag.height()
         top = box.top() - tall - 20
+        if y - top > 190:  # deep in something tall: near the reticle, not at the far end of a long line
+            top = y - tall - 44
         if top < screen.top():
             top = min(box.bottom() + 20, screen.bottom() - tall)
         left = x + 26 if x + 26 + wide <= screen.right() else max(screen.left(), x - 26 - wide)

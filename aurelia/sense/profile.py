@@ -21,7 +21,7 @@ class Profile:
     pointer_hz: int
     #: How often the thing under the pointer is worked out while the pointer moves.
     sense_hz: int
-    #: How often the whole screen is compared with how it was, from a tiny copy of it.
+    #: How often the window under the reticle is compared with how it was, from a tiny copy of it.
     glance_hz: float
     #: The piece of screen around the pointer that is read for shapes and words, in pixels.
     patch: tuple[int, int]

@@ -182,3 +182,104 @@ def test_a_briefing_waits_for_aurelia_and_then_goes_on(app, helper):
     helper.say("One moment.")
     assert helper.manager.director.paused
     assert until(app, lambda: not helper.manager.director.paused)
+
+
+class Front:
+    """A made-up full-screen app."""
+
+    handle = 0
+
+    def window(self):
+        return self.handle
+
+
+def test_it_makes_way_for_a_game_and_comes_back(app, helper):
+    helper.fullscreen, helper.brain.released = Front(), 0
+    helper.brain.release = lambda: setattr(helper.brain, "released", helper.brain.released + 1)
+    helper.reticle.start()
+    helper._mind_games()
+    assert helper.reticle.on and not helper.aside
+    helper.fullscreen.handle = 77
+    helper._mind_games()
+    assert not helper.reticle.on and helper.senses.paused and not helper.looks_away
+    assert until(app, lambda: helper.brain.released == 1)
+    helper.fullscreen.handle = 0
+    helper._mind_games()
+    assert helper.reticle.on and not helper.senses.paused
+
+
+def test_called_over_a_game_it_stays_with_that_one(app, helper):
+    helper.fullscreen = Front()
+    helper.reticle.start()
+    helper.fullscreen.handle = 77
+    helper._mind_games()
+    helper.key("reticle")
+    helper._mind_games()
+    assert helper.reticle.on and not helper.aside
+    helper.fullscreen.handle = 78  # another game
+    helper._mind_games()
+    assert helper.aside == 78
+    helper.look_away(True)
+    helper.fullscreen.handle = 0
+    helper._mind_games()
+    assert helper.senses.paused  # it was asked not to look, and still does not
+
+
+def test_it_does_not_leave_in_the_middle_of_something(app, helper):
+    helper.fullscreen, helper.fullscreen.handle = Front(), 0
+    helper.reticle.start()
+    helper.fullscreen.handle = 77
+    helper.key("talk")
+    helper._mind_games()
+    assert not helper.aside
+    helper.bar.dismiss()
+    helper.set_step_aside(False)
+    assert not helper.aside
+
+
+def test_the_model_is_made_ready_as_soon_as_the_bar_opens(app, helper):
+    ready = []
+    helper.brain.warm = lambda: ready.append(1)
+    helper.key("talk")
+    assert until(app, lambda: ready == [1])
+    helper.bar.dismiss()
+
+
+def test_the_first_start_says_what_it_is_for_and_later_ones_do_not(app, helper):
+    helper._welcome()
+    assert "I am Aurelia" in helper.said[0]
+    assert until(app, lambda: "aurelia-help" in helper.manager.stories)
+    helper._welcome()
+    assert len(helper.said) == 1
+    helper.hear("what can I say?", typed=True)
+    assert len(helper.said) == 2
+
+
+def test_a_model_started_later_is_found(app, helper):
+    helper.talk.brain = None
+    helper.hear("Is the launch at risk?", typed=True)
+    assert helper.talk.brain is helper.brain
+
+
+def test_nothing_of_its_own_is_left_over_a_game(app, helper):
+    helper.fullscreen = Front()
+    helper.reticle.start()
+    helper.help()
+    assert until(app, lambda: any(helper.manager.surfaces()) and "aurelia-help" in helper.manager.stories)
+    shown = len(helper.manager.surfaces())
+    helper.make_way(5)
+    helper.say("This is said, not shown.")
+    helper.manager.handle({**helper.manager.stories["aurelia-help"].scene.model_dump(mode="json", exclude_none=True), "storyline_id": "late"})
+    app.processEvents()
+    assert helper.manager.surfaces() == [] and shown
+    helper.come_back()
+    assert helper.manager.stories["late"].state == "held" and helper.manager.dock.isVisible()
+    assert helper.manager.stories["aurelia-help"].frames["help"].isVisible()
+
+
+def test_a_long_sentence_fits_its_caption(app, helper):
+    caption = helper.manager.caption
+    caption.say("Short.")
+    low = caption.height()
+    caption.say("The Falcon release moves to Friday in your notes, while the mail from Sam still says Monday. " * 3, footnote="A picture went out")
+    assert caption.height() > low and caption.height() >= 26 + caption._room + 20

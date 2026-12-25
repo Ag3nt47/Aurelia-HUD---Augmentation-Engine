@@ -165,6 +165,22 @@ class Snapper:
                 return self._take(held, now_ms)
         return self._take(best if best_score > 0 else None, now_ms)
 
+    def hold(self, target: Target, targets: Iterable[Target], x: float, y: float, now_ms: float) -> Optional[Target]:
+        """Takes what the keyboard is on. It is meant already, so it need not be rested on."""
+        if self.pinned:
+            return self.current
+        if self._climb and math.hypot(x - self._from[0], y - self._from[1]) <= self.tuning.reach:
+            return self.see(targets, x, y, now_ms)
+        self._climb = 0
+        self.rungs = ladder([target, *targets], x, y)
+        self._take(target, now_ms)
+        self.locked = True
+        return target
+
+    def held_ms(self, now_ms: float) -> float:
+        """How long ago the current thing was taken; endless when there is none."""
+        return now_ms - self._since if self.current is not None else math.inf
+
     def _still_there(self, found: list[Target]) -> Optional[Target]:
         """The held thing as it is now. Gone from the screen means gone from the reticle."""
         if self.current is None:
