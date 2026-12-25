@@ -144,9 +144,10 @@ class Foresight:
         said.append((first + ".", "p0"))
         for number, other in enumerate(others[:2], 1):
             km = distance_km(place, other.place)
-            line = f"It is {far(km)} {heading(other.place, place)} of {other.place.short}" if km > 1 else f"{other.place.name} is right there"
+            # On the far side of the world the way there begins in a direction that says nothing: Anchorage is not north of Oslo.
+            line = f"It is {far(km)} {heading(other.place, place) + ' of' if km < 5000 else 'from'} {other.place.short}" if km > 1 else f"{other.place.name} is right there"
             if other.subject == "home":
-                line = f"From home it is {far(km)} {heading(other.place, place)}"
+                line = f"From home it is {far(km)}" + (f" {heading(other.place, place)}" if km < 5000 else "")
             elif other.subject and other.subject != subject:
                 about = ties.get(other.subject)
                 line += f", which {other.subject} names" + (f"; both are about {about}" if about and about != other.place.name else "")

@@ -26,6 +26,7 @@ from ..spatial.streets import streets
 log = logging.getLogger("aurelia.hud")
 LEVELS = ("off", "show", "think")
 THINK_EVERY_S = 150.0
+GONE_AFTER_S = 15.0          # how long after leaving a document its map or date stays
 
 
 class Guide(QObject):
@@ -43,6 +44,7 @@ class Guide(QObject):
         self.level = level if level in LEVELS else "show"
         self.standing: dict[str, Showing] = {}
         self._thought = -1e9
+        self._of: tuple[str, float] = ("", 0.0)     # what the window that came by itself belongs to, and when that was last in front
         self._later: Optional[tuple[Attention, str]] = None     # read while she was speaking, and not yet looked into
         self._subjects: list[str] = []
         self.keep: Callable[[str, Any], None] = lambda name, value: None   # remembers a choice for next time
@@ -96,6 +98,7 @@ class Guide(QObject):
     def tick(self) -> None:
         """Every few seconds: what is about to begin."""
         self.agenda.refresh()
+        self._clear_away()
         if self.level == "off" or not self.quiet_enough():
             return
         for event, stage in self.agenda.due()[:1]:
@@ -108,6 +111,24 @@ class Guide(QObject):
                 self.read(attention, title)
             else:
                 self._later = None
+
+    def _clear_away(self) -> None:
+        """A window that came by itself goes when the person has been on something else for a while."""
+        subject, last = self._of
+        now = self.host.attention
+        if not subject or now and now.subject == subject:
+            self._of = (subject, time.monotonic())
+        elif time.monotonic() - last > GONE_AFTER_S:
+            manager, busy = self.host.manager, False
+            for name in [name for name in self.standing if name != ASKED]:
+                story = manager.stories.get(name)
+                if story and (story.under_pointer or manager.director.storyline == name):
+                    busy = True
+                    continue
+                manager.take_back(name)
+                self.standing.pop(name)
+            if not busy:
+                self._of = ("", 0.0)
 
     def _think_along(self, attention: Attention) -> None:
         """Lets a model speak up unasked, when there is something to connect and nobody is waiting."""
@@ -133,6 +154,7 @@ class Guide(QObject):
             self.standing.pop(story)
         self.host.manager.take_back(showing.story)
         self.standing[showing.story] = showing
+        self._of = (self.host.attention.subject if self.host.attention else "", time.monotonic()) if showing.story != ASKED and not quiet else ("", 0.0)
         scene = dict(showing.scene)
         if quiet:
             scene.pop("briefing", None)

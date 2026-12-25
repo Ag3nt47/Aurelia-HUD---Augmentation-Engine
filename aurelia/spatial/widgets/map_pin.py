@@ -47,6 +47,16 @@ def _way(a, b) -> list[tuple[float, float]]:
     return out
 
 
+def _together(xs: list[float]) -> float:
+    """Where to cut the round world open so that these fall closest together: Auckland and Anchorage
+    are neighbours over the Pacific, not at two ends of a map."""
+    ring = sorted({x % 1.0 for x in xs})
+    gaps = [((ring[(i + 1) % len(ring)] - x) % 1.0 or 1.0, ring[(i + 1) % len(ring)]) for i, x in enumerate(ring)]
+    widest = max(gap for gap, _ in gaps)
+    usual = ring[0] + 1.0 - ring[-1] if len(ring) > 1 else 1.0
+    return 0.0 if widest - usual < 0.02 else max(gaps)[1]
+
+
 class MapPinView(SceneContent):
     in_place = True
 
@@ -58,6 +68,7 @@ class MapPinView(SceneContent):
         self._ground_of: tuple = ()
         self._cx, self._cy, self._wide = 0.5, 0.5, ALONE
         self._ways: list = []
+        self._at: dict[str, tuple[float, float]] = {}      # each pin on the square map
         self.plot = QRectF()
         streets().arrived.connect(self._came)
 
@@ -80,7 +91,14 @@ class MapPinView(SceneContent):
     def layout(self, area: QRectF) -> None:
         self.plot = QRectF(area.left(), area.top(), area.width(), max(1.0, area.height() - FOOT))
         pins = {pin.id: pin for pin in self.data.pins}
-        self._ways = [(route, _way(pins[route.from_pin], pins[route.to_pin])) for route in self.data.routes]
+        ways = [(route, _way(pins[route.from_pin], pins[route.to_pin])) for route in self.data.routes]
+        at = {pin.id: globe.forward(pin.lat, pin.lon) for pin in self.data.pins}
+        cut = _together([x for x, _ in at.values()] + [x for _, way in ways for x, _ in way])
+        self._at = {name: (x if x >= cut else x + 1.0, y) for name, (x, y) in at.items()}
+        self._ways = []
+        for route, way in ways:
+            shift = round(self._at[route.from_pin][0] - way[0][0])
+            self._ways.append((route, [(x + shift, y) for x, y in way]))
         if not self._moved:
             self._fit()
         self._place()
@@ -88,7 +106,7 @@ class MapPinView(SceneContent):
     def _fit(self) -> None:
         boxes = []
         for pin in self.data.pins:
-            x, y = globe.forward(pin.lat, pin.lon)
+            x, y = self._at[pin.id]
             reach = (pin.radius_km or 0) / KM_AROUND / max(0.1, math.cos(math.radians(pin.lat)))
             boxes.append((x - reach, y - reach, x + reach, y + reach))
         boxes += [(x, y, x, y) for _, way in self._ways for x, y in way]
@@ -108,7 +126,7 @@ class MapPinView(SceneContent):
     def _place(self) -> None:
         self.regions = {}
         for pin in self.data.pins:
-            point = self._project(pin.lat, pin.lon)
+            point = self._spot(*self._at[pin.id])
             self.regions[pin.id] = QRectF(point.x() - 9, point.y() - 9, 18, 18)
 
     def anchor_rect(self, key: str) -> Optional[QRectF]:
@@ -232,7 +250,11 @@ class MapPinView(SceneContent):
 
         def label(text: str, spots, tone) -> None:
             """Writes it at the first of these spots where nothing else is."""
-            rect = next((r for r in spots if plot.contains(r) and not any(r.intersects(t) for t in taken)), None) or spots[0]
+            rect = next((r for r in spots if plot.contains(r) and not any(r.intersects(t) for t in taken)), None)
+            if rect is None:    # nowhere is free: at least all of it can be read
+                rect = QRectF(spots[0])
+                rect.moveLeft(max(plot.left() + 2, min(rect.left(), plot.right() - rect.width() - 2)))
+                rect.moveTop(max(plot.top() + 2, min(rect.top(), plot.bottom() - rect.height() - 2)))
             taken.append(rect)
             painter.fillRect(rect, paint.color(tokens["panel"], 0.72))
             painter.setPen(tone)
@@ -247,10 +269,10 @@ class MapPinView(SceneContent):
             painter.drawPolyline(QPolygonF(shown))
             if route.label and self.populate >= 1.0:
                 wide, middle = measure.horizontalAdvance(route.label) + 8, points[len(points) // 2]
-                label(route.label, [QRectF(points[i].x() - wide / 2, points[i].y() - 8, wide, 16) for i in (len(points) // 2, len(points) // 3, len(points) * 2 // 3)]
+                label(route.label, [QRectF(points[i].x() - wide / 2, points[i].y() - 8, wide, 16) for i in (len(points) * n // 10 for n in (5, 3, 7, 4, 6, 2, 8))]
                       + [QRectF(middle.x() - wide / 2, middle.y() + dy, wide, 16) for dy in (-26, 10)], paint.color(tokens["accent"]))
         for pin in data.pins[:int(len(data.pins) * self.populate + 0.999)]:
-            point = self._project(pin.lat, pin.lon)
+            point = self._spot(*self._at[pin.id])
             tone = self.severity_color(pin.severity)
             if pin.radius_km:
                 radius = pin.radius_km / KM_AROUND / max(0.1, math.cos(math.radians(pin.lat))) * self._wide

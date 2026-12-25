@@ -175,6 +175,24 @@ def test_a_map_can_be_moved_zoomed_and_put_back(app):
     assert not frame.grab().isNull()
 
 
+def test_two_sides_of_the_pacific_are_shown_as_neighbours(app):
+    from aurelia.spatial.schema import MapPin
+    from aurelia.spatial.widgets.map_pin import MapPinView
+    pins = [{"id": "a", "label": "Auckland", "lat": -36.85, "lon": 174.76}, {"id": "b", "label": "Anchorage", "lat": 61.22, "lon": -149.9}, {"id": "c", "label": "Suva", "lat": -18.1, "lon": 178.4}]
+    view = MapPinView(MapPin.model_validate({"pins": pins, "routes": [{"from_pin": "b", "to_pin": "a", "label": "11,364 km"}]}), AURELIA)
+    view.resize(420, 320)
+    view.layout(view._area())
+    a, b, c = (view.regions[key].center() for key in "abc")
+    assert a.x() < c.x() < b.x() and all(view.plot.contains(p) for p in (a, b, c))
+    route, way = view._ways[0]
+    ends = [view._spot(*way[0]), view._spot(*way[-1])]
+    assert abs(ends[0].x() - b.x()) < 0.5 and abs(ends[1].x() - a.x()) < 0.5
+    assert not view.grab().isNull()
+    # Europe stays as one knows it.
+    view.set_data(MapPin.model_validate({"pins": [{"id": "a", "label": "Lisbon", "lat": 38.7, "lon": -9.1}, {"id": "b", "label": "Oslo", "lat": 59.9, "lon": 10.7}]}), "info")
+    assert 0.4 < view._cx < 0.6
+
+
 def test_streets_ask_for_nothing_until_they_are_allowed(app, tmp_path):
     from aurelia.spatial.streets import Streets
     asked = []

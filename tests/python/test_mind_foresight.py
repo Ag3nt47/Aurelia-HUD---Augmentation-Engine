@@ -119,7 +119,7 @@ def test_an_airport_is_its_code_beside_a_pin():
     s = Setup()
     shown = s.read("flight.txt", "BA178 flight from JFK to LHR")
     pins = shown.scene["windows"][0]["payload"]["pins"]
-    assert [pin["label"] for pin in pins] == ["JFK", "LHR"] and shown.said[1] == "It is 5,540 km west of LHR."
+    assert [pin["label"] for pin in pins] == ["JFK", "LHR"] and shown.said[1] == "It is 5,540 km from LHR."
 
 
 def test_a_time_that_has_passed_today_means_tomorrow():
