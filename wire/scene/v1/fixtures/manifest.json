@@ -55,6 +55,17 @@
     }
   },
   {
+    "file": "scene-spawn-route.json",
+    "schema": "scene.schema.json",
+    "case": "a route between two pins of a map",
+    "valid": true,
+    "accepted": {
+      "windows": 1,
+      "links": 0,
+      "beats": 1
+    }
+  },
+  {
     "file": "scene-spawn-loose-ends.json",
     "schema": "scene.schema.json",
     "case": "links and beats that point nowhere are dropped, the scene is kept",
@@ -356,6 +367,13 @@
     "file": "invalid/card-schedule-order.json",
     "schema": "scene.schema.json",
     "case": "an item that ends before it starts",
+    "valid": true,
+    "accepted": null
+  },
+  {
+    "file": "invalid/map-route-nowhere.json",
+    "schema": "scene.schema.json",
+    "case": "a route to a pin that is not on the map",
     "valid": true,
     "accepted": null
   }

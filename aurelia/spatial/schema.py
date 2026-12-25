@@ -119,9 +119,24 @@ class Pin(_Model):
     severity: Optional[Severity] = None
 
 
+class Route(_Model):
+    from_pin: Key
+    to_pin: Key
+    label: Annotated[str, StringConstraints(max_length=40, pattern=_PRINTABLE_OR_EMPTY)] = ""
+
+
 class MapPin(_Model):
     region: Line = ""
     pins: list[Pin] = Field(min_length=1, max_length=40)
+    #: Lines between pins, drawn the shortest way over the globe.
+    routes: list[Route] = Field(default_factory=list, max_length=40)
+
+    def rules(self) -> Optional[str]:
+        known = {pin.id for pin in self.pins}
+        for route in self.routes:
+            if route.from_pin == route.to_pin or not {route.from_pin, route.to_pin} <= known:
+                return f"a route from \"{route.from_pin}\" to \"{route.to_pin}\" needs two pins of this map."
+        return None
 
 
 class Region(_Model):

@@ -1,0 +1,47 @@
+{
+  "type": "SCENE_SPAWN",
+  "storyline_id": "trip-3",
+  "title": "Lisbon and Porto",
+  "windows": [
+    {
+      "id": "map",
+      "component": "map_pin",
+      "title": "Lisbon",
+      "payload": {
+        "region": "Lisbon, Portugal",
+        "pins": [
+          {
+            "id": "p0",
+            "label": "Lisbon",
+            "lat": 38.7253,
+            "lon": -9.15,
+            "severity": "warning"
+          },
+          {
+            "id": "p1",
+            "label": "Porto",
+            "lat": 41.1496,
+            "lon": -8.611
+          }
+        ],
+        "routes": [
+          {
+            "from_pin": "p0",
+            "to_pin": "p1",
+            "label": "274 km"
+          }
+        ]
+      }
+    }
+  ],
+  "briefing": {
+    "beats": [
+      {
+        "id": "b1",
+        "say": "Lisbon is 274 kilometres south of Porto.",
+        "window": "map",
+        "focus_key": "p0"
+      }
+    ]
+  }
+}

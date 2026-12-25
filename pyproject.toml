@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aurelia-hud"
-version = "0.1.0"
+version = "0.2.0"
 description = "Aurelia HUD: storyline scenes, the scene bus and the spatial renderer."
 requires-python = ">=3.11"
 dependencies = [
@@ -45,10 +45,16 @@ assistant = [
   "google-re2>=1.1",
   # hearing; its model is downloaded the first time the microphone is used
   "faster-whisper>=1.1",
+  # calendars, places and how the computer is doing
+  "icalendar>=6",
+  "recurring-ical-events>=3.3",
+  "tzdata>=2024.1; platform_system == 'Windows'",
+  "psutil>=6",
+  "nvidia-ml-py>=12",
   # thinking with Claude, only when it is chosen
   "anthropic>=1.0",
 ]
-test = ["pytest>=8", "PySide6-Essentials>=6.8", "Pillow>=11", "jsonschema>=4.23"]
+test = ["icalendar>=6", "recurring-ical-events>=3.3", "psutil>=6", "pytest>=8", "PySide6-Essentials>=6.8", "Pillow>=11", "jsonschema>=4.23"]
 
 [project.scripts]
 aurelia = "aurelia.spatial.__main__:assistant_main"
@@ -59,7 +65,7 @@ aurelia-emit = "aurelia.spatial.emit:main"
 include = ["aurelia*"]
 
 [tool.setuptools.package-data]
-"*" = ["*.license", "*.toml", "*.manifest"]
+"*" = ["*.license", "*.toml", "*.manifest", "*.gz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

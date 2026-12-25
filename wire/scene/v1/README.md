@@ -90,7 +90,7 @@ whole window.
 | `split_diff` | `left_label`, `right_label`, `rows` (`key`, `label`, `left`, `right`, optional `change`), optional `unit` | the row keys |
 | `entity_card` | `kind` (`contact`, `cve`, `ticker`, `file`, `host`, `service`, `commit`, `generic`), `name`, optional `subtitle`, `fields` (`key`, `label`, `value`), `tags` | the field keys |
 | `timeline` | `events` (`id`, `ts`, `label`, optional `entity_ref`, `severity`) | the event ids |
-| `map_pin` | `pins` (`id`, `label`, `lat`, `lon`, optional `radius_km`, `severity`), optional `region` | the pin ids |
+| `map_pin` | `pins` (`id`, `label`, `lat`, `lon`, optional `radius_km`, `severity`), optional `region`, optional `routes` (`from_pin`, `to_pin`, optional `label`), each between two pins of this map | the pin ids |
 | `image_canvas` | `alt`, optional `image` (a `data:image/png|jpeg|webp;base64,` URI, never an address), `caption`, `regions` (`id`, `label`, `x`, `y`, `w`, `h` as fractions) | the region ids |
 | `action_deck` | `actions` (`id`, `label`, optional `style`), optional `prompt` | the action ids |
 
@@ -183,7 +183,8 @@ passes and these rules refuse.
   `kanban` columns with one id, or more than 120 cards; a `tree` node whose parent is missing or
   that is inside a loop; a `select` field without 2 to 30 options, `options` on any other kind,
   a starting `value` of the wrong kind; a `diff` change with neither a `before` nor an `after`;
-  a `schedule` day that is not on the calendar, or an `end` before its `start`; a `USER_ACTION`
+  a `schedule` day that is not on the calendar, or an `end` before its `start`; a `map_pin` route
+  that does not join two pins of its map; a `USER_ACTION`
   payload over 4,000 characters.
 - **Dropped, the rest kept:** a link whose window or key does not exist, or that stays inside
   one window; a beat's `window` or `focus_key` that does not exist (the sentence is kept).
@@ -227,7 +228,7 @@ A `loading` or `error` card sent for a card that is already open leaves its wind
 | `approval` | `approval` | `blastRadius` is `blast_radius` |
 | `form` | `form` | `submit` is `submit_label` |
 | `timeline` | `schedule` | unchanged. The name differs because `timeline` was already a component here: events down a rail. |
-| `map` | `map_pin` | one pin: `{ "id": "place", "label": the card's label or its title, "lat": latitude, "lon": longitude }`. `zoom` is not carried: `map_pin` loads no map tiles and frames its pins by itself. |
+| `map` | `map_pin` | one pin: `{ "id": "place", "label": the card's label or its title, "lat": latitude, "lon": longitude }`. `zoom` is not carried: `map_pin` frames its pins by itself. |
 | `diagram` | not carried | The card is Mermaid source. Qt cannot draw Mermaid without a web engine, and the HUD has none. |
 | `dashboard` | not carried | A dashboard arranges other cards in a grid and holds no data of its own. Each card it names can be shown on the HUD by itself; a storyline that places several windows is this contract's own way to show cards together. |
 | `model` | not carried | A 3D model has no view on the HUD yet. Its parts carry colours, which a payload here may not, and it comes with animations, sounds and music the HUD has no player for. It needs a design of its own, not a half view. |

@@ -95,6 +95,11 @@ def _value_of(text: str) -> tuple[str, str]:
     return text.strip(" ."), "text"
 
 
+#: The head of a mail says who wrote it, not something about them that another mail could contradict.
+_MAIL_HEAD = frozenset(("from", "to", "cc", "bcc", "reply-to", "sent", "received", "subject", "re", "fw", "fwd"))
+_IS_MAIL = re.compile(r"^\s*(?:from|to|subject)\s*:.*\n\s*(?:from|to|cc|sent|date|subject)\s*:", re.IGNORECASE | re.MULTILINE)
+
+
 def facts(text: str, subject: str = "") -> list[Fact]:
     """What is stated. ``subject`` is what the text as a whole is about, for facts that name nothing."""
     out: dict[tuple, Fact] = {}
@@ -102,6 +107,7 @@ def facts(text: str, subject: str = "") -> list[Fact]:
     def add(fact: Fact) -> None:
         out.setdefault((*fact.slot, fact.kind), fact)
 
+    skipped = _MAIL_HEAD | {"date"} if _IS_MAIL.search(text) else _MAIL_HEAD
     for sentence in _sentences(text):
         if URL.search(sentence) or len(sentence) > 400:
             continue
@@ -113,6 +119,9 @@ def facts(text: str, subject: str = "") -> list[Fact]:
         for piece in re.split(r"[;|]|(?<=\w),\s+(?=[A-Z][\w ]{1,20}:)", sentence):
             field = _FIELD.match(piece)
             if field and len(field.group(1).split()) <= 4 and "://" not in piece:
+                if field.group(1).strip().lower() in skipped:
+                    stated = True
+                    continue
                 value, kind = _value_of(field.group(2))
                 add(Fact(subject, field.group(1).strip().lower(), value, kind, sentence))
                 stated = True

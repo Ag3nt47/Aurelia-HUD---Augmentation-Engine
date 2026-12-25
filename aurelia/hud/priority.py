@@ -1,0 +1,92 @@
+"""Aurelia before other programs, while she is in use.
+
+She draws the pointer, so a busy computer must not make her wait. On Windows she runs at high
+priority, her eyes above normal, both free of the power saving Windows puts background programs
+under. Linux lets a program step forward only where it has been given that right. While a full-screen
+game is in front it is the other way round: she steps back behind it.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+
+log = logging.getLogger("aurelia.hud")
+#: Linux and macOS: niceness, where less is more.
+_NICE = {"ahead": -8, "helper": -4, "normal": 0, "behind": 10}
+_CLASS = {"ahead": 0x80, "helper": 0x8000, "normal": 0x20, "behind": 0x4000}  # high, above normal, normal, below normal
+
+
+def take(level: str, pid: int = 0) -> bool:
+    """Puts a process at this level. False where the computer does not allow it."""
+    pid = pid or os.getpid()
+    try:
+        return _windows(level, pid) if sys.platform == "win32" else _unix(level, pid)
+    except Exception as error:
+        log.info("The priority could not be set: %s", error)
+        return False
+
+
+def _unix(level: str, pid: int) -> bool:
+    try:
+        # On Linux a niceness belongs to a thread, and the threads there already have their own.
+        tasks = [int(name) for name in os.listdir(f"/proc/{pid}/task")] if sys.platform.startswith("linux") else [pid]
+    except OSError:
+        tasks = [pid]
+    good = True
+    for task in tasks:
+        try:
+            os.setpriority(os.PRIO_PROCESS, task, _NICE[level])
+        except PermissionError:
+            good = False
+        except ProcessLookupError:
+            continue
+    return good
+
+
+def _windows(level: str, pid: int) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    class Throttling(ctypes.Structure):
+        _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x0200, False, pid)  # PROCESS_SET_INFORMATION
+    if not handle:
+        return False
+    try:
+        good = bool(kernel.SetPriorityClass(handle, _CLASS[level]))
+        # Said to control the saving (1: execution speed, 4: timer) and then not to want it. Behind a
+        # game Windows decides again.
+        wanted = Throttling(1, 0 if level == "behind" else 0x5, 0)
+        kernel.SetProcessInformation(handle, 4, ctypes.byref(wanted), ctypes.sizeof(wanted))
+        return good
+    finally:
+        kernel.CloseHandle(handle)
+
+
+class Priority:
+    """The HUD and its helper together. ``helper`` gives the helper's process number, or 0."""
+
+    def __init__(self, helper, on: bool = True) -> None:
+        self._helper, self.on = helper, on
+        self.level = ""
+        self.allowed = True
+
+    def set(self, on: bool, aside: bool) -> None:
+        self.on = on
+        level = "behind" if aside else "ahead" if on else "normal"
+        helper = self._helper()
+        if (level, helper) == self.level:
+            return
+        self.level = (level, helper)
+        self.allowed = take(level)
+        if helper:
+            take("helper" if level == "ahead" else level, helper)

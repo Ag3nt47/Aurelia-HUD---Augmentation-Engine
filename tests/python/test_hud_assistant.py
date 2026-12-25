@@ -143,11 +143,11 @@ def test_stop_answers_every_open_question_with_no(app, helper):
 
 
 def test_a_card_from_the_model_is_shown_and_its_faults_are_told(app, helper):
-    good, words = helper._show_card("Falcon", 'root = Scene("Falcon", [w])\nw = Window("w", "Money", EntityCard("generic", "Falcon", "", [EntityField("b", "Budget", "$1")]))')
+    good, words = helper.cards.show("Falcon", 'root = Scene("Falcon", [w])\nw = Window("w", "Money", EntityCard("generic", "Falcon", "", [EntityField("b", "Budget", "$1")]))')
     assert good and until(app, lambda: "aurelia-card-1" in helper.manager.stories)
     story = helper.manager.stories["aurelia-card-1"]
     assert all(frame.isVisible() for frame in story.frames.values())  # at once, whatever is being said
-    good, words = helper._show_card("Bad", "this is not a card")
+    good, words = helper.cards.show("Bad", "this is not a card")
     assert not good and words
 
 

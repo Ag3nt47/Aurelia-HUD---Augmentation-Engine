@@ -301,7 +301,7 @@
       "additionalProperties": false
     },
     "map_pin": {
-      "description": "Coordinates and their impact radius. Keys are the pin ids. The receiver draws them itself and loads no map tiles.",
+      "description": "Coordinates and their impact radius. Keys are the pin ids. A route joins two of them the shortest way over the globe. The receiver draws the map itself, and loads streets only where the person has allowed that.",
       "type": "object",
       "required": [
         "pins"
@@ -346,6 +346,31 @@
               },
               "severity": {
                 "$ref": "#/$defs/severity"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "routes": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "required": [
+              "from_pin",
+              "to_pin"
+            ],
+            "properties": {
+              "from_pin": {
+                "$ref": "#/$defs/key"
+              },
+              "to_pin": {
+                "$ref": "#/$defs/key"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
               }
             },
             "additionalProperties": false

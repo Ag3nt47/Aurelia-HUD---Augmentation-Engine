@@ -21,7 +21,9 @@ from ..control.operator import Ask, Operator
 from ..control.policy import AUTONOMY
 from ..mind.braid import Braid, topic
 from ..mind.brain import BrainError, choose_brain
+from ..mind.agenda import local_now
 from ..mind.commands import Command, called, understand
+from ..mind.places import distance_km, far
 from ..mind.consilium import Answer, Consilium
 from ..mind.conversation import SMALL_SYSTEM, SYSTEM, Conversation
 from ..mind.tools import ESSENTIAL, Hands, Memory, definitions
@@ -42,10 +44,17 @@ from ..spatial.scene_manager import SceneManager
 from ..spatial.schema import SceneError, accept
 from ..spatial.storyteller import Story
 from .ask import Asker
+from ..spatial.streets import streets
 from .bar import CommandBar
+from .cards import Cards
 from .fullscreen import open_fullscreen
+from .guide import Guide
 from .hotkeys import Hotkeys
+from .priority import Priority
 from .storyboard import Storyboard
+from .update import Updater
+from .visor import Blip, Mark, Readings, Visor
+from .vitals import Vitals
 
 log = logging.getLogger("aurelia.hud")
 OWN = "aurelia-"                 # storylines the HUD opens itself; no provider may use such an id
@@ -65,12 +74,15 @@ class Assistant(QObject):
     _began = Signal()
     _level = Signal(float)
     _warp = Signal(int, int)
+    _back = Signal(str)
     #: The brain, the level of freedom or the profile changed: the menu shows it.
     changed = Signal()
 
     def __init__(self, manager: SceneManager, *, profile: str = "auto", brain: str = "auto", brain_model: str = "", brain_url: str = "", effort: str = "medium",
                  autonomy: str = "assistant", pace: str = "normal", listen: str = "hold", private: tuple[str, ...] = (), replace_cursor: bool = True, touch: str = "auto",
-                 step_aside: bool = True, keep_story: bool = True, voice=None, make_brain=None, hotkeys: bool = True, fullscreen=None) -> None:
+                 step_aside: bool = True, keep_story: bool = True, voice=None, make_brain=None, hotkeys: bool = True, fullscreen=None,
+                 visor: bool = True, foresight: str = "auto", street_maps: bool = False, calendars: tuple[str, ...] = (), first: bool = True,
+                 updates: str = "off", quit=lambda: None) -> None:
         super().__init__(manager)
         self.manager, self.profile = manager, pick(profile) if not isinstance(profile, Profile) else profile
         self.privacy = Privacy(private)
@@ -78,6 +90,7 @@ class Assistant(QObject):
         tokens, home = manager.tokens, data_dir()
         self._boxes: list[tuple[int, int, int, int]] = []       # everything drawn, for pictures
         self._marked: list[tuple[int, int, int, int]] = []
+        self._edges: list[tuple[int, int, int, int]] = []       # the instruments; they let clicks through
         self._solid: list[tuple[int, int, int, int]] = []       # what takes clicks, for the operator
         self.braid = Braid(home / "storyboard.json" if keep_story else None)
         self.memory = Memory(home / "memory.md")
@@ -92,8 +105,15 @@ class Assistant(QObject):
                                  identify=self.senses.what, tell=self._doing.emit, own=lambda: self._solid, own_pids={os.getpid()}, privacy=self.privacy,
                                  glide=self._glide)
         self.consilium = Consilium(home / "consilium", ask_person=self._ask_share)
-        self.hands = Hands(self.operator, self.braid, self.memory, mark=self._mark.emit, show=self._show_card, consult=self._consult,
-                           sees=lambda: bool(self.talk.brain and self.talk.brain.sees))
+        self.vitals = Vitals()
+        self.foresight_choice = foresight
+        self.guide = Guide(self, home, calendars=calendars, level=foresight, street_maps=street_maps)
+        self.cards = Cards(self._scene.emit, self._back.emit, {
+            "computer": lambda _: self.vitals.read(),
+            "agenda": lambda args: {"events": [{"when": e.when(local_now()), "title": e.title, "where": e.where, "due": e.due} for e in self.guide.agenda.coming(float(args.get("days", 7)))[:20]]},
+            "attention": lambda _: {"subjects": [{"name": blip.name, "minutes": round(blip.minutes, 1), "conflict": blip.conflict} for blip in self._blips()[0]]}})
+        self.hands = Hands(self.operator, self.braid, self.memory, mark=self._mark.emit, show=self.cards.show, consult=self._consult,
+                           sees=lambda: bool(self.talk.brain and self.talk.brain.sees), guide=self.guide)
         self.talk = Conversation(None, self.hands, context=self._context, tell=self._tell.emit)
         self._real_voice, self._no_voice = voice or default_voice(), SilentVoice()
         self.speaker = Speaker(self, started=self._speaking, quiet=self._fell_silent)
@@ -101,6 +121,10 @@ class Assistant(QObject):
         self.listen = listen
         self.microphone: Optional[Microphone] = None
         self.keys = Hotkeys() if hotkeys else None
+        self.visor = Visor(tokens, self, self._readings, lambda: self._drawn(False))
+        self._wants_visor = visor
+        self.priority = Priority(lambda: self.senses.pid or 0, first)
+        self.updater = Updater(self, home, idle=self._idle, quit=quit, automatic=updates == "auto") if updates != "off" else None
         self.step_aside = step_aside            # for games and other full-screen apps
         self.fullscreen = fullscreen or open_fullscreen()
         self.aside = 0                          # the full-screen window it has made way for
@@ -124,7 +148,7 @@ class Assistant(QObject):
         self._held_tour = False
         self._sent_braid = -1
         self._sent_picture = ""
-        self._shown_things: dict[str, str] = {}
+        self._stirred = time.monotonic()        # when the person last did something
 
         self._focus.connect(self._on_focus)
         self._tell.connect(self._on_tell)
@@ -132,6 +156,7 @@ class Assistant(QObject):
         self._question.connect(self._on_question)
         self._mark.connect(lambda kind, rect, note, tone: self.marks.add(kind, rect, text=note, severity=tone))
         self._scene.connect(self._on_scene)
+        self._back.connect(self.manager.take_back)
         self._heard.connect(self._on_heard)
         self._began.connect(self._on_began)
         self._level.connect(self._on_level)
@@ -144,6 +169,7 @@ class Assistant(QObject):
         self.bar.closed.connect(lambda: self._listening(False))
         self.board.chosen.connect(lambda name: self.hear(f"Tell me where “{name}” stands.", typed=True))
         manager.outbound.connect(self._on_outbound)
+        manager.keep_clear = self._keep_clear
         if self.keys:
             self.keys.pressed.connect(self.key)
         self._slow = QTimer(self)
@@ -162,6 +188,13 @@ class Assistant(QObject):
         self.talk.start()
         self._slow.start()
         self._rare.start()
+        self.guide.start()
+        self.show_visor(self._wants_visor)
+        self.priority.set(self.priority.on, False)
+        if self.updater:
+            self.updater.told.connect(self.say)
+            self.updater.changed.connect(self.changed.emit)
+            self.updater.begin()
         if self.keys:
             self.keys.start()
             if "stop" in self.keys.missing:
@@ -177,6 +210,8 @@ class Assistant(QObject):
     def close(self) -> None:
         """Gives the pointer back first: whatever else goes wrong, the computer can be used."""
         self.reticle.close()
+        self.visor.stop()
+        streets().close()
         self._slow.stop()
         self._rare.stop()
         self.talk.close()
@@ -196,7 +231,7 @@ class Assistant(QObject):
 
     def set_theme(self) -> None:
         tokens = self.manager.tokens
-        for piece in (self.reticle, self.board, self.bar):
+        for piece in (self.reticle, self.board, self.bar, self.visor):
             piece.set_tokens(tokens)
         self.marks.tokens = self.asker.tokens = tokens
 
@@ -214,7 +249,12 @@ class Assistant(QObject):
         except BrainError as error:
             self.say(str(error))
             return False
+        if brain is not None:
+            brain.on_input = self._on_input
         self.talk.brain, self.brain_choice, self._sent_braid = brain, choice, -1
+        if self.foresight_choice == "auto":
+            # Thinking along costs nothing with a model on this computer. Another is only asked when the person asks.
+            self.guide.level = "think" if brain is not None and brain.local else "show"
         self.changed.emit()
         return True
 
@@ -226,7 +266,10 @@ class Assistant(QObject):
                     'body = EntityCard("generic", "Falcon", "due Friday", [EntityField("budget", "Budget", "$5,900"), EntityField("owner", "Owner", "Priya")])\n'
                     "Other bodies: Timeline([TimelineEvent(id, time, label)]), Table, Steps, Chart. An error message tells you what to put right.")
         from ..openui import scene_prompt
-        guide = scene_prompt()
+        guide = scene_prompt([
+            {"name": "computer", "description": "How this computer is doing, in percent: cpu, memory, gpu, vram, battery. What it lacks is missing."},
+            {"name": "agenda", "description": "What is coming up for them: {events: [{when, title, where, due}]}.", "inputSchema": {"type": "object", "properties": {"days": {"type": "number"}}}},
+            {"name": "attention", "description": "What they gave their attention to: {subjects: [{name, minutes, conflict}]}."}])
         # The language's own guide says the whole answer is a program; here only the card is.
         start = guide.find("## Syntax")
         return "The ui given to show is written in OpenUI Lang. Only that input is; your spoken words are plain.\n\n" + guide[max(0, start):]
@@ -317,9 +360,9 @@ class Assistant(QObject):
 
     def help(self, sentence: str = "These are my keys, and what you can say.") -> None:
         rows = {"Talk or type": "talk", "Stop everything": "stop", "Hold on to it": "pin", "Wider": "widen", "Narrower": "narrow",
-                "Storyboard": "board", "Reticle": "reticle"}
+                "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor"}
         rows = {label: self.words(name) or "in the menu" for label, name in rows.items()}
-        rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“Note that …”": "kept on the board", "“Look away”": "I stop looking"}
+        rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Look away”": "I stop looking"}
         rows["Thinking"] = self.talk.brain.name if self.talk.brain else "no model yet"
         self._scene.emit(Story(f"{OWN}help", "Aurelia", ttl_seconds=90).entity("help", "What I answer to", "generic", "Aurelia", rows).build())
         self.say(sentence)
@@ -411,6 +454,18 @@ class Assistant(QObject):
             self.look_away(False)
         elif name == "board":
             self.toggle_board()
+        elif name in ("visor_on", "visor_off"):
+            self.show_visor(name == "visor_on")
+        elif name == "update":
+            if self.updater is None:
+                self.say("I do not look for updates in this session.")
+            elif self.updater.state == "ready":
+                self.say(f"Updating to {self.updater.version}. Back in a moment.")
+                self.updater.install()
+            else:
+                self.updater.press()
+        elif name in ("agenda", "remind", "home", "map", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
+            return self.guide.obey(order)
         elif name == "forget":
             self.braid.clear()
             self._told.clear()
@@ -463,12 +518,32 @@ class Assistant(QObject):
             self.toggle_board()
         elif name == "reticle":
             self.toggle_reticle()
+        elif name == "visor":
+            self.show_visor(not self.visor.on)
         elif name == "stop":
             self.stop_everything()
 
     def toggle_board(self) -> None:
         self.board.hide() if self.board.isVisible() else self.board.show_board()
         self._redraw()
+
+    def show_visor(self, on: bool) -> None:
+        """The instruments around the edge."""
+        self._wants_visor = on
+        if on != self.visor.on and not (on and self.aside):
+            self.visor.start() if on else self.visor.stop()
+        self._redraw()
+        self.changed.emit()
+
+    def set_foresight(self, level: str) -> None:
+        """What she brings up by herself: off, show (maps, dates, what a task needs), think (a model may speak up too)."""
+        self.foresight_choice = level
+        self.guide.set_level(level)
+        self.changed.emit()
+
+    def set_first(self, on: bool) -> None:
+        self.priority.set(on, bool(self.aside))
+        self.changed.emit()
 
     def toggle_reticle(self) -> None:
         self.reticle.stop() if self.reticle.on else self.reticle.start()
@@ -495,8 +570,10 @@ class Assistant(QObject):
         self.senses.pause(True)
         self._board_was = self.board.isVisible()
         self.board.hide()
+        self.visor.stop()
         self.marks.clear()
         self.manager.tuck(True)
+        self.priority.set(self.priority.on, True)
         self._on_focus(Focus(None))
         self._redraw()
         if self.talk.brain is not None:
@@ -506,6 +583,9 @@ class Assistant(QObject):
     def come_back(self, stay: bool = False) -> None:
         self._stay_with, self.aside = self.aside if stay else 0, 0
         self.manager.tuck(False)
+        self.priority.set(self.priority.on, False)
+        if self._wants_visor:
+            self.visor.start()
         if self._board_was:
             self.board.show_board()
         if self._was_on:
@@ -534,6 +614,7 @@ class Assistant(QObject):
     def stop_everything(self, quiet: bool = False) -> None:
         busy = self.talk.busy
         self.speaker.stop()
+        self.manager.director.stop()
         if quiet:
             return
         self.talk.stop()
@@ -556,6 +637,8 @@ class Assistant(QObject):
 
     # -- looking ------------------------------------------------------------------------------------------------
     def _on_moved(self, x: int, y: int) -> None:
+        self._stirred = time.monotonic()
+        self.visor.pointer(*space_now_of(self.reticle))
         self._drawn(tell=False)
         self.senses.point(x, y)  # takes the boxes along: one message for each frame, not two
         self.operator.person_moved()
@@ -566,7 +649,7 @@ class Assistant(QObject):
         if self._beats % 6 == 0:
             self._redraw(tell)
             return
-        self._boxes = self._solid + self.reticle.boxes() + self._marked
+        self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
         if tell:
             self.senses.drawn()
 
@@ -575,11 +658,24 @@ class Assistant(QObject):
         solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
         self._solid = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in solid if piece is not self.manager.overlay]
         self._marked = self.marks.boxes()
-        self._boxes = self._solid + self.reticle.boxes() + self._marked
+        self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.visor.visible()]
+        self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
         if tell:
             self.senses.drawn()
         if self._on and self._on.target and self._covered(self._on.point):
             self._on_focus(self._on)  # one of Aurelia's windows opened over what was locked
+
+    def _keep_clear(self) -> list[list[tuple[int, int, int, int]]]:
+        """What the person is reading, and the instruments: the whole window, or just the lines around the reticle."""
+        edges = [piece.geometry().getRect() for piece in self.visor.visible() if piece is not self.visor.ring]
+        on = self._on
+        if not on or not on.target:
+            return [edges]
+        flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
+        x, y, w, h = flat(on.target.rect)
+        line = (x, y - 70, min(w, 700), h + 140) if h < 200 else (round(on.point[0]) - 350, round(on.point[1]) - 90, 700, 180)
+        window = next((flat(r.rect) for r in reversed(on.rungs) if r.kind == "window"), None)
+        return [*([[*edges, window]] if window else []), [*edges, line]]
 
     def _covered(self, point: tuple[int, int]) -> bool:
         return any(x <= point[0] < x + w and y <= point[1] < y + h for x, y, w, h in self._solid)
@@ -596,6 +692,7 @@ class Assistant(QObject):
             self._since = time.monotonic()
         if self.reticle.on:
             self.reticle.show_focus(focus)
+        self.visor.ring.around(space.from_pixels(focus.target.rect) if focus.pinned and focus.target else None)
 
     def _finish_look(self, focus: Optional[Focus]) -> None:
         """Weaves what was rested on, once for each rest."""
@@ -608,6 +705,7 @@ class Assistant(QObject):
         self._woven = key
         self._notice(self.braid.look(self.attention, rested))
         self.board.refresh()
+        self.guide.read(self.attention, focus.target.window)
 
     def _tick(self) -> None:
         self._quarters = (self._quarters + 1) % 4
@@ -619,7 +717,56 @@ class Assistant(QObject):
         self.board.refresh()
         self._redraw()
 
+    def _idle(self) -> bool:
+        """Nothing is going on that a restart would cut short."""
+        return (not self.talk.busy and self.speaker.current is None and self.asker.card is None and not self.bar.isVisible() and not self.aside
+                and not self.manager.director.active and not any(story.state == "open" for story in self.manager.stories.values())
+                and time.monotonic() - self._stirred > 60)
+
+    def _blips(self) -> tuple[list[Blip], list[tuple[int, int, bool]]]:
+        """The storyboard's subjects and where they meet, for the instruments."""
+        now = time.time()
+        with self.braid._lock:
+            threads = [t for t in self.braid.threads.values() if t.looked > 0]
+            at = {t.id: n for n, t in enumerate(threads)}
+            ties = {(at[c.a], at[c.b]): c.kind == "conflict" for c in self.braid.crossings if c.a != c.b and c.a in at and c.b in at}
+            for c in self.braid.crossings:
+                if c.kind == "conflict" and (at.get(c.a), at.get(c.b)) in ties:
+                    ties[at[c.a], at[c.b]] = True
+            clash = {n for pair, bad in ties.items() if bad for n in pair}
+            return [Blip(t.name, t.looked / 60, max(0.0, (now - t.last) / 60), n in clash) for n, t in enumerate(threads)], [(a, b, bad) for (a, b), bad in ties.items()]
+
+    def _readings(self) -> Readings:
+        now, attention, on = local_now(), self.attention, self._on
+        blips, ties = self._blips()
+        rows: list[tuple[str, str]] = []
+        held = bool(on and on.target and on.pinned)
+        if on and on.target and attention:
+            x, y, w, h = on.target.rect
+            rows = [("KIND", (on.target.role or on.target.kind).upper()[:20]), ("THING", attention.thing[:60] or "unnamed"), ("IN", attention.subject[:60] or attention.app)]
+            place = next((s.place for s in self.guide.foresight.atlas.seen_in(attention.subject, f"{attention.sentence} {attention.thing}")), None)
+            if place:
+                rows += [("N" if place.lat >= 0 else "S", f"{abs(place.lat):.4f}"), ("E" if place.lon >= 0 else "W", f"{abs(place.lon):.4f}")]
+                home, there = self.guide.foresight.atlas.home, place.clock()
+                if home and home.key != place.key:
+                    rows.append(("RNG", far(distance_km(home, place))))
+                if there:
+                    rows.append(("LOCAL", f"{there:%H:%M}"))
+            else:
+                rows += [("AT", f"{round(x)}, {round(y)}"), ("SIZE", f"{round(w)} × {round(h)}")]
+        marks = [Mark(e.start, e.title, e.due) for e in self.guide.agenda.coming(1, now) if not e.all_day]
+        return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, self.vitals.read(2.0))
+
+    def _on_input(self, call: str, tool: str, piece: str) -> None:
+        """A model is writing a card: it grows on the screen as it is written."""
+        if tool == "show":
+            self.cards.draft(call, piece)
+
     def _tidy(self) -> None:
+        self.guide.tick()
+        self.priority.set(self.priority.on, bool(self.aside))   # the helper may be a new one
+        if not self.aside and self.cards.live:
+            threading.Thread(target=self.cards.refresh, args=(lambda story: getattr(self.manager.stories.get(story), "state", "") == "open",), name="aurelia-cards", daemon=True).start()
         self.braid.save()
         self.consilium.tidy()
         for answer in self.consilium.collect():
@@ -683,6 +830,8 @@ class Assistant(QObject):
         elif what == "note":
             self.manager.caption.say(data, tag="WORKING", footnote=self._sent_picture, controls=False)
         elif what == "state":
+            if data == "idle":
+                self.cards.settle()
             self.reticle.set_state({"thinking": "think", "acting": "act"}.get(data, "seek"))
         elif what == "trouble":
             self.say(data)
@@ -759,29 +908,6 @@ class Assistant(QObject):
         return good, text
 
     # -- cards ------------------------------------------------------------------------------------------------------
-    def _show_card(self, title: str, ui: str) -> tuple[bool, str]:
-        """OpenUI Lang to linked windows. Runs on the conversation's thread; nothing in the text is run as code."""
-        from ..openui import SceneStream
-        self._cards += 1
-        story = f"{OWN}card-{self._cards}"
-        stream = SceneStream(story, title=title)
-        try:
-            messages = [*stream.push(ui), *stream.finish()]
-            if messages:
-                accept(messages[0])  # what the HUD would refuse is told to the model, not claimed as shown
-        except SceneError as error:
-            return False, f"Nothing could be shown: {error}"
-        except Exception as error:
-            log.exception("A card could not be read")
-            return False, f"The card could not be read: {error}"
-        for message in messages:
-            self._scene.emit(message)
-        problems = " ".join(stream.problems[:8])
-        if not messages:
-            return False, f"Nothing could be shown. {problems}"
-        self._shown_things[story] = title
-        return True, "It is on the HUD." + (f" Left out: {problems}" if problems else "")
-
     def _on_scene(self, message: dict) -> None:
         message = {**message, "provider": "aurelia"} if message.get("type") == "SCENE_SPAWN" else message
         scripted = bool((message.get("briefing") or {}).get("beats"))
@@ -791,10 +917,14 @@ class Assistant(QObject):
 
     def _on_outbound(self, message: dict) -> None:
         """An answer on one of Aurelia's own cards becomes the person's next words."""
-        title = self._shown_things.get(message.get("storyline_id", ""))
+        self._stirred = time.monotonic()
+        if self.guide.outbound(message):
+            return
+        story = message.get("storyline_id", "")
+        title = self.cards.title(story)
         if title and message.get("type") == "USER_ACTION":
             given = message.get("payload")
-            self.talk.hear(f"[On the card “{title}” they chose “{message['action_id']}”{f' with {given}' if given else ''}.]")
+            self.talk.hear(f"[On the card {self.cards.name(story)}, “{title}”, they chose “{message['action_id']}”{f' with {given}' if given else ''}.]")
 
     def _on_answer(self, answer: Answer) -> None:
         self._cards += 1
@@ -802,13 +932,19 @@ class Assistant(QObject):
         rows = {"Asked": answer.question[:200], "Answer": answer.summary[:400]}
         rows |= {card["title"][:60]: ", ".join(f"{key}: {value}" for key, value in list(card["data"].items())[:4])[:300] for card in answer.cards[:5]}
         rows |= {f"Proposal {n}": p["title"] for n, p in enumerate(answer.proposals[:4], 1)}
-        story.entity("answer", "What Consilium says", "discussion", "Consilium", rows)
+        story.entity("answer", "What Consilium says", "generic", "Consilium", rows)
         self._scene.emit(story.build())
         self.braid.add("Consilium", answer.summary, kind="said", more=answer.summary)
         self.board.refresh()
         self.say(f"Consilium has answered. {answer.summary.split('. ')[0].rstrip('.')}.")
         if answer.proposals and self.talk.brain is not None:
             self.say("It proposes something I could do. Tell me if you want it.")
+
+
+def space_now_of(reticle: Reticle) -> tuple[float, float]:
+    """Where the pointer is, in the units windows are placed in."""
+    at = reticle._at
+    return at.x(), at.y()
 
 
 def space_now(reticle: Reticle) -> tuple[int, int]:

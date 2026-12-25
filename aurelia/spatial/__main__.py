@@ -100,6 +100,57 @@ def _assistant_menu(menu, assistant, settings) -> None:
         assistant.set_listening(how)
         settings.setValue("listen", how)
 
+    instruments = QAction("Instruments around the edge", menu, checkable=True, checked=assistant.visor.on)
+
+    def show_visor(on: bool) -> None:
+        settings.setValue("visor", on)
+        if on != assistant.visor.on:
+            assistant.show_visor(on)
+
+    instruments.toggled.connect(show_visor)
+    menu.addAction(instruments)
+    street_maps = QAction("Street maps (OpenStreetMap then sees the area you look at)", menu, checkable=True, checked=assistant.guide.foresight.streets)
+    street_maps.triggered.connect(lambda on: assistant.guide.set_streets(on))
+    menu.addAction(street_maps)
+    first = QAction("Before other programs when the computer is busy", menu, checkable=True, checked=assistant.priority.on)
+
+    def go_first(on: bool) -> None:
+        settings.setValue("first", on)
+        assistant.set_first(on)
+
+    first.triggered.connect(go_first)
+    menu.addAction(first)
+    if assistant.updater:
+        updater = assistant.updater
+        update = menu.addAction(updater.words(), updater.press)
+        by_itself = QAction("Install updates by yourself when nothing is going on", menu, checkable=True, checked=updater.automatic)
+
+        def alone(on: bool) -> None:
+            updater.automatic = on
+            settings.setValue("auto_update", on)
+
+        by_itself.triggered.connect(alone)
+        menu.addAction(by_itself)
+
+        def name_update() -> None:
+            update.setText(updater.words())
+            update.setEnabled(updater.state not in ("checking", "downloading", "installing"))
+
+        updater.changed.connect(name_update)
+
+    def show_choices() -> None:
+        instruments.setChecked(assistant._wants_visor)
+        street_maps.setChecked(assistant.guide.foresight.streets)
+
+    assistant.changed.connect(show_choices)
+
+    def keep(name: str, value) -> None:
+        settings.setValue(name, value)
+        assistant.changed.emit()
+
+    assistant.guide.keep = keep
+    choices("Bring things up by yourself", {"off": "Only when I ask", "show": "Maps, dates and what a task needs", "think": "That, and speak up when something connects"},
+            lambda: assistant.guide.level, assistant.set_foresight)
     choices("Think with", {"auto": "A model on this computer, if there is one", "claude": "Claude (sends what you ask about to Anthropic)", "ollama": "Ollama on this computer",
                            "none": "No model"}, lambda: assistant.brain_choice, think)
     choices("Do without asking", {name: f"{name.capitalize()}: {words}" for name, words in AUTONOMY.items()}, lambda: assistant.operator.autonomy, free)
@@ -133,6 +184,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     helper.add_argument("--listen", choices=["off", "hold", "open"], help="the microphone: never, while the command bar is open, or always (call it by name)")
     helper.add_argument("--private", action="append", default=[], metavar="WORD", help="never look at windows with this word in their name (can be given again)")
     helper.add_argument("--touch", choices=["auto", "on", "off"], default="auto", help="mark what is tapped instead of following a pointer (auto: when a finger is used, on Windows)")
+    helper.add_argument("--calendar", action="append", default=[], metavar="FILE_OR_ADDRESS", help="an iCalendar file or private address to read your schedule from; kept for next time")
+    helper.add_argument("--foresight", choices=["auto", "off", "show", "think"], help="what it brings up by itself: nothing; maps, dates and what a task needs; or also a remark of the model's (auto: that with a model on this computer)")
+    helper.add_argument("--streets", action="store_true", help="street maps from OpenStreetMap, which then sees the area you look at")
+    helper.add_argument("--no-visor", action="store_true", help="no instruments around the edge of the screen")
+    helper.add_argument("--priority", choices=["first", "normal"], default="first", help="first: before other programs when the computer is busy")
+    helper.add_argument("--no-updates", action="store_true", help="do not ask GitHub whether there is a newer version")
     helper.add_argument("--stay", action="store_true", help="do not step aside for games and other full-screen apps")
     helper.add_argument("--keep-pointer", action="store_true", help="show the system's pointer together with the reticle")
     options = parser.parse_args(argv)
@@ -175,7 +232,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             effort=options.effort, autonomy=options.autonomy or settings.value("autonomy", "assistant"), pace=options.pace,
             listen=options.listen or settings.value("listen", "hold"), private=tuple(options.private), replace_cursor=not options.keep_pointer, touch=options.touch,
             step_aside=not options.stay and settings.value("step_aside", True, type=bool),
-            keep_story=not options.no_journal)
+            keep_story=not options.no_journal, visor=not options.no_visor and settings.value("visor", True, type=bool),
+            foresight=options.foresight or settings.value("foresight", "auto"), street_maps=options.streets or settings.value("streets", False, type=bool),
+            calendars=tuple(options.calendar), first=options.priority != "normal" and settings.value("first", True, type=bool),
+            updates="off" if options.no_updates else "auto" if settings.value("auto_update", True, type=bool) else "ask", quit=app.quit)
         client.message.connect(lambda message: outside_only(message) and manager.handle(message))
         manager.outbound.connect(lambda message: outside_only(message) and client.send(message))
     else:

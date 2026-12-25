@@ -118,9 +118,27 @@ class PointOut(_Args):
 
 
 class Show(_Args):
-    """Open a card on the HUD written in OpenUI Lang: tables, charts, steps, forms, comparisons. Best for anything better seen than heard."""
+    """Open a card on the HUD written in OpenUI Lang: tables, charts, maps, steps, forms, comparisons. Best for anything better seen than heard. It appears while you write it, so put what matters first. To change a card that is up, give its name as card, and in ui only the statements that change."""
     title: str = Field(min_length=1, max_length=120)
+    card: str = Field("", max_length=12, description="Only to change a card you made: its name, such as c2.")
     ui: str = Field(max_length=60000)
+
+
+class ShowMap(_Args):
+    """Show where a place is, what time it is there, how far it is from their home and from other places, and which documents named it."""
+    place: str = Field(min_length=1, max_length=160, description="A city with its country or state, or coordinates.")
+    also: list[str] = Field(default_factory=list, max_length=4, description="Other places to set beside it.")
+
+
+class Schedule(_Args):
+    """Read what is coming up for them, or with add put something on their schedule, which you then speak up about in time."""
+    add: str = Field("", max_length=300, description="What and when, such as \"Maths homework due Friday\". Empty to read.")
+    days: int = Field(7, ge=1, le=60)
+
+
+class Prepare(_Args):
+    """Get a card ready with what goes with a task, a meeting or a piece of homework: their saved workspace, and links and files from what they read. They press to open it."""
+    task: str = Field(min_length=3, max_length=160)
 
 
 class Weave(_Args):
@@ -159,10 +177,12 @@ class TaskDone(_Args):
 
 TOOLS: dict[str, type[_Args]] = {
     "look": Look, "click": Click, "type_text": TypeText, "press_keys": PressKeys, "scroll": Scroll, "drag": Drag, "bring_forward": BringForward,
-    "open": OpenThing, "run_command": RunCommand, "read_file": ReadFile, "write_file": WriteFile, "point_out": PointOut, "show": Show, "weave": Weave,
+    "open": OpenThing, "run_command": RunCommand, "read_file": ReadFile, "write_file": WriteFile, "point_out": PointOut, "show": Show, "show_map": ShowMap, "schedule": Schedule, "prepare": Prepare, "weave": Weave,
     "remember": Remember, "recall": Recall, "ask_consilium": AskConsilium, "wait": Wait, "task_done": TaskDone}
 #: What a small model on a modest computer is given: every kind of ability, in fewer words.
-ESSENTIAL = ("look", "click", "type_text", "press_keys", "scroll", "open", "bring_forward", "run_command", "point_out", "show", "weave", "ask_consilium", "task_done")
+ESSENTIAL = ("look", "click", "type_text", "press_keys", "scroll", "open", "bring_forward", "run_command", "point_out", "show", "show_map", "schedule", "prepare", "weave", "ask_consilium", "task_done")
+#: What a model may use when nobody asked it anything: it can show and note, and touch nothing.
+UNASKED = frozenset({"show", "show_map", "schedule", "weave", "point_out", "recall"})
 
 
 def _schema(model: type[BaseModel]) -> dict:
@@ -203,13 +223,18 @@ class Memory:
 class Hands:
     """Runs one request. ``mark``, ``show`` and ``consult`` are the HUD's own doing."""
 
-    def __init__(self, operator: Operator, braid: Braid, memory: Memory, *, mark: Callable[..., None], show: Callable[[str, str], tuple[bool, str]],
-                 consult: Callable[[str, str], tuple[bool, str]], sees: Callable[[], bool] = lambda: True) -> None:
+    def __init__(self, operator: Operator, braid: Braid, memory: Memory, *, mark: Callable[..., None], show: Callable[..., tuple[bool, str]],
+                 consult: Callable[[str, str], tuple[bool, str]], sees: Callable[[], bool] = lambda: True, guide: Any = None) -> None:
         self.operator, self.braid, self.memory, self._mark, self._open_card, self._consult, self._sees = operator, braid, memory, mark, show, consult, sees
+        self.guide = guide
         self.done: Optional[TaskDone] = None
+        self._call = ""
 
-    def run(self, call: Call) -> Result:
+    def run(self, call: Call, asked: bool = True) -> Result:
+        if not asked and (call.name not in UNASKED or call.name == "schedule" and call.args.get("add")):
+            return Result(call.id, "Nobody asked for anything, so you can only show and note things now.", failed=True)
         if call.broken:
+            self.drop(call)
             return Result(call.id, call.broken, failed=True)
         model = TOOLS.get(call.name)
         if model is None:
@@ -217,14 +242,22 @@ class Hands:
         try:
             args = model.model_validate(call.args)
         except ValidationError as error:
+            self.drop(call)
             wrong = "; ".join(f"{'.'.join(str(p) for p in e['loc']) or 'input'}: {e['msg']}" for e in error.errors()[:5])
             return Result(call.id, f"The input does not fit: {wrong}. Received: {json.dumps(call.args, default=str)[:500]}", failed=True)
+        self._call = call.id
         said = getattr(self, f"_{call.name}")(args)
         if isinstance(said, Outcome):
             jpeg = said.view.jpeg if said.view and self._sees() else None
             return Result(call.id, said.text, jpeg, failed=not said.ok)
         good, text = said if isinstance(said, tuple) else (True, said)
         return Result(call.id, text, failed=not good)
+
+    def drop(self, call: Call) -> None:
+        """This request will not be carried out: what showed of it already goes."""
+        taken = getattr(getattr(self._open_card, "__self__", None), "drop", None)
+        if call.name == "show" and taken:
+            taken(call.id)
 
     def _look(self, a: Look):
         return self.operator.see(a.window)
@@ -275,7 +308,18 @@ class Hands:
         return "It is on the screen now."
 
     def _show(self, a: Show):
-        return self._open_card(a.title, a.ui)
+        return self._open_card(a.title, a.ui, a.card, self._call)
+
+    def _show_map(self, a: ShowMap):
+        return self.guide.show_map(a.place, a.also) if self.guide else (False, "There is no map here.")
+
+    def _schedule(self, a: Schedule):
+        if not self.guide:
+            return False, "There is no schedule here."
+        return self.guide.put_down(a.add) if a.add else self.guide.agenda.words(a.days)
+
+    def _prepare(self, a: Prepare):
+        return self.guide.prepare(a.task) if self.guide else (False, "Nothing is kept for that here.")
 
     def _weave(self, a: Weave):
         crossings = self.braid.add(a.thread, a.text, kind=a.kind)

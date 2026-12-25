@@ -71,11 +71,13 @@ class Brain:
     """One conversation. ``say`` and ``answer`` add to it; ``think`` lets the model go on.
 
     ``on_text(piece, kind)`` is called as words arrive; kind is ``say`` for the reply itself and
-    ``note`` for a short word on what is being done between steps."""
+    ``note`` for a short word on what is being done between steps. ``on_input(call, tool, piece)``,
+    where one is set, is called with the input of a tool while the model still writes it."""
 
     name = "none"
     local = True
     sees = False
+    on_input: Optional[Callable[[str, str, str], None]] = None
 
     def reset(self) -> None:
         raise NotImplementedError
@@ -134,6 +136,7 @@ class ClaudeBrain(Brain):
 
     def think(self, on_text: Callable[[str, str], None], stop: threading.Event) -> Reply:
         import anthropic
+        call: Optional[tuple[str, str]] = None
         try:
             with self._client.beta.messages.stream(
                     model=self.model, max_tokens=16000, system=self._system, tools=self._tools, messages=self.messages, betas=self.BETAS, fallbacks="default",
@@ -143,8 +146,13 @@ class ClaudeBrain(Brain):
                     if stop.is_set():
                         # What was not finished is not kept: the history holds whole replies only.
                         return Reply(why="stopped")
-                    if event.type == "content_block_delta":
-                        if event.delta.type == "text_delta":
+                    if event.type == "content_block_start":
+                        call = (event.content_block.id, event.content_block.name) if event.content_block.type == "tool_use" else None
+                    elif event.type == "content_block_delta":
+                        if event.delta.type == "input_json_delta":
+                            if call and self.on_input:
+                                self.on_input(*call, event.delta.partial_json)
+                        elif event.delta.type == "text_delta":
                             on_text(event.delta.text, "say")
                         elif event.delta.type == "thinking_delta" and event.delta.thinking:
                             on_text(event.delta.thinking, "note")
@@ -319,7 +327,10 @@ class OpenBrain(Brain):
                         slot["id"] = call.get("id") or slot["id"]
                         slot["name"] = (call.get("function") or {}).get("name") or slot["name"]
                         given = (call.get("function") or {}).get("arguments") or ""
-                        slot["args"] += given if isinstance(given, str) else json.dumps(given)
+                        given = given if isinstance(given, str) else json.dumps(given)
+                        slot["args"] += given
+                        if self.on_input and slot["id"]:
+                            self.on_input(slot["id"], slot["name"], given)
                     if ended == "length":
                         why = "cut"
         except httpx.ConnectError:

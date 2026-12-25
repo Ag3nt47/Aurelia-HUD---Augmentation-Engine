@@ -114,6 +114,11 @@ class SceneStream:
         self._done = True
         return self._show.update(self._parser.result(complete=True), done=True)
 
+    def refresh(self, *names: str) -> list[dict[str, Any]]:
+        """Runs these queries of a finished program again, or all of them, and gives what changed.
+        Nothing is read aloud a second time."""
+        return self._show.again(names) if self._done else []
+
 
 # Something can only become valid when an argument, a list or a statement ends.
 _MAY_COMPLETE = re.compile(r"[,)\]}\n]")
@@ -157,6 +162,19 @@ class _Show:
         messages = [] if root is None else self._messages(root, done, said)
         if done:
             self.problems = _tell(self.session, said, bool(self.scene and self.scene.windows))
+        return messages
+
+    def again(self, names: tuple[str, ...]) -> list[dict[str, Any]]:
+        if self.session is None or self.scene is None:
+            return []
+        self.session.refresh(*names)
+        said: list[str] = []
+        root = _as_scene(self.session.tree(), said)
+        if root is None:
+            return []
+        messages = []
+        for group in _groups(list(self._windows(root.props.get("windows"), _Names(), True, said))):
+            self._send({**self._head, "windows": group}, messages)
         return messages
 
     def _messages(self, root: Element, done: bool, said: list[str]) -> list[dict[str, Any]]:

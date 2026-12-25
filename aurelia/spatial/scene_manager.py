@@ -76,6 +76,8 @@ class SceneManager(QObject):
                  pointer: Optional[Callable[[], QPoint]] = None, now: Callable[[], datetime] = datetime.now,
                  parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
+        #: What new windows should stay off, the most wished for first: lists of rectangles, in the units windows are placed in.
+        self.keep_clear: Callable[[], list[list[tuple[int, int, int, int]]]] = list
         self.tokens = themes.resolve(theme)
         self.policy = policy or BriefingPolicy()
         self.journal = journal if journal is not None else Journal()
@@ -152,6 +154,12 @@ class SceneManager(QObject):
             return
         self._open(story, speak=mode == "full", earlier=earlier, narrate=narrate)
 
+    def open_all(self, storyline_id: str) -> None:
+        """Every window of a storyline at once, also while it is still being told."""
+        story = self.stories.get(storyline_id)
+        if story and story.state == "open":
+            self._reveal_all(story)
+
     def _anchor(self, scene: SceneSpawn) -> QPointF:
         anchor = scene.anchor
         if anchor and anchor.mode == "edge_dock":
@@ -176,9 +184,15 @@ class SceneManager(QObject):
         specs = [scene.window(window_id) for window_id in window_ids]
         screen = self._screen_for(story.anchor)
         taken = self._taken(but=story) + [frame.geometry().getRect() for frame in story.frames.values()]
-        rects = place(screen.getRect(), (int(story.anchor.x()), int(story.anchor.y())),
-                      [(spec.id, spec.slot, card_size(spec.component, spec.data()) or size_for(spec.component, len(window_keys(spec))))
-                       for spec in specs], taken)
+        sizes = [(spec.id, spec.slot, card_size(spec.component, spec.data()) or size_for(spec.component, len(window_keys(spec)))) for spec in specs]
+        rects: dict = {}
+        # Beside what the person is reading where there is room for it, else at least off the line they are on.
+        told = [self.caption.place(screen).getRect()] if scene.briefing else []   # the words come there
+        for clear in [*([*told, *clear] for clear in self.keep_clear()), told, []]:
+            used = taken + list(clear)
+            rects = place(screen.getRect(), (int(story.anchor.x()), int(story.anchor.y())), sizes, used)
+            if not any(QRect(*rect).intersects(QRect(*other)) for rect in rects.values() for other in used):
+                break
         for spec in specs:
             frame = build(spec, self.tokens, scene.provider or "")
             frame.place(QRect(*rects[spec.id]))
@@ -490,6 +504,16 @@ class SceneManager(QObject):
             self._resolve(storyline_id, "", "user", pill=True, tell=not story.local_only)
             self.changed.emit()
 
+    def take_back(self, storyline_id: str) -> None:
+        """The app that showed this takes it away again, with no pill left and nobody told."""
+        if storyline_id in self.stories:
+            if self.stories[storyline_id].state == "resolved":
+                self.dock.remove(storyline_id)
+                self._forget(self.stories[storyline_id])
+            else:
+                self._resolve(storyline_id, "", "agent", pill=False, tell=False)
+            self.changed.emit()
+
     def _drop_focus(self, storyline_id: str, window_id: Optional[str] = None) -> None:
         for layer in [layer for layer, focus in self._focus.items() if focus[0] == storyline_id and window_id in (None, focus[1])]:
             del self._focus[layer]
@@ -539,7 +563,10 @@ class SceneManager(QObject):
         home = self.dock.home(storyline_id)
         for window_id, frame in list(story.frames.items()):
             if window_id in story.revealed:
-                self.animator.retract(f"{storyline_id}/{window_id}", frame, home, frame.deleteLater)
+                # Its own key: the next scene may have a window of the same name, whose opening would
+                # otherwise break this off half-way and leave the old window standing.
+                self.animator.cancel(f"{storyline_id}/{window_id}")
+                self.animator.retract(f"{storyline_id}/{window_id}#{id(frame)}", frame, home, frame.deleteLater)
             else:
                 self.animator.cancel(f"{storyline_id}/{window_id}")
                 frame.hide()

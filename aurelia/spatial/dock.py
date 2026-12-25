@@ -194,6 +194,12 @@ class CaptionBar(QWidget):
         self._linger.start(linger_ms) if linger_ms else self._linger.stop()
         self.update()
 
+    @staticmethod
+    def place(screen: QRect) -> QRect:
+        """Where a sentence of two lines goes, for windows to stay clear of."""
+        width, height = min(BAR_W, screen.width() - 40), BAR_H + 22
+        return QRect(screen.left() + (screen.width() - width) // 2, screen.bottom() - height - 18, width, height)
+
     def set_state(self, *, paused: bool, muted: bool) -> None:
         self.paused, self.muted = paused, muted
         self.update()

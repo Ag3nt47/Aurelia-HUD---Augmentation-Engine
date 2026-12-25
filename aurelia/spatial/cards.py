@@ -73,7 +73,7 @@ def _chart(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _map(data: Mapping[str, Any], title: str) -> dict[str, Any]:
-    # ``zoom`` has no counterpart: map_pin loads no tiles and frames its pins by itself.
+    # ``zoom`` has no counterpart: map_pin frames its pins by itself.
     return {"pins": [{"id": "place", "label": data.get("label") or title, "lat": data["latitude"], "lon": data["longitude"]}]}
 
 

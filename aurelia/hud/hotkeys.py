@@ -21,6 +21,7 @@ KEYS = {
     "narrow": (("Ctrl+Alt+Down", "Down", 0x28, False), ("Ctrl+Alt+PgDn", "Next", 0x22, False)),
     "board": (("Ctrl+Alt+B", "b", 0x42, False), ("Ctrl+Alt+J", "j", 0x4A, False)),
     "reticle": (("Ctrl+Alt+R", "r", 0x52, False), ("Ctrl+Alt+Y", "y", 0x59, False)),
+    "visor": (("Ctrl+Alt+V", "v", 0x56, False), ("Ctrl+Alt+G", "g", 0x47, False)),
     "stop": (("Ctrl+Alt+Shift+F12", "F12", 0x7B, True), ("Ctrl+Alt+Shift+F11", "F11", 0x7A, True)),
 }
 

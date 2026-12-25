@@ -159,9 +159,6 @@ def main(argv: list[str]) -> None:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)  # so that its pixels are the screen's pixels
         except OSError:
             pass
-        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)  # below normal
-    else:
-        os.nice(5)
     profile, parent, privacy = PROFILES[argv[0]], int(argv[1]), Privacy(argv[2:])
     own = Drawn()
 
