@@ -1,0 +1,39 @@
+"""What the person asked of their whole system, and Aurelia keeps to."""
+
+from __future__ import annotations
+
+import sys
+from typing import Callable
+
+
+_held: list = []  # PySide drops the accessibility hints along with the style hints they were asked of
+
+
+def _hints():
+    from PySide6.QtGui import QGuiApplication
+    hints = QGuiApplication.styleHints() if QGuiApplication.instance() else None
+    found = hints.accessibility() if hasattr(hints, "accessibility") else None
+    _held[:] = [hints, found]
+    return found if hasattr(found, "motionPreference") else None  # older releases of Qt do not know
+
+
+def less_motion() -> bool:
+    """Whether the person asked their system for less motion."""
+    hints = _hints()
+    if hints is not None:
+        from PySide6.QtCore import Qt
+        if hints.motionPreference() == Qt.MotionPreference.ReducedMotion:
+            return True
+    if sys.platform == "win32":
+        import ctypes
+        shown = ctypes.c_int(1)  # "Show animations in Windows"
+        if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(shown), 0):  # SPI_GETCLIENTAREAANIMATION
+            return not shown.value
+    return False
+
+
+def on_motion_change(call: Callable[[], None]) -> None:
+    """Calls when the person changes their mind while Aurelia runs, where Qt can tell."""
+    hints = _hints()
+    if hints is not None:
+        hints.motionPreferenceChanged.connect(lambda *_: call())

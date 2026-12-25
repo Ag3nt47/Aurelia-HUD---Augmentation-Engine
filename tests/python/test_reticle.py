@@ -1,0 +1,197 @@
+"""The reticle's windows, with a clock that only moves when a test says so."""
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("numpy")
+
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from aurelia.reticle.cursor import NoCursor  # noqa: E402
+from aurelia.reticle.motion import Phase, Timing  # noqa: E402
+from aurelia.reticle.window import Reticle  # noqa: E402
+from aurelia.sense.snap import Target  # noqa: E402
+from aurelia.sense.watch import Focus  # noqa: E402
+from aurelia.spatial import themes  # noqa: E402
+
+
+class Cursor(NoCursor):
+    finger = False
+
+    def hide(self):
+        self.hidden = True
+        return True
+
+    def show(self):
+        self.hidden = False
+
+    def touch(self):
+        return self.finger
+
+
+class Bench:
+    def __init__(self, **options):
+        self.app = QApplication.instance() or QApplication([])
+        self.now, self.at, self.cursor = 0.0, QPoint(300, 300), Cursor()
+        self.reticle = Reticle(themes.resolve("aurelia"), clock=lambda: self.now, pointer=lambda: self.at, cursor=self.cursor, **options)
+        self.reticle.start()
+
+    def run(self, frames=1):
+        for _ in range(frames):
+            self.now += 1000 / 60
+            self.reticle._tick()
+
+    def on(self, target, locked=True):
+        self.reticle.show_focus(Focus(target, locked))
+
+    def shown(self):
+        return {type(piece).__name__.strip("_") for piece in self.reticle.pieces() if piece.isVisible() and piece.lit}
+
+
+@pytest.fixture
+def bench():
+    made = []
+
+    def make(**options):
+        made.append(Bench(**options))
+        return made[-1]
+    yield make
+    for one in made:
+        one.reticle.close()
+
+
+BUTTON = Target("control", (260, 280, 120, 40), "Save", app="demo")
+WORD = Target("word", (500, 500, 60, 18), "Friday", app="demo")
+
+
+def test_no_window_takes_a_click_a_key_or_the_focus(bench):
+    for piece in bench().reticle.pieces():
+        assert piece.windowFlags() & Qt.WindowType.WindowTransparentForInput
+        assert piece.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
+        assert piece.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+
+
+def test_the_dot_is_on_the_pointer_while_the_ring_lags_and_ghosts_trail(bench):
+    b = bench()
+    b.run(2)
+    b.at = QPoint(700, 300)
+    b.run(4)
+    r = b.reticle
+    assert r.dot.geometry().center() + QPoint(1, 1) == b.at
+    assert 300 < r.follower.at[0] < 700
+    assert "Ghost" in b.shown()
+    b.run(120)
+    assert r.follower.at == (700, 300) and "Ghost" not in b.shown()
+
+
+def test_a_lock_from_first_sight_to_telemetry(bench):
+    b = bench()
+    b.run(3)
+    b.on(BUTTON)
+    seen = []
+    for _ in range(60):
+        b.run()
+        seen.append((b.reticle.sequence.phase, b.shown(), b.reticle.tone().name()))
+    tokens = b.reticle.tokens
+    amber = [tone for phase, _, tone in seen if phase in (Phase.FLASH, Phase.ACQUIRE)]
+    assert set(amber) == {tokens["severity"]["warning"].lower()}
+    assert all(("Scan" in shown) == (phase is Phase.LOCK) for phase, shown, _ in seen)
+    assert all(("Tag" in shown) == (phase is Phase.LOCKED) for phase, shown, _ in seen)
+    assert {"Corner", "Tether", "Tag"} <= b.shown() and b.reticle.tag.shown == "[BTN] Save"
+    # Flush: the elbow of the first bracket lies one pixel outside the button's corner.
+    first = b.reticle.corners[0]
+    assert (first.x() + 7, first.y() + 7) == (259, 279)
+
+
+def test_the_same_target_seen_again_does_not_start_over_and_a_new_one_does(bench):
+    b = bench()
+    b.on(BUTTON)
+    b.run(60)
+    b.on(Target("control", (262, 296, 120, 40), "Save", app="demo"))  # it scrolled a little
+    assert b.reticle.sequence.phase is Phase.LOCKED
+    b.run(40)
+    assert b.reticle._box.top() == 296
+    b.on(WORD, locked=False)
+    assert b.reticle.sequence.phase is Phase.FLASH and not {"Tag", "Tether"} & b.shown()
+
+
+def test_what_is_being_read_is_not_reported_as_covered_by_the_tether(bench):
+    b = bench()
+    b.at = QPoint(320, 380)
+    big = Target("panel", (100, 200, 500, 300), "Notes", app="demo")
+    b.on(big)
+    b.run(90)
+    boxes = b.reticle.boxes()
+    covered = sum(w * h for _, _, w, h in boxes)
+    assert "Tether" in b.shown() and covered < 0.12 * 500 * 300
+
+
+def test_less_motion_is_a_still_ring_and_a_name_at_once(bench):
+    b = bench(motion=False)
+    b.on(BUTTON)
+    assert b.shown() == {"Dot", "Ring", "Edge", "Tag"} and b.reticle.tag.shown == "[BTN] Save"
+    before = [piece.geometry() for piece in b.reticle.pieces()]
+    b.run(30)
+    assert before == [piece.geometry() for piece in b.reticle.pieces()]
+    b.at = QPoint(340, 300)
+    b.run()
+    assert b.reticle.follower.at == (340, 300)
+
+
+def test_motion_can_be_turned_off_in_the_middle_of_a_lock(bench):
+    b = bench()
+    b.on(BUTTON)
+    b.run(4)
+    b.reticle.set_motion(False)
+    assert b.shown() == {"Dot", "Ring", "Edge", "Tag"}
+    b.reticle.set_motion(True)
+    b.run(60)
+    assert {"Corner", "Tag"} <= b.shown() and "Edge" not in b.shown()
+
+
+def test_with_a_finger_only_what_was_tapped_is_marked(bench):
+    b = bench()
+    b.run(2)
+    assert b.reticle._timer.interval() == 16  # 62.5 a second
+    b.cursor.finger = True
+    b.at = QPoint(520, 505)
+    b.run()
+    assert b.shown() == set() and b.reticle._timer.interval() == 50
+    b.on(WORD)
+    b.run()
+    assert b.reticle._timer.interval() == 16
+    b.run(60)
+    assert b.shown() == {"Corner", "Tether", "Tag"} and b.reticle._timer.interval() == 50
+    b.cursor.finger = False
+    b.run()
+    assert {"Dot", "Ring"} <= b.shown()
+
+
+def test_the_pointer_is_not_hidden_when_nothing_stands_in_for_it(bench):
+    assert bench().cursor.hidden
+    assert not bench(touch="on").cursor.hidden
+
+
+def test_nothing_is_done_at_rest(bench):
+    b = bench()
+    b.on(BUTTON)
+    b.run(120)
+    calls = []
+    b.reticle._place = lambda now: calls.append(now)
+    b.run(60)
+    assert calls == []
+
+
+def test_nothing_is_left_behind(bench):
+    b = bench()
+    b.on(BUTTON)
+    b.run(12)
+    b.reticle.stop()
+    assert not b.reticle._timer.isActive() and not b.cursor.hidden and not b.reticle.boxes()
+    assert not any(piece.isVisible() for piece in b.reticle.pieces())
+
+
+def test_the_number_of_ghosts_is_a_setting(bench):
+    assert len(bench(timing=Timing(ghosts=0)).reticle.ghosts) == 0
+    assert len(bench(timing=Timing(ghosts=8)).reticle.ghosts) == 8

@@ -31,6 +31,41 @@ Things it understands by itself, with no model: *brief me*, *what is this*, *com
 *wider*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *ask Consilium …*, *stop*.
 Anything else is a conversation, which needs a model.
 
+## The reticle
+
+![The reticle in a fast sweep, at first sight of a button, closing in, locking on, and locked](../../media/reticle-lock-on.png)
+
+| | |
+|---|---|
+| Free, cyan | A dot exactly on the pointer, where a click lands. A ring chases it and leaves 6 to 8 fading ghosts; red and blue part in a fast sweep |
+| First sight of a target, amber | Two frames of glitch, at most three times a second, then brackets close in for 160 ms and wait until the target is clearly meant |
+| Lock-on, white on a dark edge | In 120 ms the brackets snap flush, one scanline crosses the target, and a tether runs from the reticle to the tag |
+| Locked | The tag deciphers itself, a step every 40 ms, whole after nine |
+
+What Aurelia is doing comes before these colours: amber while it acts, red when stopped or on something private.
+
+It is drawn by PySide6 in small windows that let every click and key through. There is one timer, of 16 ms or
+less (62 frames a second; 125 with the `full` profile), and nothing is painted again unless it looks different.
+
+**Less motion.** When the system asks for it, or with `--no-motion`, a still ring marks the target and its name is
+simply there: no trail, glitch, scanline, tether or deciphering. **Touch.** While a finger is used nothing follows; brackets
+mark what was tapped. Windows tells Aurelia when that is so; elsewhere use `--touch on`. Aurelia is a desktop
+program and does not run on phones.
+
+Every number is a field of `Timing` in [`motion.py`](../reticle/motion.py). To try them, or use the reticle in another program:
+
+```python
+from aurelia.reticle.motion import Timing
+from aurelia.reticle.window import Reticle
+
+reticle = Reticle(tokens, timing=Timing(lerp=0.14, ghosts=7, acquire_ms=160, lock_ms=120))
+reticle.start()
+reticle.show_focus(Focus(target, locked=True))   # aurelia.sense.watch.Focus
+reticle.close()                                  # timer, windows and hidden pointer are all given back
+```
+
+`python -m aurelia.reticle.demo --slow 8` shows it over a test panel at an eighth of its speed.
+
 ## What thinks
 
 | `--brain` | |
@@ -55,10 +90,12 @@ one looks less often and uses smaller models.
 | Local model | `qwen3:1.7b` | `qwen3:4b` | `qwen3:8b` |
 | Hearing | `tiny.en` | `base.en` | `small.en` |
 | What is under the reticle, times a second | 10 | 15 | 30 |
+| Ghosts behind the reticle | 6 | 7 | 8 |
 
 Seeing, snapping, hearing and the storyboard run on the processor, so the graphics card is left to the
-model. Measured with `balanced` on a virtual Linux desktop of 1600x900: 7% of one core at rest, 19%
-while the pointer moves without pause, about 200 MB. **Not yet measured on a GTX 1060.** Get the
+model. Measured with `balanced` on a virtual Linux desktop of 1600x900: 7% of one core at rest, 27%
+while the pointer moves without pause, about 200 MB. The reticle alone kept 62 frames a second, each taking about 1 ms
+to work out; one frame in ten came late by a few milliseconds during constant motion. **Not yet measured on a GTX 1060.** Get the
 model first with `ollama pull qwen3:4b`.
 
 ## How it acts
@@ -114,7 +151,7 @@ folder yet**: it needs a small reader on its side.
 
 Run on a Linux desktop (X11) with a real editor: snapping, the storyboard, typing, clicking, approvals,
 stale screens, stop, and giving the pointer back. The models were stand-ins: **no real model has driven it
-yet**. The Windows paths (UI Automation, Windows OCR, hiding the pointer, hotkeys, SendInput) are
+yet**. The Windows paths (UI Automation, Windows OCR, hiding the pointer, noticing touch, hotkeys, SendInput) are
 written and **have not been run**. The microphone was tested with synthetic speech only. NOCA's browser
 controller needs `browser-use` and is not connected to the tools; browsers are operated like any other app.
-macOS and Wayland are not supported.
+The reticle follows the pointer, not the keyboard's focus. macOS and Wayland are not supported.

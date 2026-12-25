@@ -1,29 +1,39 @@
 """The reticle itself.
 
-It is six small windows, not one large one: a core that rides on the pointer, four corner
-brackets that close in on whatever the pointer means, and a tag that names it. Moving a small
-window costs next to nothing, while repainting a clear sheet over the whole desktop sixty times
-a second is what makes an overlay heavy on a gaming laptop. Every one of them lets clicks and
-keys through to the app below and never takes the focus.
+It is a handful of small windows, not one large one. A dot rides exactly on the pointer, since that
+is where a click lands; a ring chases it and leaves ghosts behind; four brackets close in on whatever
+the pointer means and snap onto it; a scanline crosses it once, and a tether runs out to a tag that
+names it. Moving a small window costs next to nothing, while repainting a clear sheet over the whole
+desktop sixty times a second is what makes an overlay heavy on a gaming laptop. Each is painted again
+only when it looks different. All of them let clicks and keys through to the app below and never take
+the focus.
+
+The timing is in ``motion.Timing``. Two other ways of showing the same things need no loop at all:
+
+- **less motion**, when the system asks for it: a still ring round the target and its name, nothing else;
+- **touch**: brackets on what was tapped, and nothing that follows.
 """
 
 from __future__ import annotations
 
-import math
 import sys
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
+from ..sense.snap import overlap
 from ..sense.watch import Focus
 from ..spatial.widgets import paint
 from . import space
 from .cursor import NoCursor, open_cursor
+from .motion import Follower, Phase, Sequence, Timing, along, decipher, trace
 
-CORE, ARM = 56, 26
+DOT, RING, ARM = 26, 64, 34
+ELBOW = 7.0                     # a bracket's corner inside its window, with room for the glitch around it
+RED, CYAN = "#ff2a55", "#00f0ff"
 #: What the reticle can be doing, and the theme colour each is shown in.
 STATES = {"seek": "accent", "listen": "info", "think": "accent", "act": "warning", "stopped": "critical"}
 
@@ -45,282 +55,500 @@ def keep_out_of_captures(widget: QWidget) -> None:
         ctypes.windll.user32.SetWindowDisplayAffinity(int(widget.winId()), 0x11)  # WDA_EXCLUDEFROMCAPTURE
 
 
-class _Core(QWidget):
-    """The ring on the pointer. Its centre point is exactly where a click lands."""
+def _parted(painter: QPainter, tone: QColor, offset: tuple[int, int], draw: Callable[[QColor], None]) -> None:
+    """Draws something with its red and its blue pulled apart, as on a badly tuned screen."""
+    if offset != (0, 0):
+        for colour, way in ((RED, -1), (CYAN, 1)):
+            painter.save()
+            painter.translate(offset[0] * way, offset[1] * way)
+            draw(paint.color(colour, tone.alphaF() * 0.75))
+            painter.restore()
+    draw(tone)
 
-    def __init__(self, owner: "Reticle") -> None:
+
+class _Piece(QWidget):
+    """One small window. ``lit`` says whether anything of it can be seen just now."""
+
+    def __init__(self, owner: "Reticle", width: int = 8, height: int = 8) -> None:
         super().__init__()
         glass(self)
         self.owner = owner
-        self.resize(CORE, CORE)
+        self.resize(width, height)
+        self.lit = True
+        self._looks: tuple = ()
+
+    def looks(self, *key) -> None:
+        """Paints again only when it would look different."""
+        if key != self._looks:
+            self._looks = key
+            self.update()
+
+    def appear(self, on: bool = True) -> None:
+        if on != self.isVisible():
+            self.setVisible(on)
+            if on:
+                keep_out_of_captures(self)
+
+    def centre_on(self, x: float, y: float) -> None:
+        self.move(round(x - self.width() / 2), round(y - self.height() / 2))
 
     def paintEvent(self, event) -> None:
-        own, tokens = self.owner, self.owner.tokens
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        middle = QPointF(CORE / 2, CORE / 2)
+        self.draw(painter)
+        painter.end()
+
+    def draw(self, painter: QPainter) -> None:
+        raise NotImplementedError
+
+
+class _Dot(_Piece):
+    """Its centre is exactly where a click lands. It never lags."""
+
+    def __init__(self, owner: "Reticle") -> None:
+        super().__init__(owner, DOT, DOT)
+
+    def draw(self, painter: QPainter) -> None:
+        own, middle = self.owner, QPointF(DOT / 2, DOT / 2)
         tone = own.tone()
-        # Closed round a target it is a small tight ring; free, it opens out.
-        radius = 9.0 + 11.0 * (1.0 - own.grip)
-        shade = QPen(paint.color(tokens["backing"], 0.75), 3.6)
-        for pen in (shade, QPen(paint.color(tone.name(), 0.95), 1.5)):
-            painter.setPen(pen)
-            box = QRectF(middle.x() - radius, middle.y() - radius, radius * 2, radius * 2)
-            busy = own.state in ("think", "listen", "act")
-            for quarter in range(4 if not busy else 3):
-                span = 58 if not busy else 78
-                start = own.turn + quarter * (90 if not busy else 120) + 16
-                painter.drawArc(box, int(start * 16), int(span * 16))
-            for angle in range(0, 360, 90):
-                a = math.radians(angle)
-                painter.drawLine(middle + QPointF(math.cos(a), math.sin(a)) * (radius + 2), middle + QPointF(math.cos(a), math.sin(a)) * (radius + 6))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(paint.color(tokens["backing"], 0.9))
-        painter.drawEllipse(middle, 3.4, 3.4)
+        painter.setBrush(paint.color(own.tokens["backing"], 0.9))
+        painter.drawEllipse(middle, 3.6, 3.6)
         painter.setBrush(tone)
-        painter.drawEllipse(middle, 2.0, 2.0)
+        painter.drawEllipse(middle, 2.1, 2.1)
         if own.pressed:
             painter.setPen(QPen(tone, 2.2))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawEllipse(middle, 6, 6)
-        if own.level > 0.02:  # how loudly the person is speaking
-            painter.setPen(QPen(paint.color(tone.name(), 0.5), 2))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawEllipse(middle, radius + 6 * own.level, radius + 6 * own.level)
-        painter.end()
+            painter.drawEllipse(middle, 7, 7)
 
 
-class _Corner(QWidget):
-    def __init__(self, owner: "Reticle", right: bool, bottom: bool) -> None:
-        super().__init__()
-        glass(self)
-        self.owner, self.right, self.bottom = owner, right, bottom
-        self.resize(ARM, ARM)
+class _Ring(_Piece):
+    """The ring that follows, with its ticks. Closed round a target it is small and tight."""
 
-    def paintEvent(self, event) -> None:
-        own = self.owner
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        tone = own.tone()
-        arm = own.arm
-        x, dx = (ARM - 2.5, -1) if self.right else (2.5, 1)
-        y, dy = (ARM - 2.5, -1) if self.bottom else (2.5, 1)
-        elbow = QPolygonF([QPointF(x + dx * arm, y), QPointF(x, y), QPointF(x, y + dy * arm)])
-        painter.setPen(QPen(paint.color(own.tokens["backing"], 0.7), 5.0 if own.locked else 4.0))
-        painter.drawPolyline(elbow)
-        painter.setPen(QPen(tone, 2.4 if own.locked else 1.5))
-        painter.drawPolyline(elbow)
-        painter.end()
-
-
-class _Tag(QWidget):
     def __init__(self, owner: "Reticle") -> None:
-        super().__init__()
-        glass(self)
-        self.owner = owner
-        self.code, self.words = "", ""
+        super().__init__(owner, RING, RING)
 
-    def show_text(self, code: str, words: str) -> None:
-        if (code, words) != (self.code, self.words):
-            self.code, self.words = code, words
-            measure = paint.metrics(self.owner.tokens, -2, bold=True)
-            wide = measure.horizontalAdvance(f"[{code}] ") + min(230.0, measure.horizontalAdvance(words)) + 18
-            self.resize(int(wide), int(measure.height()) + 8)
-            self.update()
+    def draw(self, painter: QPainter) -> None:
+        own, middle = self.owner, QPointF(RING / 2, RING / 2)
+        radius = 9.0 + 11.0 * (1.0 - own.grip)
+        box = QRectF(middle.x() - radius, middle.y() - radius, radius * 2, radius * 2)
+        busy = own.state in ("think", "listen", "act")
+        parts, span = (3, 78) if busy else (4, 58)
 
-    def paintEvent(self, event) -> None:
+        def shape(pen: QPen) -> None:
+            painter.setPen(pen)
+            for part in range(parts):
+                painter.drawArc(box, int((own.turn + part * 360 / parts + 16) * 16), span * 16)
+            for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+                way = QPointF(dx, dy)
+                painter.drawLine(middle + way * (radius + 2), middle + way * (radius + 6))
+
+        shape(QPen(paint.color(own.tokens["backing"], 0.92 if own.locked else 0.75), 4.6 if own.locked else 3.6))
+        _parted(painter, paint.color(own.tone().name(), 0.95), own.parting(), lambda colour: shape(QPen(colour, 1.5)))
+        if own.level > 0.02:  # how loudly the person is speaking
+            painter.setPen(QPen(paint.color(own.tone().name(), 0.5), 2))
+            painter.drawEllipse(middle, radius + 6 * own.level, radius + 6 * own.level)
+
+
+class _Ghost(_Piece):
+    def __init__(self, owner: "Reticle", index: int) -> None:
+        super().__init__(owner, RING - 10, RING - 10)
+        self.index, self.lit = index, False
+
+    def draw(self, painter: QPainter) -> None:
+        if not self.lit:
+            return
+        own, middle = self.owner, QPointF(self.width() / 2, self.height() / 2)
+        left = 1 - self.index / max(1, own.timing.ghosts)
+        radius = 20.0 - 6.0 * (1 - left)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+        def ring(colour: QColor) -> None:
+            painter.setPen(QPen(colour, 1.4))
+            painter.drawEllipse(middle, radius, radius)
+
+        _parted(painter, paint.color(own.tone().name(), own.timing.ghost_alpha * left ** 1.3), own.follower.fringe(), ring)
+
+
+class _Corner(_Piece):
+    def __init__(self, owner: "Reticle", right: bool, bottom: bool) -> None:
+        super().__init__(owner, ARM, ARM)
+        self.right, self.bottom = right, bottom
+
+    def draw(self, painter: QPainter) -> None:
+        own = self.owner
+        x, dx = (ARM - ELBOW, -1) if self.right else (ELBOW, 1)
+        y, dy = (ARM - ELBOW, -1) if self.bottom else (ELBOW, 1)
+        elbow = QPolygonF([QPointF(x + dx * own.arm, y), QPointF(x, y), QPointF(x, y + dy * own.arm)])
+
+        def shape(colour: QColor, width: float) -> None:
+            painter.setPen(QPen(colour, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin))
+            painter.drawPolyline(elbow)
+
+        hard = own.sequence.phase in (Phase.LOCK, Phase.LOCKED)
+        # Locked, light on a heavy dark edge: it has to stand out on white paper as much as on black.
+        shape(paint.color(own.tokens["backing"], 0.96 if hard else 0.7), 8.0 if hard else 4.4)
+        _parted(painter, own.tone(), own.flash(), lambda colour: shape(colour, 3.0 if hard else 1.8))
+
+
+class _Edge(_Piece):
+    """One side of the still ring that takes the brackets' place when less motion is wanted."""
+
+    def draw(self, painter: QPainter) -> None:
+        tone = self.owner.tone()
+        painter.fillRect(self.rect(), paint.color(self.owner.tokens["backing"], 0.85))
+        painter.fillRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), tone)
+
+
+class _Scan(_Piece):
+    """One bright line that crosses the target once, with a short glow behind it."""
+
+    def draw(self, painter: QPainter) -> None:
+        tone, box = paint.color(self.owner.tokens["accent"]), QRectF(self.rect())
+        down = self.owner.timing.sweep == "down"
+        glow = QLinearGradient(box.topLeft(), box.bottomLeft() if down else box.topRight())
+        glow.setColorAt(0, paint.color(tone.name(), 0.0))
+        glow.setColorAt(1, paint.color(tone.name(), 0.38))
+        painter.fillRect(box, glow)
+        painter.fillRect(QRectF(box.left(), box.bottom() - 2, box.width(), 2) if down else QRectF(box.right() - 2, box.top(), 2, box.height()), tone)
+
+
+class _Tether(_Piece):
+    """The line from the reticle to the tag, laid like a track on a circuit board."""
+
+    MARGIN = 6
+
+    def __init__(self, owner: "Reticle") -> None:
+        super().__init__(owner)
+        self.points: list[tuple[float, float]] = []
+        self.whole = False
+
+    def lay(self, points: list[tuple[float, float]], part: float) -> None:
+        """``points`` are on the desktop. The window is a little larger than the line and only grows
+        in steps, so that following the pointer rarely changes its size."""
+        left, top = min(x for x, _ in points) - self.MARGIN, min(y for _, y in points) - self.MARGIN
+        right, bottom = max(x for x, _ in points) + self.MARGIN, max(y for _, y in points) + self.MARGIN
+        size = (int(-(-(right - left) // 32) * 32), int(-(-(bottom - top) // 32) * 32))
+        if size != (self.width(), self.height()):
+            self.resize(*size)
+        self.move(round(left), round(top))
+        self.whole = part >= 1
+        self.points = [(x - round(left), y - round(top)) for x, y in along(points, part)]
+        self.looks(tuple((round(x), round(y)) for x, y in self.points), size)
+
+    def draw(self, painter: QPainter) -> None:
+        line = QPolygonF([QPointF(*point) for point in self.points])
+        tone = paint.color(self.owner.tokens["accent"])
+        for pen in (QPen(paint.color(self.owner.tokens["backing"], 0.8), 3.4), QPen(tone, 1.3)):
+            painter.setPen(pen)
+            painter.drawPolyline(line)
+        painter.setPen(QPen(paint.color(self.owner.tokens["backing"], 0.8), 1))
+        painter.setBrush(tone)
+        for bend in list(line)[1:-1]:  # the joints of the track
+            painter.drawEllipse(bend, 2.4, 2.4)
+        if self.whole:
+            painter.drawRect(QRectF(line.last().x() - 3, line.last().y() - 3, 6, 6))
+
+    def strips(self) -> list[QRectF]:
+        """Tight boxes along the line. The window's own box would cover what is being read."""
+        out = []
+        for (ax, ay), (bx, by) in zip(self.points, self.points[1:]):
+            out.append(QRectF(min(ax, bx) - 4, min(ay, by) - 4, abs(bx - ax) + 8, abs(by - ay) + 8).translated(self.x(), self.y()))
+        return out
+
+
+class _Tag(_Piece):
+    def __init__(self, owner: "Reticle") -> None:
+        super().__init__(owner)
+        self.code = self.words = self.shown = ""
+
+    def name(self, code: str, words: str) -> None:
+        """What it will say. It has its full size from the start, so nothing jumps while it is deciphered."""
+        if (code, words) == (self.code, self.words):
+            return
+        measure = paint.metrics(self.owner.tokens, -2, bold=True)
+        self.code, self.words = code, paint.wrap(measure, words, 230.0, 1)[0] if words else ""
+        wide = measure.horizontalAdvance(f"[{self.code}] {self.words}")
+        # A scrambled glyph can be wider than the letter it stands for where the font is not monospaced.
+        self.resize(int(wide) + 20 + int(measure.averageCharWidth()) * self.owner.timing.veil, int(measure.height()) + 8)
+
+    def tell(self, told_ms: float) -> None:
+        self.shown = decipher(f"[{self.code}] {self.words}", told_ms, self.owner.timing)
+        self.looks(self.shown, self.owner.tone().name())
+
+    def draw(self, painter: QPainter) -> None:
         tokens, tone = self.owner.tokens, self.owner.tone()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        painter.fillRect(box, paint.color(tokens["backing"], 0.88))
+        painter.fillRect(self.rect(), paint.color(tokens["backing"], 0.92))
         painter.fillRect(QRectF(0, 0, 2.5, self.height()), tone)
         painter.setFont(paint.font(tokens, -2, bold=True))
-        code = f"[{self.code}] "
-        lead = painter.fontMetrics().horizontalAdvance(code)
-        painter.setPen(tone)
-        paint.text(painter, QRectF(8, 0, lead + 2, self.height()), code)
+        lead = len(self.code) + 3
+        code, words = self.shown[:lead], self.shown[lead:]
+        wide = painter.fontMetrics().horizontalAdvance(f"[{self.code}] ")
+        painter.setPen(paint.color(tokens["accent"]) if not self.owner.private else tone)
+        painter.drawText(QRectF(9, 0, wide + 20, self.height()), int(Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine), code)
         painter.setPen(paint.color(tokens["text"]))
-        paint.text(painter, QRectF(8 + lead, 0, self.width() - lead - 12, self.height()), self.words)
-        painter.end()
+        painter.drawText(QRectF(9 + wide, 0, self.width(), self.height()), int(Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine), words)
 
 
 class Reticle(QObject):
-    """``moved`` tells where the pointer is, in screen pixels, each time it moves."""
+    """``moved`` tells where the pointer is, in screen pixels, each time it moves.
+
+    ``touch`` is ``auto``, ``on`` or ``off``. ``clock`` gives milliseconds and is there for tests and
+    for watching the design in slow motion."""
 
     moved = Signal(int, int)
     #: Its windows are somewhere else than they were, though the pointer may not have moved.
     placed = Signal()
 
-    def __init__(self, tokens: dict[str, Any], *, hz: int = 60, motion: bool = True, replace_cursor: bool = True, cursor=None,
-                 pointer=None, parent: Optional[QObject] = None) -> None:
+    def __init__(self, tokens: dict[str, Any], *, hz: int = 60, motion: bool = True, replace_cursor: bool = True, touch: str = "auto",
+                 timing: Timing = Timing(), cursor=None, pointer=None, clock: Optional[Callable[[], float]] = None, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
-        self.tokens, self.motion, self.replace_cursor = tokens, motion, replace_cursor
+        self.tokens, self.motion, self.replace_cursor, self.timing = tokens, motion, replace_cursor, timing
         self.cursor = cursor if cursor is not None else (open_cursor() if replace_cursor else NoCursor())
         self._pointer = pointer or QCursor.pos
+        self._clock = clock or (lambda: time.perf_counter() * 1000)
+        self._touch_wanted = touch
+        self.touch = touch == "on"
         self.state = "seek"
         self.focus: Optional[Focus] = None
-        self.locked = False
         self.private = False
         self.pressed = False
         self.level = 0.0
         self.grip = 0.0        # 0 free, 1 closed round a target
         self.turn = 0.0
         self.arm = 12.0
+        self.follower = Follower(timing)
+        self.sequence = Sequence(timing, still=not motion)
         self._goal: Optional[QRectF] = None
         self._box: Optional[QRectF] = None
-        self._speed = [0.0, 0.0, 0.0, 0.0]
+        self._speed = [0.0] * 4
         self._at = QPointF(-1, -1)
-        self._drawn: tuple = ()
         self._where: tuple = ()
-        self.core = _Core(self)
+        self._stirred = True   # something was changed from outside since the last frame
+        self.ghosts = [_Ghost(self, index) for index in range(timing.ghosts)]
+        self.ring, self.dot = _Ring(self), _Dot(self)
+        self.scan, self.tether = _Scan(self), _Tether(self)
         self.corners = [_Corner(self, right, bottom) for bottom in (False, True) for right in (False, True)]
+        self.edges = [_Edge(self) for _ in range(4)]
         self.tag = _Tag(self)
-        self._last = time.monotonic()
-        self._fast, self._slow = max(6, round(1000 / hz)), 24
+        self._last = self._clock()
+        # Rounded down: 60 a second is the least it does, not the most.
+        self._fast = max(4, int(1000 / hz))
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._tick)
         self.on = False
-        self._idle_ticks = 0
 
     # -- what it shows ----------------------------------------------------------------------------
-    def tone(self):
+    @property
+    def locked(self) -> bool:
+        return self.sequence.phase in (Phase.LOCK, Phase.LOCKED)
+
+    def tone(self) -> QColor:
+        """Cyan when free, amber while it closes in, and the text colour, the strongest there is, once
+        locked. What Aurelia is doing, and anything private, comes before that."""
         if self.private:
             return paint.color(self.tokens["severity"]["critical"])
-        name = STATES.get(self.state, "accent")
-        return paint.color(self.tokens["accent"] if name == "accent" else self.tokens["severity"][name])
+        if self.state != "seek":
+            name = STATES.get(self.state, "accent")
+            return paint.color(self.tokens["accent"] if name == "accent" else self.tokens["severity"][name])
+        if self.motion and self.sequence.phase in (Phase.FLASH, Phase.ACQUIRE):
+            return paint.color(self.tokens["severity"]["warning"])
+        return paint.color(self.tokens["text"] if self.motion and self.locked else self.tokens["accent"])
+
+    def flash(self) -> tuple[int, int]:
+        """The glitch: one way in its first frame, the other way in its second."""
+        if self.sequence.phase is not Phase.FLASH:
+            return 0, 0
+        return (self.timing.flash_px, 0) if self.sequence.frames % 2 else (-self.timing.flash_px, 1)
+
+    def parting(self) -> tuple[int, int]:
+        return self.flash() if self.sequence.phase is Phase.FLASH else self.follower.fringe()
 
     def start(self) -> None:
         if self.on:
             return
         self.on = True
-        self.core.show()
-        keep_out_of_captures(self.core)
-        if self.replace_cursor:
-            self.cursor.hide()
         self._at = QPointF(-1, -1)
+        self._last = self._clock()
+        self.follower.jump((float(self._pointer().x()), float(self._pointer().y())), self._last)
+        if self.replace_cursor and self._touch_wanted != "on":  # with touch there is no dot to stand in for it
+            self.cursor.hide()
+        self._dress()
         self._timer.start(self._fast)
         self._tick()
 
     def stop(self) -> None:
+        """No timer, no window and no hidden pointer is left behind."""
         self.on = False
         self._timer.stop()
         self.cursor.show()
+        self._let_go()
         for piece in self.pieces():
             piece.hide()
 
-    def pieces(self) -> list[QWidget]:
-        return [*self.corners, self.tag, self.core]
+    def close(self) -> None:
+        """For good: the windows themselves go too."""
+        self.stop()
+        for piece in self.pieces():
+            piece.deleteLater()
+
+    def pieces(self) -> list[_Piece]:
+        return [*self.ghosts, *self.edges, self.scan, *self.corners, self.tether, self.ring, self.tag, self.dot]
 
     def boxes(self) -> list[tuple[int, int, int, int]]:
         """Where the reticle is drawn now, in screen pixels, so a capture can leave it out."""
-        return [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.pieces() if piece.isVisible()]
+        out = []
+        for piece in self.pieces():
+            if piece.isVisible() and piece.lit:
+                out += piece.strips() if piece is self.tether else [QRectF(piece.geometry())]
+        return [space.rect_to_pixels(box) for box in out]
 
     def set_tokens(self, tokens: dict[str, Any]) -> None:
         self.tokens = tokens
-        for piece in self.pieces():
-            piece.update()
+        self._repaint()
+
+    def set_motion(self, on: bool) -> None:
+        """Follows the system when the person changes their mind while Aurelia runs."""
+        if on != self.motion:
+            self.motion = on
+            self.sequence = Sequence(self.timing, still=not on)
+            focus, self.focus = self.focus, None
+            self._let_go()
+            if self.on:
+                self._dress()
+                if focus is not None:
+                    self.show_focus(focus)
 
     def set_state(self, state: str) -> None:
         if state != self.state:
             self.state = state
-            for piece in self.pieces():
-                piece.update()
-            self._wake()
+            self._repaint()
 
     def set_level(self, level: float) -> None:
         self.level = max(0.0, min(1.0, level))
-        self.core.update()
+        self.ring.update()
 
     def set_pressed(self, down: bool) -> None:
         self.pressed = down
-        self.core.update()
+        self.dot.update()
+
+    def _repaint(self) -> None:
+        self._stirred = True
+        for piece in self.pieces():
+            piece.update()
+
+    def _dress(self) -> None:
+        """Which windows this way of showing needs all the time."""
+        self._stirred = True
+        for piece in (self.ring, self.dot):
+            piece.appear(not self.touch)
+        for ghost in self.ghosts:
+            ghost.appear(self.motion and not self.touch)
+
+    def _let_go(self) -> None:
+        self.sequence.leave()
+        self._goal = self._box = None
+        for piece in (*self.corners, *self.edges, self.scan, self.tether, self.tag):
+            piece.hide()
 
     def show_focus(self, focus: Focus) -> None:
-        self.focus = focus
+        now = self._clock()
+        before, self.focus = self.focus.target if self.focus else None, focus
         target = focus.target
-        was = self.private
-        self.private = bool(target and target.private)
-        changed = self.locked != focus.locked or was != self.private
-        self.locked = focus.locked
         if target is None:
-            self._goal = None
-            for corner in self.corners:
-                corner.hide()
-            self.tag.hide()
-            self._box = None
+            self.private = False
+            self._let_go()
         else:
-            goal = space.from_pixels(target.rect)
-            self._goal = goal
-            if self._box is None or not self.motion:
-                # Springs out of the pointer itself, so the eye sees where the box came from.
-                here = QPointF(self._pointer())
-                self._box = QRectF(goal) if not self.motion else QRectF(here.x() - 14, here.y() - 14, 28, 28)
-                self._speed = [0.0] * 4
+            same = self._goal is not None and before is not None and (
+                before.key() == target.key() or before.kind == target.kind and overlap(before.rect, target.rect) > (0.1 if before.label == target.label != "" else 0.5))
+            self.private = target.private
+            self._goal = space.from_pixels(target.rect)
+            if not same:
+                self.scan.hide(), self.tether.hide(), self.tag.hide()
+                self.sequence.enter(focus.locked, now)
+                self._box, self._speed = QRectF(self._goal), [0.0] * 4
+            elif focus.locked:
+                self.sequence.confirm(True)
+            if not self.motion:
+                self._box = QRectF(self._goal)
             words = "" if self.private else (target.label or target.text or target.role or target.kind)
-            self.tag.show_text(target.tag, ("PINNED · " if focus.pinned else "") + " ".join(words.split())[:80])
-            self._place()
-            for corner in self.corners:
-                if not corner.isVisible():
-                    corner.show()
-                    keep_out_of_captures(corner)
-        if changed:
-            for piece in self.pieces():
-                piece.update()
-        self._wake()
+            self.tag.name(target.tag, ("PINNED · " if focus.pinned else "") + " ".join(words.split())[:80])
+            self.arm = max(4.0, min(ARM - ELBOW - 6.0, min(self._goal.width(), self._goal.height()) * 0.42 + 2))
+        self._stirred = True
+        if self.on:
+            self._place(now)
+            self._look()
 
     # -- motion --------------------------------------------------------------------------------------
-    def _wake(self) -> None:
-        self._idle_ticks = 0
-        if self.on and self._timer.interval() != self._fast:
-            self._timer.setInterval(self._fast)
-
     def _tick(self) -> None:
-        now = time.monotonic()
-        step = min(0.05, now - self._last)
+        now = self._clock()
+        step = max(0.0, min(0.05, (now - self._last) / 1000))
         self._last = now
+        if self._touch_wanted == "auto" and self.cursor.touch() != self.touch:
+            self.touch = not self.touch
+            self._dress()
         here = QPointF(self._pointer())
-        busy = False
         down = self.cursor.pressed()
         if down != self.pressed:
             self.set_pressed(down)
         if here != self._at:
             self._at = here
-            self.core.move(round(here.x() - CORE / 2), round(here.y() - CORE / 2))
+            self.dot.centre_on(here.x(), here.y())
             self.moved.emit(*space.to_pixels(here))
-            busy = True
-        if self._goal is not None and self._box is not None and self._box != self._goal:
-            self._spring(step)
-            self._place()
-            busy = True
+            self._stirred = True
+        aim = (here.x(), here.y())
         grip = 1.0 if self._goal is not None else 0.0
-        if abs(grip - self.grip) > 0.01:
-            self.grip = grip if not self.motion else self.grip + (grip - self.grip) * min(1.0, step * 16)
-            busy = True
-        if self.motion and self.state in ("think", "listen", "act"):
+        busy = self.sequence.busy(now) or self._box != self._goal
+        turning = self.motion and self.state in ("think", "listen", "act")
+        if not (self._stirred or busy or turning or self.grip != grip or not self.follower.still):
+            self._pace(busy)
+            return  # nothing moves: a frame at rest costs a look at the pointer and no more
+        self._stirred = busy  # so the frame after the last of a movement is drawn too, settled
+        if self.motion and not self.touch:
+            self.follower.step(aim, now)
+        elif self.follower.at != aim:
+            self.follower.jump(aim, now)
+        self.sequence.step(now)
+        if self._goal is not None and self._box != self._goal:
+            self._spring(step)
+        if self.grip != grip:
+            near = not self.motion or abs(grip - self.grip) < 0.02
+            self.grip = grip if near else self.grip + (grip - self.grip) * min(1.0, step * 16)
+        if turning:
             self.turn = (self.turn + step * 200) % 360
-            busy = True
-        where = tuple((piece.isVisible(), piece.x(), piece.y(), piece.width()) for piece in self.pieces())
+        self._place(now)
+        self._look()
+        where = tuple((piece.isVisible() and piece.lit, piece.x(), piece.y(), piece.width()) for piece in self.pieces())
         if where != self._where:
             self._where = where
             self.placed.emit()
-        drawn = (round(self.grip, 2), round(self.turn), self.state)
-        if drawn != self._drawn:
-            self._drawn = drawn
-            self.core.update()
-        self._idle_ticks = 0 if busy else self._idle_ticks + 1
-        if self._idle_ticks > 40 and self._timer.interval() != self._slow:
-            self._timer.setInterval(self._slow)  # nothing is happening: look at the pointer less often
-        elif busy:
-            self._wake()
+        self._pace(busy)
+
+    def _pace(self, busy: bool) -> None:
+        pace = self.timing.touch_poll_ms if self.touch and not busy else self._fast
+        if self._timer.interval() != pace:
+            self._timer.setInterval(pace)
+
+    def _look(self) -> None:
+        """Has each window painted again if, and only if, it would look different."""
+        tone, phase = self.tone().name(), self.sequence.phase
+        self.dot.looks(tone, self.pressed)
+        self.ring.looks(tone, round(self.grip, 2), round(self.turn), self.state, self.locked, self.parting())
+        fringe = self.follower.fringe()
+        for ghost in self.ghosts:
+            ghost.looks(ghost.lit, tone, fringe) if ghost.lit else ghost.looks(False)
+        for corner in self.corners:
+            corner.looks(tone, phase, self.flash(), round(self.arm))
+        for edge in self.edges:
+            edge.looks(tone)
 
     def _spring(self, step: float) -> None:
-        """A stiff, critically damped spring on each edge: quick, with no wobble."""
+        """A stiff, critically damped spring on each edge, for a target that moves or grows: quick,
+        with no wobble."""
         goal, box = self._goal, self._box
         now, want = [box.left(), box.top(), box.right(), box.bottom()], [goal.left(), goal.top(), goal.right(), goal.bottom()]
-        rate = 30.0
-        left = step
+        rate, left = 30.0, step
         while left > 0:
             dt = min(left, 0.008)
             left -= dt
@@ -329,32 +557,74 @@ class Reticle(QObject):
                 self._speed[index] += pull * dt
                 now[index] += self._speed[index] * dt
         if all(abs(a - b) < 0.6 for a, b in zip(now, want)):
-            self._box = QRectF(goal)
-            self._speed = [0.0] * 4
+            self._box, self._speed = QRectF(goal), [0.0] * 4
         else:
             self._box = QRectF(QPointF(now[0], now[1]), QPointF(now[2], now[3]))
 
-    def _place(self) -> None:
-        box = self._box
-        gap = 3.0 if self.locked else 6.0
-        arm = max(4.0, min(ARM - 6.0, min(box.width(), box.height()) * 0.42 + 2))
-        if abs(arm - self.arm) > 0.5:
-            self.arm = arm
-            for corner in self.corners:
-                corner.update()
-        for corner in self.corners:
-            x = box.right() + gap - ARM + 2.5 if corner.right else box.left() - gap - 2.5
-            y = box.bottom() + gap - ARM + 2.5 if corner.bottom else box.top() - gap - 2.5
-            corner.move(round(x), round(y))
-        if self.locked or self.private:
-            goal = self._goal
-            above = goal.top() - self.tag.height() - 10
-            screen = space._screen_of(goal.center().x(), goal.center().y()).geometry()
-            y = above if above >= screen.top() else min(goal.bottom() + 10, screen.bottom() - self.tag.height())
-            x = max(screen.left(), min(goal.left() - 6, screen.right() - self.tag.width()))
-            self.tag.move(round(x), round(y))
-            if not self.tag.isVisible():
-                self.tag.show()
-                keep_out_of_captures(self.tag)
+    def _place(self, now: float) -> None:
+        x, y = self.follower.at
+        if not self.touch:
+            self.ring.centre_on(x, y)
+            if self.motion:
+                for ghost, spot in zip(self.ghosts, self.follower.ghosts()):
+                    ghost.lit = spot is not None
+                    if spot is not None:
+                        ghost.centre_on(*spot)
+        if self._goal is None:
+            return
+        box, phase = self._box, self.sequence.phase
+        if not self.motion:
+            self._still_ring(box)
         else:
-            self.tag.hide()
+            gap = self.sequence.gap(now, min(box.width(), box.height())) + 1.0  # flush: the line lies just outside
+            for corner in self.corners:
+                left = box.right() + gap - ARM + ELBOW if corner.right else box.left() - gap - ELBOW
+                top = box.bottom() + gap - ARM + ELBOW if corner.bottom else box.top() - gap - ELBOW
+                corner.move(round(left), round(top))
+                corner.appear()
+            self._sweep(box, self.sequence.progress(now) if phase is Phase.LOCK else 1.0)
+        if self.locked:
+            self._name(box, now)
+
+    def _still_ring(self, box: QRectF) -> None:
+        left, top, right, bottom, thick = round(box.left()) - 4, round(box.top()) - 4, round(box.right()) + 4, round(box.bottom()) + 4, 4
+        for edge, place in zip(self.edges, ((left, top, right - left, thick), (left, bottom - thick, right - left, thick),
+                                            (left, top + thick, thick, bottom - top - 2 * thick), (right - thick, top + thick, thick, bottom - top - 2 * thick))):
+            if edge.geometry().getRect() != place:
+                edge.setGeometry(*place[:2], max(1, place[2]), max(1, place[3]))
+            edge.appear()
+
+    def _sweep(self, box: QRectF, part: float) -> None:
+        if part >= 1:
+            self.scan.appear(False)
+            return
+        down = self.timing.sweep == "down"
+        length, breadth = (box.height(), box.width()) if down else (box.width(), box.height())
+        thick = max(3, round(min(26.0, length * 0.5)))
+        size = (max(1, round(breadth)), thick) if down else (thick, max(1, round(breadth)))
+        if (self.scan.width(), self.scan.height()) != size:
+            self.scan.resize(*size)
+        run = (length - thick) * part
+        self.scan.move(round(box.left() + (0 if down else run)), round(box.top() + (run if down else 0)))
+        self.scan.appear()
+
+    def _name(self, box: QRectF, now: float) -> None:
+        """The tag rides beside the ring, clear of the target, on the end of its tether."""
+        x, y = self.follower.at if not self.touch else (box.center().x(), box.center().y())
+        x, y = min(max(x, box.left()), box.right()), min(max(y, box.top()), box.bottom())
+        screen = QRectF((QGuiApplication.screenAt(box.center().toPoint()) or QGuiApplication.primaryScreen()).geometry())
+        wide, tall = self.tag.width(), self.tag.height()
+        top = box.top() - tall - 20
+        if top < screen.top():
+            top = min(box.bottom() + 20, screen.bottom() - tall)
+        left = x + 26 if x + 26 + wide <= screen.right() else max(screen.left(), x - 26 - wide)
+        self.tag.move(round(left), round(top))
+        middle = top + tall / 2
+        end = (left, middle) if left > x else (left + wide, middle) if left + wide < x else (x, top + tall if y > middle else top)
+        if self.motion:
+            start = x, y
+            self.tether.lay(trace(start, end), self.sequence.progress(now) if self.sequence.phase is Phase.LOCK else 1.0)
+            self.tether.appear()
+        if self.sequence.phase is Phase.LOCKED:
+            self.tag.tell(self.sequence.told(now))
+            self.tag.appear()

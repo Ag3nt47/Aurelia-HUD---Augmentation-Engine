@@ -29,11 +29,13 @@ from ..mind.understanding import Attention, attend
 from ..mind.voice import Hearing, Microphone, Speaker, open_ear
 from ..reticle import space
 from ..reticle.annotate import Marks
+from ..reticle.motion import Timing
 from ..reticle.window import Reticle
 from ..sense.privacy import Privacy
 from ..sense.process import Senses
 from ..sense.profile import Profile, pick
 from ..sense.watch import Change, Focus
+from ..spatial.comfort import less_motion, on_motion_change
 from ..spatial.narrator import SilentVoice, default_voice
 from ..spatial.paths import data_dir
 from ..spatial.scene_manager import SceneManager
@@ -67,7 +69,7 @@ class Assistant(QObject):
     changed = Signal()
 
     def __init__(self, manager: SceneManager, *, profile: str = "auto", brain: str = "auto", brain_model: str = "", brain_url: str = "", effort: str = "medium",
-                 autonomy: str = "assistant", pace: str = "normal", listen: str = "hold", private: tuple[str, ...] = (), replace_cursor: bool = True,
+                 autonomy: str = "assistant", pace: str = "normal", listen: str = "hold", private: tuple[str, ...] = (), replace_cursor: bool = True, touch: str = "auto",
                  keep_story: bool = True, voice=None, make_brain=None, hotkeys: bool = True) -> None:
         super().__init__(manager)
         self.manager, self.profile = manager, pick(profile) if not isinstance(profile, Profile) else profile
@@ -78,7 +80,8 @@ class Assistant(QObject):
         self._solid: list[tuple[int, int, int, int]] = []       # what takes clicks, for the operator
         self.braid = Braid(home / "storyboard.json" if keep_story else None)
         self.memory = Memory(home / "memory.md")
-        self.reticle = Reticle(tokens, hz=self.profile.pointer_hz, motion=manager.motion, replace_cursor=replace_cursor)
+        self.reticle = Reticle(tokens, hz=self.profile.pointer_hz, motion=manager.motion, replace_cursor=replace_cursor, touch=touch,
+                               timing=Timing(ghosts=self.profile.ghosts))
         self.marks = Marks(tokens, self, self._redraw)
         self.board = Storyboard(self.braid, tokens)
         self.bar = CommandBar(tokens)
@@ -128,6 +131,7 @@ class Assistant(QObject):
         self._warp.connect(lambda x, y: QCursor.setPos(space.from_pixels((x, y, 0, 0)).topLeft().toPoint()))
         self.reticle.moved.connect(self._on_moved)
         self.reticle.placed.connect(self._redraw)
+        on_motion_change(lambda: self.reticle.set_motion(manager.motion and not less_motion()))
         self.bar.said.connect(self._typed)
         self.bar.closed.connect(lambda: self._listening(False))
         self.board.chosen.connect(lambda name: self.hear(f"Tell me where “{name}” stands.", typed=True))
@@ -162,7 +166,7 @@ class Assistant(QObject):
 
     def close(self) -> None:
         """Gives the pointer back first: whatever else goes wrong, the computer can be used."""
-        self.reticle.stop()
+        self.reticle.close()
         self._slow.stop()
         self._rare.stop()
         self.talk.close()

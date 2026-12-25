@@ -104,7 +104,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--join", action="store_true", help="plug into a bus that is already running rather than hosting one")
     parser.add_argument("--mute", action="store_true", help="captions only, no voice")
     parser.add_argument("--quiet", type=_quiet_hours, metavar="HH:MM-HH:MM", help="hours when storylines wait in the dock")
-    parser.add_argument("--no-motion", action="store_true", help="no animation")
+    parser.add_argument("--no-motion", action="store_true", help="no animation; also when the system asks for less motion")
     parser.add_argument("--no-journal", action="store_true", help="do not keep the story-so-far file")
     parser.add_argument("--demo", nargs="?", const="story", choices=list(DEMOS), metavar="NAME",
                         help=f"play a sample storyline once the HUD is up: {', '.join(DEMOS)} (default story)")
@@ -120,6 +120,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     helper.add_argument("--pace", choices=["careful", "normal", "fast"], default="normal", help="how fast it moves the pointer")
     helper.add_argument("--listen", choices=["off", "hold", "open"], help="the microphone: never, while the command bar is open, or always (call it by name)")
     helper.add_argument("--private", action="append", default=[], metavar="WORD", help="never look at windows with this word in their name (can be given again)")
+    helper.add_argument("--touch", choices=["auto", "on", "off"], default="auto", help="mark what is tapped instead of following a pointer (auto: when a finger is used, on Windows)")
     helper.add_argument("--keep-pointer", action="store_true", help="show the system's pointer together with the reticle")
     options = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(name)s: %(message)s")
@@ -132,6 +133,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print("The HUD needs PySide6:  python -m pip install \"PySide6-Essentials>=6.8\" websockets pydantic", file=sys.stderr)
         return 2
     from .briefing import BriefingPolicy
+    from .comfort import less_motion
     from .journal import Journal
     from .scene_manager import SceneManager
     from .wire_client import WireClient
@@ -150,7 +152,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     policy = BriefingPolicy(muted=options.mute or settings.value("muted", False, type=bool))
     if options.quiet:
         policy.quiet_from, policy.quiet_to = options.quiet
-    manager = SceneManager(theme, policy=policy, journal=Journal(enabled=not options.no_journal), motion=not options.no_motion)
+    manager = SceneManager(theme, policy=policy, journal=Journal(enabled=not options.no_journal), motion=not (options.no_motion or less_motion()))
     client = WireClient(host_bus=not options.join, port=options.port)
     assistant = None
     if options.assistant:
@@ -158,7 +160,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         assistant = Assistant(
             manager, profile=options.profile, brain=options.brain or settings.value("brain", "auto"), brain_model=options.brain_model, brain_url=options.brain_url,
             effort=options.effort, autonomy=options.autonomy or settings.value("autonomy", "assistant"), pace=options.pace,
-            listen=options.listen or settings.value("listen", "hold"), private=tuple(options.private), replace_cursor=not options.keep_pointer,
+            listen=options.listen or settings.value("listen", "hold"), private=tuple(options.private), replace_cursor=not options.keep_pointer, touch=options.touch,
             keep_story=not options.no_journal)
         client.message.connect(lambda message: outside_only(message) and manager.handle(message))
         manager.outbound.connect(lambda message: outside_only(message) and client.send(message))

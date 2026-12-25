@@ -181,7 +181,7 @@ Aurelia runs at normal process priority by default. See Section 17 for the sched
 | State | Trigger | Behaviour |
 |---|---|---|
 | Roaming / idle | Focus point moving | Minimal high-contrast crosshair follows the focus point. It takes the native cursor's place; a hotkey, and leaving Aurelia in any way, brings the cursor back. |
-| Target lock | 120–200 ms micro-dwell (mouse); fixation (gaze, Section 12) | Brackets spring to the element's bounds and show an entity tag: `[TXT]`, `[URL]`, `[EVT]`, `[LOC]`, `[CNT]`, `[SEC]` |
+| Target lock | 120–200 ms micro-dwell (mouse); fixation (gaze, Section 12) | A two-frame glitch, amber brackets closing in, then a hard lock: flush brackets, one scanline, and a tether to an entity tag: `[TXT]`, `[URL]`, `[EVT]`, `[LOC]`, `[CNT]`, `[SEC]`. Still, with no flashes, when the system asks for less motion |
 | Preview / peek | 300–500 ms dwell or modifier key | A translucent drawer slides open beside the target with a link preview, inline actions or an analysis panel (Section 13) |
 | Window context scan | Hotkey, active-window trigger or agent command | Scans the visible window in one pass, brackets detected entities and opens synchronized panels |
 

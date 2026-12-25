@@ -36,6 +36,10 @@ class NoCursor:
     def pressed(self) -> bool:
         return False
 
+    def touch(self) -> bool:
+        """Whether the last thing used was a finger and not a mouse."""
+        return False
+
 
 class X11Cursor:
     can_hide = True
@@ -66,6 +70,9 @@ class X11Cursor:
     def pressed(self) -> bool:
         return bool(self._root.query_pointer().mask & 0x100)
 
+    def touch(self) -> bool:
+        return False  # X11 turns a finger into a mouse and does not say so: --touch on
+
 
 class WindowsCursor:
     can_hide = True
@@ -81,6 +88,12 @@ class WindowsCursor:
         self._user.SetSystemCursor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
         self.hidden = False
         self._guard = None
+        from ctypes import wintypes
+
+        class CursorInfo(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hCursor", ctypes.c_void_p), ("ptScreenPos", wintypes.POINT)]
+
+        self._info = CursorInfo()
         atexit.register(self.show)
 
     def hide(self) -> bool:
@@ -105,6 +118,12 @@ class WindowsCursor:
 
     def pressed(self) -> bool:
         return bool(self._user.GetAsyncKeyState(1) & 0x8000)
+
+    def touch(self) -> bool:
+        """Windows puts the pointer away while a finger or a pen is used, and says that it did."""
+        info = self._info
+        info.cbSize = self._ctypes.sizeof(info)
+        return bool(self._user.GetCursorInfo(self._ctypes.byref(info))) and bool(info.flags & 0x2)  # CURSOR_SUPPRESSED
 
 
 def open_cursor():

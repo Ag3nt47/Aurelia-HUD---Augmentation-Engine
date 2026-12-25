@@ -34,14 +34,16 @@ class Profile:
     hearing_model: str
     #: How much conversation a local model is given, in tokens. Memory grows with it.
     context_tokens: int
+    #: Rings trailing behind the reticle when it moves.
+    ghosts: int
 
 
 PROFILES: dict[str, Profile] = {
     # 3 GB cards, or no usable card at all.
-    "lite": Profile("lite", 60, 10, 1.0, (420, 260), 1024, 1, "qwen3:1.7b", "moondream", "tiny.en", 4096),
+    "lite": Profile("lite", 60, 10, 1.0, (420, 260), 1024, 1, "qwen3:1.7b", "moondream", "tiny.en", 4096, 6),
     # GTX 1060 6 GB and the like: a 4B model at 4 bits fits with room for the desktop.
-    "balanced": Profile("balanced", 60, 15, 2.0, (560, 340), 1280, 2, "qwen3:4b", "qwen2.5vl:3b", "base.en", 8192),
-    "full": Profile("full", 120, 30, 4.0, (800, 480), 1568, 4, "qwen3:8b", "qwen2.5vl:7b", "small.en", 16384),
+    "balanced": Profile("balanced", 60, 15, 2.0, (560, 340), 1280, 2, "qwen3:4b", "qwen2.5vl:3b", "base.en", 8192, 7),
+    "full": Profile("full", 120, 30, 4.0, (800, 480), 1568, 4, "qwen3:8b", "qwen2.5vl:7b", "small.en", 16384, 8),
 }
 
 
