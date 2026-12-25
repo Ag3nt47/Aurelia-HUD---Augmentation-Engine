@@ -71,7 +71,7 @@ it must have; `npm test` checks the schemas against it and `pytest` checks the H
 |---|---|---|
 | `storyline_id` | required | A short name. Sending it again continues the storyline. |
 | `phase` | `CHAIN` | `TRIAGE` (a hypothesis, perhaps no window yet), `CHAIN` (the linked windows), `COMPARE` (a second dataset or a diff added). |
-| `ttl_seconds` | `300` | When the storyline folds away unanswered. `null` never. It does not close while the pointer is on it or while it is being told. |
+| `ttl_seconds` | `300` | When the storyline folds away unanswered. `null` never. It does not close while the pointer is on it or while it is being told. A connected HUD decides the moment and its `SCENE_RESOLVE` (`resolved_by: "ttl"`) tells the app; the bus ends one itself only with no HUD connected, or an hour past its time, and then tells both sides the same way. |
 | `title`, `hypothesis` | empty | The headline, and the one line shown while the provider is still looking. |
 | `anchor` | the pointer | `cursor_or_reticle`, `cursor`, `reticle`, `screen` or `edge_dock`. `screen_coords` `[x, y]` places it exactly. |
 | `windows` | none | Up to 12. Each has an `id`, a `component`, a `title` (120 characters at most), a `slot` (`primary_left`, `secondary_right`, `bottom_strip`, `float_anchor`), a `severity` (`neutral`, `info`, `warning`, `critical`) and its `payload`. An optional `version` (a whole number from 1) says which version of the window this is; an answer given in it carries the number back. |
@@ -199,7 +199,8 @@ passes and these rules refuse.
 
 Consilium checks every card an AI writes with `parseWidget` (in its `src/genui.mjs`) and draws
 what comes out. A card that has passed that check maps onto a one-window scene with nothing
-cut, rounded or guessed. `aurelia.spatial.cards.scene_from_card(card, storyline_id=...)` does it
+cut, rounded or guessed, and with `ttl_seconds: null`: a card is put on the HUD to be looked
+at, so it stays until it is closed. `aurelia.spatial.cards.scene_from_card(card, storyline_id=...)` does it
 in Python; the tables below are the whole translation, for writing it in JavaScript.
 
 | Card (`parseWidget`'s `widget`) | Scene |

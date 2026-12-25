@@ -128,6 +128,8 @@ def scene_from_card(card: Mapping[str, Any], *, storyline_id: str) -> dict[str, 
         if isinstance(card.get("version"), int):
             window["version"] = card["version"]
         window["payload"] = payload
+        # A card is put on the HUD to be looked at: it stays until it is closed.
+        scene["ttl_seconds"] = None
         scene["windows"] = [window]
     if card.get("run"):
         scene["briefing"] = {"sources": [{"label": card["run"]}]}

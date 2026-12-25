@@ -414,6 +414,8 @@ def test_every_consilium_card_becomes_a_scene_or_says_why_not(card, index):
         return
     window = accepted.message.windows[0]
     assert (window.id, window.title, window.version) == (card["id"], card["title"], card["version"])
+    # A card is put on the HUD to be looked at: it asks to stay until it is closed.
+    assert "ttl_seconds" in scene and scene["ttl_seconds"] is None and accepted.message.ttl_seconds is None
     assert window.component == COMPONENT_OF[card["type"]]
     assert window.severity == ("neutral" if card["state"] == "stale" else
                                {"low": "info", "medium": "warning", "high": "critical"}[card["data"]["risk"]] if card["type"] == "approval" else "info")

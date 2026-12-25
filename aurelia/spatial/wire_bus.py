@@ -66,6 +66,10 @@ class _Peer:
         return True
 
 
+#: How long past its time the bus leaves a storyline to a connected HUD before ending it itself.
+HUD_HOLD_SECONDS = 3600
+
+
 @dataclass
 class _Storyline:
     owner: str
@@ -135,10 +139,22 @@ class SceneBus:
             frame["storyline_id"] = storyline_id[:64]
         await self._send(peer, frame)
 
-    def _expire(self) -> None:
+    async def _expire(self) -> None:
+        """Drops the storylines whose time is up, and says so to whoever is still listening.
+
+        While a HUD is connected it decides when a storyline folds: it will not close one under
+        the pointer or in the middle of a briefing, and its own SCENE_RESOLVE is what tells the
+        app. Its timer also runs a moment behind this clock. So with a HUD here the bus only
+        steps in after ``HUD_HOLD_SECONDS`` more, as the backstop for a HUD that never folds one.
+        """
         now = self._clock()
-        for storyline_id in [key for key, entry in self._storylines.items() if entry.expires is not None and entry.expires <= now]:
+        hold = HUD_HOLD_SECONDS if self.hud_online else 0
+        for storyline_id, entry in [(key, entry) for key, entry in self._storylines.items()
+                                    if entry.expires is not None and entry.expires + hold <= now]:
             del self._storylines[storyline_id]
+            gone = to_wire(SceneResolve(storyline_id=storyline_id, resolved_by="ttl"))
+            await self._to("provider", gone, client_id=entry.owner)
+            await self._to("hud", gone)
 
     async def _greet(self, socket: ServerConnection) -> Optional[_Peer]:
         async def refuse(code: str, message: str) -> None:
@@ -171,6 +187,10 @@ class SceneBus:
         if not peer:
             return
         was_online = self.hud_online
+        if peer.role == "hud":
+            # Before this HUD counts as here: a storyline whose time ran out while no HUD was
+            # holding it is over, and is not among those a late HUD is shown below.
+            await self._expire()
         self._peers.add(peer)
         try:
             await self._send(peer, {"type": "WELCOME", "protocol": PROTOCOL, "hud_online": self.hud_online})
@@ -178,7 +198,6 @@ class SceneBus:
                 if not was_online:
                     await self._to("provider", {"type": "PRESENCE", "hud_online": True})
                 # A HUD that starts late, or restarts, is shown every storyline still open.
-                self._expire()
                 for entry in list(self._storylines.values()):
                     await self._send(peer, to_wire(entry.scene))
             async for frame in socket:
@@ -207,7 +226,7 @@ class SceneBus:
         if kind not in (PROVIDER_SENDS if peer.role == "provider" else HUD_SENDS):
             await self._refuse(peer, "not_allowed", f"A {peer.role} may not send {kind if isinstance(kind, str) else 'that'}.", storyline_id)
             return
-        self._expire()
+        await self._expire()
         entry = self._storylines.get(storyline_id)
         if peer.role == "provider" and entry and entry.owner != peer.client_id:
             await self._refuse(peer, "not_owner", "Another app opened this storyline.", storyline_id)

@@ -227,6 +227,78 @@ def test_expired_storylines_are_not_replayed():
     asyncio.run(main())
 
 
+def clocked(scenario):
+    """One scenario against a bus whose clock the test moves."""
+    async def main():
+        now = [1000.0]
+        bus = await SceneBus(port=0, clock=lambda: now[0]).start()
+        try:
+            await asyncio.wait_for(scenario(bus, now), 10)
+        finally:
+            await bus.stop()
+    asyncio.run(main())
+
+
+def test_a_connected_hud_decides_when_a_storyline_folds():
+    # The HUD will not fold a storyline under the pointer or in the middle of a briefing, and its
+    # own timer runs a moment behind the bus's. The bus used to forget the storyline first: the
+    # HUD's "folded away" was then refused, and an answer given in a window still on screen was
+    # dropped without a word to anyone.
+    async def scenario(bus, now):
+        provider = await open_peer("provider", "consilium", url=bus.url, token=bus.token)
+        hud = await open_peer("hud", "aurelia-hud", url=bus.url, token=bus.token)
+        assert (await provider.receive(1)) == {"type": "PRESENCE", "hud_online": True}
+        spawn = load("scene-spawn.json")
+        await provider.send(spawn)
+        story = (await hud.receive(1))["storyline_id"]
+        now[0] += spawn["ttl_seconds"] + 1
+        # Still on screen, so still answerable.
+        await hud.send(load("user-action.json"))
+        assert (await provider.receive(1)) == load("user-action.json")
+        # And the HUD's own news that it folded reaches the app that opened it.
+        await hud.send({"type": "SCENE_RESOLVE", "storyline_id": story, "resolved_by": "ttl"})
+        told = await provider.receive(1)
+        assert told["type"] == "SCENE_RESOLVE" and told["resolved_by"] == "ttl" and told["storyline_id"] == story
+        await provider.close(); await hud.close()
+    clocked(scenario)
+
+
+def test_a_storyline_the_bus_gives_up_on_is_told_to_both_sides():
+    # The backstop for a HUD that never folds one: after the hold both sides hear it is over, so
+    # no app waits on a window and no window waits on an app.
+    async def scenario(bus, now):
+        from aurelia.spatial.wire_bus import HUD_HOLD_SECONDS
+        provider = await open_peer("provider", "consilium", url=bus.url, token=bus.token)
+        hud = await open_peer("hud", "aurelia-hud", url=bus.url, token=bus.token)
+        assert (await provider.receive(1)) == {"type": "PRESENCE", "hud_online": True}
+        await provider.send(load("scene-spawn-triage.json"))   # 60 seconds
+        triage = (await hud.receive(1))["storyline_id"]
+        await provider.send(load("scene-spawn-map.json"))      # never expires
+        assert (await hud.receive(1))["storyline_id"] == "outage-7"
+        now[0] += 61 + HUD_HOLD_SECONDS
+        await provider.send({"type": "SCENE_RESOLVE", "storyline_id": "outage-7"})
+        for side in (provider, hud):
+            gone = await side.receive(1)
+            assert (gone["type"], gone["storyline_id"], gone["resolved_by"]) == ("SCENE_RESOLVE", triage, "ttl"), gone
+        assert (await hud.receive(1))["storyline_id"] == "outage-7"
+        await provider.close(); await hud.close()
+    clocked(scenario)
+
+
+def test_with_no_hud_a_storyline_ends_on_time_and_its_app_is_told():
+    async def scenario(bus, now):
+        provider = await open_peer("provider", "consilium", url=bus.url, token=bus.token)
+        await provider.send(load("scene-spawn-triage.json"))   # 60 seconds
+        await provider.send(load("scene-spawn-map.json"))      # never expires
+        await asyncio.sleep(0.1)
+        now[0] += 61
+        await provider.send({"type": "SCENE_RESOLVE", "storyline_id": "outage-7"})
+        gone = await provider.receive(1)
+        assert (gone["type"], gone["storyline_id"], gone["resolved_by"]) == ("SCENE_RESOLVE", "story_9042", "ttl"), gone
+        await provider.close()
+    clocked(scenario)
+
+
 def test_a_flood_is_slowed():
     async def scenario(bus):
         provider = await open_peer("provider", "consilium", url=bus.url, token=bus.token)
