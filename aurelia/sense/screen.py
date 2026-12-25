@@ -1,0 +1,111 @@
+"""The picture of the screen, taken cheaply and with Aurelia itself left out of it.
+
+``Eyes`` grabs only the piece asked for. Where one of Aurelia's own windows covers the picture,
+the pixels last seen there are kept, so the reticle never snaps to its own brackets and a model
+is never shown them. ``Glance`` watches the whole screen through a tiny copy to know that
+something changed, and where, without keeping or sending anything.
+"""
+
+from __future__ import annotations
+
+import io
+import threading
+from typing import Callable, Iterable, Optional
+
+import numpy as np
+
+Box = tuple[int, int, int, int]  # left, top, width, height
+
+
+class Eyes:
+    """Use one from one thread. ``own`` gives the boxes Aurelia is drawing in right now."""
+
+    def __init__(self, own: Callable[[], Iterable[Box]] = tuple) -> None:
+        import mss
+        self._grabber = mss.mss()
+        self._own = own
+        whole = self._grabber.monitors[0]
+        self.origin = (whole["left"], whole["top"])
+        self.size = (whole["width"], whole["height"])
+        self._clean: Optional[np.ndarray] = None
+
+    def desktop(self) -> Box:
+        return (*self.origin, *self.size)
+
+    def grab(self, box: Box) -> tuple[np.ndarray, tuple[int, int]]:
+        """An RGB picture of the box (cut to the desktop), and the corner it really starts at."""
+        left = max(self.origin[0], int(box[0]))
+        top = max(self.origin[1], int(box[1]))
+        right = min(self.origin[0] + self.size[0], int(box[0] + box[2]))
+        bottom = min(self.origin[1] + self.size[1], int(box[1] + box[3]))
+        if right <= left or bottom <= top:
+            return np.zeros((0, 0, 3), np.uint8), (left, top)
+        shot = self._grabber.grab({"left": left, "top": top, "width": right - left, "height": bottom - top})
+        fresh = np.frombuffer(shot.bgra, np.uint8).reshape(shot.height, shot.width, 4)[:, :, 2::-1].copy()
+        return self._without_self(fresh, left, top), (left, top)
+
+    def _without_self(self, fresh: np.ndarray, left: int, top: int) -> np.ndarray:
+        if self._clean is None:
+            self._clean = np.zeros((self.size[1], self.size[0], 3), np.uint8)
+        x, y = left - self.origin[0], top - self.origin[1]
+        height, width = fresh.shape[:2]
+        behind = self._clean[y:y + height, x:x + width]
+        for own in self._own():
+            ox, oy = int(own[0]) - left, int(own[1]) - top
+            a, b, c, d = max(0, ox), max(0, oy), min(width, ox + int(own[2])), min(height, oy + int(own[3]))
+            if c > a and d > b:
+                fresh[b:d, a:c] = behind[b:d, a:c]
+        behind[:] = fresh
+        return fresh
+
+
+def to_jpeg(picture: np.ndarray, longest: int, quality: int = 82) -> tuple[bytes, float]:
+    """A picture small enough to send, and how many screen pixels each of its pixels stands for."""
+    from PIL import Image
+    height, width = picture.shape[:2]
+    scale = max(1.0, max(height, width) / float(longest))
+    image = Image.fromarray(picture)
+    if scale > 1.0:
+        image = image.resize((max(1, round(width / scale)), max(1, round(height / scale))), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=quality)
+    return out.getvalue(), scale
+
+
+def blank(picture: np.ndarray, corner: tuple[int, int], boxes: Iterable[Box]) -> np.ndarray:
+    """The picture with these desktop boxes painted out: private windows and password fields."""
+    picture = picture.copy()
+    for left, top, width, height in boxes:
+        x, y = max(0, int(left) - corner[0]), max(0, int(top) - corner[1])
+        picture[y:max(0, int(top + height) - corner[1]), x:max(0, int(left + width) - corner[0])] = 24
+    return picture
+
+
+class Glance:
+    """Tells what part of the screen changed, from a copy 96 cells wide.
+
+    A blinking caret or a clock is below its notice; a new window, page or message is not."""
+
+    WIDE, THRESHOLD = 96, 9.0
+
+    def __init__(self) -> None:
+        self._before: Optional[np.ndarray] = None
+        self._lock = threading.Lock()
+
+    def look(self, picture: np.ndarray) -> tuple[float, Optional[Box]]:
+        """How much changed since the last look (0 to 1), and the box around it in picture pixels."""
+        import cv2
+        height, width = picture.shape[:2]
+        tall = max(1, round(self.WIDE * height / width))
+        small = cv2.resize(picture, (self.WIDE, tall), interpolation=cv2.INTER_AREA).astype(np.int16)
+        with self._lock:
+            before, self._before = self._before, small
+        if before is None or before.shape != small.shape:
+            return 1.0, (0, 0, width, height)
+        moved = np.abs(small - before).max(axis=2) > self.THRESHOLD
+        share = float(moved.mean())
+        if share < 0.0008:
+            return 0.0, None
+        rows, columns = np.where(moved.any(axis=1))[0], np.where(moved.any(axis=0))[0]
+        sx, sy = width / self.WIDE, height / tall
+        return share, (int(columns[0] * sx), int(rows[0] * sy), int((columns[-1] - columns[0] + 1) * sx), int((rows[-1] - rows[0] + 1) * sy))

@@ -47,21 +47,35 @@ class QtVoice:
     def __init__(self) -> None:
         from PySide6.QtTextToSpeech import QTextToSpeech  # raises ImportError without the add-on
         self._engine = QTextToSpeech()
-        self._ready = QTextToSpeech.State.Ready
+        states = QTextToSpeech.State
+        if self._engine.state() == states.Error or not self._engine.availableLocales():
+            raise RuntimeError("The computer's speech engine did not start.")
+        self._over = (states.Ready, states.Error)
         self._done: Optional[Callable[[], None]] = None
         self._engine.stateChanged.connect(self._changed)
+        # An engine that never says it is done must not hold up what comes after.
+        self._late = QTimer()
+        self._late.setSingleShot(True)
+        self._late.timeout.connect(self._finish)
 
     def _changed(self, state) -> None:
-        if state == self._ready and self._done:
-            done, self._done = self._done, None
+        if state in self._over:
+            self._finish()
+
+    def _finish(self) -> None:
+        self._late.stop()
+        done, self._done = self._done, None
+        if done:
             done()
 
     def speak(self, text: str, done: Callable[[], None], hold_ms: Optional[int] = None) -> None:
         self._done = done
+        self._late.start(3 * reading_ms(text) + 5000)
         self._engine.say(text)
 
     def stop(self) -> None:
         self._done = None
+        self._late.stop()
         self._engine.stop()
 
 

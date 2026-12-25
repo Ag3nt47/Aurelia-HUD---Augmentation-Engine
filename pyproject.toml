@@ -17,14 +17,49 @@ dependencies = [
 hud = ["PySide6-Essentials>=6.8"]
 # Speech for briefings. Without it a briefing is captioned and timed, not spoken.
 voice = ["PySide6-Addons>=6.8"]
-test = ["pytest>=8", "PySide6-Essentials>=6.8"]
+# The assistant: what is on the screen, the hands, hearing, and one way to think with Claude.
+assistant = [
+  "PySide6-Essentials>=6.8",
+  "PySide6-Addons>=6.8",
+  # seeing
+  "numpy>=1.26",
+  "opencv-python-headless>=4.10",
+  "mss>=9",
+  "Pillow>=11",
+  "python-xlib>=0.33; platform_system == 'Linux'",
+  "comtypes>=1.4.16; platform_system == 'Windows'",
+  "winrt-runtime>=2.3; platform_system == 'Windows'",
+  "winrt-Windows.Media.Ocr>=2.3; platform_system == 'Windows'",
+  "winrt-Windows.Graphics.Imaging>=2.3; platform_system == 'Windows'",
+  "winrt-Windows.Storage.Streams>=2.3; platform_system == 'Windows'",
+  "winrt-Windows.Globalization>=2.3; platform_system == 'Windows'",
+  "winrt-Windows.Foundation>=2.3; platform_system == 'Windows'",
+  "winrt-Windows.Foundation.Collections>=2.3; platform_system == 'Windows'",
+  # NOCA's controllers (aurelia/_vendor/noca)
+  "fastapi>=0.125,<0.130",
+  "starlette>=0.49.1",
+  "uvicorn>=0.38",
+  "httpx>=0.28",
+  "pyautogui>=0.9.54; platform_system != 'Linux'",
+  "rfc8785>=0.1.4",
+  "google-re2>=1.1",
+  # hearing; its model is downloaded the first time the microphone is used
+  "faster-whisper>=1.1",
+  # thinking with Claude, only when it is chosen
+  "anthropic>=1.0",
+]
+test = ["pytest>=8", "PySide6-Essentials>=6.8", "Pillow>=11", "jsonschema>=4.23"]
 
 [project.scripts]
+aurelia = "aurelia.spatial.__main__:assistant_main"
 aurelia-hud = "aurelia.spatial.__main__:main"
 aurelia-emit = "aurelia.spatial.emit:main"
 
 [tool.setuptools.packages.find]
 include = ["aurelia*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.license", "*.toml", "*.manifest"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

@@ -1,0 +1,234 @@
+"""The thread that keeps working out what the pointer means, and what changed on the screen.
+
+It asks the cheapest finder first. Accessibility is asked while the pointer moves; the picture is
+searched for shapes only where accessibility has nothing small to offer; text is read off the
+pixels only once the pointer rests. When a pass takes long the next one waits longer, so on a
+slow or busy computer the reticle gets a little later and the computer never gets stuck.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import zlib
+from dataclasses import dataclass, field, replace
+from typing import Callable, Iterable, Optional
+
+from .privacy import Privacy, redact
+from .profile import Profile
+from .shapes import WordReader, find_shapes, set_threads
+from .snap import Snapper, Target, distance
+
+log = logging.getLogger("aurelia.sense")
+REST_MS = 180
+AGAIN_MS = 700
+SMALL_KINDS = {"word", "link", "control", "image", "shape", "line"}
+
+
+@dataclass(frozen=True)
+class Focus:
+    """What the reticle is on. ``rungs`` runs from the smallest thing under it to the window."""
+
+    target: Optional[Target]
+    locked: bool = False
+    pinned: bool = False
+    rungs: tuple[Target, ...] = ()
+    point: tuple[int, int] = (0, 0)
+    at: float = 0.0
+
+
+@dataclass(frozen=True)
+class Change:
+    share: float
+    box: Optional[tuple[int, int, int, int]]
+    app: str = ""
+    window: str = ""
+    at: float = field(default_factory=time.time)
+
+
+class Watch:
+    """``on_focus`` and ``on_change`` are called on this thread; a Qt signal carries them over."""
+
+    def __init__(self, profile: Profile, *, on_focus: Callable[[Focus], None], on_change: Callable[[Change], None] = lambda change: None,
+                 on_look: Callable = lambda number, look: None, on_ready: Callable[[str], None] = lambda words: None, own: Callable[[], Iterable[tuple[int, int, int, int]]] = tuple, privacy: Optional[Privacy] = None,
+                 finder: Optional[Callable] = None, eyes: Optional[Callable] = None, reader: Optional[Callable] = None) -> None:
+        self.profile, self._on_focus, self._on_change = profile, on_focus, on_change
+        self._on_look, self._on_ready = on_look, on_ready
+        self._looks: list[tuple] = []
+        self._own, self.privacy = own, privacy or Privacy()
+        self._make_finder, self._make_eyes, self._make_reader = finder, eyes, reader
+        self.snapper = Snapper()
+        self.paused = False
+        self._point = (0, 0)
+        self._moved_at = 0.0
+        self._ask: list[tuple[str, int]] = []
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._thread: Optional[threading.Thread] = None
+        self._words: tuple[int, list[Target]] = (0, [])
+        self.pass_ms = 0.0
+        self.words_from = "none"
+
+    # -- from the drawing thread ----------------------------------------------------------------
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="aurelia-sense", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self._thread:
+            self._thread.join(timeout=3)
+
+    def point(self, x: int, y: int) -> None:
+        if (x, y) != self._point:
+            self._point, self._moved_at = (x, y), time.monotonic()
+            self._wake.set()
+
+    def ask(self, what: str, by: int = 0) -> None:
+        """``climb`` (by 1 or -1), ``pin``, ``unpin`` or ``again``, done on the next pass."""
+        with self._lock:
+            self._ask.append((what, by))
+        self._wake.set()
+
+    def look(self, number: int, box: Optional[tuple], longest: int) -> None:
+        with self._lock:
+            self._looks.append((number, box, longest))
+        self._wake.set()
+
+    # -- the thread -------------------------------------------------------------------------------
+    def _run(self) -> None:
+        from .elements import open_finder
+        from .screen import Eyes, Glance
+        set_threads(self.profile.threads)
+        finder = (self._make_finder or (lambda: open_finder(self.privacy)))()
+        try:
+            eyes = (self._make_eyes or (lambda: Eyes(self._own)))()
+        except Exception as error:
+            log.warning("The screen cannot be captured (%s). Only what apps say about themselves is used.", error)
+            eyes = None
+        reader = (self._make_reader or WordReader)()
+        self.words_from = reader.kind or finder.name
+        self._on_ready(self.words_from)
+        glance = Glance()
+        last_seen, last_glance, last_told = 0.0, 0.0, None
+        seen_point = None
+        period = 1.0 / self.profile.sense_hz
+        while not self._stop.is_set():
+            with self._lock:
+                looks, self._looks = self._looks, []
+            for number, box, longest in looks:
+                try:
+                    if longest == 0:
+                        picture = self._named(finder, eyes, reader, *box)
+                    else:
+                        picture = None if eyes is None or self.paused else self._picture(finder, eyes, box, longest)
+                except Exception:
+                    log.exception("The screen could not be pictured")
+                    picture = None
+                self._on_look(number, picture)
+            now = time.monotonic()
+            x, y = self._point
+            rested = (now - self._moved_at) * 1000 >= REST_MS
+            settling = not self.snapper.locked and now - self._moved_at < 1.0
+            due = bool(seen_point != (x, y) or self._ask or settling or (rested and (now - last_seen) * 1000 >= AGAIN_MS))
+            if not self.paused and due:
+                began = time.perf_counter()
+                try:
+                    focus = self._look(finder, eyes, reader, x, y, rested)
+                except Exception:
+                    log.exception("A look at the screen failed")
+                    focus = Focus(None, point=(x, y))
+                self.pass_ms = (time.perf_counter() - began) * 1000
+                last_seen, seen_point = time.monotonic(), (x, y)
+                told = (focus.target.key() if focus.target else None, focus.target and focus.target.rect, focus.locked, focus.pinned)
+                if told != last_told:
+                    last_told = told
+                    self._on_focus(focus)
+            if eyes is not None and not self.paused and now - last_glance >= 1.0 / self.profile.glance_hz:
+                last_glance = now
+                try:
+                    self._glance(glance, eyes, finder)
+                except Exception:
+                    log.exception("A glance at the screen failed")
+            # At least as long at rest as at work, however slow this computer is.
+            rest = max(period, 1.2 * self.pass_ms / 1000 if due else 0)
+            self._wake.clear()
+            if due:
+                self._stop.wait(rest)
+            else:
+                self._wake.wait(0.08)
+
+    def _look(self, finder, eyes, reader, x: int, y: int, rested: bool) -> Focus:
+        now_ms = time.monotonic() * 1000
+        found = finder.at(x, y)
+        private = any(t.private and t.kind == "window" for t in found)
+        near = [t for t in found if t.kind in SMALL_KINDS and distance(t.rect, x, y) == 0]
+        if eyes is not None and not near and not private:
+            wide, tall = self.profile.patch
+            patch, corner = eyes.grab((x - wide // 2, y - tall // 2, wide, tall))
+            if patch.size:
+                inside = next((t for t in found if t.kind == "window"), None)
+                extra = find_shapes(patch, corner)
+                # An app that gives its text has been asked already; reading its pixels adds nothing.
+                spoken = any(t.kind == "field" and t.text for t in found)
+                if rested and reader.kind and not spoken:
+                    mark = zlib.crc32(patch.tobytes()) ^ hash(corner)
+                    if mark != self._words[0]:
+                        self._words = (mark, reader.read(patch, corner))
+                    extra += self._words[1]
+                elif not spoken and any(distance(t.rect, x, y) == 0 for t in self._words[1]):
+                    extra += self._words[1]  # still over text that was just read
+                secret = [t.rect for t in found if t.private]
+                for target in extra:
+                    if any(distance(box, *target.centre) == 0 for box in secret):
+                        continue
+                    found.append(replace(target, label=redact(target.label), text=redact(target.text), app=inside.app if inside else "",
+                                         window=inside.window if inside else "", pid=inside.pid if inside else 0, path=(inside.app,) if inside else ()))
+        self.snapper.see(found, x, y, now_ms)
+        with self._lock:
+            asked, self._ask = self._ask, []
+        for what, by in asked:
+            if what == "climb":
+                self.snapper.climb(by, x, y, now_ms)
+            elif what == "pin":
+                self.snapper.pin(True)
+            elif what == "unpin":
+                self.snapper.pin(False)
+        return Focus(self.snapper.current, self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time())
+
+    def _named(self, finder, eyes, reader, x: int, y: int) -> list[Target]:
+        """Everything known to be at a point, smallest first, for an action aimed there."""
+        found = [t for t in finder.at(x, y) if distance(t.rect, x, y) == 0]
+        if not any(t.label and t.kind in SMALL_KINDS for t in found) and not any(t.private for t in found) and eyes is not None and reader.kind:
+            patch, corner = eyes.grab((x - 170, y - 50, 340, 100))
+            found += [replace(t, label=redact(t.label), text=redact(t.text)) for t in reader.read(patch, corner) if distance(t.rect, x, y) <= 6]
+        return sorted(found, key=lambda t: (not t.private, t.area))
+
+    def _picture(self, finder, eyes, box, longest: int):
+        from .process import Look
+        from .screen import blank, to_jpeg
+        windows = finder.windows()
+        secret = [w.rect for w in windows if w.private]
+        # A password field shows dots, but the one being typed in may be set to show its text.
+        secret += [t.rect for t in self.snapper.rungs if t.private]
+        picture, corner = eyes.grab(box or eyes.desktop())
+        if not picture.size:
+            return None
+        if secret:
+            picture = blank(picture, corner, secret)
+        jpeg, scale = to_jpeg(picture, longest)
+        seen = tuple((w.app, w.title, tuple(int(v) for v in w.rect)) for w in windows if not w.private)
+        return Look(jpeg, corner[0], corner[1], scale, picture.shape[1], picture.shape[0], len(secret), seen)
+
+    def _glance(self, glance, eyes, finder) -> None:
+        picture, corner = eyes.grab(eyes.desktop())
+        share, box = glance.look(picture)
+        if not box or share < 0.004:
+            return
+        box = (box[0] + corner[0], box[1] + corner[1], box[2], box[3])
+        window = finder.window_at(int(box[0] + box[2] / 2), int(box[1] + box[3] / 2))
+        private = bool(window and window.private)
+        self._on_change(Change(share, box, "" if private or not window else window.app, "" if private or not window else window.title))

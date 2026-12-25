@@ -106,8 +106,9 @@ class SceneManager(QObject):
         self.dock.pill_dismissed.connect(self.dismiss_pill)
 
     # -- messages in --------------------------------------------------------------------------
-    def handle(self, raw: Any) -> bool:
-        """Takes one message from the bus. False when it was refused; nothing is shown then."""
+    def handle(self, raw: Any, *, narrate: bool = True) -> bool:
+        """Takes one message from the bus. False when it was refused; nothing is shown then.
+        Without ``narrate`` a new storyline opens all its windows at once and is not read out."""
         storyline_id = raw.get("storyline_id") if isinstance(raw, dict) else None
         story = self.stories.get(storyline_id) if isinstance(storyline_id, str) else None
         try:
@@ -119,7 +120,7 @@ class SceneManager(QObject):
             log.info("Dropped from storyline %s: %s", storyline_id, note)
         message = accepted.message
         if isinstance(message, SceneSpawn):
-            self._spawn(message)
+            self._spawn(message, narrate)
         elif isinstance(message, SyncFocus):
             self._remote_focus(message)
         elif isinstance(message, SceneResolve):
@@ -131,7 +132,7 @@ class SceneManager(QObject):
         return True
 
     # -- opening and updating -----------------------------------------------------------------
-    def _spawn(self, scene: SceneSpawn) -> None:
+    def _spawn(self, scene: SceneSpawn, narrate: bool = True) -> None:
         story = self.stories.get(scene.storyline_id)
         if story and story.state == "open":
             self._update(story, scene)
@@ -149,7 +150,7 @@ class SceneManager(QObject):
             story.state = "held"
             self.dock.put(Pill(scene.storyline_id, story.title, "held", story.severity))
             return
-        self._open(story, speak=mode == "full", earlier=earlier)
+        self._open(story, speak=mode == "full", earlier=earlier, narrate=narrate)
 
     def _anchor(self, scene: SceneSpawn) -> QPointF:
         anchor = scene.anchor

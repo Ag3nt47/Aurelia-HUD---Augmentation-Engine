@@ -5,6 +5,7 @@
     python -m aurelia.spatial --demo cards       linked cards: a table, a chart, numbers and a pipeline, then a newer version
     python -m aurelia.spatial --demo answers     cards that ask: changes to review, an approval, a vote and a form
     python -m aurelia.spatial --demo plan        a board, a task tree, a grid of checks and a schedule
+    python -m aurelia.spatial --assistant        the whole assistant: reticle, storyboard, voice and hands (or: aurelia)
     python -m aurelia.spatial --theme netrunner  aurelia, netrunner, glassos, retro84, glass, or a token file
 
 It lives in the notification area: brief me on the story so far, mute the voice, snooze, change
@@ -42,6 +43,57 @@ DEMOS = {
 DEMO_UPDATE_MS = 30000
 
 
+def _assistant_menu(menu, assistant, settings) -> None:
+    from PySide6.QtGui import QAction, QActionGroup
+
+    from ..control.policy import AUTONOMY
+
+    menu.addSeparator()
+    menu.addAction("Talk or type\tCtrl+Alt+Space", lambda: assistant.key("talk"))
+    menu.addAction("Live storyboard\tCtrl+Alt+B", lambda: assistant.key("board"))
+    menu.addAction("Stop everything\tCtrl+Alt+Shift+F12", lambda: assistant.key("stop"))
+    reticle = menu.addAction("Reticle on or off\tCtrl+Alt+R", lambda: assistant.key("reticle"))
+    reticle.setToolTip("Turning it off brings the system's pointer back")
+    away = QAction("Look away", menu, checkable=True)
+    away.triggered.connect(assistant.look_away)
+    menu.addAction(away)
+
+    def choices(title: str, names: dict[str, str], current, choose) -> None:
+        inner = menu.addMenu(title)
+        group = QActionGroup(inner)
+        for name, words in names.items():
+            action = QAction(words, inner, checkable=True)
+            action.setActionGroup(group)
+            action.setData(name)
+            action.triggered.connect(lambda _=False, name=name: choose(name))
+            inner.addAction(action)
+
+        def show() -> None:
+            for action in group.actions():
+                action.setChecked(action.data() == current())
+            away.setChecked(assistant.senses.paused)
+
+        assistant.changed.connect(show)
+        show()
+
+    def think(name: str) -> None:
+        if assistant.set_brain(name):
+            settings.setValue("brain", name)
+
+    def free(level: str) -> None:
+        assistant.set_autonomy(level)
+        settings.setValue("autonomy", level)
+
+    def listen(how: str) -> None:
+        assistant.set_listening(how)
+        settings.setValue("listen", how)
+
+    choices("Think with", {"auto": "A model on this computer, if there is one", "claude": "Claude (sends what you ask about to Anthropic)", "ollama": "Ollama on this computer",
+                           "none": "No model"}, lambda: assistant.brain_choice, think)
+    choices("Do without asking", {name: f"{name.capitalize()}: {words}" for name, words in AUTONOMY.items()}, lambda: assistant.operator.autonomy, free)
+    choices("Microphone", {"off": "Off", "hold": "While the command bar is open", "open": "Always, when called by name"}, lambda: assistant.listen, listen)
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     from . import themes
     from .wire_bus import DEFAULT_PORT
@@ -57,6 +109,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--demo", nargs="?", const="story", choices=list(DEMOS), metavar="NAME",
                         help=f"play a sample storyline once the HUD is up: {', '.join(DEMOS)} (default story)")
     parser.add_argument("--verbose", action="store_true")
+    helper = parser.add_argument_group("the assistant")
+    helper.add_argument("--assistant", action="store_true", help="put the reticle in place of the pointer, keep a live storyboard, talk and act")
+    helper.add_argument("--profile", choices=["auto", "lite", "balanced", "full"], default="auto", help="how hard it may work this computer (default: it finds out)")
+    helper.add_argument("--brain", choices=["auto", "claude", "ollama", "openai", "none"], help="auto uses a model on this computer when Ollama is running")
+    helper.add_argument("--brain-model", default="", help="the model to use instead of the usual one")
+    helper.add_argument("--brain-url", default="", help="the address of an OpenAI-compatible server; its key goes in AURELIA_BRAIN_KEY")
+    helper.add_argument("--effort", choices=["low", "medium", "high"], default="medium", help="how long Claude thinks: low answers fastest")
+    helper.add_argument("--autonomy", choices=["observer", "advisor", "assistant", "operator"], help="how much it does without asking (default assistant)")
+    helper.add_argument("--pace", choices=["careful", "normal", "fast"], default="normal", help="how fast it moves the pointer")
+    helper.add_argument("--listen", choices=["off", "hold", "open"], help="the microphone: never, while the command bar is open, or always (call it by name)")
+    helper.add_argument("--private", action="append", default=[], metavar="WORD", help="never look at windows with this word in their name (can be given again)")
+    helper.add_argument("--keep-pointer", action="store_true", help="show the system's pointer together with the reticle")
     options = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(name)s: %(message)s")
 
@@ -88,8 +152,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         policy.quiet_from, policy.quiet_to = options.quiet
     manager = SceneManager(theme, policy=policy, journal=Journal(enabled=not options.no_journal), motion=not options.no_motion)
     client = WireClient(host_bus=not options.join, port=options.port)
-    client.message.connect(manager.handle)
-    manager.outbound.connect(client.send)
+    assistant = None
+    if options.assistant:
+        from ..hud.assistant import Assistant, outside_only
+        assistant = Assistant(
+            manager, profile=options.profile, brain=options.brain or settings.value("brain", "auto"), brain_model=options.brain_model, brain_url=options.brain_url,
+            effort=options.effort, autonomy=options.autonomy or settings.value("autonomy", "assistant"), pace=options.pace,
+            listen=options.listen or settings.value("listen", "hold"), private=tuple(options.private), replace_cursor=not options.keep_pointer,
+            keep_story=not options.no_journal)
+        client.message.connect(lambda message: outside_only(message) and manager.handle(message))
+        manager.outbound.connect(lambda message: outside_only(message) and client.send(message))
+    else:
+        client.message.connect(manager.handle)
+        manager.outbound.connect(client.send)
     client.refused.connect(lambda reason: print(f"The scene bus refused the HUD: {reason}", file=sys.stderr))
     client.start()
 
@@ -122,10 +197,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         def set_theme(name: str) -> None:
             manager.set_theme(name)
             settings.setValue("theme", name)
+            if assistant:
+                assistant.set_theme()
 
         for name in themes.THEMES:
             theme_menu.addAction(name.capitalize(), lambda name=name: set_theme(name))
         menu.addAction("Clear the storyline journal", manager.journal.clear)
+        if assistant:
+            _assistant_menu(menu, assistant, settings)
         menu.addSeparator()
         menu.addAction("Quit Aurelia HUD", app.quit)
         tray.setContextMenu(menu)
@@ -147,7 +226,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # A newer version of two cards, to show them change where they stand.
                 QTimer.singleShot(DEMO_UPDATE_MS, lambda: manager.handle({**update, "provider": "demo"}))
 
+    if assistant:
+        QTimer.singleShot(0, assistant.start)
+
     def shutdown() -> None:
+        if assistant:
+            assistant.close()
         manager.shutdown()
         client.stop()
 
@@ -157,6 +241,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     wake.start(250)
     wake.timeout.connect(lambda: None)  # lets Ctrl+C reach Python while Qt's loop runs
     return app.exec()
+
+
+def assistant_main() -> int:
+    """The ``aurelia`` command."""
+    return main(["--assistant", *sys.argv[1:]])
 
 
 if __name__ == "__main__":
