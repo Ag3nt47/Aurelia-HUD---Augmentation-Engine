@@ -41,10 +41,13 @@ class Sweep:
     amount: float = 0.0
 
 
-def _edge_point(rect: QRectF, toward: QPointF) -> QPointF:
-    """Where a line toward ``toward`` leaves ``rect``: the middle of the nearest side."""
+def _edge_point(rect: QRectF, toward: QPointF, row: bool = False) -> QPointF:
+    """Where a line toward ``toward`` leaves ``rect``: the middle of the nearest side. With
+    ``row``, a wide, low rectangle is left by its nearer end instead: it is a row of a table or
+    a list, and a line out of its top or bottom would run across the rows next to it."""
     centre = rect.center()
-    if abs(toward.x() - centre.x()) * rect.height() >= abs(toward.y() - centre.y()) * rect.width():
+    sideways = abs(toward.x() - centre.x()) * rect.height() >= abs(toward.y() - centre.y()) * rect.width()
+    if sideways or (row and rect.width() > 3 * rect.height()):
         return QPointF(rect.right() if toward.x() > centre.x() else rect.left(), centre.y())
     return QPointF(centre.x(), rect.bottom() if toward.y() > centre.y() else rect.top())
 
@@ -165,7 +168,7 @@ class LinkOverlay(QWidget):
             offset = QPointF(self.geometry().topLeft())
             source, target = QRectF(leader.source).translated(-offset), QRectF(leader.target).translated(-offset)
             tone = paint.color(themes.link_color(tokens, leader.relation))
-            points = route(_edge_point(source, target.center()), _edge_point(target, source.center()))
+            points = route(_edge_point(source, target.center(), row=True), _edge_point(target, source.center(), row=True))
             self._stroke(painter, points, tone, 1.1)
             # A pulse travels from what the person is on to what it matches.
             if self.motion:

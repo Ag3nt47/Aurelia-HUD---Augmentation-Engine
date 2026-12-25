@@ -22,7 +22,7 @@ from .animator import Animator
 from .briefing import BriefingPolicy, recap, script_for
 from .dock import CaptionBar, EdgeDock, Pill
 from .journal import Journal
-from .layout import place, size_for
+from .layout import card_size, place, size_for
 from .link_overlay import Leader, LinkOverlay
 from .narrator import BriefingDirector
 from .schema import (
@@ -176,7 +176,8 @@ class SceneManager(QObject):
         screen = self._screen_for(story.anchor)
         taken = self._taken(but=story) + [frame.geometry().getRect() for frame in story.frames.values()]
         rects = place(screen.getRect(), (int(story.anchor.x()), int(story.anchor.y())),
-                      [(spec.id, spec.slot, size_for(spec.component, len(window_keys(spec)))) for spec in specs], taken)
+                      [(spec.id, spec.slot, card_size(spec.component, spec.data()) or size_for(spec.component, len(window_keys(spec))))
+                       for spec in specs], taken)
         for spec in specs:
             frame = build(spec, self.tokens, scene.provider or "")
             frame.place(QRect(*rects[spec.id]))
@@ -188,6 +189,7 @@ class SceneManager(QObject):
         frame.key_hovered.connect(lambda window_id, key, active: self._local_hover(storyline_id, window_id, key, active))
         frame.key_clicked.connect(lambda window_id, key: self._local_lock(storyline_id, window_id, key))
         frame.action.connect(lambda window_id, action_id: self._local_action(storyline_id, window_id, action_id))
+        frame.answer.connect(lambda window_id, action_id, payload: self._local_action(storyline_id, window_id, action_id, payload))
         frame.closed.connect(lambda window_id: self.close_window(storyline_id, window_id))
         frame.acknowledged.connect(lambda _window_id: self.acknowledge(storyline_id))
         frame.moved.connect(lambda _window_id: self._render_focus())
@@ -224,6 +226,10 @@ class SceneManager(QObject):
         fresh = [window.id for window in scene.windows if window.id not in story.frames and window.id not in story.closed]
         changed = [window.id for window in scene.windows if window.id in story.frames and before.window(window.id) != window]
         for window_id in changed:
+            # A card takes its newer version where it stands. The person keeps reading the same
+            # window; nothing closes, moves or opens again.
+            if story.frames[window_id].update_spec(scene.window(window_id)):
+                continue
             old = story.frames.pop(window_id)
             rect, was_shown = old.geometry(), window_id in story.revealed
             self.animator.cancel(f"{scene.storyline_id}/{window_id}")
@@ -374,18 +380,23 @@ class SceneManager(QObject):
             layer, storyline_id, window_id, key = shown
             story = self.stories[storyline_id]
             marks[(storyline_id, window_id)] = {key: "lock" if layer == "lock" else "source"}
-            source = story.frames[window_id].key_rect_global(key)
+            targets = []
             for target_id, target_key, relation in focus_targets(story.scene, window_id, key):
                 frame = story.frames.get(target_id)
                 if not frame or target_id not in story.revealed or self.animator.busy(f"{storyline_id}/{target_id}"):
                     continue
                 marks.setdefault((storyline_id, target_id), {})[target_key] = "target"
+                targets.append((frame, target_key, relation))
+        for each_id, each in self.stories.items():
+            for each_window, frame in each.frames.items():
+                frame.set_marks(marks.get((each_id, each_window), {}))
+        if shown:
+            # Measured after the marks are set: a card scrolls what is pointed at into view first.
+            source = story.frames[window_id].key_rect_global(key)
+            for frame, target_key, relation in targets:
                 target = frame.key_rect_global(target_key)
                 if source is not None and target is not None:
                     leaders.append(Leader(source, target, relation, "" if relation in ("SAME_KEY", "CORRELATED") else relation))
-        for storyline_id, story in self.stories.items():
-            for window_id, frame in story.frames.items():
-                frame.set_marks(marks.get((storyline_id, window_id), {}))
         self.overlay.set_leaders(leaders)
 
     def _local_hover(self, storyline_id: str, window_id: str, key: str, active: bool) -> None:
@@ -436,10 +447,24 @@ class SceneManager(QObject):
         self._remote_timer.stop() if message.lock else self._remote_timer.start(REMOTE_FOCUS_MS)
 
     # -- what the person does -----------------------------------------------------------------
-    def _local_action(self, storyline_id: str, window_id: str, action_id: str) -> None:
+    def _local_action(self, storyline_id: str, window_id: str, action_id: str, payload: Optional[dict] = None) -> None:
+        """An answer goes to the app that drew the window, and nowhere else. It is a report:
+        the HUD does nothing because of it, whatever the window asked."""
         story = self.stories.get(storyline_id)
-        if story and not story.local_only:
-            self.outbound.emit({"type": "USER_ACTION", "storyline_id": storyline_id, "source_window": window_id, "action_id": action_id})
+        if not story or story.local_only:
+            return
+        message = {"type": "USER_ACTION", "storyline_id": storyline_id, "source_window": window_id, "action_id": action_id}
+        window = story.scene.window(window_id)
+        if window is not None and window.version is not None:
+            message["version"] = window.version  # which version of the window the person answered
+        if payload:
+            message["payload"] = payload
+        try:
+            accept(message)
+        except SceneError as error:
+            log.warning("An answer was not sent: %s", error)
+            return
+        self.outbound.emit(message)
 
     def close_window(self, storyline_id: str, window_id: str) -> None:
         story = self.stories.get(storyline_id)
@@ -561,6 +586,7 @@ class SceneManager(QObject):
             for frame in story.frames.values():
                 if isinstance(frame.content, ActionDeckView):
                     frame.content.chosen = ""
+                frame.content.close_answers()  # a vote, a form, a review or an approval, the same
         self.changed.emit()
 
     def dismiss_pill(self, storyline_id: str) -> None:

@@ -2,6 +2,9 @@
 
     python -m aurelia.spatial                    host the scene bus and wait for storylines
     python -m aurelia.spatial --demo             also play a sample storyline, to see it work
+    python -m aurelia.spatial --demo cards       linked cards: a table, a chart, numbers and a pipeline, then a newer version
+    python -m aurelia.spatial --demo answers     cards that ask: changes to review, an approval, a vote and a form
+    python -m aurelia.spatial --demo plan        a board, a task tree, a grid of checks and a schedule
     python -m aurelia.spatial --theme netrunner  aurelia, netrunner, glassos, retro84, glass, or a token file
 
 It lives in the notification area: brief me on the story so far, mute the voice, snooze, change
@@ -28,6 +31,17 @@ def _quiet_hours(text: str) -> tuple[clock_time, clock_time]:
         raise argparse.ArgumentTypeError("give quiet hours as HH:MM-HH:MM, for example 22:00-07:00") from None
 
 
+#: The sample storylines, by the name ``--demo`` takes. Each is a fixture of the scene contract.
+#: A second file is a newer version of some windows, sent a while after the first.
+DEMOS = {
+    "story": ("scene-spawn.json", None),
+    "cards": ("scene-spawn-cards.json", "scene-spawn-cards-update.json"),
+    "answers": ("scene-spawn-cards-answer.json", None),
+    "plan": ("scene-spawn-cards-plan.json", None),
+}
+DEMO_UPDATE_MS = 30000
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     from . import themes
     from .wire_bus import DEFAULT_PORT
@@ -40,7 +54,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--quiet", type=_quiet_hours, metavar="HH:MM-HH:MM", help="hours when storylines wait in the dock")
     parser.add_argument("--no-motion", action="store_true", help="no animation")
     parser.add_argument("--no-journal", action="store_true", help="do not keep the story-so-far file")
-    parser.add_argument("--demo", action="store_true", help="play a sample storyline once the HUD is up")
+    parser.add_argument("--demo", nargs="?", const="story", choices=list(DEMOS), metavar="NAME",
+                        help=f"play a sample storyline once the HUD is up: {', '.join(DEMOS)} (default story)")
     parser.add_argument("--verbose", action="store_true")
     options = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(name)s: %(message)s")
@@ -118,14 +133,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         tray.show()
 
     if options.demo:
-        sample = Path(__file__).resolve().parents[2] / "wire" / "scene" / "v1" / "fixtures" / "scene-spawn.json"
+        fixtures = Path(__file__).resolve().parents[2] / "wire" / "scene" / "v1" / "fixtures"
+        first, later = DEMOS[options.demo]
         try:
-            scene = json.loads(sample.read_text(encoding="utf-8"))
+            scene = json.loads((fixtures / first).read_text(encoding="utf-8"))
+            update = json.loads((fixtures / later).read_text(encoding="utf-8")) if later else None
         except (OSError, ValueError):
-            print(f"The sample storyline was not found at {sample}.", file=sys.stderr)
+            print(f"The sample storyline was not found in {fixtures}.", file=sys.stderr)
         else:
             scene.pop("anchor", None)  # open around the pointer, wherever it is
             QTimer.singleShot(900, lambda: manager.handle({**scene, "provider": "demo"}))
+            if update:
+                # A newer version of two cards, to show them change where they stand.
+                QTimer.singleShot(DEMO_UPDATE_MS, lambda: manager.handle({**update, "provider": "demo"}))
 
     def shutdown() -> None:
         manager.shutdown()

@@ -74,3 +74,152 @@ def fmt(value) -> str:
     if isinstance(value, (int, float)):
         return str(int(value)) if float(value).is_integer() else f"{value:.2f}".rstrip("0").rstrip(".")
     return str(value)
+
+
+def metrics(tokens: dict[str, Any], delta: float = 0, bold: bool = False) -> QFontMetricsF:
+    """The measure of a token font, for laying text out before anything is painted."""
+    return QFontMetricsF(font(tokens, delta, bold))
+
+
+def _fits(measure: QFontMetricsF, word: str, width: float) -> int:
+    """How many characters of ``word`` fit in ``width``: at least one. Only the start of the
+    word is ever measured, so a word of thousands of characters costs no more than a short one."""
+    count = max(1, min(len(word), int(width / max(1.0, measure.averageCharWidth())) + 2))
+    most = count * 4 + 16  # letters far narrower than usual: the line is ended there all the same
+    while count > 1 and measure.horizontalAdvance(word[:count]) > width:
+        count -= 1
+    while count < min(len(word), most) and measure.horizontalAdvance(word[:count + 1]) <= width:
+        count += 1
+    return count
+
+
+def wrap(measure: QFontMetricsF, value: str, width: float, most: int = 0) -> list[str]:
+    """Plain text as lines no wider than ``width``. A line break in the text is kept, a word too
+    long for a line is broken where it has to be, and with ``most`` the text stops at that many
+    lines, the last one ending in an ellipsis. Text is never drawn past its box."""
+    width = max(width, measure.averageCharWidth() * 2)
+    lines: list[str] = []
+    for paragraph in value.replace("\t", "    ").split("\n"):
+        if most and len(lines) > most:
+            break  # already more than will be shown
+        if len(paragraph) <= width and measure.horizontalAdvance(paragraph) <= width:
+            lines.append(paragraph)  # the usual case: the whole line fits
+            continue
+        # The spaces a line starts with are kept: in a command's output or a change they mean something.
+        body = paragraph.lstrip(" ")
+        line = paragraph[:min(len(paragraph) - len(body), 24)] if body else ""
+        for word in body.split(" "):
+            trial = f"{line} {word}" if line.strip() else line + word
+            # More characters than the line has pixels cannot fit, and is not worth measuring.
+            if len(trial) <= width and measure.horizontalAdvance(trial) <= width:
+                line = trial
+                continue
+            if line.strip():
+                lines.append(line)
+            # A word wider than the whole line is cut into pieces that fit.
+            while True:
+                count = _fits(measure, word, width)
+                if count >= len(word) or (most and len(lines) > most):
+                    break
+                lines.append(word[:count])
+                word = word[count:]
+            line = word
+        lines.append(line)
+    if most and len(lines) > most:
+        lines = lines[:most]
+        lines[-1] = measure.elidedText(lines[-1] + "…", Qt.TextElideMode.ElideRight, width)
+        if not lines[-1].endswith("…"):
+            lines[-1] = lines[-1].rstrip() + "…"
+    return lines
+
+
+def lines(painter: QPainter, left: float, top: float, width: float, rows: list[str], height: float,
+          flags=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter) -> None:
+    """Wrapped lines, one under the other, each ``height`` tall."""
+    for index, row in enumerate(rows):
+        text(painter, QRectF(left, top + index * height, width, height), row, flags)
+
+
+def inset(tokens: dict[str, Any]) -> QColor:
+    """The fill of a box inside a window: a tile, a card on a board, one proposed change. It is
+    the theme's solid backing, thinned, so the words on it can be read whatever shows through
+    a translucent panel."""
+    return color(tokens["backing"], 0.5)
+
+
+#: What a state looks like when it is said without colour: a shape, the same in every theme.
+STATE_MARK = {
+    "done": "tick", "pass": "tick", "ok": "tick", "accept": "tick",
+    "failed": "cross", "fail": "cross", "bad": "cross", "reject": "cross",
+    "running": "play", "doing": "play",
+    "paused": "pause",
+    "blocked": "bang", "warn": "bang",
+    "skipped": "dash", "skip": "dash",
+    "queued": "ring", "todo": "ring", "none": "ring",
+}
+
+
+def state_color(tokens: dict[str, Any], state: str) -> QColor:
+    """The theme's colour for a state word. It always travels with ``state_mark`` or the word
+    itself, because several themes have no green and a colour alone would say nothing."""
+    kind = STATE_MARK.get(state, "ring")
+    if kind == "tick":
+        return color(tokens["link"]["same"])
+    if kind == "cross":
+        return color(tokens["severity"]["critical"])
+    if kind in ("bang", "pause"):
+        return color(tokens["severity"]["warning"])
+    if kind == "play":
+        return color(tokens["accent"])
+    return color(tokens["text_dim"])
+
+
+def state_mark(painter: QPainter, centre: QPointF, state: str, tone: QColor, size: float = 5.0) -> None:
+    """A tick, a cross, a triangle, two bars, an exclamation mark, a dash or a ring, drawn with
+    lines so it does not depend on which symbols a font happens to have."""
+    kind = STATE_MARK.get(state, "ring")
+    painter.save()
+    painter.setPen(QPen(tone, 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    x, y, s = centre.x(), centre.y(), size
+    if kind == "tick":
+        painter.drawPolyline([QPointF(x - s, y), QPointF(x - s * 0.3, y + s * 0.7), QPointF(x + s, y - s * 0.7)])
+    elif kind == "cross":
+        painter.drawLine(QPointF(x - s * 0.8, y - s * 0.8), QPointF(x + s * 0.8, y + s * 0.8))
+        painter.drawLine(QPointF(x - s * 0.8, y + s * 0.8), QPointF(x + s * 0.8, y - s * 0.8))
+    elif kind == "play":
+        painter.setBrush(tone)
+        painter.drawPolygon([QPointF(x - s * 0.6, y - s * 0.8), QPointF(x + s * 0.8, y), QPointF(x - s * 0.6, y + s * 0.8)])
+    elif kind == "pause":
+        painter.drawLine(QPointF(x - s * 0.45, y - s * 0.8), QPointF(x - s * 0.45, y + s * 0.8))
+        painter.drawLine(QPointF(x + s * 0.45, y - s * 0.8), QPointF(x + s * 0.45, y + s * 0.8))
+    elif kind == "bang":
+        painter.drawLine(QPointF(x, y - s), QPointF(x, y + s * 0.2))
+        painter.drawPoint(QPointF(x, y + s * 0.9))
+    elif kind == "dash":
+        painter.drawLine(QPointF(x - s * 0.8, y), QPointF(x + s * 0.8, y))
+    else:
+        painter.drawEllipse(QPointF(x, y), s * 0.8, s * 0.8)
+    painter.restore()
+
+
+def button(painter: QPainter, rect: QRectF, label: str, tokens: dict[str, Any], tone: QColor, *, lit: bool = False,
+           spent: bool = False, ticked: bool = False) -> None:
+    """A choice, drawn as the action deck draws one: outlined, brighter under the pointer or
+    once chosen, faded when it can no longer be chosen. ``ticked`` puts a tick before the words:
+    this is the answer that was given."""
+    outline = shell(rect, {**tokens, "chamfer": min(8, tokens.get("chamfer", 0)), "radius": min(8, tokens.get("radius", 0))})
+    painter.fillPath(outline, color(tone.name(), 0.30 if lit else 0.10))
+    painter.setPen(QPen(color(tone.name(), 0.35 if spent else 1.0), 1.6 if lit else 1.1))
+    painter.drawPath(outline)
+    painter.setFont(font(tokens, -1, bold=True))
+    inner = rect.adjusted(8, 0, -8, 0)
+    if ticked:
+        # The tick and the words are centred together, and the words give way first.
+        room = inner.width() - 16
+        wide = min(room, QFontMetricsF(painter.font()).horizontalAdvance(label))
+        left = inner.center().x() - (wide + 16) / 2
+        state_mark(painter, QPointF(left + 5, rect.center().y()), "done", color(tokens["text"]), 4)
+        inner = QRectF(left + 16, inner.top(), wide + 1, inner.height())
+    painter.setPen(color(tokens["text"], 0.4 if spent else 1.0))
+    text(painter, inner, label, Qt.AlignmentFlag.AlignCenter)

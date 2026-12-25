@@ -17,6 +17,7 @@ Python 3.11 or later.
 ```sh
 python -m pip install -e ".[hud]"        # add ,voice for spoken briefings
 python -m aurelia.spatial --demo         # the HUD, plus a sample storyline
+python -m aurelia.spatial --demo cards   # the HUD, plus four linked cards
 ```
 
 | Option | Effect |
@@ -28,6 +29,7 @@ python -m aurelia.spatial --demo         # the HUD, plus a sample storyline
 | `--no-journal` | Do not keep the story-so-far file |
 | `--join` | Plug into a bus that is already running rather than hosting one |
 | `--port N` | The bus port on this computer (default 8765) |
+| `--demo [NAME]` | Open a sample when the HUD is up: `story` (the default), `cards`, `answers` or `plan` |
 
 Aurelia sits in the notification area: **Brief me on the story so far**, **Voice off**,
 **Snooze for 30 minutes**, **Theme**, **Clear the storyline journal**, **Quit**.
@@ -49,9 +51,67 @@ python -m aurelia.spatial.emit wire/scene/v1/fixtures/scene-spawn.json --wait 30
 
 Each window has a tick (acknowledge: fold the whole storyline away) and a cross (close this
 window) in its header, and can be dragged by the header. Windows never take keyboard focus
-from the app you are working in.
+from the app you are working in. The one exception is a `form` card, which takes it when you
+click into one of its fields and at no other time.
 
 ![Resting on the deploy event: lines run to the minute it lines up with on the chart, labelled CAUSAL SUSPECT, and to the commit card, labelled SAME ENTITY.](../../media/storyline-cross-reference.png)
+
+## Cards
+
+A window can also hold a **card**: one of the twelve kinds below, which are the kinds
+Consilium's AIs draw in its chat. A card is data only, checked on arrival like every other
+window, and drawn from the theme's tokens.
+
+![Four cards from one storyline: resting on the checkout row of the table lights the checkout bar of the chart, and lines run to the failed count and the failed step.](../../media/storyline-cards.png)
+
+| Component | Shows | You can point at (its keys) |
+|---|---|---|
+| `chart` | Lines, areas, bars or points for up to 8 series on one axis, with a legend and a readout of what the pointer is on | a category, or the x a point sits at |
+| `table` | Up to 300 rows. Long cells wrap to three lines; click a column heading to sort by it, again for the other way, a third time for the order it came in | a row |
+| `stats` | Up to 24 numbers as tiles, each with an optional unit, bar, state and note | a number, by its label |
+| `steps` | A run of steps, each done, doing, to do, failed or skipped, with its command, output and time | a step |
+| `kanban` | Columns of cards | a card |
+| `tree` | Tasks under tasks, each with its owner and status | a task |
+| `matrix` | A grid of results: pass, fail, warn, skip or running, counted underneath | a row |
+| `schedule` | Dated items as bars on a calendar axis, milestones as diamonds | an item |
+| `poll` | A question and its options. Pick, then **Send vote** | an option |
+| `form` | Up to 16 fields: text, longer text, a number, a choice from a list, a tick. **Send** when what is marked `*` is filled in | a field |
+| `diff` | Proposed changes, the old lines over the new. **Accept** or **Reject** each one, or all at once, then **Send decisions** | a change |
+| `approval` | What an app wants to do, how risky it says that is, the command, what it affects and how to undo it, with three fixed answers | an answer |
+
+What a card on the HUD has that a card in a chat does not:
+
+- **Keys everywhere.** Every row, point, step, task, option and field can be pointed at. Rest on
+  a table row and the matching point lights up in the chart beside it, with a line between them;
+  the same works from the chart back, from a provider's `SYNC_FOCUS`, and for a briefing beat
+  that points into a card. Two cards that show the same thing under the same name need no link.
+- **In-place updates.** When a newer version of a card arrives, the window stays where it is and
+  its content changes, and a focus you locked stays locked.
+- **Room for a lot.** A card that is longer than its window scrolls with the wheel, and
+  whatever a link, a focus or a beat points at is brought into view by itself.
+- **Told like the rest.** With no beats from the provider, Aurelia says what each card holds:
+  the highest value of a chart, which step failed, what an approval asks for.
+
+**Answers are reports.** A vote, a filled-in form, a reviewed change and the answer to an
+approval card each go back to the app that sent the card as one `USER_ACTION`, once, and do
+nothing else. An approval card says so on its face: "Your answer is reported to the app that
+asked and does nothing else. It approves and runs nothing here." Aurelia's own approval path is
+separate and is not touched by a card. A card opened again from the dock after its storyline
+ended is for reading only.
+
+**A form never asks for a secret.** A field whose id or label reads like a password, a key, a
+token, a PIN or the like refuses the whole scene, and every form says: "What you enter is
+reported to the app that asked. Do not enter passwords or keys."
+
+The other samples show the rest: `--demo answers` is a change to review with an approval, a
+vote and a form; `--demo plan` is a board, a task tree, a results grid and a schedule about the
+same four pieces of work. `--demo cards` sends a newer version of two of its cards after thirty
+seconds, to show an update in place.
+
+Not carried from Consilium: `diagram` (Mermaid source, which Qt cannot draw without a web
+engine) and `model` (3D). Its `map` card is shown by the existing `map_pin`, and its `timeline`
+is `schedule` here. The field-by-field mapping is in
+[the contract](../../wire/scene/v1/README.md#consiliums-cards).
 
 ## Briefings
 
@@ -98,6 +158,7 @@ wire_bus.py  ── ws://127.0.0.1:8765, token from scene-bus.json ─┤
 | Module | Job | Needs Qt |
 |---|---|---|
 | `schema.py` | The contract as Python models, and the rules a schema cannot state | no |
+| `cards.py` | `scene_from_card`: one Consilium card as a one-window scene | no |
 | `wire_bus.py` | The local socket: greeting, ownership, routing, replay, limits | no |
 | `storyteller.py`, `emit.py` | Build a scene in Python; send one from code or the command line | no |
 | `briefing.py`, `journal.py`, `layout.py`, `themes.py` | The script, when to speak, the story so far, window placement, tokens | no |
@@ -116,9 +177,18 @@ to the AI that drew the scene. While Consilium is reading a reply aloud it asks 
 `voice: "off"`, so only one of the two speaks. When the contract changes, Consilium re-copies it
 with its `scripts/sync-aurelia-scene.mjs`.
 
+Consilium's own cards are not sent here yet. What is ready for that is on this side: the twelve
+card components, `aurelia.spatial.cards.scene_from_card`, which turns one card as Consilium's
+checker emits it into a `SCENE_SPAWN`, and the mapping written out in the contract for
+Consilium's JavaScript to mirror. `tools/consilium-cards.mjs` runs Consilium's real checker over
+examples of every kind of card and saves what it emits as a fixture, and the tests hold this
+side to that fixture, so the two cannot drift apart unnoticed.
+
 A theme is a token dict (`themes.py`). A JSON file with the same keys, and optionally
 `"extends": "glass"`, replaces any of them, which is how a theme from the shared design bundle
-is applied without touching the drawing code.
+is applied without touching the drawing code. A chart's series take their colours from the
+theme's `series` token, in order and never from a payload; the colours that mean a warning are
+kept for warnings.
 
 ## Tests
 
@@ -129,7 +199,12 @@ python -m pip install -e ".[test]" && python -m pytest   # the models, the bus, 
 
 The HUD tests draw without a display. They cover every component and theme, the briefing order,
 focus in both directions, expiry, quiet hours, and a provider, the bus and the HUD over a real
-socket.
+socket. For the cards they also cover what each one refuses and why, its keys, answers by mouse
+and keyboard, an update in place, and every example of Consilium's cards through the bridge.
+
+`python -m pytest` also checks that the Consilium fixture is current when it finds a Consilium
+checkout in a folder named `consilium-ai` beside this repository, or wherever
+`CONSILIUM_CHECKOUT` points, and skips that one check when it finds none.
 
 ## Not yet verified
 
@@ -142,3 +217,13 @@ socket.
   and caption path that replaces it is tested.
 - **The reticle.** The anchor is the pointer or the coordinates a provider gives. It is not yet
   joined to the Windows prototype's lock-on.
+- **Typing into a form on a real desktop.** A form window takes the keyboard when clicked and
+  the others never do. That, the drop-down list of a choice field, and giving the keyboard back
+  to the app you were in have only been driven by simulated clicks and keys offscreen.
+- **Cards on a real compositor.** Scrolling with a real wheel or trackpad, leader lines
+  following a card as it scrolls, and how the translucent themes read over a busy desktop were
+  checked in offscreen pictures only.
+- **Consilium's side.** Consilium does not send its cards here yet, so the bridge has only been
+  run in this repository's tests, against what Consilium's checker emits.
+- **Large cards.** The biggest payload the contract allows for each card lays out and draws in
+  well under a second here. That was measured on one machine, without a display.

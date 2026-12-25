@@ -14,8 +14,8 @@ from typing import Literal, Optional, Sequence
 
 from .journal import Entry
 from .schema import (
-    WHOLE_WINDOW, ActionDeck, Beat, ChartDiff, EntityCard, ImageCanvas, MapPin, SceneSpawn, SplitDiff, Timeline,
-    WindowSpec,
+    WHOLE_WINDOW, ActionDeck, Approval, Beat, Chart, ChartDiff, Diff, EntityCard, Form, ImageCanvas, Kanban, MapPin, Matrix,
+    Poll, SceneSpawn, Schedule, SplitDiff, Stats, Steps, Table, Timeline, Tree, WindowSpec, day, label_keys, number_key,
 )
 
 MAX_BEATS = 14
@@ -37,6 +37,25 @@ def _with_unit(value: float, unit: str) -> str:
     return f"{_num(value)} {unit}".strip() if unit and unit != "%" else f"{_num(value)}{unit}"
 
 
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+#: An approval's three answers, as they are said.
+_ANSWERS = {"approve_once": "approve once", "approve_session": "approve for this session", "reject": "reject"}
+
+
+def _spoken_day(text: str) -> str:
+    when = day(text)
+    return f"{when.day} {_MONTHS[when.month - 1]} {when.year}"
+
+
+def _count(number: int, one: str, many: str) -> str:
+    return f"1 {one}" if number == 1 else f"{number} {many}"
+
+
+def _key_of(labels: list, index: int) -> Optional[str]:
+    """The key an element takes from its label, or None when the label gives it none."""
+    return label_keys(labels)[index]
+
+
 def describe(window: WindowSpec, key: str) -> str:
     """How a person would name one element of a window."""
     if key == WHOLE_WINDOW:
@@ -56,6 +75,24 @@ def describe(window: WindowSpec, key: str) -> str:
         return next((region.label for region in data.regions if region.id == key), key)
     if isinstance(data, ActionDeck):
         return next((action.label for action in data.actions if action.id == key), key)
+    if isinstance(data, (Chart, Table, Matrix)):
+        return f"{key} in {window.title}"
+    if isinstance(data, Steps):
+        return next((step.title for step in data.steps if step.id == key), key)
+    if isinstance(data, Kanban):
+        return next((card.title for column in data.columns for card in column.cards if card.id == key), key)
+    if isinstance(data, Tree):
+        return next((node.label for node in data.nodes if node.id == key), key)
+    if isinstance(data, Poll):
+        return next((option.label for option in data.options if option.id == key), key)
+    if isinstance(data, Form):
+        return next((item.label for item in data.fields if item.id == key), key)
+    if isinstance(data, Diff):
+        return next((change.heading or change.id for change in data.changes if change.id == key), key)
+    if isinstance(data, Approval):
+        return f"the choice to {_ANSWERS.get(key, key)}"
+    if isinstance(data, Schedule):
+        return next((item.label for item in data.items if item.id == key), key)
     return key
 
 
@@ -98,7 +135,88 @@ def _window_beat(window: WindowSpec) -> tuple[str, Optional[str]]:
         labels = [action.label for action in data.actions]
         choices = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " or " + labels[-1]
         return (f"{data.prompt} " if data.prompt else "Your call: ") + f"{choices}.", None
-    return f"{window.title}.", None
+    return _card_beat(window, data)
+
+
+def _card_beat(window: WindowSpec, data) -> tuple[str, Optional[str]]:
+    """The same for a card: what it holds in a sentence, and the element that matters most."""
+    title = window.title
+    if isinstance(data, Chart):
+        # The highest value anywhere on the chart, and whose it is.
+        best = None
+        for series in data.series:
+            points = list(enumerate(series.values)) if series.values is not None else [(x, y) for x, y in series.points]
+            for at, value in points:
+                if value is not None and (best is None or value > best[2]):
+                    best = (series.name, at, value)
+        if best is None:
+            return f"{title}.", None
+        name, at, value = best
+        if data.categories is not None:
+            key, where = _key_of(list(data.categories), at), data.categories[at]
+        else:
+            key = where = number_key(at)
+        return f"{title}: {name} is highest at {where}, {_with_unit(value, data.unit)}.", key
+    if isinstance(data, Table):
+        columns = data.columns[0] if len(data.columns) == 1 else ", ".join(data.columns[:-1]) + " and " + data.columns[-1]
+        return f"{title}: {_count(len(data.rows), 'row', 'rows')} of {columns}.", None
+    if isinstance(data, Stats):
+        index = next((index for state in ("bad", "warn") for index, item in enumerate(data.items) if item.state == state), 0)
+        item = data.items[index]
+        value = _num(item.value) if isinstance(item.value, (int, float)) else item.value
+        figure = f"{value} {item.unit}".strip() if item.unit != "%" else f"{value}%"
+        return f"{title}: {item.label} is {figure}.", _key_of([one.label for one in data.items], index)
+    if isinstance(data, Steps):
+        done = sum(1 for step in data.steps if step.state == "done")
+        sentence = f"{title}: {done} of {_count(len(data.steps), 'step', 'steps')} done"
+        failed = next((step for step in data.steps if step.state == "failed"), None)
+        doing = next((step for step in data.steps if step.state == "doing"), None)
+        if failed:
+            return f"{sentence}. {failed.title} failed.", failed.id
+        if doing:
+            return f"{sentence}. Now on: {doing.title}.", doing.id
+        return f"{sentence}.", None
+    if isinstance(data, Kanban):
+        parts = [f"{len(column.cards)} in {column.title}" for column in data.columns]
+        return f"{title}: {', '.join(parts)}.", None
+    if isinstance(data, Tree):
+        done = sum(1 for node in data.nodes if node.status == "done")
+        stuck = next((node for state in ("failed", "blocked") for node in data.nodes if node.status == state), None)
+        sentence = f"{title}: {done} of {_count(len(data.nodes), 'task', 'tasks')} done"
+        if stuck:
+            return f"{sentence}. {stuck.label} is {stuck.status}.", stuck.id
+        return f"{sentence}.", None
+    if isinstance(data, Matrix):
+        states = [[cell if isinstance(cell, str) else cell.state for cell in row.cells] for row in data.rows]
+        failed = sum(row.count("fail") for row in states)
+        total = sum(len(row) for row in states)
+        if not failed:
+            return f"{title}: no failures in {_count(total, 'check', 'checks')}.", None
+        first = next(index for index, row in enumerate(states) if "fail" in row)
+        return (f"{title}: {failed} of {_count(total, 'check', 'checks')} failed, first in {data.rows[first].label}.",
+                _key_of([row.label for row in data.rows], first))
+    if isinstance(data, Poll):
+        return f"{data.question} {'Pick any that apply.' if data.multiple else 'Pick one.'}", None
+    if isinstance(data, Form):
+        first = data.fields[0]
+        return f"{title}: {_count(len(data.fields), 'thing', 'things')} to fill in, starting with {first.label}.", first.id
+    if isinstance(data, Diff):
+        where = f" to {data.subject}" if data.subject else ""
+        return f"{title}: {_count(len(data.changes), 'proposed change', 'proposed changes')}{where}, for you to accept or reject.", data.changes[0].id
+    if isinstance(data, Approval):
+        # Said aloud as plainly as it is written on the card: an answer here is a report, not a permission.
+        asked = data.action if data.action.endswith((".", "!", "?")) else data.action + "."
+        return (f"{title}: {asked} The risk is given as {data.risk}. "
+                "Your answer is reported to the app that asked and does nothing else."), None
+    if isinstance(data, Schedule):
+        first = min(item.start for item in data.items)
+        last = max(item.end or item.start for item in data.items)
+        stuck = next((item for state in ("failed", "blocked") for item in data.items if item.status == state), None)
+        sentence = f"{title}: {_count(len(data.items), 'item', 'items')}, from {_spoken_day(first)} to {_spoken_day(last)}."
+        if stuck:
+            return f"{sentence} {stuck.label} is {stuck.status}.", stuck.id
+        return sentence, None
+    return f"{title}.", None
 
 
 _RELATION = {

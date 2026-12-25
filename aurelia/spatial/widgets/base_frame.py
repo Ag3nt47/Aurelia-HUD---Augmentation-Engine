@@ -28,6 +28,13 @@ class SceneContent(QWidget):
     key_hovered = Signal(str, bool)
     key_clicked = Signal(str)
     action = Signal(str)
+    #: An answer that carries something with it: the action's name and a small dict.
+    answer = Signal(str, object)
+    #: True for content that takes a newer payload where it stands (see ``card.CardContent``).
+    in_place = False
+    #: True for content the person types into. Its window may then take the keyboard, and only
+    #: once they click in it; every other window never does.
+    takes_keyboard = False
 
     def __init__(self, data: Any, tokens: dict[str, Any], severity: str = "info") -> None:
         super().__init__()
@@ -67,6 +74,10 @@ class SceneContent(QWidget):
     def set_populate(self, amount: float) -> None:
         self.populate = max(0.0, min(1.0, amount))
         self.update()
+
+    def close_answers(self) -> None:
+        """Makes the content for reading only: whatever it asked can no longer be answered.
+        Content that asks nothing has nothing to close."""
 
     def severity_color(self, severity: Optional[str] = None):
         return paint.color(self.tokens["severity"].get(severity or self.severity, self.tokens["accent"]))
@@ -125,14 +136,17 @@ class BaseFrame(QWidget):
     key_hovered = Signal(str, str, bool)   # window id, key, active
     key_clicked = Signal(str, str)
     action = Signal(str, str)              # window id, action id
+    answer = Signal(str, str, object)      # window id, action id, what goes with it
     closed = Signal(str)
     acknowledged = Signal(str)             # the tick: fold the whole storyline away
     moved = Signal(str)
     entered = Signal(str, bool)            # the pointer is over this window, or left it
 
     def __init__(self, spec: WindowSpec, content: SceneContent, tokens: dict[str, Any], provider: str = "") -> None:
-        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
-                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        flags = Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+        if not content.takes_keyboard:
+            flags |= Qt.WindowType.WindowDoesNotAcceptFocus
+        super().__init__(None, flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setMouseTracking(True)
@@ -148,6 +162,10 @@ class BaseFrame(QWidget):
         content.key_hovered.connect(lambda key, active: self.key_hovered.emit(self.window_id, key, active))
         content.key_clicked.connect(lambda key: self.key_clicked.emit(self.window_id, key))
         content.action.connect(lambda action_id: self.action.emit(self.window_id, action_id))
+        content.answer.connect(lambda action_id, payload: self.answer.emit(self.window_id, action_id, payload))
+        if hasattr(content, "scrolled"):
+            # What scrolls moves the elements a leader line touches, as dragging the window does.
+            content.scrolled.connect(lambda: self.moved.emit(self.window_id))
 
     # -- geometry ----------------------------------------------------------------------------
     def place(self, rect: QRect) -> None:
@@ -176,6 +194,16 @@ class BaseFrame(QWidget):
         return QRect(self.content.mapToGlobal(rect.topLeft().toPoint()), rect.size().toSize())
 
     # -- state -------------------------------------------------------------------------------
+    def update_spec(self, spec: WindowSpec) -> bool:
+        """Takes a newer version of this window without rebuilding it. False when the content
+        cannot do that (another component, or one that is always drawn afresh)."""
+        if spec.component != self.spec.component or not self.content.in_place:
+            return False
+        self.spec = spec
+        self.content.set_data(spec.data(), spec.severity)
+        self.update()
+        return True
+
     def set_tokens(self, tokens: dict[str, Any]) -> None:
         self.tokens = tokens
         self.content.set_tokens(tokens)

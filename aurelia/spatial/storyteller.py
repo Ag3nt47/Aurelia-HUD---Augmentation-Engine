@@ -96,6 +96,16 @@ class Story:
             payload["prompt"] = prompt
         return self._window(window_id, "action_deck", title, payload, slot, severity)
 
+    def card(self, window_id: str, component: str, title: str, payload: Mapping[str, Any], *, slot: str = "float_anchor",
+             severity: str = "info", version: Optional[int] = None) -> "Story":
+        """A card: ``chart``, ``table``, ``stats``, ``steps``, ``kanban``, ``tree``, ``matrix``,
+        ``poll``, ``form``, ``diff``, ``approval`` or ``schedule``, with the payload the contract
+        gives for it. With a ``version``, an answer given in the card carries that number back."""
+        self._window(window_id, component, title, dict(payload), slot, severity)
+        if version is not None:
+            self._scene["windows"][-1]["version"] = version
+        return self
+
     def link(self, from_window: str, from_key: str, to_window: str, to_key: str = "*", relation: str = "CORRELATED") -> "Story":
         self._scene["links"].append({"from_window": from_window, "from_key": str(from_key), "to_window": to_window,
                                      "to_key": str(to_key), "relation": relation})

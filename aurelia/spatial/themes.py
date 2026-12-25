@@ -26,6 +26,11 @@ AURELIA: dict[str, Any] = {
     "grid": "#8aa4b430",
     "severity": {"neutral": "#8aa4b4", "info": "#00f0ff", "warning": "#ffb000", "critical": "#ff2a55"},
     "link": {"default": "#00f0ff", "causal": "#ffb000", "conflict": "#ff2a55", "same": "#7dffb2"},
+    # What tells the series of a chart apart, in this order and never reused. The eight were
+    # checked on every built-in theme's panel: far enough apart for colour-blind readers next to
+    # each other, and clear of the panel behind them. They are not the severity colours, so a
+    # series never reads as a warning. A chart still names each one in its legend.
+    "series": ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
     "font": "JetBrains Mono, Fira Code, Consolas, DejaVu Sans Mono, monospace",
     "font_size": 10,
     "chamfer": 10,

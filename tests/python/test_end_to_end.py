@@ -112,6 +112,66 @@ def test_a_provider_opens_a_storyline_and_hears_what_the_person_does(running):
     assert manager.dock.pills[0].text.startswith("Spike traced")
 
 
+def test_a_consilium_card_is_shown_answered_and_updated_over_the_socket(running):
+    """A card as Consilium's checker emits it, through the bridge, the bus and the HUD, and the
+    person's answer all the way back to the provider that sent it."""
+    from PySide6.QtCore import Qt
+
+    from aurelia.spatial.cards import scene_from_card
+
+    manager, client = running
+    cards = load("consilium-cards.json")["cards"]
+    poll = next(entry["card"] for entry in cards if entry["card"]["type"] == "poll" and entry["card"]["data"]["multiple"])
+    newer = {**poll, "version": poll["version"] + 1, "title": "Cache store, again"}
+    heard = []
+
+    async def provider():
+        peer = await open_peer("provider", "consilium")
+        await peer.send(scene_from_card(poll, storyline_id="story_card"))
+        heard.append(await peer.receive(5))
+        await peer.send(scene_from_card(newer, storyline_id="story_card"))
+        heard.append(await peer.receive(5))
+        await peer.close()
+
+    def person():
+        wait_until(lambda: "story_card" in manager.stories)
+        manager.director.stop()
+        frame = manager.stories["story_card"].frames[poll["id"]]
+        content = frame.content
+        picked = [option["id"] for option in poll["data"]["options"]][:2]
+        for option in picked:
+            QTest.mouseClick(content, Qt.MouseButton.LeftButton, pos=content.regions[option].center().toPoint())
+        QTest.mouseClick(content, Qt.MouseButton.LeftButton, pos=content.send.center().toPoint())
+        wait_until(lambda: len(heard) >= 1)
+        # The newer version arrives in the same window, and can be answered again.
+        wait_until(lambda: frame.spec.version == newer["version"])
+        assert manager.stories["story_card"].frames[poll["id"]] is frame and frame.spec.title == "Cache store, again"
+        assert content.done is None and content.picked == []
+        QTest.mouseClick(content, Qt.MouseButton.LeftButton, pos=content.regions[picked[1]].center().toPoint())
+        QTest.mouseClick(content, Qt.MouseButton.LeftButton, pos=content.send.center().toPoint())
+        return picked
+
+    box = {}
+
+    def work():
+        try:
+            asyncio.run(provider())
+        except BaseException as error:
+            box["error"] = error
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    picked = person()
+    wait_until(lambda: not thread.is_alive(), 8000)
+    assert "error" not in box, box.get("error")
+    assert heard == [
+        {"type": "USER_ACTION", "storyline_id": "story_card", "source_window": poll["id"], "action_id": "vote",
+         "version": poll["version"], "payload": {"options": picked}},
+        {"type": "USER_ACTION", "storyline_id": "story_card", "source_window": poll["id"], "action_id": "vote",
+         "version": newer["version"], "payload": {"options": picked[1:]}},
+    ]
+
+
 def test_emit_checks_before_sending_and_reports_refusals(running):
     manager, _ = running
     replies = in_background(lambda: emit.send([load("scene-spawn-minimal.json")], wait=0.3))
