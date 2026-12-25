@@ -25,11 +25,57 @@ On Linux, install `tesseract-ocr` and the system's `python3-gi` and `gir1.2-atsp
 | Ctrl+Alt+Up / Down | Widen or narrow: word, line, paragraph, control, window |
 | Ctrl+Alt+B | Live storyboard |
 | Ctrl+Alt+R | Reticle off (the system's pointer comes back) and on |
+| Ctrl+Alt+V | Instruments around the edge |
 | **Ctrl+Alt+Shift+F12** | **Stop everything** |
 
+When another program has one of these, a spare is used; the tray menu and *help* show the keys that work.
+
 Things it understands by itself, with no model: *brief me*, *what is this*, *compare these*, *lock*,
-*wider*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *ask Consilium …*, *stop*.
-Anything else is a conversation, which needs a model.
+*wider*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *where is Lisbon*,
+*show me the flight from JFK to Heathrow*, *what is at 48.8584, 2.2945*, *what's next*, *remind me to …*,
+*get me ready for …*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
+
+## What it brings up by itself
+
+Rest on something, and a window comes up when it would help. It keeps off what you are reading, there is one
+at a time, and one you close does not come back by itself.
+
+| | |
+|---|---|
+| **A place** | A map: how far from home and from the other places you read about, what time it is there, and which of your documents name it. Say *my home is in …* once |
+| **A date** | Whether to keep it, and what it clashes with. It speaks up before what you kept begins |
+| **A task** | *Get me ready for …* lists the files and links you read about it. Nothing opens until you say so. *Save this as my coding workspace* keeps what is open now |
+
+Places are found on this computer, from 34,000 cities and 1,147 large airports. A name counts when the words around it
+say so, so Austin the colleague brings up nothing; towns under 100,000 people need their country or a street beside them,
+and landmarks are not known. The time in the air is worked out from the distance: it is no timetable.
+
+- **Schedule:** `--calendar FILE_OR_ADDRESS` reads an iCalendar file or the private address your calendar gives you.
+  The address is kept in a file only you can read.
+- **Streets** are off until you turn them on. OpenStreetMap then sees which area you look at and any address looked up.
+- **How much:** *Bring things up by yourself* in the tray menu, or `--foresight off`, `show` or `think`. With `think`
+  the model may also speak up when two things connect: at most every two and a half minutes. It is the usual choice
+  with a model on this computer, and never with one elsewhere unless you choose it.
+
+## The instruments
+
+![Aurelia with a map she brought up for a mail about Tokyo](../../media/assistant-map.png)
+
+| | |
+|---|---|
+| Top | The time, with what is on your schedule |
+| Left | What had your attention, in minutes |
+| Top right | What the reticle is on; for a place its position, distance and local time |
+| Bottom left | Processor, memory, graphics card and battery |
+| Bottom right | The storyboard's subjects, the latest nearest the middle, and red lines where two disagree |
+
+They let every click through, fade under the pointer and are painted only when something changes. `--no-visor` leaves them out.
+
+## Cards
+
+A model draws its answers as cards, in [OpenUI Lang](../../third_party/openui/README.md). A card grows on the screen while
+it is being written, can be changed where it stands ("make that a chart"), and its figures about the computer, your
+schedule and your attention stay up to date.
 
 ## The reticle
 
@@ -43,6 +89,8 @@ Anything else is a conversation, which needs a model.
 | Locked | The tag deciphers itself, a step every 40 ms, whole after nine |
 
 What Aurelia is doing comes before these colours: amber while it acts, red when stopped or on something private.
+
+When the keyboard moves on (Tab, arrows), the ring goes to what it is on, and comes back when the mouse moves.
 
 It is drawn by PySide6 in small windows that let every click and key through. There is one timer, of 16 ms or
 less (62 frames a second; 125 with the `full` profile), and nothing is painted again unless it looks different.
@@ -93,10 +141,24 @@ one looks less often and uses smaller models.
 | Ghosts behind the reticle | 6 | 7 | 8 |
 
 Seeing, snapping, hearing and the storyboard run on the processor, so the graphics card is left to the
-model. Measured with `balanced` on a virtual Linux desktop of 1600x900: 7% of one core at rest, 27%
-while the pointer moves without pause, about 200 MB. The reticle alone kept 62 frames a second, each taking about 1 ms
+model. Measured with `balanced` and the instruments on, on a virtual Linux desktop of 1600x900:
+4% of one core at rest, 52% while the pointer sweeps over text without pause (half of it drawing, half of it looking). The reticle alone kept 62 frames a second, each taking about 1 ms
 to work out; one frame in ten came late by a few milliseconds during constant motion. **Not yet measured on a GTX 1060.** Get the
 model first with `ollama pull qwen3:4b`.
+
+**Priority.** Aurelia goes before other programs when the computer is busy, and steps behind them for a game or
+another full-screen app, when it also hides and lets the model go (`--stay` keeps it there). On Linux going first needs
+rights most accounts lack; it then runs like any other program. `--priority normal` turns it off.
+
+## Updates
+
+Twenty seconds after the start and every half hour it asks GitHub for a newer version, fetches it and checks it. It is put in
+when nothing has been going on for a while, and Aurelia starts again. When the new one does not start, the old one is put
+back and that version is not tried again by itself. *Update now* or the tray menu does it at once.
+
+A clone follows its branch and is left alone when you changed files in it. An installed package follows the
+[releases](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases). The tray menu can make it ask first;
+`--no-updates` never asks GitHub.
 
 ## How it acts
 
@@ -154,4 +216,5 @@ stale screens, stop, and giving the pointer back. The models were stand-ins: **n
 yet**. The Windows paths (UI Automation, Windows OCR, hiding the pointer, noticing touch, hotkeys, SendInput) are
 written and **have not been run**. The microphone was tested with synthetic speech only. NOCA's browser
 controller needs `browser-use` and is not connected to the tools; browsers are operated like any other app.
-The reticle follows the pointer, not the keyboard's focus. macOS and Wayland are not supported.
+Updating was tried with a stand-in for GitHub, forwards and back; no release exists yet. Address search was tried with a
+stand-in for its server. macOS and Wayland are not supported.

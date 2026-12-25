@@ -51,7 +51,8 @@ screen, and operates the computer with your approval.
 - **Small computers:** made to fit a GTX 1060. Every feature is in every profile.
 - **Private by default:** a model on your own computer, unless you choose another.
 - **Built with** [NVIDIA NOCA](third_party/noca/README.md) (Apache-2.0) and
-  [OpenUI](third_party/openui/README.md) (MIT).
+  [OpenUI](third_party/openui/README.md) (MIT). Places come from
+  [GeoNames, Natural Earth and OurAirports](aurelia/data/README.md).
 
 ---
 

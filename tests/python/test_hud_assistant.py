@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -13,6 +13,7 @@ from aurelia.hud.assistant import Assistant, outside_only
 from aurelia.hud.storyboard import Storyboard, weave
 from aurelia.mind.braid import Braid
 from aurelia.mind.brain import Reply, ScriptedBrain
+from aurelia.reticle import space
 from aurelia.spatial import themes
 from aurelia.spatial.journal import Journal
 from aurelia.spatial.narrator import QtVoice, SilentVoice
@@ -283,3 +284,18 @@ def test_a_long_sentence_fits_its_caption(app, helper):
     low = caption.height()
     caption.say("The Falcon release moves to Friday in your notes, while the mail from Sam still says Monday. " * 3, footnote="A picture went out")
     assert caption.height() > low and caption.height() >= 26 + caption._room + 20
+
+
+def test_the_senses_know_of_a_window_before_it_is_on_the_screen(app, helper):
+    told = []
+    helper.senses.drawn = lambda: told.append(list(helper._solid))
+    helper.cards.show("Falcon", 'root = Scene("Falcon", [w])\nw = Window("w", "Money", EntityCard("generic", "Falcon", "", [EntityField("b", "Budget", "$1")]))')
+    assert until(app, lambda: "aurelia-card-1" in helper.manager.stories and told)
+    frame, = helper.manager.stories["aurelia-card-1"].frames.values()
+    box = lambda: tuple(round(v) for v in space.rect_to_pixels(QRectF(frame.geometry())))
+    near = lambda: any(tuple(round(v) for v in one) == box() for one in told[-1])
+    assert near()
+    frame.move(frame.x() + 40, frame.y())   # with the pointer still: nothing else would tell
+    assert near()
+    frame.hide()
+    assert not near()

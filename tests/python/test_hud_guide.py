@@ -525,3 +525,12 @@ def test_a_version_that_failed_is_not_tried_again_by_itself_and_trouble_is_told_
     v.press()
     until(app, lambda: v.state == "blocked")
     assert told[-1] == v.words() == "GitHub could not be asked."
+
+
+def test_the_place_of_an_instrument_is_kept_free_while_it_shows_nothing(app):
+    visor = Visor(AURELIA, parent := QObject(), lambda: Readings(datetime(2026, 12, 25), [], [], [], "", (), False, {}), lambda: None)
+    visor.start()
+    block = next(piece for piece in visor.pieces if type(piece).__name__ == "TargetBlock")
+    assert block not in visor.visible() and block.geometry().width() > 100
+    visor.stop()
+    assert parent is not None

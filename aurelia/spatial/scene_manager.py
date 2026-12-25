@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
 
 from . import themes
@@ -70,6 +70,7 @@ class _Story:
 class SceneManager(QObject):
     outbound = Signal(dict)
     changed = Signal()
+    placed = Signal()        # a window came, went or moved; when it comes, before it is on the screen
 
     def __init__(self, theme: str | dict[str, Any] | None = None, *, policy: Optional[BriefingPolicy] = None,
                  journal: Optional[Journal] = None, voice=None, motion: bool = True, screen: Optional[QRect] = None,
@@ -201,7 +202,15 @@ class SceneManager(QObject):
             self._connect(story, frame)
             story.frames[spec.id] = frame
 
+    _over = False            # shut down: the windows are being taken apart
+
+    def eventFilter(self, piece, event) -> bool:
+        if not self._over and event.type() in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Move, QEvent.Type.Resize):
+            self.placed.emit()
+        return False
+
     def _connect(self, story: _Story, frame: BaseFrame) -> None:
+        frame.installEventFilter(self)
         storyline_id = story.scene.storyline_id
         frame.key_hovered.connect(lambda window_id, key, active: self._local_hover(storyline_id, window_id, key, active))
         frame.key_clicked.connect(lambda window_id, key: self._local_lock(storyline_id, window_id, key))
@@ -674,6 +683,7 @@ class SceneManager(QObject):
             self.director.toggle_pause()
 
     def shutdown(self) -> None:
+        self._over = True
         self.director.stop()
         for story in list(self.stories.values()):
             self._forget(story)

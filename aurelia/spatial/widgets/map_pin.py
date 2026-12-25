@@ -267,7 +267,8 @@ class MapPinView(SceneContent):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(paint.color(tokens["accent"], 0.9 if lit else 0.6), 1.8 if lit else 1.3, Qt.PenStyle.DashLine))
             painter.drawPolyline(QPolygonF(shown))
-            if route.label and self.populate >= 1.0:
+            apart = points[0] - points[-1]
+            if route.label and self.populate >= 1.0 and math.hypot(apart.x(), apart.y()) > 48:     # else the pins themselves are in its way
                 wide, middle = measure.horizontalAdvance(route.label) + 8, points[len(points) // 2]
                 label(route.label, [QRectF(points[i].x() - wide / 2, points[i].y() - 8, wide, 16) for i in (len(points) * n // 10 for n in (5, 3, 7, 4, 6, 2, 8))]
                       + [QRectF(middle.x() - wide / 2, middle.y() + dy, wide, 16) for dy in (-26, 10)], paint.color(tokens["accent"]))

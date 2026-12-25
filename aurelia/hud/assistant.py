@@ -168,9 +168,15 @@ class Assistant(QObject):
         on_motion_change(lambda: self.reticle.set_motion(manager.motion and not less_motion()))
         self.bar.said.connect(self._typed)
         self.bar.closed.connect(lambda: self._listening(False))
+        self.bar.closed.connect(self.senses.clicked)    # the app under it has the keyboard again; nobody went there
         self.board.chosen.connect(lambda name: self.hear(f"Tell me where “{name}” stands.", typed=True))
         manager.outbound.connect(self._on_outbound)
         manager.keep_clear = self._keep_clear
+        self._settle = QTimer(self, singleShot=True, interval=0)
+        self._settle.timeout.connect(self._redraw)
+        manager.placed.connect(self._placed)
+        for piece in (manager.caption, manager.dock, self.board, self.bar):
+            piece.installEventFilter(manager)
         if self.keys:
             self.keys.pressed.connect(self.key)
         self._slow = QTimer(self)
@@ -654,21 +660,32 @@ class Assistant(QObject):
         if tell:
             self.senses.drawn()
 
+    def _placed(self) -> None:
+        """One of the windows is about to come, or went or moved. Told at once: a picture taken in between
+        would hold it as something that is really there."""
+        self._measure()
+        self.senses.drawn()
+        self._settle.start()
+
     def _redraw(self, tell: bool = True) -> None:
         """Where Aurelia draws now. Told to the senses before the next picture is taken."""
-        solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
-        self._solid = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in solid if piece is not self.manager.overlay]
-        self._marked = self.marks.boxes()
-        self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.visor.visible()]
-        self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
+        self._measure()
         if tell:
             self.senses.drawn()
         if self._on and self._on.target and self._covered(self._on.point):
             self._on_focus(self._on)  # one of Aurelia's windows opened over what was locked
 
+    def _measure(self) -> None:
+        solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
+        self._solid = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in solid if piece is not self.manager.overlay]
+        self._marked = self.marks.boxes()
+        self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.visor.visible()]
+        self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
+
     def _keep_clear(self) -> list[list[tuple[int, int, int, int]]]:
         """What the person is reading, and the instruments: the whole window, or just the lines around the reticle."""
-        edges = [piece.geometry().getRect() for piece in self.visor.visible() if piece is not self.visor.ring]
+        # Those that show nothing right now too: the target's place is empty until something is locked.
+        edges = [piece.geometry().getRect() for piece in self.visor.pieces if piece is not self.visor.ring] if self.visor.on else []
         on = self._on
         if not on or not on.target:     # the pointer is on nothing: what they were on last is still what they look at
             return [*([[*edges, self._last_window]] if self._last_window else []), edges]
