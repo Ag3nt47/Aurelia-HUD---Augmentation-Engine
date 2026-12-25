@@ -130,6 +130,12 @@ Use a temporary read-only bridge, then migrate one verified feature at a time.
 
 **Pass each feature when:** behaviour and settings meet the parity test; data counts and hashes reconcile; restore and rollback drills pass; and the standalone feature still works until cutover. **Pass cutover only when:** full scoped parity, data reconciliation, security, performance and user approval are complete; fresh-sign-in workflows pass; the old launcher and services are retired reversibly; and the original source, history and recovery archive remain intact.
 
+### G10 — The desktop operator
+
+Widen G6 from one action to working the desktop: windows first, then the browser, then the terminal, and only after all three hold, live video and marks drawn over other apps ([Section 19.7 of the blueprint](aurelia-unified-master-blueprint.md)). Needs G5 and G6. Planned; nothing is built.
+
+**Pass when:** every G6 rule holds for each of the three; a click prepared on one view is refused once the window moves, is covered or changes; a step cut off by killing the operator is looked at and never sent again on a guess; "done" is refused without a capture or receipt; speaking or the stop key ends a running step; and nothing a model receives holds a key, a password or a signed-in session.
+
 ## Release evidence
 
 A gate report records:

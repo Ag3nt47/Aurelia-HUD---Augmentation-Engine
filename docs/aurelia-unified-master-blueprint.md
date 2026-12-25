@@ -143,6 +143,7 @@ Conceptual flow: Human ↔ Aurelia HUD and approval broker ↔ permission-contro
 | Capability | Canonical owner |
 |---|---|
 | Assistant, voice, HUD, focus and gaze, personal memory, context | Aurelia |
+| Seeing and working the desktop: screen, windows, browser and terminal control (Section 19.7) | Aurelia |
 | Multi-agent reasoning and model coordination | Consilium |
 | Defensive security and diagnostics | Angerona |
 | AI development and engineering | Daedalus |
@@ -675,6 +676,17 @@ A tool that reads your screen, watches your eyes and accepts commands from other
 **19.5 Distributed Semantic Workspace.** Synchronize selected context and workflow state between trusted Windows and macOS peers. Use explicit pairing, encrypted transport, per-device permissions, versioned state and conflict resolution. Transfer research tasks and results without broadcasting raw screen contents by default.
 
 **19.6 Multimodal Focus Fusion (new).** Combine mouse, gaze and (later) voice into one focus signal. Research questions: how well snap-to-target compensates for sensor error; how to arbitrate several sensors across monitors and machines without visible handoff; how implicit calibration from confirmed locks controls drift; and whether pre-analysis measurably shortens time to useful information.
+
+**19.7 The desktop operator.** Aurelia owns the full ability to see and work the computer: a live view of the screen, spoken commands that can be interrupted, marks drawn over other apps, and control of windows, browser and terminal. Consilium keeps only what its AIs need to finish a job (command boxes, tool calls, a browser through an MCP server, missions with checked proofs) and asks Aurelia for the rest.
+
+Two references shaped this. The front follows the live co-pilot idea in the owner's notes on OpenAI Skydive, whose speed figures have not been checked here. The back follows [NVIDIA NOCA](https://github.com/NVIDIA/NOCA) (Apache-2.0, read at `0807956`), for its ideas only; no code is copied. The rules that follow from them:
+
+- **Every action names what it saw.** A capture has an id. A click or key press carries that id and is refused if the window, its place or what covers it has changed; the operator then looks again.
+- **Asking and doing are separate.** A model proposes. Only Aurelia's broker acts, and no model is given a key, a password or a signed-in session.
+- **One approval, one exact action.** It holds for those arguments and that view of the screen, and is spent once used.
+- **Look, don't repeat.** Each step is written down before it is sent. After a dropped connection or a crash the operator looks at the real state or asks; it never sends the step again on a guess.
+- **Done needs evidence**: a saved capture or a receipt, not the model's word.
+- **The person interrupts at any time**, by voice, key or mouse, and that wins over a step in progress.
 
 **Primary research focus:** the Semantic Cursor Engine and Dynamic Contextual Interface Generation, with Multimodal Focus Fusion as the input side of both. Measurable contribution to human–computer interaction takes priority over decorative widgets and feature count.
 
