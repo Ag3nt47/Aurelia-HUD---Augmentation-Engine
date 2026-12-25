@@ -87,7 +87,7 @@ def test_the_lines_of_the_world_are_where_they_belong():
     ("The Falcon review is on Monday at 3pm in Lisbon.", "Falcon review", "2026-12-28 15:00", False, False),
     ("Call with Sam at 5", "Call with Sam", "2026-12-25 17:00", False, False),
     ("Essay submission: 14 January", "Essay submission", "2027-01-14 00:00", True, True),
-    ("The release moved to Friday next week", "Release moved", "2027-01-01 00:00", True, False),
+    ("The release moved to Friday next week", "Release", "2027-01-01 00:00", True, False),
     ("meeting in 20 minutes", "Meeting", "2026-12-25 10:20", False, False),
     ("Submit the lab report by next Tuesday", "Submit the lab report", "2026-12-29 00:00", True, True),
     ("Lunch at noon with Priya", "Lunch with Priya", "2026-12-25 12:00", False, False),
@@ -120,6 +120,33 @@ def test_an_airport_is_its_code_beside_a_pin():
     shown = s.read("flight.txt", "BA178 flight from JFK to LHR")
     pins = shown.scene["windows"][0]["payload"]["pins"]
     assert [pin["label"] for pin in pins] == ["JFK", "LHR"] and shown.said[1] == "It is 5,540 km from LHR."
+
+
+def test_a_way_between_two_places():
+    s = Setup()
+    s.guess.atlas.home = look_up("Leeds")
+    order = understand("Show me the flight from JFK to Heathrow")
+    assert (order.name, order.text) == ("route", "from JFK to Heathrow")
+    from aurelia.mind.places import ends_of
+    ends = ends_of(order.text)
+    shown = s.guess.map(ends[0], along=ends[1:], way=True)
+    accept(shown.scene)
+    assert shown.said[0] == "JFK to LHR is 5,540 km, about 7 hours in the air." and "at JFK and" in shown.said[1] and "5 hours ahead" in shown.said[1]
+    assert [pin["label"] for pin in shown.scene["windows"][0]["payload"]["pins"]] == ["JFK", "LHR"]
+    assert [p.name for p in ends_of("from Paris to Tokyo via Dubai")] == ["Paris", "Dubai", "Tokyo"]
+    assert ends_of("from here to eternity") == []
+    assert understand("how far is Lisbon from Berlin?").name == "route"
+
+
+def test_coordinates_say_what_is_there():
+    s = Setup()
+    order = understand("What is at -33.8568, 151.2153?")
+    assert (order.name, order.text) == ("map", "-33.8568, 151.2153")
+    shown = s.guess.map(look_up(order.text))
+    accept(shown.scene)
+    assert shown.said[0].startswith("That is in Sydney, Australia")
+    far_out = s.guess.map(look_up("0.0000, -140.0000"))
+    assert " km " in far_out.said[0]
 
 
 def test_a_time_that_has_passed_today_means_tomorrow():
@@ -262,6 +289,13 @@ def test_getting_ready_lists_everything_before_anything_opens():
     empty = s.guess.prepare("piano practice")
     accept(empty.scene)
     assert "save this as my" in empty.said[-1]
+
+
+def test_a_trip_is_known_by_where_it_goes():
+    s = Setup()
+    s.read("mail", "Dinner with Aiko is in Kyoto on 7 January at 8pm.\nTrain: https://example.com/kyoto-train")
+    shown = s.guess.prepare("Kyoto trip")
+    assert shown.event.title == "Dinner with Aiko" and shown.places[0].name == "Kyoto" and shown.plan.items
 
 
 def test_places_and_schedule_in_words():

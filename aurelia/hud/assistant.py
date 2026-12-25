@@ -137,6 +137,7 @@ class Assistant(QObject):
         self._bar_about: Optional[tuple] = None  # what was under the reticle when the bar opened
         self._meant: Optional[tuple] = None
         self._on: Optional[Focus] = None
+        self._last_window: Optional[tuple[int, int, int, int]] = None      # where the last thing was that they rested on
         self._since = 0.0
         self._woven: Optional[tuple] = None
         self._answers: dict[int, tuple[threading.Event, list]] = {}
@@ -464,7 +465,7 @@ class Assistant(QObject):
                 self.updater.install()
             else:
                 self.updater.press()
-        elif name in ("agenda", "remind", "home", "map", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
+        elif name in ("agenda", "remind", "home", "map", "route", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
         elif name == "forget":
             self.braid.clear()
@@ -669,13 +670,16 @@ class Assistant(QObject):
         """What the person is reading, and the instruments: the whole window, or just the lines around the reticle."""
         edges = [piece.geometry().getRect() for piece in self.visor.visible() if piece is not self.visor.ring]
         on = self._on
-        if not on or not on.target:
-            return [edges]
+        if not on or not on.target:     # the pointer is on nothing: what they were on last is still what they look at
+            return [*([[*edges, self._last_window]] if self._last_window else []), edges]
         flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
         x, y, w, h = flat(on.target.rect)
         line = (x, y - 70, min(w, 700), h + 140) if h < 200 else (round(on.point[0]) - 350, round(on.point[1]) - 90, 700, 180)
-        window = next((flat(r.rect) for r in reversed(on.rungs) if r.kind == "window"), None)
+        window = self._window_of(on)
         return [*([[*edges, window]] if window else []), [*edges, line]]
+
+    def _window_of(self, focus: Focus) -> Optional[tuple[int, int, int, int]]:
+        return next((space.from_pixels(r.rect).toAlignedRect().getRect() for r in reversed(focus.rungs) if r.kind == "window"), None)
 
     def _covered(self, point: tuple[int, int]) -> bool:
         return any(x <= point[0] < x + w and y <= point[1] < y + h for x, y, w, h in self._solid)
@@ -687,6 +691,7 @@ class Assistant(QObject):
         self._finish_look(before)
         same = before and focus.target and before.target and before.target.key() == focus.target.key()
         self._on = focus
+        self._last_window = self._window_of(focus) or self._last_window
         self.attention = attend(focus)
         if not same:
             self._since = time.monotonic()

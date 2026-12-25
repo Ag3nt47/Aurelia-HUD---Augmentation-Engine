@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable, Optional
 from ..spatial.storyteller import Story
 from .agenda import Agenda, Event
 from .braid import Braid
-from .places import Atlas, Place, Sighting, distance_km, far, find, heading, hours_apart
+from .places import Atlas, Place, Sighting, distance_km, far, find, heading, hours_apart, nearest
 from .understanding import Attention
 from .workspace import Plan, Shelf, Workspaces
 
@@ -115,12 +115,18 @@ class Foresight:
         return out
 
     # -- a map --------------------------------------------------------------------------------------------
-    def map(self, place: Place, subject: str = "", along: Iterable[Place] = (), *, story: str = MAP) -> Showing:
+    def map(self, place: Place, subject: str = "", along: Iterable[Place] = (), *, story: str = MAP, way: bool = False) -> Showing:
+        """``way``: it is the way from this place to the next that was asked for."""
         ties = self.related(subject) if subject else {}
         others = [Sighting(p, subject) for p in along if p.key != place.key]
         others += [s for s in self.atlas.others(place, subject, ties) if s.place.key not in {o.place.key for o in others}]
+        near = nearest(round(place.lat, 4), round(place.lon, 4)) if not place.country else None
+        if near:    # bare coordinates: what is there
+            place = replace(place, zone=near.zone)
         home = self.atlas.home
-        if home and home.key != place.key and home.key not in {o.place.key for o in others}:
+        if way:
+            others = [s for s in others if s.place in along]
+        elif home and home.key != place.key and home.key not in {o.place.key for o in others}:
             others.insert(0, Sighting(home, "home"))   # how far it is from here is the first thing one asks
         others = others[:5]
         pins = [{"id": "p0", "label": place.street or place.short, "lat": place.lat, "lon": place.lon, "severity": "warning"}]
@@ -141,8 +147,24 @@ class Foresight:
         gap = hours_apart(here, place) if here else None
         if zone and gap:
             first += f", where it is {zone:%H:%M} now"
-        said.append((first + ".", "p0"))
-        for number, other in enumerate(others[:2], 1):
+        if near:
+            off = distance_km(near, place)
+            first = f"That is in {near.full}" if off < 12 else f"That is {far(off)} {heading(near, place)} of {near.full}"
+            facts["Nearest city"] = near.full
+            if zone and gap:
+                first += f", where it is {zone:%H:%M} now"
+        if way and others:
+            end = others[0].place
+            km, there = distance_km(place, end), end.clock()
+            first = f"{place.short} to {end.short} is {far(km)}" + (f", about {_flight(km)} in the air" if km > 250 else "")
+            facts["In the air"] = f"about {_flight(km)}"
+            said.append((first + ".", "p1"))
+            if zone and there and (apart := hours_apart(place, end)):
+                facts[f"Time in {end.short}"[:60]] = f"{there:%H:%M}, {there:%A}"
+                said.append((f"It is {zone:%H:%M} {_at(place)} and {there:%H:%M} {_at(end)}, {_hours(abs(apart))} {'ahead' if apart > 0 else 'behind'}.", "p1"))
+        else:
+            said.append((first + ".", "p0"))
+        for number, other in enumerate([] if way else others[:2], 1):
             km = distance_km(place, other.place)
             # On the far side of the world the way there begins in a direction that says nothing: Anchorage is not north of Oslo.
             line = f"It is {far(km)} {heading(other.place, place) + ' of' if km < 5000 else 'from'} {other.place.short}" if km > 1 else f"{other.place.name} is right there"
@@ -218,7 +240,8 @@ class Foresight:
         now = self.agenda._now()
         if event is None:
             low = set(re.findall(r"\w{4,}", words.lower()))
-            event = next((e for e in self.agenda.coming(21) if low & set(re.findall(r"\w{4,}", e.title.lower()))), None)
+            coming = self.agenda.coming(21)
+            event = next((e for e in coming if low & set(re.findall(r"\w{4,}", e.title.lower()))), None) or next((e for e in coming if low & set(re.findall(r"\w{4,}", e.where.lower()))), None)
         plan = self.workspaces.plan(f"{words} {event.title}" if event else words, self.braid, self.shelf, event)
         plan.title = event.title if event else words[:1].upper() + words[1:]
         rows: dict[str, str] = {}
@@ -261,6 +284,20 @@ class Foresight:
         for sentence in said:
             story.say(sentence, "plan")
         return Showing(f"plan|{event.id if event else words.lower()}|{stage}", story.build(), "plan", said, [place] if place else [], event, plan)
+
+
+def _at(place: Place) -> str:
+    return f"{'in' if place.short == place.name else 'at'} {place.short}"
+
+
+def _hours(hours: float) -> str:
+    told = f"{hours:g}"
+    return f"{told} hour" + ("" if told == "1" else "s")
+
+
+def _flight(km: float) -> str:
+    """How long an airliner takes, to the half hour: at 850 km/h, and half an hour to climb and come down."""
+    return _hours(max(1.0, round((km / 850 + 0.5) * 2) / 2))
 
 
 def _in_words(event: Event, now) -> str:

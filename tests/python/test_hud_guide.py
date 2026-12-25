@@ -175,6 +175,21 @@ def test_a_map_can_be_moved_zoomed_and_put_back(app):
     assert not frame.grab().isNull()
 
 
+def test_a_map_after_a_map_is_not_told_as_a_follow_up(app):
+    manager = SceneManager(motion=False, screen=QRect(0, 0, 1600, 900))
+    manager.set_muted(True)
+    scene = json.loads((Path(__file__).parents[2] / "wire/scene/v1/fixtures/scene-spawn-route.json").read_text())
+    for alone, first in ((False, "follows"), (True, None)):
+        manager.afresh = {"trip-3"} if alone else set()
+        manager.handle(scene)
+        manager.take_back("trip-3")
+        manager.handle(scene)
+        told = manager.director.beats[0].id if manager.director.beats else None
+        assert (told == "follows") == (first == "follows")
+        manager.take_back("trip-3")
+    manager.shutdown()
+
+
 def test_two_sides_of_the_pacific_are_shown_as_neighbours(app):
     from aurelia.spatial.schema import MapPin
     from aurelia.spatial.widgets.map_pin import MapPinView

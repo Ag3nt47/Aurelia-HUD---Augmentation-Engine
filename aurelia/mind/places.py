@@ -256,6 +256,16 @@ def look_up(name: str) -> Optional[Place]:
     return found[0] if found else None
 
 
+def ends_of(text: str) -> list[Place]:
+    """The stops of a way that was asked for: "from JFK to Heathrow", "between Oslo and Bergen via Voss"."""
+    named = [look_up(part) for part in re.split(r"\s+(?:to|and|via|from|then)\s+|\s*(?:→|->)\s*", re.sub(r"^\s*(?:from|between)\s+", "", text, flags=re.IGNORECASE)) if part.strip()]
+    if any(p is None for p in named):
+        return []
+    if re.search(r"\bto\b.*\bvia\b", text, re.IGNORECASE) and len(named) > 2:   # the end was said before what lies between
+        named = [named[0], *named[2:], named[1]]
+    return named
+
+
 def _at(point: re.Match) -> Optional[Place]:
     lat, lon = float(point.group(1)), float(point.group(2))
     if abs(lat) > 90 or abs(lon) > 180:
@@ -266,6 +276,23 @@ def _at(point: re.Match) -> Optional[Place]:
 def streets_in(text: str) -> list[tuple[int, int]]:
     """Where in a text its street addresses stand."""
     return [found.span() for found in _STREET.finditer(text)]
+
+
+@lru_cache(maxsize=64)
+def nearest(lat: float, lon: float) -> Optional[Place]:
+    """The city a point is in or closest to: the great one within 15 km rather than its nearest district."""
+    thin, best, least, great, most = math.cos(math.radians(lat)), None, 1e9, None, 500_000
+    for lines in _table().values():
+        for line in lines:
+            _, _, _, a, b, people, _ = line.split("\t")
+            wide = abs(float(b) - lon)
+            d = (float(a) - lat) ** 2 + (min(wide, 360 - wide) * thin) ** 2
+            if d < least:
+                best, least = line, d
+            if d < 0.0182 and int(people) >= most:      # 15 km, in squared degrees
+                great, most = line, int(people)
+    found = great or best
+    return _place(found) if found else None
 
 
 def find(text: str, most: int = 8) -> list[Place]:

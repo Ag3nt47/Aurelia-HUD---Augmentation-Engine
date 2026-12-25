@@ -76,6 +76,8 @@ class SceneManager(QObject):
                  pointer: Optional[Callable[[], QPoint]] = None, now: Callable[[], datetime] = datetime.now,
                  parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
+        #: Storylines whose scenes each stand alone, so none is told as following on from the last.
+        self.afresh: set[str] = set()
         #: What new windows should stay off, the most wished for first: lists of rectangles, in the units windows are placed in.
         self.keep_clear: Callable[[], list[list[tuple[int, int, int, int]]]] = list
         self.tokens = themes.resolve(theme)
@@ -141,7 +143,7 @@ class SceneManager(QObject):
             return
         if story:
             self._forget(story)
-        earlier = self.journal.earlier(scene.storyline_id, scene.title)
+        earlier = None if scene.storyline_id in self.afresh else self.journal.earlier(scene.storyline_id, scene.title)
         story = _Story(scene)
         self.stories[scene.storyline_id] = story
         self.journal.opened(scene.storyline_id, story.title, scene.provider or "")

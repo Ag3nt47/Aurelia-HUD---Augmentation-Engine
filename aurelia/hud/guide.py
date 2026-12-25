@@ -18,7 +18,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ..mind.agenda import Agenda
 from ..mind.commands import Command
 from ..mind.foresight import ASKED, DAY, MAP, PLAN, Foresight, Showing, moved
-from ..mind.places import look_up
+from ..mind.places import ends_of, look_up
 from ..mind.understanding import Attention
 from ..mind.workspace import Workspaces, kind_of, what_is_open
 from ..spatial.streets import streets
@@ -43,6 +43,7 @@ class Guide(QObject):
         self.foresight = Foresight(host.braid, self.agenda, self.workspaces)
         self.level = level if level in LEVELS else "show"
         self.standing: dict[str, Showing] = {}
+        host.manager.afresh |= {ASKED, DAY, MAP, PLAN}
         self._thought = -1e9
         self._of: tuple[str, float] = ("", 0.0)     # what the window that came by itself belongs to, and when that was last in front
         self._later: Optional[tuple[Attention, str]] = None     # read while she was speaking, and not yet looked into
@@ -260,6 +261,11 @@ class Guide(QObject):
             if place is None:
                 return False
             self.show(self.foresight.map(place, self.host.attention.subject if self.host.attention else ""))
+        elif order.name == "route":
+            places = ends_of(text)
+            if len(places) < 2:
+                return False
+            self.show(self.foresight.map(places[0], along=places[1:4], way=True))
         elif order.name == "save_workspace":
             found = self.workspaces.save(text, what_is_open(self.host.operator.windows(), _own_pid()))
             say(f"Saved {len(found)} things as {text}. Say set up for {text} to have them back." if found else "I see no open windows I could keep.")

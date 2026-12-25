@@ -193,7 +193,7 @@ def make_event(sentence: str, start: datetime, timed: bool, spots: list[tuple[in
     title = redact(_title(sentence, spots))
     if place:   # where it is has a line of its own
         title = re.sub(rf"\s+(?:(?:is|are|will be)\s+)?(?:in|at|near)\s+{re.escape(place.said or place.name)}(?!\w).*$", "", title) or title
-    title = re.sub(r"\s+(?:is|are|will be|was|to|of)$", "", title)
+    title = re.sub(r"\s+(?:is|are|will be|was|to|of|moves?|moved|happens|starts|begins|opens|takes place|is set|set)(?: to)?$", "", title)
     if len(title) < 3:
         return None
     return Event(f"{source}-{start:%Y%m%d%H%M}-{re.sub(r'[^a-z0-9]+', '-', title.lower())[:40]}", title[0].upper() + title[1:], start, all_day=not timed,
