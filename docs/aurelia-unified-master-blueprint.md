@@ -180,7 +180,7 @@ Aurelia runs at normal process priority by default. See Section 17 for the sched
 
 | State | Trigger | Behaviour |
 |---|---|---|
-| Roaming / idle | Focus point moving | Minimal high-contrast crosshair follows the focus point. The native cursor is preserved. |
+| Roaming / idle | Focus point moving | Minimal high-contrast crosshair follows the focus point. It takes the native cursor's place; a hotkey, and leaving Aurelia in any way, brings the cursor back. |
 | Target lock | 120–200 ms micro-dwell (mouse); fixation (gaze, Section 12) | Brackets spring to the element's bounds and show an entity tag: `[TXT]`, `[URL]`, `[EVT]`, `[LOC]`, `[CNT]`, `[SEC]` |
 | Preview / peek | 300–500 ms dwell or modifier key | A translucent drawer slides open beside the target with a link preview, inline actions or an analysis panel (Section 13) |
 | Window context scan | Hotkey, active-window trigger or agent command | Scans the visible window in one pass, brackets detected entities and opens synchronized panels |
@@ -351,7 +351,7 @@ There is one lock-on system with two interchangeable inputs.
 - **Mouse wins instantly.** Any physical mouse movement takes control on that frame, for fine adjustment.
 - **Gaze takes over after a short quiet period.** When the mouse has been still for a configurable interval (proposed 400–600 ms), gaze resumes.
 - **Downstream is input-agnostic.** The lock-on engine, panels and Wire Bus only see "focus locked on target X, source = mouse or gaze".
-- **The native cursor is preserved.** In gaze mode Aurelia moves the reticle, not necessarily the OS cursor. Warping the OS cursor to the locked target is a setting, and it happens only on a confirm action.
+- **The reticle takes the native cursor's place** by the owner's decision, and the cursor always comes back: on a hotkey, when Aurelia ends and when it crashes. In gaze mode Aurelia moves the reticle, not necessarily the OS cursor. Warping the OS cursor to the locked target is a setting, and it happens only on a confirm action.
 
 **Engagement modes** (see open decision A.1):
 
@@ -617,7 +617,7 @@ Python 3.11+ and PySide6 6.6+ are expected.
 
 **Gaze pipeline.** Camera frame rate, not the display, limits gaze latency (a 30 FPS camera delivers a new sample every 33 ms). Smooth and predict between samples. Run each tracker in its own worker. Budget tracker cost per camera, since every camera runs continuously.
 
-**OS limitations.** UI Automation and AXUIElement cannot expose every surface. Use OCR when permitted. Preserve the native cursor, and support safe fallback for games, protected windows, remote desktops and elevated processes. macOS permissions require explicit user authorization.
+**OS limitations.** UI Automation and AXUIElement cannot expose every surface. Use OCR when permitted. Always be able to give the native cursor back, and support safe fallback for games, protected windows, remote desktops and elevated processes. macOS permissions require explicit user authorization.
 
 **Implementation.** Keep PySide6 for the prototype. Profile before introducing Rust, C++ or native platform adapters. Test mixed DPI, multi-monitor coordinates, sleep and wake, permission revocation and accessibility regressions.
 

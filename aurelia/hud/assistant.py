@@ -144,8 +144,9 @@ class Assistant(QObject):
     # -- on and off ----------------------------------------------------------------------------------
     def start(self) -> None:
         self.set_brain(self.brain_choice)
-        self.senses.start()
         self.reticle.start()
+        self._redraw()          # before the first look, or the reticle would lock onto itself
+        self.senses.start()
         self.talk.start()
         self._slow.start()
         self._rare.start()

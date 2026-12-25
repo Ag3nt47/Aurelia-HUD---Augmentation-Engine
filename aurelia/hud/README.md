@@ -1,0 +1,120 @@
+# The assistant
+
+A reticle takes the place of the mouse pointer and locks onto whatever is under it. What you rest
+on is woven into a live storyboard. You talk or type to Aurelia, it answers, draws on the screen,
+and does things on the computer with your approval.
+
+![Two documents that disagree, found by resting the reticle on each](../../media/assistant-storyboard.png)
+
+*The real program on a Linux desktop, with no model running. It read both windows through the
+reticle and said so when they disagreed.*
+
+## Start it
+
+```
+python -m pip install -e ".[assistant]"
+aurelia
+```
+
+On Linux, install `tesseract-ocr` and the system's `python3-gi` and `gir1.2-atspi-2.0` packages too.
+
+| Keys | |
+|---|---|
+| Ctrl+Alt+Space | Talk or type |
+| Ctrl+Alt+L | Hold on to what is locked, or let go |
+| Ctrl+Alt+Up / Down | Widen or narrow: word, line, paragraph, control, window |
+| Ctrl+Alt+B | Live storyboard |
+| Ctrl+Alt+R | Reticle off (the system's pointer comes back) and on |
+| **Ctrl+Alt+Shift+F12** | **Stop everything** |
+
+Things it understands by itself, with no model: *brief me*, *what is this*, *compare these*, *lock*,
+*wider*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *ask Consilium …*, *stop*.
+Anything else is a conversation, which needs a model.
+
+## What thinks
+
+| `--brain` | |
+|---|---|
+| `auto` (default) | A model in [Ollama](https://ollama.com) on this computer, when there is one. Never anything on the internet |
+| `claude` | Claude. What you ask, what is under the reticle and pictures of windows it looks at go to Anthropic; the caption says so whenever a picture does |
+| `openai` | Any server with the OpenAI chat format: `--brain-url`, `--brain-model`, and its key in `AURELIA_BRAIN_KEY` |
+| `none` | The reticle, storyboard, briefings and orders above still work |
+
+For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`.
+The default model needs 30-day data retention on the account, and a request it declines may be
+answered by another Claude model. `--effort low` answers fastest.
+
+## On a small computer
+
+`--profile auto` looks at the graphics card and the processor. No profile turns a feature off; a smaller
+one looks less often and uses smaller models.
+
+| | lite | balanced | full |
+|---|---|---|---|
+| For | 3 GB cards, or none | **GTX 1060 6 GB** | 10 GB and more |
+| Local model | `qwen3:1.7b` | `qwen3:4b` | `qwen3:8b` |
+| Hearing | `tiny.en` | `base.en` | `small.en` |
+| What is under the reticle, times a second | 10 | 15 | 30 |
+
+Seeing, snapping, hearing and the storyboard run on the processor, so the graphics card is left to the
+model. Measured with `balanced` on a virtual Linux desktop of 1600x900: 7% of one core at rest, 19%
+while the pointer moves without pause, about 200 MB. **Not yet measured on a GTX 1060.** Get the
+model first with `ollama pull qwen3:4b`.
+
+## How it acts
+
+The model only proposes. What happens next is decided outside it:
+
+1. It looks at a window, and gets a numbered view. It can only act on a view that is still true: if the
+   screen moved since, the action is refused and it has to look again.
+2. Rules judge the action by what is really under it, not by what the model says it is for.
+3. You are asked when the level of freedom says so. A yes covers exactly what the card shows, once.
+   Medium risk can be allowed until you quit; high risk is always asked.
+4. It is written to a log before it is done. If the answer is lost, the step is never repeated blindly.
+5. A task that changed something is only called done with a look from after the change.
+
+| `--autonomy` | Without asking |
+|---|---|
+| `observer` | Only looks |
+| `advisor` | Nothing |
+| `assistant` (default) | Routine steps |
+| `operator` | All but what cannot be undone or reaches other people |
+
+Passwords, password managers, security prompts and Aurelia's own windows are never operated. Move the
+mouse yourself and it waits. A spoken yes is enough for medium risk; high risk needs a click or a typed
+yes. More freedom is given by typing or in the menu, not by voice.
+
+## What it does not see
+
+Windows of password managers, private browsing and anything named with `--private WORD` are not
+read or pictured. Keys, card numbers and passwords are cut out of text before it is stored, shown to a
+model or logged. *Look away* stops all looking. The storyboard, notes and log are files in Aurelia's
+own folder; `--no-journal` keeps the storyboard in memory only.
+
+## Consilium
+
+Aurelia sees and does; Consilium is the room where things are discussed. *Ask Consilium …* shows you
+exactly what would be shared, then leaves it as [`wire/v1`](../../wire/v1/README.md) envelopes in
+`consilium/outbox` in Aurelia's folder. Answers are read from `consilium/inbox` and shown on the HUD. A
+proposal in one goes through the same approval as anything else. **Consilium does not read that
+folder yet**: it needs a small reader on its side.
+
+## Parts
+
+| | |
+|---|---|
+| `aurelia/sense` | Screen, controls (UI Automation, AT-SPI), words (OCR), shapes, and what to snap to. Runs in a process of its own |
+| `aurelia/reticle` | The reticle, the hidden pointer, and marks drawn on the screen |
+| `aurelia/control` | Rules, approvals, log, and [NOCA](../../third_party/noca/README.md)'s controllers without open ports |
+| `aurelia/mind` | Facts, the braid, models, conversation, voice, Consilium |
+| `aurelia/openui` | [OpenUI Lang](../../third_party/openui/README.md), in which a model writes cards |
+| `aurelia/hud` | What ties them together |
+
+## What is proven, and what is not
+
+Run on a Linux desktop (X11) with a real editor: snapping, the storyboard, typing, clicking, approvals,
+stale screens, stop, and giving the pointer back. The models were stand-ins: **no real model has driven it
+yet**. The Windows paths (UI Automation, Windows OCR, hiding the pointer, hotkeys, SendInput) are
+written and **have not been run**. The microphone was tested with synthetic speech only. NOCA's browser
+controller needs `browser-use` and is not connected to the tools; browsers are operated like any other app.
+macOS and Wayland are not supported.

@@ -12,8 +12,8 @@
 **Status: pre-alpha.** This public repository is home to the Aurelia core, blueprint, roadmap,
 public contracts and scoped verification and migration tools. The [Roadmap](#roadmap) section
 covers the planned runtime and build order. No end-user Aurelia runtime has shipped. The first
-Python part of the HUD, [storyline scenes](aurelia/spatial/README.md), runs from source and is
-not yet verified on a real desktop.
+Python parts, [storyline scenes](aurelia/spatial/README.md) and [the assistant](aurelia/hud/README.md),
+run from source. The assistant was tried on a Linux desktop and is not yet verified on Windows.
 
 ## Unified vision and JARVIS ingestion
 
@@ -32,6 +32,26 @@ See the [Aurelia execution roadmap](docs/aurelia-execution-roadmap.md) for curre
 [![Aurelia HUD concept demo: animated mockup of the reticle, Link Peek, window scan, Wire Bus and approval flow](media/aurelia-concept-demo.gif)](media/aurelia-concept-demo.mp4)
 
 **This is a concept mockup, not footage of working software.** It is a scripted animation that shows the planned behaviour: the targeting reticle, Link Peek, the window scan with Calendar, Map and Contact panels, the Wire Bus, and the propose, approve, execute trust model. Watch the [full-quality MP4](media/aurelia-concept-demo.mp4) (63 s). The animation source is in [`tools/concept-demo/`](tools/concept-demo/).
+
+---
+
+## The assistant
+
+A reticle takes the place of the mouse pointer and snaps onto the word, line, control or shape under
+it. What you rest on is woven into a live storyboard that ties a knot where two sources agree,
+change or contradict each other. Talk or type to it: it answers, can be interrupted, draws on the
+screen, and operates the computer with your approval.
+
+![The reticle on a sentence, and the storyboard showing that two documents disagree](media/assistant-storyboard.png)
+
+*The real program on a Linux desktop, with no model running.*
+
+- **Run it:** `python -m pip install -e ".[assistant]"` then `aurelia`. See [the guide](aurelia/hud/README.md),
+  which also says what has not been tested yet.
+- **Small computers:** made to fit a GTX 1060. Every feature is in every profile.
+- **Private by default:** a model on your own computer, unless you choose another.
+- **Built with** [NVIDIA NOCA](third_party/noca/README.md) (Apache-2.0) and
+  [OpenUI](third_party/openui/README.md) (MIT).
 
 ---
 
