@@ -983,6 +983,9 @@ class Assistant(QObject):
         """All there is about what is held: what it says, who says otherwise, and what is planned there."""
         rows = self.braid.known(attention.subject, attention.sentence or attention.thing, attention.thing)
         word = attention.thing.strip(" .,:;").lower()
+        if re.match(r"clock\b.*\d", word):          # the clock on the taskbar: what is next
+            plan = self.guide.agenda.next()
+            return (("Next", f"{plan.title}, {plan.when(self.guide.agenda._now())}", ""),) if plan else (("Next", "nothing I know of", ""),)
         plan = next((e for e in self.guide.agenda.coming(60) if len(word) > 2 and word in f"{e.where} {e.title}".lower()), None)
         if plan:
             rows = [*rows[:3], ("Planned", plan.title, ""), ("When", plan.when(self.guide.agenda._now()).removeprefix("on "), "")]

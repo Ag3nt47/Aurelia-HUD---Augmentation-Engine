@@ -152,7 +152,7 @@ class Lookup:
                 self._try(lambda: self._second_into(held))
             if sort in LIVING or sort not in ("car", "scene", "screen", "sky", "place", "vehicle", "food", "own", "game"):
                 self._try(lambda: self._range_into(held))
-            if not held.empty:
+            if "Wikipedia" in held.sources:         # the shorter answer of the second source is not kept: next time it is asked again
                 self.keep(key, held)
         if news:
             held.news = self.news(f'"{name}" {NEWS.get(sort, "")}'.strip(), only=name)

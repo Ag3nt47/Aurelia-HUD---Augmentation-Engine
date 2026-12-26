@@ -424,3 +424,12 @@ def test_the_tray_menu_moves_large_files(app, helper, monkeypatch, tmp_path):
     _assistant_menu(menu, assistant, QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
     next(a for a in menu.actions() if a.text().startswith("Put large files")).trigger()
     assert asked == [str(tmp_path)]
+
+
+def test_the_clock_says_what_is_next(app, helper):
+    from aurelia.mind.understanding import Attention
+    clock = Attention("Taskbar", "", "Clock 5:15 PM 12/26/2026", "control", "", "")
+    assert helper._known(clock) == (("Next", "nothing I know of", ""),)
+    helper.guide.agenda.note("Dentist tomorrow at 10am")
+    (what, value, _), = helper._known(clock)
+    assert what == "Next" and "Dentist" in value and "tomorrow" in value
