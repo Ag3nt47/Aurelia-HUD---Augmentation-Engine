@@ -27,6 +27,7 @@ URL = re.compile(r"\bhttps?://[^\s<>\"')]+|\bwww\.[^\s<>\"')]+", re.IGNORECASE)
 FILE = re.compile(r"\b[\w-]+\.(?:py|js|ts|tsx|cs|cpp|c|h|java|rs|go|md|txt|docx?|xlsx?|pptx?|pdf|csv|json|ya?ml|toml|html|css|png|jpe?g|svg|mp4|zip|log|ini|sh|ps1)\b", re.IGNORECASE)
 _FIELD = re.compile(r"^\s*(?:[-*•]\s*)?([A-Za-z][\w /&'()-]{1,32}?)\s*(?::|=|\s-\s)\s*(\S.{0,118}?)\s*$")
 _VERB = re.compile(r"\b(?:is|are|was|were|will|has|have|had|moves?|moved|can|must|should|needs?|said|set)\b", re.IGNORECASE)
+_MONTH = re.compile(rf"(?:{_MONTHS}|{_DAYS})", re.IGNORECASE)
 _NAME = re.compile(r"\b[A-Z][a-z]{2,}(?:[ -][A-Z][a-z]+){0,2}\b|\b[A-Z]{2,}[-_]?\d+\b|\b[A-Z][a-z]+[A-Z]\w+\b|\b[A-Z]{3,8}\b")
 _COMMON = set("""the this that these those there here when where what which who why how and but for nor yet with from into onto over under about after before
     then than they them their your yours our ours his her its you she not now new open save file edit view help home menu tools search settings window tab
@@ -76,7 +77,7 @@ def names(text: str) -> list[str]:
             first, _, rest = words.partition(" ")
             if first.lower() in _COMMON:  # "The Falcon", "New Jersey" loses little
                 words, start = rest, start + len(first) + 1
-            if not words or words.lower() in _COMMON or DATE.fullmatch(words) or len(words) < 3:
+            if not words or words.lower() in _COMMON or DATE.fullmatch(words) or _MONTH.fullmatch(words) or len(words) < 3:
                 continue
             plain = re.fullmatch(r"[A-Z][a-z]+", words)
             (weak if plain and start == 0 else firm)[words] += 1
@@ -128,7 +129,7 @@ def facts(text: str, subject: str = "") -> list[Fact]:
                 stated = True
         if stated:
             continue
-        who = names(f". {sentence}") or [w for w in re.findall(r"\b[A-Z][a-z]{2,}\b", sentence) if w.lower() not in _COMMON]
+        who = names(f". {sentence}") or [w for w in re.findall(r"\b[A-Z][a-z]{2,}\b", sentence) if w.lower() not in _COMMON and not _MONTH.fullmatch(w)]
         if who:
             for kind, pattern in (("date", DATE), ("money", MONEY), ("percent", PERCENT), ("version", VERSION), ("measure", MEASURE)):
                 found = pattern.search(sentence)

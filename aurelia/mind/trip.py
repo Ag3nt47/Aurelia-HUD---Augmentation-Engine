@@ -169,6 +169,9 @@ def plan_trip(words: str, agenda: Agenda, shelf: Shelf, home: Optional[Place] = 
     anchor = next((e for e, p in placed if any(distance_km(p, a) < NEAR_KM for a in asked) or (country and p.country == country)), None)
     if anchor is None and not asked and not country and placed and not _FILLER.sub(" ", words).strip():
         anchor = placed[0][0]       # "plan my trip": the next one
+    if anchor is None and not asked and not country:      # "the safari trip": what she read under that name
+        words_left = re.findall(r"\w{4,}", _FILLER.sub(" ", words).lower())
+        anchor = next((e for e, _ in placed if any(re.search(rf"\b{re.escape(word)}", f"{e.origin} {e.title}".lower()) for word in words_left)), None)
     if anchor is None and not asked:
         return None
     stops: list[Stop] = []

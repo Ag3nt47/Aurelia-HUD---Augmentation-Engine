@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
-from ..sense import apps
+from ..sense import apps, files
 from ..sense.shapes import WordReader, like_a_photo
 from ..sense.snap import Target
 from ..spatial.storyteller import Story
@@ -29,13 +29,14 @@ from .braid import Braid
 from .eyes import FLIES, PEOPLE, PLAIN, Eyes, Guess, Sight, ready
 from . import code, games, pages
 from .knowledge import Knowledge
-from .lookup import TAIL, Found, Lookup, sentences, shop_links, spot_in_address
+from .lookup import TAIL, Found, Lookup, brief, sentences, shop_links, spoken, spot_in_address
 from .places import Place, distance_km, find, heading, nearest
 from .record import Record
 from .understanding import tells_nothing
 
 log = logging.getLogger("aurelia.mind")
 STORY = "aurelia-found"
+ASKED = "you asked"
 REST_S, DIG_S = 1.6, 4.5
 #: A name that is only a kind. More is learned about which one it is.
 KINDS = {"helicopter", "airplane", "airliner", "aircraft", "fighter jet", "beetle", "butterfly", "moth", "spider", "bird", "fish", "snake", "lizard", "frog", "mushroom", "tree", "flower",
@@ -90,6 +91,9 @@ class Look:
     unsaid: list[str] = field(default_factory=list)
     whole: Optional["Look"] = None                              # what this is a detail of
     detail: Any = None
+    slow: bool = False                                          # only a word: it takes a long rest to mean it
+    file: dict[str, str] = field(default_factory=dict)          # what the file says about itself, which she did not see
+    why_file: str = ""
 
     @property
     def chance(self) -> int:
@@ -141,6 +145,8 @@ class Scholar:
         self._dived: list[Look] = []                    # the last few, so that coming back to one starts nothing anew
         self.reader: Optional[WordReader] = None
         self.fetching = ""
+        self.eyes_only = False                          # no file is read, whatever happens
+        self._lately: dict[tuple[str, str], float] = {} # what was said of which window, so as not to say it twice
 
     def close(self) -> None:
         with self._wake:
@@ -294,6 +300,11 @@ class Scholar:
             look.about, look.state = "", "nothing"
             if self._still(look):
                 self._tell("state", look)
+            # Looking did not tell. Only now the file itself is asked, where there is one.
+            if self._stands_for_a_file(look) and self._wait(look, self.rest_s):
+                self.read_file(look, "looking did not tell me")
+            return
+        if look.slow and not self._wait(look, self.dig_s):
             return
         look.ties = self._ties(look)
         self._state(look, "named")
@@ -315,6 +326,8 @@ class Scholar:
                 self.diver.dive(look)
             if look.picture is not None and self._still(look):
                 self._watch_it(look)
+                if look.sure == "likely" and self._still(look) and not look.moving:
+                    self.read_file(look, "I was not sure of what I saw")
                 if self.diver is not None:
                     self.diver.stay(look)
 
@@ -354,6 +367,9 @@ class Scholar:
         note = self.knowledge.get(target.label.strip(" .,:;")) if target.kind in ("word", "link") else None
         if note:
             look.about, look.name, look.sort, look.sure = "words", note.name, note.sort, "sure"
+            return True
+        if target.kind == "word" and ready() and (thing := self.eyes.kind_called(target.label)):
+            look.about, look.name, look.sort, look.sure, look.slow = "words", *thing, "sure", True
             return True
         if address and target.kind != "control" and pages.public(address):
             look.about, look.name, look.sort, look.sure = "page", target.window, "page", "sure"
@@ -475,7 +491,7 @@ class Scholar:
                     continue
                 both = [n for n in thread.names if len(n) > 3 and re.search(rf"\b{re.escape(n)}\b", text)]
                 if len(both) > 1 or both and both[0] in look.page.title:
-                    out.append(f"{thread.name}: {_and(both[:3])}")
+                    out.append(f"{brief(thread.name)}: {_and(both[:3])}")
         return out[:4]
 
     # -- a game
@@ -513,6 +529,67 @@ class Scholar:
             return None
         return apps.about(target.label)
 
+    # -- the last resort: the file itself
+    def _stands_for_a_file(self, look: Look) -> bool:
+        """An icon in a folder or on the desktop, or a picture in a window that is named after its file."""
+        target = look.target
+        if target.kind == "control":
+            return target.window in ("Desktop", "Program Manager") or target.app.lower().removesuffix(".exe") == "explorer" and target.window not in ("Taskbar", "Start", "Search")
+        return target.kind in ("image", "shape", "panel") and bool(look.address.lower().startswith("file:") or files.NAME.search(target.window) and target.app.lower().removesuffix(".exe") not in BROWSERS)
+
+    def read_file(self, look: Look, why: str, full: bool = False) -> bool:
+        """What the file says about itself, beside what she saw and never instead of it. ``why`` is told with it."""
+        if self.eyes_only or look.file:
+            return bool(look.file)
+        target = look.target
+        try:
+            path = files.find(target.label if target.kind in ("control", "link") else "", target.window, look.address)
+            look.file = files.read(path, full) if path else {}
+            if not look.file and why == ASKED:
+                look.file = self._file_of_page(look)
+        except Exception as error:              # a file is written by anybody
+            log.info("The file could not be read: %s", type(error).__name__)
+        self.record.add("read_file", why=why, found=sorted(look.file), of=look.record)       # which things it told, not what they were
+        if not look.file:
+            return False
+        look.why_file = why
+        if not look.name:
+            look.about, look.name, look.sort, look.sure = "file", look.file["File"], "file", "sure"
+            look.rows = {k: v for k, v in look.file.items() if k != "File"}
+        if spot := files.spot_of(look.file):
+            near = nearest(*spot)
+            look.file = {**look.file, "Where": near.full if near and distance_km(near, Place("here", lat=spot[0], lon=spot[1])) < 60 else "far from any town"}
+        self._state(look, "ready")
+        if self._still(look) or why == ASKED:
+            self.standing = look
+            self._put(look)
+        return True
+
+    def _file_of_page(self, look: Look) -> dict[str, str]:
+        """A picture on a public page, when she is asked for it: the picture itself is fetched and read."""
+        import tempfile
+        from html import unescape
+        from pathlib import Path
+        from urllib.parse import urljoin, urlsplit
+        address = pages.public(look.address)
+        if not address or not self.online:
+            return {}
+        if not re.search(r"\.(?:jpe?g|png|webp|gif|tiff?|avif|heic)$", urlsplit(address).path, re.IGNORECASE):
+            label, hits = " ".join(look.target.label.split()).lower(), []
+            for tag in re.findall(r"<img\b[^>]{1,4000}>", self.lookup.raw(address).decode("utf-8", "replace"), re.IGNORECASE):
+                said = {k.lower(): unescape(a or b) for k, a, b in re.findall(r"([\w-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", tag)}
+                if label and " ".join(said.get("alt", "").split()).lower() == label and said.get("src"):
+                    hits.append(urljoin(address, said["src"]))
+            address = pages.public(hits[0]) if len(set(hits)) == 1 else ""
+        body = self.lookup.raw(address) if address else b""
+        if not body:
+            return {}
+        with tempfile.TemporaryDirectory(prefix="aurelia-") as folder:
+            path = Path(folder) / re.sub(r"[^\w.-]", "_", address.rsplit("/", 1)[-1])[-80:]
+            path.write_bytes(body)
+            said = files.read(path)
+        return {k: v for k, v in said.items() if k not in ("Changed", "Made", "Downloaded from")} | {"From": urlsplit(address).hostname or ""}
+
     def _ties(self, look: Look) -> list[str]:
         """Where this was met before: on the storyboard, on another page, in what was learned."""
         out, here = [], look.target.window
@@ -524,7 +601,7 @@ class Scholar:
                     continue
                 said = next((b.text for b in reversed(thread.beads) if re.search(rf"\b{re.escape(first)}s?\b", b.text, re.IGNORECASE)), "")
                 if said or first.casefold() in (n.casefold() for n in thread.names):
-                    out.append(f"{thread.name}: “{said[:110]}”" if said else thread.name)
+                    out.append(f"{brief(thread.name)}: “{said[:110]}”" if said else brief(thread.name))
         if note and not out:
             out += [w for w in note.where if w not in here][:2]
         return out[:4]
@@ -680,9 +757,22 @@ class Scholar:
             else:
                 story.say(sentence, window, beat) if beat else story.say(sentence, window)
         picture = found.picture if found and found.picture else ""
-        said = f"{'This is' if look.sure != 'likely' else 'This looks like'} {_an(name)}" + (f", {look.trait}" if look.trait else "") + "."
+        guess = 0 < look.chance < 60                    # then nothing is built on it: no lecture, and no news
+        said = f"{'This is' if look.sure != 'likely' else 'This looks like'} {_an(name, look.sort)}" + (f", {look.trait}" if look.trait else "") + "."
         if look.chance and look.detail is None:
             said += f" I am {look.chance} percent sure."
+        if look.sort == "words" and look.detail is not None:
+            said = f"It says {name.strip('“”')}."
+        elif look.about == "words":
+            said = f"Here is what I have on {_an(name, look.sort)}."
+        elif "Now" in look.rows:
+            said = f"It is {look.rows['Now']}."
+        elif look.about == "file":
+            said = f"This is {name}, {_an(look.file.get('Kind', 'file'))}."
+        seen, now = (brief(look.target.window), name), time.monotonic()
+        if not again and look.detail is None and now - self._lately.get(seen, -1e9) < 60:
+            look.told.append(said[:300])                # said a moment ago, of the same thing
+        self._lately = {**{k: t for k, t in self._lately.items() if now - t < 60}, seen: now}
         if picture:
             story.card("picture", "image_canvas", (found.title or name)[:110], {"alt": (found.title or name)[:110], "image": picture, "caption": found.line[:200], "regions": []}, slot="primary_left")
         rows = {**({"How sure": f"{look.chance}%" + (f", or {look.sight.guesses[1].name}" if look.sight and look.chance < 75 and len(look.sight.guesses) > 1 else "")} if look.chance else {}), **{k[:60]: _clip(v) for k, v in list(look.rows.items())[:9]}}
@@ -714,10 +804,12 @@ class Scholar:
         elif look.about == "game":
             said = f"This is the game {name}. " + (games.TIPS[name][0] if name in games.TIPS else "I have its guides ready.")
         tell(said[:300], focus)
-        if text:
-            tell(sentences(found.text, 1, 220), "facts")
+        if text and not guess:
+            tell(spoken(found.text), "facts")
         elif look.about == "app":
             tell(" ".join(f"{label} {rows[key]}." for key, label in (("Made by", "Made by"), ("Installed", "Installed on"), ("Updated", "Last updated on"), ("Verified", "Signature:")) if key in rows)[:300] or said, "facts")
+        if look.file:
+            self._file_window(look, story, tell)
         if found and found.spots:
             pins = [{"id": f"p{n}", "label": str(s["label"])[:60], "lat": s["lat"], "lon": s["lon"], "severity": "warning"} for n, s in enumerate(found.spots[:36])]
             routes = [{"from_pin": "p1", "to_pin": "p2", "label": ""}] if look.about == "aircraft" and len(pins) == 3 else []
@@ -729,7 +821,8 @@ class Scholar:
             tell(f"{'This touches something you read' if look.about in ('page', 'map') else 'You met this before'}: {look.ties[0].replace('“', '').replace('”', '')}."[:300], "facts")
         if found and found.news:
             story.timeline("news", ("Others on this" if look.about == "page" else f"In the news: {name}")[:110], [{"id": f"n{n}", "ts": (row["at"] or "lately")[:40], "label": f"{row['title']}  ·  {row['source']}"[:160], "severity": "info"} for n, row in enumerate(found.news[:5])], slot="secondary_right")
-            tell(f"{'Others on this' if look.about == 'page' else 'In the news'}: {found.news[0]['title'].rstrip('.')}, says {found.news[0]['source']}."[:300], "news", "n0")
+            if not guess:
+                tell(f"{'Others on this' if look.about == 'page' else 'In the news'}: {found.news[0]['title'].rstrip('.')}, says {found.news[0]['source']}."[:300], "news", "n0")
         if look.deeper:
             story.entity("deeper", "Going deeper", "generic", "Going deeper", {k[:60]: _clip(str(v)) for k, v in list(look.deeper.items())[:12]}, subtitle="the longer you look", slot="secondary_right", severity="info")
         if look.parts and look.jpeg and not look.details:
@@ -743,6 +836,29 @@ class Scholar:
         for source in (found.sources if found else ["This computer"]):
             story.source(source[:100])
         return story.build()
+
+    def _file_window(self, look: Look, story: Story, tell: Callable) -> None:
+        """Kept apart from what she saw, and marked as what it is."""
+        rows = {k: v for k, v in look.file.items() if k not in ("File",)}
+        if look.about != "file":
+            story.entity("file", look.file["File"][:110], "generic", "What the file says", {k[:60]: _clip(v) for k, v in [*list(rows.items())[:11], ("Read because", look.why_file)]}, subtitle="from the file, not from looking", slot="secondary_right", severity="info")
+        where, when = look.file.get("Where"), look.file.get("Taken") or look.file.get("Recorded")
+        parts = [*([f"on {when[:10]}"] if when and re.match(r"\d{4}-\d\d-\d\d", when) else []), *([f"near {where}"] if where and not where.startswith("far") else []), *([f"with a {look.file['Camera']}"] if look.file.get("Camera") else [])]
+        lead = {ASKED: "The file says", "looking did not tell me": "Looking did not tell me, so I read the file. It says"}.get(look.why_file, "I was not sure, so I read the file as well. It says")
+        window = "facts" if look.about == "file" else "file"
+        if parts:
+            tell(f"{lead} this was made {' '.join(parts)}."[:300], window)
+        elif title := look.file.get("Title") or look.file.get("Description"):
+            agrees = look.sight is not None and any(g.name.lower() in title.lower() for g in look.sight.guesses[:3])
+            tell(f"{lead} {title[:120]}." + (" That fits what I saw." if agrees else ""), window)
+        else:
+            tell(f"{lead}: {look.file.get('Kind', 'file')}, {look.file.get('Measures') or look.file.get('Length') or look.file.get('Pages', '') and look.file['Pages'] + ' pages' or look.file.get('Lines', '') and look.file['Lines'] + ' lines' or look.file['Size']}, changed {look.file.get('Changed', 'at an unknown time')[:10]}."[:300], window)
+        if look.file.get("Made by AI", "").startswith("yes"):
+            tell("The file says that an AI made this picture.", window)
+        if look.file.get("Careful"):
+            tell(look.file["Careful"], window)
+        if (spot := files.spot_of(look.file)) and not (look.found and look.found.spots):
+            story.card("where", "map_pin", "Where the file says it was made", {"pins": [{"id": "p0", "label": look.file.get("Where", "")[:60] or "here", "lat": spot[0], "lon": spot[1], "severity": "warning"}], "region": ""}, slot="primary_left")
 
     @staticmethod
     def actions(look: Look) -> dict[str, tuple[str, str]]:
@@ -774,9 +890,13 @@ def _clip(text: str, most: int = 158) -> str:
     return text if len(text) <= most else text[:most].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
 
 
-def _an(name: str) -> str:
+def _an(name: str, sort: str = "") -> str:
     """With its article, where a name wants one."""
     low = name.strip()
+    if low[:1].isupper() and sort in ("vehicle", "car", "dog", "cat", "bug", "bird", "thing") and not re.search(r"[^s]s$", low):
+        return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
+    if low in ("Moon", "Sun", "Earth"):
+        return f"the {low}"
     if not low or low[0].isupper() or low.lower().startswith(("the ", "a ", "an ")) or re.search(r"[^s]s$", low) or low.lower() in ("pasta", "sushi", "guacamole", "grass", "snow", "bread", "cheese", "water", "coffee", "tea"):
         return low
     return f"{'an' if low[0].lower() in 'aeiou' else 'a'} {low}"

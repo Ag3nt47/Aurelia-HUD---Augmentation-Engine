@@ -155,6 +155,10 @@ def pictures():
             (SITE / f"{name}.jpg").write_bytes(body)
             CREDITS.append(credit)
     for name in ALONE:
+        space = Path(os.environ["TEMP"], "moon.jpg")
+        if name == "moon" and space.is_file():
+            (SITE / "moon.jpg").write_bytes(space.read_bytes())
+            continue
         body = photo(PHOTOS["album"][name][0])
         if body:
             (SITE / f"{name}.jpg").write_bytes(hazy(body) if name == "hazy" else body)
@@ -469,6 +473,7 @@ def notes():
             say(words, wait=False)
         text = next(((x, y) for y in range(140, 900, 24) for x in (300, 500, 760) for t in around(x, y) if t.kind in ("word", "line") and re.search("budget for|serengeti", t.label, re.I)), (420, 330))
         rest("note " + name, *text, 9, then=4.0)
+        tell("read the metadata", 5) if name == "Trip budget" else None
         hush(16)
         shot("note-" + name.split()[0])
 
@@ -482,6 +487,7 @@ def trip():
             move(spot[0] + spot[2] / 2, spot[1] + min(120, spot[3] / 2))
             time.sleep(2.2)
     tell("which budget is right", 4)
+    tell("what is my schedule", 5)
     tell("brief me", 5, 45)
     shot("brief")
     keys("ctrl", "alt", "b")
@@ -545,7 +551,7 @@ def album():
             if deep:
                 shot(name)
             # And what exactly is under the pointer: the helmet of the cyclist, the wheel of the car.
-            for part, across, down in {"cyclist": [("helmet", 0.17, -0.39), ("handlebar", -0.02, 0.34)], "car": [("wheel", 0.05, 0.22), ("headlight", -0.11, 0.06)], "lion": [("log", -0.3, 0.36)]}.get(name, []):
+            for part, across, down in {"cyclist": [("helmet", 0.17, -0.39), ("handlebar", -0.02, 0.34)], "car": [("wheel", 0.05, 0.22), ("headlight", -0.11, 0.06)]}.get(name, []):
                 rest(f"{name}: {part}", AT[name][0] + across * AT[name][2], AT[name][1] + down * AT[name][3], 12, then=4.5)
                 shot(f"{name}-{part}")
 
@@ -666,6 +672,7 @@ def blind():
     browse(f"http://127.0.0.1:{PORT}/test.html", 3)
     keys("f11")
     time.sleep(1.5)
+    tell("eyes only", 3)
     say("Now a blind test. Random photos, without a word of text. I answer first, then you see what the answer key says.")
     for n in range(1, 9):
         if not (SITE / f"{n}.jpg").is_file():
@@ -717,7 +724,7 @@ def main():
     (HOME / "welcomed").touch()
     (OUT / "voice.jsonl").touch()
     get = subprocess.Popen([sys.executable, "-c", "import os\nfrom aurelia.mind import natural, eyes; natural.fetch(); eyes.fetch_eyes(); print('fetched', natural.ready(), eyes.ready())\nfrom aurelia.mind.abilities import Abilities, CATALOGUE\na = Abilities()\nfor one in CATALOGUE:\n    if one.key != os.environ.get('FILM_WITHOUT') and not a.has(one.key): a.fetch(one.key)\nprint('abilities', [one.key for one in CATALOGUE if a.has(one.key)])"], env=env)
-    moon = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "titles": "File:FullMoon2010.jpg|File:Moon nearside LRO.jpg", "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 800}) or b"{}")
+    moon = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "titles": "File:Moon nearside LRO.jpg", "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 1280}) or b"{}")
     for page in (moon.get("query") or {}).get("pages") or []:
         if page.get("imageinfo"):
             Path(os.environ["TEMP"], "moon.jpg").write_bytes(fetch(page["imageinfo"][0]["thumburl"]))

@@ -13,7 +13,7 @@ from aurelia.mind.braid import Braid
 from aurelia.mind.commands import understand
 from aurelia.mind.eyes import Eyes, Guess, Sight
 from aurelia.mind.knowledge import Knowledge
-from aurelia.mind.lookup import Found, Lookup, sentences, spot_in_address
+from aurelia.mind.lookup import Found, Lookup, brief, sentences, spoken, spot_in_address
 from aurelia.mind.record import Record, read
 from aurelia.mind.scholar import Scholar, picture_like
 from aurelia.review.__main__ import learn, page, problems, requests, verify
@@ -565,3 +565,26 @@ def test_the_taskbar_and_a_page_still_loading_tell_no_story():
     braid.look(Attention("Taskbar", "explorer", "Clock 7:13 PM 12/26/2026", "control", "", "Clock 7:13 PM 12/26/2026"), 1.0)
     assert not braid.threads
     assert tells_nothing("earth.google.com/static/versions/index.html?#@-2.3,34.8") and tells_nothing("https://a.example/b") and not tells_nothing("notes.txt") and not tells_nothing("Google Earth")
+
+
+def test_two_dates_beside_one_name_are_compared_only_when_they_are_of_one_thing():
+    braid = Braid()
+    braid.add("Safari.txt", "Dinner with Priya in Arusha, 5 January 2027 at 19:00.")
+    assert not [c for c in braid.add("Budget.txt", "Priya checks the numbers by 2 January 2027.") if c.kind == "conflict"]
+    assert [c for c in braid.add("Mail", "The dinner with Priya is on 6 January 2027.") if c.kind == "conflict"]
+
+
+def test_a_dalmatian_is_no_barcode_but_a_barcode_is(tmp_path):
+    eyes = Eyes(where=tmp_path)
+    eyes._load()
+    names = [("barcode", "screen"), ("Dalmatian", "dog"), ("zebra", "animal")]
+    for scores, first in (((0.15, 0.139, 0.088), "Dalmatian"), ((0.15, 0.03, 0.02), "barcode")):
+        eyes._names, eyes._table = names, np.array(scores, np.float32)[:, None]
+        assert eyes.judge(np.ones(1, np.float32)).best.name == first
+
+
+def test_what_is_spoken_is_short():
+    assert brief("BBC News - Breaking news, video and the latest top stories") == "BBC News"
+    long = "A sports car is a type of automobile that is designed with an emphasis on dynamic performance, such as handling, acceleration, top speed, the thrill of driving, and racing capability on closed tracks."
+    assert spoken(long) == "A sports car is a type of automobile that is designed with an emphasis on dynamic performance."
+    assert "\u200d" not in sentences("The Moon passes.\u200d\u200d It is dark.")

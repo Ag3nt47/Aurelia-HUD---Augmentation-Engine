@@ -600,20 +600,25 @@ class UiaElements:
         except Exception as error:
             log.debug("UI Automation did not answer: %s", error)
             return [shell]
-        out, path, texts = [shell], [window.app or window.title], None
+        out, path, texts, page_node = [shell], [window.app or window.title], None, None
         for node, facts in chain[1:]:
             target = self._target(facts, window, tuple(path))
             if target is None:
                 continue
             out.append(target)
+            if facts["type"] == 50030 and facts["texts"] and page_node is None and not target.private:
+                page_node = (node, target)
             if target.label:
                 path.append(target.label[:60])
             texts = None if target.private else (node, target, tuple(path)) if facts["texts"] else texts
         if texts:                       # the innermost that has text, and only that one: each costs several questions
             try:
-                out += self._words(*texts, x, y)
                 node, owner, _ = texts
-                if not owner.text and owner.kind in ("field", "text", "panel") and (whole := self._all_of(node, owner)):
+                if page_node:           # on a web page each bold word and link is a text of its own: the page has them all
+                    node, owner = page_node
+                whole = self._all_of(node, owner) if page_node or owner.kind in ("field", "text", "panel") else ""
+                out += [replace(t, text=line_with(t.label, whole) or t.text) if t.kind in ("word", "link") and len(t.text) <= len(t.label) + 2 else t for t in self._words(*texts, x, y)]
+                if whole and not owner.text and owner in out:
                     out[out.index(owner)] = replace(owner, text=whole)
             except Exception as error:  # it went away while being read
                 log.debug("No words at the point: %s", error)
@@ -717,6 +722,16 @@ class UiaElements:
             out.append(Target("link" if _URL.match(label) else kind, rect, label=label, role=kind, text=sentence, app=owner.app,
                               window=owner.window, path=path, pid=owner.pid))
         return out
+
+
+def line_with(word: str, whole: str) -> str:
+    """The one line of a page that has this word in it; nothing when several do, for then it is not known which."""
+    lines = {" ".join(line.split()) for line in whole.splitlines() if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", line)} if word else set()
+    line = lines.pop() if len(lines) == 1 else ""
+    if len(line) <= 300:
+        return line
+    at = line.find(word)
+    return line[max(0, at - 140):at + 140].strip()
 
 
 def in_text(rect: tuple, owner: Target, path: tuple[str, ...]) -> list[Target]:

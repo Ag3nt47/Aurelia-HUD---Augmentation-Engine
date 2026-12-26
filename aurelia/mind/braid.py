@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from ..sense.privacy import redact
-from .understanding import Attention, FILE, Fact, facts, names, tells_nothing
+from .understanding import DATE, Attention, FILE, Fact, facts, names, tells_nothing
 
 MAX_THREADS, MAX_BEADS = 12, 40
 KINDS = ("seen", "said", "did", "idea", "question", "decision", "plan")
@@ -68,6 +68,29 @@ class Crossing:
 
     def slot(self) -> tuple:
         return (self.kind, *sorted((self.a, self.b)), self.about.casefold(), self.key, *sorted((self.left, self.right)))
+
+
+_COST = re.compile(r"\b(?:budget|cost|costs|price|fee|total|estimate|for|the|of|in|at|on|a|an|our|my|per|to)\b", re.IGNORECASE)
+
+
+def _same_cost(fact: Fact, other: Thread) -> Optional[Fact]:
+    """"Budget for the camp" and "Camp in the Serengeti" are one cost under two names, where only one of them can be meant."""
+    mine = set(_COST.sub(" ", f"{fact.about} {fact.key}".lower()).split())
+    if not mine:
+        return None
+    found = [f for f in other.facts.values() if f.kind == "money" and (theirs := set(_COST.sub(" ", f"{f.about} {f.key}".lower()).split())) and (mine <= theirs or theirs <= mine)]
+    return found[0] if len(found) == 1 else None
+
+
+_FILLER = frozenset("the and for with from into that this our your his her their its are was were will have has had not but all may can could would should about after before until then than there here when where which who whom what".split())
+
+
+def _same_event(one: Fact, other: Fact) -> bool:
+    """Two dates beside one name differ only when they are dates of one thing: dinner with Priya is not when Priya checks the numbers."""
+    if one.kind != "date" or one.key.lower() != "date":
+        return True
+    said = [{w[:5] for w in re.findall(r"[a-z]{3,}", DATE.sub(" ", f.text).lower()) if w not in _FILLER} - {w[:5] for w in re.findall(r"[a-z]{3,}", one.about.lower())} for f in (one, other)]
+    return bool(said[0] & said[1]) or not (said[0] and said[1])
 
 
 class Braid:
@@ -143,7 +166,7 @@ class Braid:
         for fact in facts(text):
             key = "|".join(fact.slot)
             before = thread.facts.get(key)
-            if before is not None and not before.same_value(fact) and before.kind == fact.kind:
+            if before is not None and not before.same_value(fact) and before.kind == fact.kind and _same_event(before, fact):
                 made.append(Crossing("change", thread.id, thread.id, fact.about, fact.key, before.value, fact.value, now))
             thread.facts[key] = fact
         if len(thread.facts) > 120:
@@ -174,7 +197,7 @@ class Braid:
             if not any(c.kind == "shared" and {c.a, c.b} == {thread.id, other.id} for c in self.crossings):
                 out.append(Crossing("shared", other.id, thread.id, about, at=now))
         for key, fact in thread.facts.items():
-            twin = other.facts.get(key)
+            twin = other.facts.get(key) or (_same_cost(fact, other) if common and fact.kind == "money" else None)
             if twin is None or twin.kind != fact.kind:
                 continue
             if not fact.about and not common:
@@ -183,7 +206,7 @@ class Braid:
             if fact.same_value(twin):
                 if fact.kind != "text" or fact.about:
                     out.append(Crossing("agree", other.id, thread.id, about, fact.key, twin.value, fact.value, now))
-            else:
+            elif _same_event(fact, twin):
                 out.append(Crossing("conflict", other.id, thread.id, about, fact.key, twin.value, fact.value, now))
         return out
 

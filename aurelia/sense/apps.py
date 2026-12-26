@@ -106,13 +106,31 @@ def _date(raw: str) -> str:
     return f"{raw[:4]}-{raw[4:6]}-{raw[6:8]}" if re.fullmatch(r"\d{8}", raw or "") else ""
 
 
+def _part_of_windows(name: str) -> Optional[dict[str, str]]:
+    """What is on the desktop and the taskbar, and is no app."""
+    if name.startswith("Clock ") and re.search(r"\d:\d\d", name):
+        now = time.localtime()
+        return {"App": "clock", "Now": time.strftime("%H:%M on %A", now), "Date": f"{now.tm_mday} {time.strftime('%B %Y', now)}", "Week": time.strftime("%V", now), "Time zone": time.strftime("%Z", now)}
+    if name == "Recycle Bin" and sys.platform == "win32":
+        import ctypes
+
+        class Info(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint32), ("size", ctypes.c_int64), ("count", ctypes.c_int64)]
+        info = Info(cbSize=ctypes.sizeof(Info))
+        if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info)) == 0:
+            return {"App": name, "Holds": f"{info.count} thing{'s' if info.count != 1 else ''}, {info.size / 1e6:.1f} MB" if info.count else "nothing", "What it is": "Deleted files wait here until it is emptied"}
+    return None
+
+
 def about(name: str, path: str = "") -> Optional[dict[str, str]]:
     """The rows about one app, or None when it is not one that is installed here."""
+    if own := _part_of_windows(name):
+        return own
     key = _plain(name)
     if len(key) < 2:
         return None
     apps = installed()
-    app = apps.get(key) or next((a for k, a in sorted(apps.items(), key=lambda i: len(i[0])) if len(key) > 3 and (k.startswith(key) or key.startswith(k) and len(k) > 3)), None)
+    app = apps.get(key) or next((a for k, a in sorted(apps.items(), key=lambda i: len(i[0])) if len(key) > 3 and (k.startswith(key) and not (a.get("store") and a.get("signed") == "System") or key.startswith(k) and len(k) > 3 or a.get("store") and k.endswith(key))), None)
     target = path or (app or {}).get("target", "")
     if not target and app:
         icon = re.sub(r",-?\d+$", "", app.get("icon", "")).strip('"')
@@ -130,7 +148,9 @@ def about(name: str, path: str = "") -> Optional[dict[str, str]]:
     if not signed and app.get("store"):
         signed = {"Store": "yes, from the Microsoft Store", "System": "yes, part of Windows"}.get(app.get("signed", ""), "")
     used = last_used().get(os.path.basename(target.replace("\\", "/")).lower())
-    rows = {"App": file.get("what") or file.get("product") or app.get("name") or name, "Made by": file.get("company") or app.get("publisher") or "", "Version": file.get("version") or app.get("version") or "",
+    if re.fullmatch(r"\w+(?:\.\w+)+", file.get("what") or ""):
+        file = {**file, "what": ""}              # "Microsoft.Windows.StartMenuExperienceHost" is a name for programmers
+    rows = {"App": file.get("what") or file.get("product") or (name if app.get("store") else app.get("name")) or name, "Made by": file.get("company") or app.get("publisher") or "", "Version": file.get("version") or app.get("version") or "",
             "Installed": _date(app.get("installed", "")) or file.get("made", ""), "Updated": file.get("changed", ""), "Last opened": time.strftime("%Y-%m-%d %H:%M", time.localtime(used)) if used else "",
             "Verified": f"{signed}, signed by {file['signer']}" if signed == "yes" and file.get("signer") else signed,
             "Running": f"yes, {file['memory'] // 1_000_000} MB of memory" if file.get("running") and file.get("memory") else "no" if file else "",

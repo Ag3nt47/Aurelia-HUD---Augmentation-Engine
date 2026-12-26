@@ -197,7 +197,12 @@ class Diver:
             names.append({g.name.lower() for g in sight.guesses[:3]})
             if name and name not in PLAIN | PEOPLE and sight.best.sort not in ("scene", "screen") and name != re.split(r" or |, ", look.name)[0].lower() and sight.chance >= (75 if sight.best.sort in ("thing", "vehicle", "car") else 60) and (best is None or sight.chance > best.chance):
                 best = Detail(sight.best.name, sight.best.sort, sight.chance, (a, b, round(side), round(side)), links=shop_links(sight.best.name) if sight.best.sort == "thing" else [])
-        # A piece without an outline looks like many things. Only what several cut-outs agree on is said.
+        # A piece without an outline looks like many things. Only what several cut-outs agree on is said, and only what is no part of the whole's own look.
+        if best:
+            a, b, side, _ = best.box
+            more = side // 2
+            if self._only_a_piece(look, best.name, self.scholar.eyes.see(near.picture[max(0, b - more):b + side + more, max(0, a - more):a + side + more])):
+                return None
         return self._point_out(look, near, best) if best and self._worth_saying(look, best) and sum(best.name.lower() in some for some in names) > 1 else None
 
     def _worth_saying(self, look: "Look", detail: Detail) -> bool:
@@ -274,11 +279,20 @@ class Diver:
         if best and best.name.lower() not in PLAIN | PEOPLE:
             same = any(word in best.name.lower() for word in re.findall(r"[a-z]{4,}", rough))
             good = sight.chance >= (55 if same else 80) and (same or best.sort not in ("scene", "screen"))
+        if good and not same:                           # a piece of a gate is no flag: with a little around it, it must still look like one
+            wide = self.scholar.eyes.see(view.picture[max(0, y - h // 2):y + h + h // 2, max(0, x - w // 2):x + w + w // 2])
+            good = not self._only_a_piece(look, best.name, wide)
         name, sort, chance = (best.name, best.sort, sight.chance) if good else (rough, "thing", round(100 * min(0.95, seen.score)))
         first = re.split(r" or |, ", look.name)[0].lower()
         if name.lower() == first and w * h > 0.2 * view.picture.shape[0] * view.picture.shape[1]:
             return None                                 # the thing itself once more
         return Detail(name, sort, chance, seen.box, links=shop_links(name) if sort == "thing" else [])
+
+    @staticmethod
+    def _only_a_piece(look: "Look", name: str, wide: Any) -> bool:
+        """Seen a little wider, it is the whole once more, and nothing of what the piece alone looked like."""
+        seen = [g.name.lower() for g in wide.guesses[:6]]
+        return name.lower() not in seen and any(re.split(r" or |, ", look.name)[0].lower() in g for g in seen[:3])
 
     def _maker(self, look: "Look", detail: Detail, quietly: bool = False) -> None:
         """Whose make it is, where that stands on it: then a shop finds the very one."""

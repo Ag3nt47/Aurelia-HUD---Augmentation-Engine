@@ -77,6 +77,7 @@ class SceneManager(QObject):
                  pointer: Optional[Callable[[], QPoint]] = None, now: Callable[[], datetime] = datetime.now,
                  parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
+        self._followed = ""                     # the storyline that was last named as the one before
         #: Storylines whose scenes each stand alone, so none is told as following on from the last.
         self.afresh: set[str] = set()
         #: What new windows should stay off, the most wished for first: lists of rectangles, in the units windows are placed in.
@@ -241,6 +242,10 @@ class SceneManager(QObject):
             self.caption.say(scene.hypothesis or story.title, "TRIAGE", self._footnote(scene), controls=False, linger_ms=6000)
             QTimer.singleShot(6000, lambda: self.overlay.set_reticle(None) if not self.director.active else None)
             return
+        if earlier and (earlier.summary or earlier.title) == self._followed:
+            earlier = None                      # said the last time already
+        elif earlier and narrate:
+            self._followed = earlier.summary or earlier.title
         beats = script_for(scene, earlier) if narrate else []
         if not beats or self.director.active:
             # Another storyline is being told: this one opens at once and is told after it.

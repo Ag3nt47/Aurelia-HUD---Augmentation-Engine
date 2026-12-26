@@ -221,7 +221,17 @@ class Eyes:
             if guess.name in SAME:
                 guess = Guess(SAME[guess.name], guess.sort, guess.score)
             kept.setdefault(re.sub(r"[^a-z0-9]", "", guess.name.lower()), guess)
+        first = next(iter(kept.values()), None)
+        if first and first.sort == "screen" and (alive := next((g for g in list(kept.values())[1:3] if g.sort not in ("screen", "scene") and g.score >= LIKELY + 0.02), None)):
+            key = re.sub(r"[^a-z0-9]", "", alive.name.lower())       # a Dalmatian has the stripes of a barcode, but no barcode looks like a Dalmatian
+            kept = {key: alive, **kept}
         return Sight(tuple(kept.values())[:most], found, (time.perf_counter() - began) * 1000 if began else 0.0)
+
+    def kind_called(self, word: str) -> Optional[tuple[str, str]]:
+        """The animal, plant or vehicle a word names, with what sort of thing it is."""
+        self._load()
+        words = {word.lower().strip(" .,;:!?\"'“”()"), word.lower().strip(" .,;:!?\"'“”()").removesuffix("s")}
+        return next(((name, sort) for name, sort in self._names if sort in ("animal", "bird", "bug", "dog", "cat", "vehicle") and name.lower() in words and name.lower() not in PLAIN | PEOPLE), None)
 
     def traits(self, sight: Sight) -> str:
         """Male, female, grown or young, where a picture can tell: "probably a grown male". Empty when it cannot."""

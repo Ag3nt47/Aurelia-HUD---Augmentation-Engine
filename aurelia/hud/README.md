@@ -36,7 +36,7 @@ When another program has one of these, a spare is used; the tray menu and *help*
 Things it understands by itself, with no model: *brief me*, *what is this*, *compare these*, *lock*,
 *wider*, *scan the screen*, *lock on to 14*, *find the save button*, *hide details*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *where is Lisbon*,
 *show me the flight from JFK to Heathrow*, *what is at 48.8584, 2.2945*, *what's next*, *remind me to …*,
-*get me ready for …*, *plan my Kyoto trip*, *open the hotel and train pages*, *use your own voice*, *ignore the screen*, *how sure are you*, *clear this up*, *find the tyres in this picture*, *what can you add*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
+*get me ready for …*, *plan my Kyoto trip*, *open the hotel and train pages*, *use your own voice*, *ignore the screen*, *how sure are you*, *clear this up*, *find the tyres in this picture*, *read the metadata*, *eyes only*, *what can you add*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
 
 ## What it sees
 
@@ -70,6 +70,13 @@ looks further; move on, and it stops.
 
 **What exactly is under the pointer** counts too. Rest on the cyclist's helmet, and the box is about the helmet, while the
 cyclist stays known. **Percentages** say how sure she is, from how often she was right on 665 photos at the same score.
+
+**What a file says about itself is the last resort.** She looks first. The file's own details (when, where and with what a photo or
+video was made, who wrote a document, how long, how many pages, what is in an archive) are read only when looking did not tell her,
+when she was unsure, or when you ask: *read the metadata*, *when was this taken*, *use everything you've got*. She always says that it
+came from the file, shows it in a window of its own, and never raises a percentage for it. *Eyes only* turns it off altogether.
+Pictures on public web pages are fetched for this only when you ask. Files that look like they hold keys or passwords, files on other computers
+and files that are still in the cloud are not opened, and none of it goes to another AI.
 
 **Too hazy to read?** A number that is not clear comes up in a window of its own. She clears it up in several ways and
 says what it reads only as far as they agree; else she says that it is too hazy. It can bring back no detail that is not in

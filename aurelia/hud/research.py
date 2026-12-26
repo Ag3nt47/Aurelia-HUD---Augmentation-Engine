@@ -76,6 +76,7 @@ class Research(QObject):
         self._gone = QTimer(self, singleShot=True, interval=1200)
         self._gone.timeout.connect(self._details_go)
         self._cleared_at = 0.0
+        self._cleared_last = ""
         self.advisers = advisers or Advisers(host.profile, allow=self._allow, council=host._consult, url=host._url, model=host._model)
         self._told.connect(self._on_told)
         self._say.connect(host.say)
@@ -245,7 +246,10 @@ class Research(QObject):
             self.host.sounds.play("clear")
             return
         self.host.sounds.play("fail" if detail.vain else "found")
-        if not detail.vain:
+        if not detail.vain and done.text == self._cleared_last:
+            pass                                            # the same number again, seen from beside it
+        elif not detail.vain:
+            self._cleared_last = done.text
             self._speak(look, f"It was hazy, so I cleared it up. It reads {' '.join(done.text)}, and I am {detail.chance} percent sure.")
         elif self._vain_of is not look:                 # once is enough
             self._vain_of = look
@@ -396,6 +400,11 @@ class Research(QObject):
             self._clear_up()
         elif name == "how_sure":
             return self._how_sure()
+        elif name == "eyes_only":
+            self.scholar.eyes_only = True
+            self.host.say("Eyes only. I will not read what any file says about itself.")
+        elif name in ("all_tools", "file_facts"):
+            return self._read_file(name == "all_tools")
         elif name == "seek":
             return self._seek(text)
         elif name == "learned":
@@ -538,6 +547,22 @@ class Research(QObject):
         self.host.say(f"I am {look.chance} percent sure that it is {look.name}." + (f" If not, then perhaps {others[0].name}." if others and look.chance < 90 else ""))
         return True
 
+    def _read_file(self, everything: bool) -> bool:
+        """Asked for: what the file itself says of the thing looked at."""
+        from ..mind.scholar import ASKED
+        look = self.scholar.look or self.scholar.standing
+        look = look.whole or look if look else None
+        self.scholar.eyes_only = False
+        if look is None:
+            self.host.say("All tools are ready. Rest on something." if everything else "Rest on it, and ask me again.")
+            return True
+
+        def work() -> None:
+            if not self.scholar.read_file(look, ASKED, full=everything):
+                self._say.emit("There is no file here that I can read." if not everything else "I have used all I have. There is no file behind this that I can read.")
+        self._on_scholar(work)
+        return True
+
     def _seek(self, name: str) -> bool:
         """"Find the tyres in this picture"."""
         look = self.scholar.look
@@ -568,7 +593,7 @@ class Research(QObject):
         if not question:
             self.host.say("What shall I ask?")
             return
-        context = "\n".join([*(f"{k}: {v}" for k, v in (look.rows if look else {}).items()), self.host.braid.words(3, 3)])[:3000]
+        context = "\n".join([*(f"{k}: {v}" for k, v in (look.rows if look and look.about != "file" else {}).items()), self.host.braid.words(3, 3)])[:3000]
         jpeg = look.jpeg if look and look.jpeg else None
         chosen = [w for w in self.advisers.ready()] if who == "all" else [who]
         self.host.reticle.set_state("think")

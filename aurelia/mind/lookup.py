@@ -34,6 +34,10 @@ DAY = 86400.0
 HINT = {"car": "car", "dog": "dog breed", "cat": "cat breed", "bug": "insect", "sky": "astronomy", "screen": "software", "vehicle": "vehicle", "food": "food", "plant": "plant", "game": "video game"}
 NEWS = {"animal": "(wildlife OR zoo OR conservation OR species)", "bird": "(birds OR wildlife)", "bug": "(insect OR insects)", "plant": "(plant OR garden OR species)", "dog": "dog", "cat": "cat", "game": "game", "car": "car",
         "sky": "(astronomy OR space OR NASA)"}
+#: Pages of these are no answer to what a thing is: Tyre is a city in Lebanon.
+_NO_THING = re.compile(r"\b(?:city|town|village|municipality|commune|county|district|surname|given name|family name|album|song|single|film|band|rapper|singer|footballer|politician|disambiguation)\b", re.IGNORECASE)
+#: Where the word she says is not the one the encyclopedia uses.
+CALLED = {"tyre": "tire", "number plate": "vehicle registration plate", "grille": "car grille", "badge": "car badge"}
 LIVING = {"animal", "bug", "plant", "bird"}
 log = logging.getLogger("aurelia.mind")
 TAIL = re.compile(r"\b(N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}|(?:G|D|F|I)-[A-Z]{4}|(?:C-[FG][A-Z]{3})|(?:VH|EC|EI|PH|OO|OE|HB|LN|SE|OY|OH|TC|SU|9V|HS|VT|JA|HL|A6|A7|HZ|ZK|ZS|XA|PP|PR|PT|LV|CC)(?:-[A-Z0-9]{3,5}|(?=[A-Z]*\d)[A-Z0-9]{3,5})|B-(?:[A-Z]{3}|\d{4}|\d{3}[A-Z]))\b")
@@ -67,6 +71,7 @@ class Found:
 
 def sentences(text: str, most: int = 2, chars: int = 300) -> str:
     """The first sentences, without what stands in brackets."""
+    text = re.sub("[\u200b-\u200f\u2060\ufeff]", "", text)
     plain = re.sub(r"\s*\((?:[^()]|\([^()]*\))*\)", "", text)
     plain = " ".join(plain.split())
     parts = re.split(r"(?<=[a-z0-9\]%)\"'”][.!?])\s+(?=[A-Z0-9“\"])", plain)
@@ -76,6 +81,21 @@ def sentences(text: str, most: int = 2, chars: int = 300) -> str:
             break
         out = f"{out} {part}".strip()
     return out if len(out) <= chars * 1.6 else out[:chars].rsplit(" ", 1)[0] + "…"
+
+
+def spoken(text: str, most: int = 150) -> str:
+    """One sentence as one would say it: a long one ends where its first thought does."""
+    said = sentences(text, 1, 400)
+    if len(said) <= most:
+        return said
+    ends = [m.start() for m in re.finditer(r",? (?:such as|while|including|although|whereas) ", said) if 60 <= m.start() <= most][:1] or [m.start() for m in re.finditer(", ", said) if 60 <= m.start() <= most]
+    return said[:ends[-1]].rstrip(" ,;") + "." if ends else said
+
+
+def brief(title: str, most: int = 70) -> str:
+    """A page's or a paper's name without all it says about itself: "BBC News - Breaking news, video …" is BBC News."""
+    first = re.split(r"\s+[-–—|·:]\s+", title.strip())[0]
+    return (first if len(first) > 2 else title.strip())[:most]
 
 
 class Lookup:
@@ -128,7 +148,7 @@ class Lookup:
         if not like and (" " in name or sort not in ("car", "screen", "game")):          # the page of that very name, or where it leads: "ladybug" is a beetle first
             try:
                 page = self._web(f"https://en.wikipedia.org/api/rest_v1/page/summary/{quote((name[:1].upper() + name[1:]).replace(' ', '_'), safe='')}", pause=0.2)
-                if page.get("type") == "standard" and page.get("extract"):
+                if page.get("type") == "standard" and page.get("extract") and not (name.islower() and sort not in ("place", "scene", "game", "") and _NO_THING.search(page.get("description", ""))):
                     spot = page.get("coordinates")
                     return {"title": page["title"], "description": page.get("description", ""), "extract": page["extract"], "fullurl": page["content_urls"]["desktop"]["page"],
                             "thumbnail": page.get("thumbnail") or {}, "coordinates": [spot] if spot else [], "pageprops": {"wikibase_item": page.get("wikibase_item", "")}}
@@ -137,6 +157,8 @@ class Lookup:
                     raise
         pages = sorted((self._web(WIKI, ask, pause=0.2).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
         pages = [p for p in pages if "disambiguation" not in (p.get("pageprops") or {}) and not p.get("title", "").startswith("List of")]
+        if name.islower() and sort not in ("place", "scene", "game", ""):
+            pages = [p for p in pages if not _NO_THING.search(p.get("description", ""))]
         plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
         # The page of that very name, wherever the search put it, else the first.
         return next((p for p in pages if plain(p["title"]) == plain(name)), None) or next((p for p in pages if plain(re.sub(r"\(.*", "", p["title"])) == plain(name)), None) or (pages[0] if pages else None)
@@ -175,8 +197,8 @@ class Lookup:
 
     def _second_into(self, found: Found) -> None:
         """What the encyclopedia says, by way of DuckDuckGo, for when the encyclopedia itself is not to be had."""
-        said = self._web("https://api.duckduckgo.com/", {"q": f"{found.name} {HINT.get(found.sort, '') if found.sort in ('car', 'game') else ''}".strip(), "format": "json", "skip_disambig": 1, "no_html": 1})
-        if not said.get("AbstractText") or said.get("Type") not in ("A", ""):
+        said = self._web("https://api.duckduckgo.com/", {"q": f"{CALLED.get(found.name, found.name)} {HINT.get(found.sort, '') if found.sort in ('car', 'game') else ''}".strip(), "format": "json", "skip_disambig": 1, "no_html": 1})
+        if not said.get("AbstractText") or said.get("Type") not in ("A", "") or found.name.islower() and found.sort not in ("place", "scene", "game", "") and _NO_THING.search(sentences(said["AbstractText"], 1, 160)):
             return
         found.title, found.text, found.page = str(said.get("Heading") or found.name)[:120], said["AbstractText"][:4000], str(said.get("AbstractURL") or "")
         box = said.get("Infobox")
@@ -192,7 +214,7 @@ class Lookup:
         found.related = [str(t.get("Text", "")).split(" - ")[0][:60] for t in said.get("RelatedTopics") or [] if t.get("Text")][:5]
 
     def _article_into(self, found: Found) -> None:
-        page = self.article(found.name, found.sort)
+        page = self.article(CALLED.get(found.name, found.name), found.sort)
         if not page or page["title"].startswith("List of "):        # where a name leads that has no page of its own
             return
         if found.name.islower() and " " in found.name and page["title"][:1].isupper() and all(w[:1].isupper() for w in page["title"].split(" (")[0].split()) and page["title"].lower() != found.name:
@@ -312,7 +334,7 @@ class Lookup:
             slot = re.sub(r"[^a-z]", "", title.lower())[:40]
             if title and slot not in seen:
                 seen.add(slot)
-                found.news.append({"title": title[:200], "link": (item.findtext("link") or "")[:600], "source": source[:60], "at": (item.findtext("pubDate") or "")[5:16].strip()})
+                found.news.append({"title": title[:200], "link": (item.findtext("link") or "")[:600], "source": brief(source), "at": (item.findtext("pubDate") or "")[5:16].strip()})
             if len(found.news) >= most:
                 break
 
