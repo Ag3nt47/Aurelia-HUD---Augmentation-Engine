@@ -379,3 +379,26 @@ def test_leader_lines_run_level_then_diagonal_then_level():
     assert len(route(QPointF(0, 0), QPointF(100, 0))) == 2
     tall = route(QPointF(0, 0), QPointF(20, 100))
     assert tall[1].x() == 0 and tall[2].x() == 20
+
+
+def test_an_animation_lets_go_of_what_it_moved_at_once(app):
+    """Held until Qt deletes it, the callback could be the last to hold the animation's own parent: a crash."""
+    import weakref
+    from aurelia.spatial.animator import Animator
+
+    class Moved:
+        def __call__(self, amount):
+            pass
+
+    class Overlay:
+        def set_sweep(self, key, sweep):
+            pass
+    moves = Animator(Overlay())
+    for stop in (lambda: moves.cancel("k"), lambda: settle(120)):       # broken off, and come to its end
+        moved = Moved()
+        gone = weakref.ref(moved)
+        moves._run("k", 60, lambda amount, moved=moved: moved(amount))
+        settle(15)
+        del moved
+        stop()
+        assert gone() is None and not moves.busy("k")

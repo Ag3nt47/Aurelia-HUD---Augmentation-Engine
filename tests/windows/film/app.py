@@ -97,6 +97,8 @@ def started(self, *a, **k):
             look = self.research.scholar.look
             at["box"] = [list(r) for r in self.research.rows()] if look else None
             at["state"] = look.state if look else ""
+            # Where on the screen each detail is that she found, by its name.
+            at["details"] = {d.name: [d.rect[0] + d.rect[2] / 2, d.rect[1] + d.rect[3] / 2] for d in ((look.whole or look).details if look else [])}
             line = OUT / "say.txt"
             if line.is_file():                  # a line that leads on to the next part of the film
                 words = line.read_text(encoding="utf-8")
@@ -108,6 +110,7 @@ def started(self, *a, **k):
             os.replace(part, OUT / "where.json")
         except (RuntimeError, OSError, AttributeError) as error:
             note(kind="tell", error=repr(error))
+    self.sounds.played = lambda name: note(kind="sound", name=name)
     self._film = QTimer()
     self._film.timeout.connect(tell)
     self._film.start(200)

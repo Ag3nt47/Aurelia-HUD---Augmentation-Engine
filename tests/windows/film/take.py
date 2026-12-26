@@ -83,10 +83,20 @@ def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
 #: program, which left out photos with words in them.
 PHOTOS = json.loads((HERE / "photos.json").read_text(encoding="utf-8"))
 THINGS = ("lion", "car", "cyclist", "plane", "helicopter", "beetle", "dog")
+ALONE = ("moon", "hazy")           # on a page of their own
 
 
 def photo(number):
-    return fetch(f"https://s3.amazonaws.com/open-images-dataset/validation/{number}.jpg")
+    return fetch(f"https://s3.amazonaws.com/open-images-dataset/{number if '/' in number else 'validation/' + number}.jpg")
+
+
+def hazy(body):
+    """As from far away or a poor camera: made small, then large again."""
+    import cv2
+    import numpy
+    picture = cv2.resize(cv2.imdecode(numpy.frombuffer(body, numpy.uint8), cv2.IMREAD_COLOR), (1024, 765), interpolation=cv2.INTER_AREA)
+    small = cv2.resize(picture, None, fx=0.15, fy=0.15, interpolation=cv2.INTER_AREA)
+    return cv2.imencode(".jpg", cv2.resize(small, (1024, 765), interpolation=cv2.INTER_CUBIC), [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tobytes()
 
 
 def plane():
@@ -121,6 +131,11 @@ def pictures():
         if body:
             (SITE / f"{name}.jpg").write_bytes(body)
             CREDITS.append(credit)
+    for name in ALONE:
+        body = photo(PHOTOS["album"][name][0])
+        if body:
+            (SITE / f"{name}.jpg").write_bytes(hazy(body) if name == "hazy" else body)
+            CREDITS.append(PHOTOS["album"][name][1])
     for number, (photo_id, label, credit) in enumerate(PHOTOS["blind"], 1):
         (SITE / f"{number}.jpg").write_bytes(photo(photo_id))
         key[number] = label
@@ -163,6 +178,8 @@ def pages(key):
 <img id=p style="position:absolute;left:0;top:0;width:100vw;height:100vh;object-fit:contain"><div id=t style="position:absolute;left:0;right:0;bottom:70px;text-align:center;font-size:30px;text-shadow:0 0 9px #000,0 0 5px #000"></div>
 <script>const key={json.dumps(key)};let n=1;const p=document.getElementById('p'),t=document.getElementById('t');const go=()=>{{p.src=n+'.jpg';t.textContent=''}};go();
 addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The answer key says: '+key[n];if(e.key=='n'){{n++;go()}}}})</script></body></html>""", encoding="utf-8")
+    for name in ALONE:
+        (SITE / f"{name}.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photo</title></head><body style="{DARK};background:#000;overflow:hidden"><img id=p src="{name}.jpg" style="position:absolute;left:180px;top:20px;height:calc(100vh - 70px)">{SPOTS}</body></html>', encoding="utf-8")
     (SITE / "clip.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{DARK};overflow:hidden"><video src=clip.webm autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -221,7 +238,33 @@ def wheel(n, gap=0.12):
         time.sleep(gap)
 
 
-KEYS = {"win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "esc": 0x1B, "enter": 0x0D, "f11": 0x7A, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28}
+def write(text, gap=0.055):
+    """On the keyboard, a letter at a time."""
+    for letter in text:
+        code = user.VkKeyScanW(ord(letter))
+        shift = code >> 8 & 1
+        if shift:
+            user.keybd_event(0x10, 0, 0, 0)
+        user.keybd_event(code & 0xFF, 0, 0, 0)
+        user.keybd_event(code & 0xFF, 0, 2, 0)
+        if shift:
+            user.keybd_event(0x10, 0, 2, 0)
+        time.sleep(gap * random.uniform(0.6, 1.5))
+
+
+def tell(text, stay=4.0, most=25):
+    """Typed to her, on the bar that Ctrl+Alt+Space opens."""
+    mark("told", text=text)
+    keys("ctrl", "alt", "space")
+    time.sleep(0.9)
+    write(text)
+    time.sleep(0.5)
+    keys("enter")
+    hush(most, 4)
+    time.sleep(stay)
+
+
+KEYS = {"space": 0x20, "win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "esc": 0x1B, "enter": 0x0D, "f11": 0x7A, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28}
 
 
 def keys(*names):
@@ -391,6 +434,58 @@ def mail():
             hush(14)
 
 
+def trip():
+    """What she read in the mail and in the notes is enough to plan with."""
+    tell("plan the safari trip", 7, 40)
+    shot("trip")
+    for name, spot in list(where().items()):
+        if "#" not in name and "trip" in name:
+            move(spot[0] + spot[2] / 2, spot[1] + min(120, spot[3] / 2))
+            time.sleep(2.2)
+    tell("which budget is right", 4)
+    tell("brief me", 5, 45)
+    shot("brief")
+    keys("ctrl", "alt", "b")
+    time.sleep(4)
+    keys("ctrl", "alt", "b")
+
+
+def one_photo(name, wait=4.0):
+    AT.clear()
+    browse(f"http://127.0.0.1:{PORT}/{name}.html", wait)
+    ends = time.time() + 15
+    while time.time() < ends and "p" not in AT:
+        time.sleep(0.3)
+    return AT.get("p")
+
+
+def moon():
+    """The longer she looks, the deeper she goes."""
+    p = one_photo("moon")
+    if not p:
+        return
+    side = p[3] / 754                       # of the photo as it was measured: the disc's middle is at (0.55, 0.49) of it
+    say("The Moon. Watch what happens when I keep looking.", wait=False)
+    rest("moon photo", p[0] - 0.02 * p[2], p[1] - 0.06 * p[3], 26, then=10.0)
+    shot("moon")
+    for name in ("Mare Crisium", "Tycho", "Copernicus"):
+        spot = where().get("details", {}).get(name)
+        mark("place", name=name, at=spot, side=round(side, 2))
+        if spot:
+            rest(name, *spot, 12, then=4.5)
+    shot("moon2")
+
+
+def haze():
+    p = one_photo("hazy")
+    if not p:
+        return
+    say("This photo was made hazy on purpose. Let me see what I can still read.", wait=False)
+    rest("hazy", p[0] - 0.24 * p[2], p[1] - 0.06 * p[3], 30, then=14.0)
+    shot("hazy")
+    hush(25, 5)
+
+
 def album():
     AT.clear()
     browse(f"http://127.0.0.1:{PORT}/album.html", 4)
@@ -405,9 +500,15 @@ def album():
             wheel(-1 if name not in AT or AT[name][1] >= 720 else 1, 0.05)
             time.sleep(0.45)
         if name in AT:
-            deep = name in ("lion", "cyclist", "plane")
-            rest(name, AT[name][0], AT[name][1] + (0.1 * AT[name][3] if name != "cyclist" else 0), 15, then=8.0 if deep else 3.5)
+            deep = name in ("lion", "cyclist", "plane", "car")
+            rest(name, AT[name][0], AT[name][1] + (0.1 * AT[name][3] if name != "cyclist" else 0), 15, then=12.0 if deep else 3.5)
             hush(22 if deep else 10)
+            if deep:
+                shot(name)
+            # And what exactly is under the pointer: the helmet of the cyclist, the wheel of the car.
+            for part, across, down in {"cyclist": [("helmet", 0.17, -0.39), ("handlebar", -0.02, 0.34)], "car": [("wheel", 0.05, 0.22), ("headlight", -0.11, 0.06)], "lion": [("log", -0.3, 0.36)]}.get(name, []):
+                rest(f"{name}: {part}", AT[name][0] + across * AT[name][2], AT[name][1] + down * AT[name][3], 12, then=4.5)
+                shot(f"{name}-{part}")
 
 
 def search():
@@ -492,7 +593,33 @@ def video():
     say("Full screen is no problem. I stay above it, and I keep watching.", wait=False)
     rest("video", 960, 560, 12, then=9.0)
     shot("video")
-    keys("f11")
+
+
+def ignore():
+    """Nothing of her is left on the screen, until she is called back."""
+    say("Watching a film, or doing homework? Press Control, Alt and I, and I am gone.")
+    keys("ctrl", "alt", "i")
+    mark("ignoring", on=True)
+    time.sleep(3.2)
+    move(700, 700)
+    time.sleep(2)
+    move(1200, 500)
+    time.sleep(1.5)
+    shot("ignore")
+    keys("ctrl", "alt", "i")
+    mark("ignoring", on=False)
+    hush(12, 5)
+    time.sleep(1)
+
+
+def abilities():
+    """One was left out on purpose: she knows of it, and gets it when asked."""
+    tell("what can you add", 6)
+    shot("abilities")
+    tell("get clearing pictures", 8, 30)
+    shot("abilities2")
+    tell("how is the computer", 4)
+    tell("what is my schedule", 5)
 
 
 def blind():
@@ -518,7 +645,9 @@ def scan():
     keys("win", "d")
     time.sleep(1.5)
     keys("ctrl", "alt", "s")
-    time.sleep(6)
+    time.sleep(5)
+    shot("scan")
+    tell("lock on to 5", 4)
     keys("esc")
     say("Everything you saw is in my record, so that a second program can check my work. That was me. Shall we begin?")
 
@@ -531,7 +660,8 @@ def shot(name):
     Image.frombytes("RGB", raw.size, raw.rgb).resize((960, 540)).save(OUT / f"shot-{name}.jpg", quality=70)
 
 
-SCENES = [desktop, start_menu, mail, album, search, news, earth, game, video, blind, scan]
+PARTS = {"a": [desktop, start_menu, mail, trip, scan], "b": [moon, album, haze, search], "c": [news, earth, game, video, ignore, blind, abilities]}
+SCENES = [scene for part in PARTS.values() for scene in part]
 
 
 def send(path, name):
@@ -546,7 +676,7 @@ def main():
     env = {**os.environ, "FILM_OUT": str(OUT), "AURELIA_HOME": str(HOME), "LOCALAPPDATA": str(HOME), "PYTHONUTF8": "1"}
     (HOME / "welcomed").touch()
     (OUT / "voice.jsonl").touch()
-    get = subprocess.Popen([sys.executable, "-c", "from aurelia.mind import natural, eyes; natural.fetch(); eyes.fetch_eyes(); print('fetched', natural.ready(), eyes.ready())"], env=env)
+    get = subprocess.Popen([sys.executable, "-c", "import os\nfrom aurelia.mind import natural, eyes; natural.fetch(); eyes.fetch_eyes(); print('fetched', natural.ready(), eyes.ready())\nfrom aurelia.mind.abilities import Abilities, CATALOGUE\na = Abilities()\nfor one in CATALOGUE:\n    if one.key != os.environ.get('FILM_WITHOUT') and not a.has(one.key): a.fetch(one.key)\nprint('abilities', [one.key for one in CATALOGUE if a.has(one.key)])"], env=env)
     moon = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "titles": "File:FullMoon2010.jpg|File:Moon nearside LRO.jpg", "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 800}) or b"{}")
     for page in (moon.get("query") or {}).get("pages") or []:
         if page.get("imageinfo"):
@@ -554,25 +684,27 @@ def main():
             CREDITS.append(page["title"][5:] + " (" + re.sub(r"<[^>]+>", "", str({k: v.get("value") for k, v in page["imageinfo"][0]["extmetadata"].items() if k in ("Artist", "LicenseShortName")}))[:160] + ")")
     key = pictures()
     pages(key)
-    get.wait(240)
+    get.wait(400)
     stage.ready()
     time.sleep(2)
     errors = open(OUT / "app.log", "w", encoding="utf-8")
-    app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--voice", "natural", "--verbose"], env=env, stdout=errors, stderr=errors)
     move(960, 640, 0.2)
-    ends = time.time() + 90
-    while time.time() < ends and not (OUT / "where.json").is_file():
-        time.sleep(0.5)
-    time.sleep(6)
     told = open(OUT / "ffmpeg.log", "w")
     camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "take.mkv")],
                               stdin=subprocess.PIPE, stdout=told, stderr=told)
-    time.sleep(2)
-    wanted = sys.argv[2:]
+    time.sleep(3)                           # how she wakes is part of it
+    mark("scene", name="wakes")
+    app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--voice", "natural", "--verbose"], env=env, stdout=errors, stderr=errors)
+    ends = time.time() + 90
+    while time.time() < ends and not (OUT / "where.json").is_file():
+        time.sleep(0.5)
+    hush(25, 12)
+    time.sleep(1.5)
+    wanted = [scene.__name__ for name in sys.argv[2:] for scene in PARTS.get(name, [])] or sys.argv[2:]
     for scene in SCENES:
         if wanted and scene.__name__ not in wanted:
             continue
-        if time.time() - BEGAN > 1500:
+        if time.time() - BEGAN > 1620:
             mark("no time left")
             break
         mark("scene", name=scene.__name__)
@@ -581,7 +713,8 @@ def main():
         except Exception:
             traceback.print_exc()
         hush(12, 0.5)
-        shut() if scene.__name__ in ("search", "news", "earth", "game", "video", "blind") else None
+        keys("f11") if scene.__name__ == "ignore" else None
+        shut() if scene.__name__ in ("moon", "haze", "search", "news", "earth", "game", "blind", "ignore") else None
         if app.poll() is not None:
             mark("she stopped", code=app.poll())
             break
@@ -594,7 +727,7 @@ def main():
     subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-i", str(OUT / "take.mkv"), "-c:v", "libx264", "-preset", "veryfast", "-crf", os.environ.get("FILM_CRF", "23"), "-g", "60", "-pix_fmt", "yuv420p", str(OUT / "take.mp4")])
     import zipfile
     with zipfile.ZipFile(OUT / "voice.zip", "w", zipfile.ZIP_DEFLATED) as box:
-        for path in [*OUT.glob("*.pcm"), *OUT.glob("*.jsonl"), *OUT.glob("shot-*.jpg"), OUT / "ffmpeg.log", OUT / "app.log", *SITE.glob("*.jpg"), *(HOME.rglob("record/**/*.jsonl"))]:
+        for path in [*OUT.glob("*.pcm"), *OUT.glob("*.jsonl"), *OUT.glob("shot-*.jpg"), OUT / "ffmpeg.log", OUT / "app.log", *SITE.glob("*.jpg"), *(HOME.rglob("record*/**/*.jsonl"))]:
             box.write(path, path.relative_to(OUT))
     (OUT / "credits.json").write_text(json.dumps({"credits": CREDITS, "key": key}, ensure_ascii=False), encoding="utf-8")
     send(OUT / "credits.json", "credits.json")

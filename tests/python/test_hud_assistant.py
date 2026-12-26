@@ -105,9 +105,8 @@ def helper(app, tmp_path, monkeypatch):
     made.speaker.say = lambda text: (said.append(text), say(text))
     made.said = said
     yield made
-    made.talk.close()
     made.asker.dismiss()
-    made.operator.close()
+    made.close()                        # as the program ends it
     manager.shutdown()
 
 

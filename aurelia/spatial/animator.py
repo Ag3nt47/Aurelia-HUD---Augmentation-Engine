@@ -48,6 +48,7 @@ class Animator(QObject):
         def finished() -> None:
             if self._running.get(key) is animation:
                 del self._running[key]
+            animation.valueChanged.disconnect()         # see _halt
             animation.deleteLater()
             if done:
                 done()
@@ -65,6 +66,9 @@ class Animator(QObject):
         animation = self._running.pop(key, None)
         if animation:
             animation.finished.disconnect()
+            # Let go of here and now. Held until Qt deletes the animation, it could be the last to hold this object, the
+            # animation's own parent, which would then be deleted in the middle of that.
+            animation.valueChanged.disconnect()
             animation.stop()
             animation.deleteLater()
 
