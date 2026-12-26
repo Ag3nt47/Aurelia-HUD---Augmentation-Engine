@@ -12,3 +12,14 @@
 | `atlas.npz` | What the near side of the Moon and Mars look like, and the names of what is on them. Names from the [Gazetteer of Planetary Nomenclature](https://planetarynames.wr.usgs.gov) (USGS and IAU); the Moon from the camera of LRO (NASA/GSFC/Arizona State University), Mars from Viking (NASA/USGS). Public domain |
 
 `tools/build_places.py` makes the first four, `build_things.py`, `build_aspects.py` and `build_atlas.py` in the same folder the others.
+
+`lands.npz` (`tools/build_lands.py`): how the streets and the land of 114 countries would be described to the recogniser.
+The descriptions are written here. How sharply they are to be read was fitted on 324 street views with a known country from
+the dataset *google-streetview-images-by-country* (MIT); no picture is in the file.
+
+`made.npz` (`tools/build_made.py`): 769 numbers that set pictures made by an AI apart from others. Learned from 963 pictures
+of the *Real vs AI Corpus*, Zitacron, 2026, https://huggingface.co/datasets/Zitacron/real-vs-ai-corpus, CC BY 4.0; what is
+here was worked out from them and holds no picture. Tested on 140 pictures of another collection it told the two kinds apart
+98 times in 100. At 80 percent and more it found 86 in 100 of the made ones and was wrong about 1 in 70 of the real ones,
+and about none of 82 more photos. A second collection was left out: ordinary photos and charts were filed under "AI" in it.
+Programs that are newer than these pictures may get past it.

@@ -135,6 +135,14 @@ def country_name(code: str) -> str:
     return _countries().get(code, code)
 
 
+@lru_cache(maxsize=256)
+def heart_of(country: str) -> Optional["Place"]:
+    """The largest city of a country, to show the country on a map by."""
+    code = next((c for c, name in _countries().items() if name.lower() == country.lower()), "") or _COUNTRIES.get(country.lower(), "")
+    lines = [line for held in _table().values() for line in held if line.split("\t", 2)[1] == code] if code else []
+    return _place(max(lines, key=lambda line: int(line.split("\t")[5]))) if lines else None
+
+
 _loading = threading.Lock()
 
 

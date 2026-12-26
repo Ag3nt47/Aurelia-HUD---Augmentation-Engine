@@ -65,6 +65,12 @@ class Found:
     spots: list[dict[str, Any]] = field(default_factory=list)   # lat, lon, label
     sources: list[str] = field(default_factory=list)
     at: float = 0.0
+    origins: dict[str, Any] = field(default_factory=dict)       # fact -> who says so, and when that was asked
+
+    def says(self, who: str, at: float = 0.0) -> None:
+        """The facts that came just now are from there."""
+        for label in self.facts:
+            self.origins.setdefault(label, [who, at or time.time()])
 
     @property
     def empty(self) -> bool:
@@ -209,6 +215,7 @@ class Lookup:
         for row in (box.get("content") or [] if isinstance(box, dict) else [])[:14]:
             if row.get("data_type") == "string" and isinstance(row.get("value"), str) and len(found.facts) < 6 and row.get("label"):
                 found.facts[str(row["label"])[:30]] = row["value"][:90]
+        found.says(str(said.get("AbstractSource") or "the web")[:30])
         if str(said.get("Image") or "").startswith("/"):
             found.picture = self.picture(f"https://duckduckgo.com{said['Image']}")
         found.sources.append(f"{str(said.get('AbstractSource') or 'the web')[:30]}, by DuckDuckGo")
@@ -273,6 +280,7 @@ class Lookup:
                 found.facts[label] = text[:120]
         if found.facts:
             found.sources.append("Wikidata")
+            found.says("Wikidata")
 
     def _related_into(self, found: Found) -> None:
         got = self._web(WIKI, {"action": "query", "format": "json", "formatversion": 2, "list": "search", "srsearch": f"morelike:{found.title}", "srlimit": 6, "srprop": ""}, pause=0.2)
@@ -311,6 +319,7 @@ class Lookup:
         found.spots = list(cells.values())[:36]
         if found.spots:
             found.facts["Seen in"] = ", ".join(list(dict.fromkeys(s["label"] for s in found.spots))[:6])
+            found.says("GBIF")
             found.sources.append("GBIF")
             found.links.append(("All sightings", f"https://www.gbif.org/species/{kind['usageKey']}"))
 
@@ -384,6 +393,35 @@ class Lookup:
                     found.facts["Crash test"] = f"{stars} of 5 stars"
         return self._once(f"safety|{make}|{model}|{year}".lower(), 30, work).facts
 
+    def open_pictures(self, name: str, sort: str = "", most: int = 30) -> list[dict]:
+        """Openly licensed pictures of that name, with who made them and when: for finding out whether one is a copy of another."""
+        import cv2
+        import numpy
+        hint = "" if name[:1].isupper() and " " in name else HINT.get(sort, "")
+        plain = lambda value: " ".join(html.unescape(re.sub(r"<[^>]+>", " ", str((value or {}).get("value", "")))).split())       # noqa: E731
+        rows: list[dict] = []
+
+        def get(page: dict) -> Optional[dict]:
+            info = page["imageinfo"][0]
+            try:
+                picture = cv2.imdecode(numpy.frombuffer(self._raw(info["thumburl"]), numpy.uint8), cv2.IMREAD_COLOR)
+            except Exception as error:          # one that cannot be had does not cost the others
+                log.debug("A picture could not be fetched: %s", error)
+                return None
+            if picture is None or min(picture.shape[:2]) < 80:
+                return None
+            more = info.get("extmetadata") or {}
+            return {"title": re.sub(r"^File:|\.\w{3,4}$", "", page.get("title", ""))[:140], "picture": picture, "page": info.get("descriptionurl", ""), "by": plain(more.get("Artist"))[:80],
+                    "when": plain(more.get("DateTimeOriginal"))[:40], "licence": plain(more.get("LicenseShortName"))[:40]}
+
+        def work() -> None:
+            pages = self._web("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "generator": "search", "gsrnamespace": 6, "gsrlimit": min(50, most), "gsrsearch": f'"{name}" {hint} filetype:bitmap'.replace("  ", " "),
+                                                                           "prop": "imageinfo", "iiprop": "url|extmetadata", "iiextmetadatafilter": "Artist|DateTimeOriginal|LicenseShortName", "iiurlwidth": 320})["query"]["pages"].values()
+            with ThreadPoolExecutor(3) as pool:
+                rows.extend(row for row in pool.map(get, sorted(pages, key=lambda p: p.get("index", 99))[:most]) if row)
+        self._try(work)
+        return rows
+
     def pictures(self, name: str, sort: str = "", most: int = 4) -> list[Any]:
         """Other pictures of it, small, for comparing."""
         import cv2
@@ -433,6 +471,7 @@ class Lookup:
         found.facts = {k: v for k, v in found.facts.items() if v}
         found.text = f"This is a {kind}, registered as {number}. It belongs to {owner}." if known else f"This is a {kind}, registered as {number}. It is {held}."
         found.sources.append("adsbdb")
+        found.says("adsbdb")
         page: dict = {}
         self._try(lambda: page.update(self.article(re.sub(r"[ -]\d{3,4}[A-Z]*$", "", kind), "vehicle") or {}))
         found.picture = self.picture((page.get("thumbnail") or {}).get("source", ""))           # one of its type, not this very one
@@ -445,8 +484,12 @@ class Lookup:
     def _flight_into(self, found: Found, number: str) -> None:
         planes = self._web(f"https://api.adsb.lol/v2/reg/{quote(number)}").get("ac") or []
         found.spots = []
+        for label in ("Now", "Flight", "From", "To"):       # of a moment ago, or of nothing
+            found.facts.pop(label, None)
+            found.origins.pop(label, None)
         if not planes:
             found.facts["Now"] = "not in the air, or out of reach of the receivers"
+            found.says("adsb.lol")
             return
         now = planes[0]
         if now.get("lat") is not None:
@@ -461,6 +504,7 @@ class Lookup:
                 port = route[end]
                 found.facts[label] = f"{port['municipality']} ({port['iata_code']})"
                 found.spots.append({"lat": port["latitude"], "lon": port["longitude"], "label": port["iata_code"]})
+        found.says("adsb.lol")
         if "adsb.lol" not in found.sources:
             found.sources.append("adsb.lol")
 

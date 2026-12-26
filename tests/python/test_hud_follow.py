@@ -163,7 +163,7 @@ def test_the_pointer_alone_locks_on_and_each_gets_a_closer_name(app):
 
     def pointer():
         return made.places()[1][1][0] + 40, 250, at[2]
-    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda *_: None, profile="full", screen=lambda: made, pointer=pointer, name=lambda picture, kind: ("Honda Civic", 88))
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda *_: None, profile="full", screen=lambda: made, pointer=pointer, name=lambda picture, kind, but: ("Honda Civic", 88))
     follower.start((0, 0, 640, 360))
     assert until(app, lambda: follower.locked is not None and follower.locked.colour == "red")
     assert until(app, lambda: {text for _, text, _ in follower.sheet.things} == {"white Honda Civic", "red Honda Civic", "person"})

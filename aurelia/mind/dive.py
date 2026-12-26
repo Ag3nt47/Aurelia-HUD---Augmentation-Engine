@@ -483,7 +483,8 @@ class Diver:
             look.links = [*found.links, *look.links]
             if look.found is not None:
                 look.found.spots = found.spots or look.found.spots
-            look.deeper.update({k: v for k, v in found.facts.items() if k in ("Type", "Owner", "Now", "Flight", "From", "To")})
+            look.deeper.update(more := {k: v for k, v in found.facts.items() if k in ("Type", "Owner", "Now", "Flight", "From", "To")})
+            look.origins.update({k: (str(found.origins[k][0]), float(found.origins[k][1])) for k in more if k in found.origins})
 
     # -- what is around it
     def _surroundings(self, look: "Look", view: View) -> None:
@@ -546,12 +547,12 @@ class Diver:
         years = years_made(f"{look.found.line}. {look.found.text}")
         if years:
             look.deeper["Built"] = f"{years[0]} to {years[1]}" if years[1] != years[0] else str(years[0])
+            look.origins["Built"] = (look.found.sources[0] if look.found.sources else "the web", look.found.at)
         make, _, model = name.partition(" ")
         if make in ("Aston", "Alfa", "Land"):
             make, model = f"{make} {model.split()[0]}", " ".join(model.split()[1:])
         if model and years and self.scholar.online:
-            said = self.scholar.lookup.car_safety(make, model, years[1])
-            look.deeper.update(said)
+            look.deeper.update(self.scholar.lookup.car_safety(make, model, years[1]))
         if model:
             old = bool(years and years[1] < 1995)
             ask = quote_plus(name)

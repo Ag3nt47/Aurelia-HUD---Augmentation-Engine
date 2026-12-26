@@ -41,6 +41,7 @@ from ..spatial.storyteller import Story
 
 from .closeup import Closeups
 from .follow import Follower
+from .proof import ORDERS, STORY as PROOFS, Proof
 
 log = logging.getLogger("aurelia.hud")
 PEOPLE = {"person"}            # what the finder calls them
@@ -58,6 +59,7 @@ class Research(QObject):
     _say = Signal(str)
     _shown = Signal()
     _named = Signal(str)
+    asked = Signal(str, str)
 
     def __init__(self, host: Any, *, online: bool = True, recording: bool = True, advisers: Optional[Advisers] = None, eyes: Optional[Eyes] = None, lookup: Optional[Lookup] = None,
                  rest: Optional[tuple[float, float]] = None) -> None:
@@ -82,6 +84,8 @@ class Research(QObject):
         self._vain_of: Any = None
         self.closeups.avoid = lambda: [*([host.visor.card.geometry()] if host.visor.card.isVisible() else []), *(QRect(*box) for box in self._windows()),
                                        *([host.manager.caption.geometry()] if host.manager.caption.isVisible() else [])]
+        self.proof = Proof(self)
+        self.asked.connect(lambda name, text: self.proof.obey(Command(name, text)))
         self._turns = 0
         self._to_say: list[tuple[Any, str]] = []
         self._patient = QTimer(self)
@@ -372,6 +376,10 @@ class Research(QObject):
 
     # -- pressed
     def outbound(self, message: dict) -> bool:
+        if str(message.get("storyline_id", "")).startswith(PROOFS):
+            if message.get("type") == "USER_ACTION":
+                self.proof.pressed(message["action_id"])
+            return True
         if message.get("storyline_id") == "aurelia-abilities":
             if message.get("type") == "USER_ACTION" and message["action_id"] in BY_KEY:
                 self._ability(True, message["action_id"])
@@ -394,6 +402,8 @@ class Research(QObject):
     # -- in words
     def obey(self, order: Command) -> bool:
         name, text = order.name, order.text.strip()
+        if name in ORDERS:
+            return self.proof.obey(order)
         if name == "look_up":
             self._look_up(text)
         elif name == "call_it":
@@ -610,11 +620,12 @@ class Research(QObject):
             return self.nets.moving(picture)
         return self.nets.things(picture, 0.3) if self.abilities.has("finder") else []
 
-    def _name_moving(self, picture: Any, kind: str) -> tuple[str, int]:
-        """Which car, which dog. On the finder's thread."""
+    def _name_moving(self, picture: Any, kind: str, but: frozenset = frozenset()) -> tuple[str, int]:
+        """Which car, which dog. On the finder's thread. ``but``: what it was said not to be."""
         if not sight.ready():
             return "", 0
         seen = fitting(self.eyes.judge(self.eyes.numbers(crop(picture, (0, 0, picture.shape[1], picture.shape[0]), 0.0)), 24), kind)
+        seen = replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but))
         return (seen.best.name, seen.chance) if seen.best and seen.sure != "no" and seen.best.name.lower() not in PERSONS else ("", 0)
 
     def _still_there(self) -> bool:
@@ -730,6 +741,8 @@ class Research(QObject):
             return
         numbers = np.mean([self.eyes.numbers(crop(p, (0, 0, p.shape[1], p.shape[0]), 0.0)) for p in pictures], axis=0)
         seen = fitting(self.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), track.name)
+        but = self.follower.refused.get(track.number, set())
+        seen = replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but))
         best, x, y, w, h = seen.best, *(self.follower.area or (0, 0, 1, 1))
         name = best.name if best and seen.sure != "no" and best.name.lower() not in PERSONS else track.name.lower()
         named = best is not None and name == best.name
@@ -737,7 +750,8 @@ class Research(QObject):
         step = self.record.add("saw", picture=jpeg, sort="video", asked=f"{track.colour} {track.name}".strip())
         look = Look(Target("image", (x, y, w, h), label=name, window=self._video.window if self._video else "", app=self._video.app if self._video else ""), ("asked", "track", track.number, time.monotonic()),
                     time.monotonic(), about="picture", state="researching", name=name, sort=best.sort if named else "vehicle" if track.name.lower() in ("car", "truck", "bus") else "thing",
-                    sure=seen.sure if named else "likely", sight=seen if named else None, picture=pictures[0], jpeg=jpeg, record=step, story=f"{STORY}-track-{time.monotonic_ns()}")
+                    sure=seen.sure if named else "likely", sight=seen if named else None, picture=pictures[0], jpeg=jpeg, record=step, story=f"{STORY}-track-{time.monotonic_ns()}", track=track.number)
+        look.target.extra["kind"] = track.name
         self.record.add("named", name=name, sort=look.sort, sure=look.sure, about="track", of=step, guesses=[[g.name, round(g.score, 3)] for g in seen.guesses])
         self._named.emit(f"{name} {look.chance}%" if look.chance else name)
         look.rows = {"Colour": track.colour} if track.colour else {}

@@ -23,6 +23,7 @@ KEYS = {
     "reticle": (("Ctrl+Alt+R", "r", 0x52, False), ("Ctrl+Alt+Y", "y", 0x59, False)),
     "visor": (("Ctrl+Alt+V", "v", 0x56, False), ("Ctrl+Alt+G", "g", 0x47, False)),
     "scan": (("Ctrl+Alt+S", "s", 0x53, False), ("Ctrl+Alt+E", "e", 0x45, False)),
+    "wrong": (("Ctrl+Alt+W", "w", 0x57, False), ("Ctrl+Alt+X", "x", 0x58, False)),
     "ignore": (("Ctrl+Alt+I", "i", 0x49, False), ("Ctrl+Alt+Shift+I", "I", 0x49, True)),
     "stop": (("Ctrl+Alt+Shift+F12", "F12", 0x7B, True), ("Ctrl+Alt+Shift+F11", "F11", 0x7A, True)),
 }

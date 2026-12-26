@@ -60,6 +60,8 @@ with your approval.
 | **Steps aside** | Ctrl+Alt+I and she ignores the screen, for homework, a film or a game, until you press it again |
 | **Reads pages, games and code** | Who wrote an article and what others say, the best move in 2048, what an error means, where a map is and how far from the places in your mail |
 | **Learns, and asks** | Say *this is my bike* and she knows it from then on. She can ask a free AI, a paid one or the council, after showing you what would be sent |
+| **Follows what moves** | In a playing video she names and follows cars, people, animals, a ball or a frisbee, each with a box. *Lock onto that white car*, then *find one for sale* |
+| **Gets to the bottom of a picture** | Where else it appears, signs of editing or AI, where it was taken in percent, two pictures side by side, who says so and how old it is, and a *that's wrong* key (Ctrl+Alt+W) |
 | **Looks first** | What a file says about itself, such as when and where a photo was taken, is read only when looking did not tell her or when you ask, and she says so. *Eyes only* turns it off |
 | **Can be checked** | What she saw and did is on record, on your computer, and [a second program](aurelia/hud/README.md#checking-her-work) goes over it |
 | **Sees any program** | Rest on a button, link, field, word or picture: the reticle locks on, and a box says what it is, what it holds and what can be done with it. *Scan the screen* marks everything at once |

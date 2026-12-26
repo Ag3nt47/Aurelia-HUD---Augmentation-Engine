@@ -26,9 +26,10 @@ from ..sense.shapes import WordReader, like_a_photo
 from ..sense.snap import Target
 from ..spatial.storyteller import Story
 from .braid import Braid
-from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sight, ready
+from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sight, fitting, ready
 from . import code, games, pages
 from .knowledge import Knowledge
+from .origins import age, footnotes
 from .lookup import TAIL, Found, Lookup, brief, sentences, shop_links, spoken, spot_in_address
 from .places import Place, distance_km, find, heading, nearest
 from .record import Record
@@ -75,6 +76,7 @@ class Look:
     rows: dict[str, str] = field(default_factory=dict)
     links: list[tuple[str, str]] = field(default_factory=list)
     ties: list[str] = field(default_factory=list)
+    origins: dict[str, tuple[str, float]] = field(default_factory=dict)     # where a fact comes from, when that is not plain
     spot: tuple[float, float] = (0.0, 0.0)  # where the map in the browser is
     parts: list[tuple[Guess, tuple[int, int, int, int]]] = field(default_factory=list)
     record: str = ""
@@ -98,6 +100,8 @@ class Look:
     detail: Any = None
     better: int = 0                                             # how sure she is since a closer look, in percent
     slow: bool = False                                          # only a word: it takes a long rest to mean it
+    refused: list[tuple] = field(default_factory=list)          # what it was called before the person said that this is wrong
+    track: Optional[int] = None                                 # its number in a playing video
     file: dict[str, str] = field(default_factory=dict)          # what the file says about itself, which she did not see
     why_file: str = ""
 
@@ -217,6 +221,8 @@ class Scholar:
             rows.append(("It is", look.trait, ""))
         rows += [(k, v[:160], "") for k, v in list(look.rows.items())[:3 if look.deeper else 5]]
         rows += [(k, v[:160], "") for k, v in list(look.deeper.items())[-3:]]
+        if look.found and look.found.sources and look.state == "ready":
+            rows.append(("From", f"{look.found.sources[0]}, {age(look.found.at)}"[:160], ""))
         if look.state == "researching" or look.doing:
             rows.append(("Status", f"{look.doing.upper()}…" if look.doing else "RESEARCHING…", "change"))
         if look.ties:
@@ -839,7 +845,9 @@ class Scholar:
         if look.ties:
             rows["Linked to"] = _clip("; ".join(look.ties))
         text = sentences(found.text, 2) if found and look.about != "page" else ""
-        story.entity("facts", name[:110], "generic", name[:110], {**({"About": _clip(text)} if text else {}), **rows}, subtitle=SHOWN.get(look.sort, look.sort.title())[:100], slot="secondary_right", severity="info")
+        rows = {**({"About": _clip(text)} if text else {}), **rows}
+        marks, notes = footnotes(look, rows)
+        story.entity("facts", name[:110], "generic", name[:110], rows, subtitle=SHOWN.get(look.sort, look.sort.title())[:100], slot="secondary_right", severity="info", marks=marks, tags=notes)
         focus = "picture" if picture else "facts"
         if look.about == "map":
             place = Place("here", lat=look.spot[0], lon=look.spot[1])
@@ -877,7 +885,9 @@ class Scholar:
             if not guess:
                 tell(f"{'Others on this' if look.about == 'page' else 'In the news'}: {found.news[0]['title'].rstrip('.')}, says {found.news[0]['source']}."[:300], "news", "n0")
         if look.deeper:
-            story.entity("deeper", "Going deeper", "generic", "Going deeper", {k[:60]: _clip(str(v)) for k, v in list(look.deeper.items())[:12]}, subtitle="the longer you look", slot="secondary_right", severity="info")
+            more = {k[:60]: _clip(str(v)) for k, v in list(look.deeper.items())[:12]}
+            marks, notes = footnotes(look, more)
+            story.entity("deeper", "Going deeper", "generic", "Going deeper", more, subtitle="the longer you look", slot="secondary_right", severity="info", marks=marks, tags=notes)
         if look.parts and look.jpeg and not look.details:
             height, width = look.picture.shape[:2]
             regions = [{"id": f"r{n}", "label": g.name[:60], "x": x / width, "y": y / height, "w": min(w / width, 1 - x / width), "h": min(h / height, 1 - y / height)} for n, (g, (x, y, w, h)) in enumerate(look.parts)]
@@ -935,9 +945,87 @@ class Scholar:
         self.eyes.learn(name, look.sight.numbers)
         self.knowledge.met(name, "own", f"You told me this is {name}.", look.target.window).keep = "asked"
         self.record.add("taught", name=name, before=look.name, of=look.record)
+        if look.name and look.name.lower() != name.lower():
+            self.eyes.refuse(re.split(r" or |, ", look.name)[0], look.sight.numbers)
         look.name, look.sort, look.sure = name, "own", "sure"
         self._state(look, "named")
         return True
+
+    def corrected(self) -> Optional[Look]:
+        """The one a correction is about: what is looked at, or else what the windows are about."""
+        look = self.look if self.look and self.look.name else self.standing
+        return look if look is not None and look.name else None
+
+    def wrong(self) -> Optional[tuple[Look, str]]:
+        """"That is wrong." The name goes, and does not come back for this picture; the next guess takes its place.
+        Gives what it was called before, or None when there is nothing to correct."""
+        look = self.corrected()
+        if look is None or look.about not in ("picture", "aircraft", "detail"):
+            return None
+        before = look.name
+        first = re.split(r" or |, ", before)[0]
+        look.refused.append((before, look.sort, look.sure, look.trait, dict(look.rows), list(look.links), look.found, look.better, look.about, look.sight))
+        self.record.add("corrected", name=before, chance=look.chance, by="the person", of=look.record)
+        self.knowledge.need(first, "You told me that I had this wrong", "know")
+        if look.detail is not None:
+            look.detail.vain, look.detail.chance = True, 0
+            look.name, look.sure, look.rows, look.links, look.found = "", "no", {}, [], None
+            return look, first
+        sight = look.sight
+        if sight is None or sight.numbers is None:
+            look.name, look.sure = "", "no"
+            return look, first
+        self.eyes.refuse(first, sight.numbers)
+        said = {r[0] for r in look.refused} | {re.split(r" or |, ", r[0])[0] for r in look.refused}
+        again = self.eyes.judge(sight.numbers, 12)
+        if look.track is not None:              # it is a car all the same
+            again = fitting(again, look.target.extra.get("kind", ""))
+        left = tuple(g for g in again.guesses if g.name not in said and g.name.lower() not in PLAIN | PEOPLE | OF_SCREENS)
+        look.sight = replace(again, guesses=left[:5])
+        look.about, look.better, look.rows, look.links, look.found, look.ties, look.origins = "picture", 0, {}, [], None, [], {}
+        look.details, look.deeper, look.told, look.unsaid, look.parts, look.trait = [], {}, [], [], [], ""
+        if look.sight.sure == "no" or look.sight.best is None:
+            look.name, look.sure = "", "no"
+            return look, first
+        look.name, look.sort, look.sure = look.sight.best.name, look.sight.best.sort, "likely"      # she was sure before, too
+        look.trait = self.eyes.traits(look.sight)
+        return look, first
+
+    def right(self) -> Optional[Look]:
+        """"It was right." The last correction is taken back."""
+        look = next((l for l in (self.look, self.standing) if l is not None and l.refused), None)
+        if look is None:
+            return None
+        before = look.refused.pop()
+        look.name, look.sort, look.sure, look.trait, look.rows, look.links, look.found, look.better, look.about, look.sight = before
+        first = re.split(r" or |, ", look.name)[0]
+        if look.detail is not None:
+            look.detail.vain = False
+        if look.sight is not None and look.sight.numbers is not None:
+            self.eyes.allow(first, look.sight.numbers)
+        self.record.add("corrected", name=first, by="the person", back=True, of=look.record)
+        look.told = []
+        return look
+
+    def again(self, look: Look) -> None:
+        """All about it under its new name. On a thread of its own."""
+        def work() -> None:
+            if look.track is None and look is self.look:
+                self._state(look, "researching")
+            first = re.split(r" or |, ", look.name)[0]
+            if look.found is None and self.online:
+                look.found = self.lookup.about(first, look.sort, news=False)
+                self.record.add("looked_up", name=first, sources=look.found.sources, empty=look.found.empty, of=look.record)
+                look.rows |= {**({"In short": look.found.line} if look.found.line else {}), **look.found.facts}
+                look.links = [*look.found.links, *look.links]
+                if look.sort == "car" and self.diver is not None:
+                    self.diver._car(look)
+            look.ties = self._ties(look)
+            look.state = "ready"
+            self.standing = look
+            self._put(look)
+            self._tell("state", look)
+        threading.Thread(target=work, name="aurelia-again", daemon=True).start()
 
 
 def _clip(text: str, most: int = 158) -> str:

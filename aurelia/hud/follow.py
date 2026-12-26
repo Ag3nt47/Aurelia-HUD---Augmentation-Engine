@@ -125,11 +125,12 @@ class Follower(QObject):
 
     def __init__(self, tokens: dict[str, Any], parent: QObject, *, find: Callable[[Any], list], study: Callable[[Track, list], None], profile: str = "balanced",
                  own: Callable[[], list] = list, valid: Callable[[], bool] = lambda: True, screen: Optional[Callable[[], Any]] = None,
-                 name: Optional[Callable[[Any, str], tuple[str, int]]] = None, pointer: Optional[Callable[[], tuple[float, float, float]]] = None) -> None:
+                 name: Optional[Callable[[Any, str, frozenset], tuple[str, int]]] = None, pointer: Optional[Callable[[], tuple[float, float, float]]] = None) -> None:
         super().__init__(parent)
         self.tokens, self._find, self._study, self._own, self._valid, self._screen = tokens, find, study, own, valid, screen
         self._name, self._pointer = name, pointer
         self._names: dict[int, tuple[str, int, float, int]] = {}     # number -> what it is, how sure, how large it was then, and how often it was looked at
+        self.refused: dict[int, set[str]] = {}                      # number -> what it was said not to be, for the rest of the video
         self._left_alone: Optional[int] = None                      # let go of on purpose: the pointer alone does not take it again
         self.profile = profile if profile in PACE else "balanced"
         self.flights = Flights()
@@ -167,7 +168,7 @@ class Follower(QObject):
         self.area, self.began, self._moved = area, time.monotonic(), time.monotonic()
         self.looks = self.frames = 0
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
-        self._met, self._names, self._left_alone = set(), {}, None
+        self._met, self._names, self.refused, self._left_alone = set(), {}, {}, None
         self.flights, self.ball, self._ball_at = Flights(), None, 0.0
         self._scale = min(1.0, WIDEST / max(area[2], area[3], 1))
         self.sheet = _Sheet(self.tokens, space.from_pixels(area))
@@ -233,6 +234,20 @@ class Follower(QObject):
             return self.ball
         return self.tracker.track(self.tracker.locked)
 
+    def views(self) -> tuple[Any, list, Optional[Track]]:
+        """The picture that plays now, as sharp as it is; the best views of the one locked on to; and that one."""
+        import cv2
+        with self._lock:
+            held, mine, shots = self._newest, self.locked, [shot for _, shot in self._shots]
+            if held is None:
+                return None, [], mine
+            picture = cv2.cvtColor(held[2], cv2.COLOR_RGB2BGR)
+            if mine is not None and not shots:
+                x, y, w, h = (round(v / self._scale) for v in mine.box)
+                piece = picture[max(0, y):y + h, max(0, x):x + w]
+                shots = [piece.copy()] if min(piece.shape[:2]) >= 24 else []
+        return picture, shots, mine
+
     def words(self, track: Track) -> str:
         """What its tag says: the colour of a thing and its name, the closer one where that is known."""
         kind = track.name.lower()
@@ -243,6 +258,18 @@ class Follower(QObject):
             return name if name and chance >= 50 else "ball" if kind == "sports ball" else kind
         coloured = kind in COLOURED and track.colour
         return " ".join(filter(None, (track.colour if coloured else "", name if name and chance >= 50 else kind)))
+
+    def corrected(self, number: int, wrong: str, name: str, chance: int) -> None:
+        """It is not what it was called. That holds as long as it is seen."""
+        with self._lock:
+            self.refused.setdefault(number, set()).add(wrong.lower())
+            large = self._names.get(number, ("", 0, 0.0, 0))[2]
+            self._names[number] = (name, max(chance, 50) if name else 0, max(large, 1e9 if name else 0.0), 3 if name else 0)
+
+    def right(self, number: int, name: str, chance: int) -> None:
+        with self._lock:
+            self.refused.get(number, set()).discard(name.lower())
+            self._names[number] = (name, max(chance, 50), 1e9, 3)
 
     def called(self, note: str) -> None:
         """What it turned out to be, beside its number."""
@@ -435,7 +462,7 @@ class Follower(QObject):
         if min(piece.shape[:2]) < 24:
             return 0.0
         began = time.monotonic()
-        name, chance = self._name(piece.copy(), kind)
+        name, chance = self._name(piece.copy(), kind, frozenset(self.refused.get(number, ())))
         if run == self._run:
             before = self._names.get(number, ("", 0, 0.0, 0))
             best = (name, chance) if chance >= before[1] else before[:2]

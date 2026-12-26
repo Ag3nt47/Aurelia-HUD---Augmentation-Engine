@@ -156,6 +156,7 @@ class Eyes:
     """Safe to use from any thread. The model is read when the first picture comes, and let go when none has come for a while."""
 
     REST_S = 300.0
+    SAME_PICTURE = 0.9                          # so much alike are two looks at one picture
 
     def __init__(self, threads: int = 2, where: Optional[Path] = None) -> None:
         self.threads, self._where = threads, where
@@ -168,6 +169,7 @@ class Eyes:
         self._looks: Optional[np.ndarray] = None
         self.packs: dict[str, tuple[list[str], np.ndarray]] = {}
         self.own: dict[str, list[list[float]]] = {}
+        self.nots: list[tuple[str, np.ndarray]] = []        # what she was told a picture does not show
         self._aspects: Optional[tuple] = None
 
     @property
@@ -197,6 +199,10 @@ class Eyes:
             self.own = json.loads((self.folder / "own.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.own = {}
+        try:
+            self.nots = [(str(name), np.asarray(look, np.float32)) for name, look in json.loads((self.folder / "not.json").read_text(encoding="utf-8"))]
+        except (OSError, ValueError, TypeError):
+            self.nots = []
 
     def _session(self, name: str):
         import onnxruntime
@@ -240,8 +246,11 @@ class Eyes:
             if close > 0.86:
                 guesses.append(Guess(name, "own", 0.12 + (close - 0.86)))
         guesses.sort(key=lambda g: -g.score)
+        refused = {name.lower() for name, look in self.nots if float(look @ found) > self.SAME_PICTURE}
         kept: dict[str, Guess] = {}
         for guess in guesses[:60]:
+            if refused and (guess.name.lower() in refused or SAME.get(guess.name, "").lower() in refused):
+                continue
             if guess.name in SAME:
                 guess = Guess(SAME[guess.name], guess.sort, guess.score)
             kept.setdefault(re.sub(r"[^a-z0-9]", "", guess.name.lower()), guess)
@@ -354,11 +363,30 @@ class Eyes:
             self._keep()
         return bool(gone)
 
+    def refuse(self, name: str, found: np.ndarray) -> None:
+        """This is not what it is, whatever it looks like."""
+        self._load()
+        self.nots = [*self.nots, (name[:60], np.asarray(found, np.float32))][-300:]
+        for own in [n for n in self.own if n.lower() == name.lower()]:        # it was taught, and taught wrongly
+            self.own[own] = [look for look in self.own[own] if float(np.dot(np.asarray(look, np.float32), found)) <= self.SAME_PICTURE]
+            if not self.own[own]:
+                del self.own[own]
+        self._keep()
+
+    def allow(self, name: str, found: np.ndarray) -> None:
+        """It was right after all."""
+        self._load()
+        self.nots = [(n, look) for n, look in self.nots if n.lower() != name.lower() or float(look @ found) <= self.SAME_PICTURE]
+        self._keep()
+
     def _keep(self) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         part = self.folder / "own.part"
         part.write_text(json.dumps(self.own), encoding="utf-8")
         part.replace(self.folder / "own.json")
+        part = self.folder / "not.part"
+        part.write_text(json.dumps([[name, [round(float(v), 4) for v in look]] for name, look in self.nots]), encoding="utf-8")
+        part.replace(self.folder / "not.json")
 
     def can_name(self) -> bool:
         return fetch.here(self.folder, WORDS)

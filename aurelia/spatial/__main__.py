@@ -51,7 +51,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
 
     menu.addSeparator()
     keyed = {menu.addAction(words, lambda name=name: assistant.key(name)): (words, name) for name, words in
-             (("talk", "Talk or type"), ("scan", "Mark everything on the screen"), ("board", "Live storyboard"), ("stop", "Stop everything"), ("reticle", "Reticle on or off"))}
+             (("talk", "Talk or type"), ("scan", "Mark everything on the screen"), ("board", "Live storyboard"), ("wrong", "That's wrong: take the next guess"), ("stop", "Stop everything"), ("reticle", "Reticle on or off"))}
 
     def name_keys() -> None:  # those it really got: another app may have had the usual ones
         for action, (words, name) in keyed.items():

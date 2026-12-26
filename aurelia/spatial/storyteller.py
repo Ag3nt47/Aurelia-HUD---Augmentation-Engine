@@ -61,9 +61,10 @@ class Story:
         return self._window(window_id, "timeline", title, {"events": [dict(event) for event in events]}, slot, severity)
 
     def entity(self, window_id: str, title: str, kind: str, name: str, fields: Optional[Mapping[str, Any]] = None, *,
-               subtitle: str = "", tags: Sequence[str] = (), slot: str = "float_anchor", severity: str = "neutral") -> "Story":
+               subtitle: str = "", tags: Sequence[str] = (), slot: str = "float_anchor", severity: str = "neutral", marks: Optional[Mapping[str, str]] = None) -> "Story":
+        """``marks`` puts a small sign behind a label, such as the number of a footnote; ``tags`` can say what it stands for."""
         payload: dict[str, Any] = {"kind": kind, "name": name,
-                                   "fields": [{"key": str(label), "label": str(label), "value": value} for label, value in (fields or {}).items()]}
+                                   "fields": [{"key": str(label), "label": f"{label} {marks[label]}" if marks and label in marks else str(label), "value": value} for label, value in (fields or {}).items()]}
         if subtitle:
             payload["subtitle"] = subtitle
         if tags:

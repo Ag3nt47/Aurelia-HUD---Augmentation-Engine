@@ -29,6 +29,7 @@ and `libpulse0` for sound.
 | Ctrl+Alt+R | Reticle off (the system's pointer comes back) and on |
 | Ctrl+Alt+V | Instruments around the edge |
 | **Ctrl+Alt+I** | **Ignore the screen**, for homework, a film or a game: no looking, windows, speech or sounds, and the normal pointer. Once more, and she is back |
+| Ctrl+Alt+W | *That's wrong*: she drops the name she gave and takes her next guess |
 | **Ctrl+Alt+Shift+F12** | **Stop everything** |
 
 When another program has one of these, a spare is used; the tray menu and *help* show the keys that work.
@@ -113,6 +114,27 @@ The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-
 needs the half that reads names, 599 MB, fetched the first time and kept with the other large files, on another drive if you like.
 With 2,367 names to choose from, one word of its first guess fitted the label of 76% of 665 test photos, and one of its first five for 92%. It says
 *looks like* when it is not sure.
+
+## Getting to the bottom of a picture
+
+These work on a still picture and on a playing video, where they go by the thing you locked onto or the picture showing now.
+
+| Say | What comes |
+|---|---|
+| *Where else does this appear?* | The open pictures of the same name, compared here: nothing is sent. With *search Google* (or Bing, TinEye) the picture itself goes there, from your own browser, and only after you said yes |
+| *Is this picture real?* | Pieces that stand in it twice, marked; how much it looks made by an AI, in percent; in a video, things that jump from one frame to the next |
+| *Where was this taken?* | The likeliest countries in percent, from the land, the streets and the writing on signs, on a map. In a video each further clue is added. For scenery and landmarks; not for homes, and not for where a person is |
+| *Compare this with the last one* | Both side by side with what differs marked, and their facts in one table. Two texts are compared sentence by sentence |
+| *Who says so?* | Every fact with its source and its age. The small figures on her cards point to the same |
+| *That's wrong*, or Ctrl+Alt+W | Her next guess, looked up afresh. The wrong name does not come back for that picture, nor for that thing in the video. *You were right* takes it back |
+
+How far to trust them, measured on pictures she had never seen:
+
+- **Made by an AI:** at 80 percent and more she found 86 in 100 of the made ones and was wrong about 1 in 70 of the real ones. Newer programs may
+  get past her. It is a sign, never a proof.
+- **Standing in it twice:** 57 of 90 pasted pieces found. Patterns that repeat by themselves were taken for one in 4 of 90.
+- **The country,** of 114, from one street view without readable signs: her first guess was right 3 times in 10, one of her first three 5 times in 10.
+- **What differs** between two versions of a photo: 27 of 27 changes found, none invented.
 
 ## What she can add to herself
 

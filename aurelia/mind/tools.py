@@ -168,6 +168,15 @@ class LookUp(_Args):
     name: str = Field(min_length=2, max_length=100)
 
 
+class StudyPicture(_Args):
+    """Gets to the bottom of the picture or video the reticle is on, or was on last. The result comes up in windows and is told to the person by itself.
+    ``where_else``: copies of it among open pictures; ``is_it_real``: signs of editing or of AI; ``where_taken``: the place, with a percentage;
+    ``side_by_side``: beside the one before, or beside what ``beside`` names; ``what_changed``: since it was first looked at; ``sources``: who says each fact and how old it is;
+    ``wrong``: the name is wrong, take the next guess."""
+    question: Literal["where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong"]
+    beside: str = Field("", max_length=80)
+
+
 class SayWhatIsMissing(_Args):
     """Write down something you could not do or did not know, so that it can be added. For kind build, say what the new ability should do."""
     what: str = Field(min_length=3, max_length=200)
@@ -190,9 +199,9 @@ class TaskDone(_Args):
 TOOLS: dict[str, type[_Args]] = {
     "look": Look, "click": Click, "type_text": TypeText, "press_keys": PressKeys, "scroll": Scroll, "drag": Drag, "bring_forward": BringForward,
     "open": OpenThing, "run_command": RunCommand, "read_file": ReadFile, "write_file": WriteFile, "point_out": PointOut, "show": Show, "show_map": ShowMap, "schedule": Schedule, "prepare": Prepare, "weave": Weave,
-    "remember": Remember, "recall": Recall, "ask_consilium": AskConsilium, "look_up": LookUp, "say_what_is_missing": SayWhatIsMissing, "wait": Wait, "task_done": TaskDone}
+    "remember": Remember, "recall": Recall, "ask_consilium": AskConsilium, "look_up": LookUp, "study_picture": StudyPicture, "say_what_is_missing": SayWhatIsMissing, "wait": Wait, "task_done": TaskDone}
 #: What a small model on a modest computer is given: every kind of ability, in fewer words.
-ESSENTIAL = ("look", "click", "type_text", "press_keys", "scroll", "open", "bring_forward", "run_command", "point_out", "show", "show_map", "schedule", "prepare", "weave", "look_up", "ask_consilium", "task_done")
+ESSENTIAL = ("look", "click", "type_text", "press_keys", "scroll", "open", "bring_forward", "run_command", "point_out", "show", "show_map", "schedule", "prepare", "weave", "look_up", "study_picture", "ask_consilium", "task_done")
 #: What a model may use when nobody asked it anything: it can show and note, and touch nothing.
 UNASKED = frozenset({"show", "show_map", "schedule", "weave", "point_out", "recall"})
 
@@ -351,6 +360,12 @@ class Hands:
 
     def _look_up(self, a: LookUp):
         return self.research.tell_model(a.name) if self.research else (False, "Looking things up is not possible here.")
+
+    def _study_picture(self, a: StudyPicture):
+        if self.research is None:
+            return False, "There are no eyes here."
+        self.research.asked.emit(a.question, a.beside)      # from the conversation's thread to the drawing one
+        return "It is being done. The person sees and hears what comes of it; do not guess at it."
 
     def _say_what_is_missing(self, a: SayWhatIsMissing):
         if self.research is None:

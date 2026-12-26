@@ -55,6 +55,7 @@ from .fullscreen import open_fullscreen
 from .guide import Guide
 from .hotkeys import Hotkeys
 from .priority import Priority
+from .proof import ORDERS as PROOFS
 from .research import Research
 from .storyboard import Storyboard
 from .sounds import Sounds
@@ -495,9 +496,9 @@ class Assistant(QObject):
 
     def help(self, sentence: str = "These are my keys, and what you can say.") -> None:
         rows = {"Talk or type": "talk", "Stop everything": "stop", "Hold on to it": "pin", "Wider": "widen", "Narrower": "narrow",
-                "Scan the screen": "scan", "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor", "Ignore the screen": "ignore"}
+                "Scan the screen": "scan", "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor", "Ignore the screen": "ignore", "That is wrong": "wrong"}
         rows = {label: self.words(name) or "in the menu" for label, name in rows.items()}
-        rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Find the …”": "I lock on to it", "“Look away”": "I stop looking"}
+        rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Find the …”": "I lock on to it", "“Is this real?”": "signs of editing", "“Where was this taken?”": "a guess, in percent", "“Look away”": "I stop looking"}
         rows["Thinking"] = self.talk.brain.name if self.talk.brain else "no model yet"
         self._scene.emit(Story(f"{OWN}help", "Aurelia", ttl_seconds=90).entity("help", "What I answer to", "generic", "Aurelia", rows).build())
         self.say(sentence)
@@ -641,7 +642,7 @@ class Assistant(QObject):
         elif name in ("agenda", "remind", "home", "map", "route", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
         elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek", "eyes_only", "all_tools", "file_facts",
-                      "follow", "follow_off", "follow_one", "passed", "for_sale"):
+                      "follow", "follow_off", "follow_one", "passed", "for_sale", *PROOFS):
             return self.research.obey(order)
         elif name == "forget":
             self.braid.clear()
@@ -708,6 +709,8 @@ class Assistant(QObject):
             self.show_visor(not self.visor.on)
         elif name == "scan":
             self.sweep.clear() if self.sweep.shown else self.scan()
+        elif name == "wrong":
+            self.research.obey(Command("wrong"))
         elif name == "stop":
             self.stop_everything()
 
