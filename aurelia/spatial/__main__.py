@@ -58,7 +58,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
 
     assistant.changed.connect(name_keys)
     menu.addAction("Keys and commands", assistant.help)
-    aside = QAction("Step aside for games and full-screen apps", menu, checkable=True, checked=assistant.step_aside)
+    aside = QAction("Hide while another app is full screen", menu, checkable=True, checked=assistant.step_aside)
 
     def step_aside(on: bool) -> None:
         assistant.set_step_aside(on)
@@ -196,7 +196,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     helper.add_argument("--no-visor", action="store_true", help="no instruments around the edge of the screen")
     helper.add_argument("--priority", choices=["first", "normal"], default="first", help="first: before other programs when the computer is busy")
     helper.add_argument("--no-updates", action="store_true", help="do not ask GitHub whether there is a newer version")
-    helper.add_argument("--stay", action="store_true", help="do not step aside for games and other full-screen apps")
+    helper.add_argument("--stay", action="store_true", help="stay over full-screen apps, whatever was chosen in the menu (the usual way)")
+    helper.add_argument("--step-aside", action="store_true", help="hide while another app fills the screen, and give it the graphics card")
     helper.add_argument("--keep-pointer", action="store_true", help="show the system's pointer together with the reticle")
     options = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(name)s: %(message)s")
@@ -244,7 +245,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             manager, profile=options.profile, brain=options.brain or settings.value("brain", "auto"), brain_model=options.brain_model, brain_url=options.brain_url,
             effort=options.effort, autonomy=options.autonomy or settings.value("autonomy", "assistant"), pace=options.pace,
             listen=options.listen or settings.value("listen", "hold"), private=tuple(options.private), replace_cursor=not options.keep_pointer, touch=options.touch,
-            step_aside=not options.stay and settings.value("step_aside", True, type=bool),
+            step_aside=options.step_aside or not options.stay and settings.value("hide_for_full_screen", False, type=bool),
             keep_story=not options.no_journal, visor=not options.no_visor and settings.value("visor", True, type=bool),
             foresight=options.foresight or settings.value("foresight", "auto"), street_maps=options.streets or settings.value("streets", False, type=bool),
             calendars=tuple(options.calendar), first=options.priority != "normal" and settings.value("first", True, type=bool),
