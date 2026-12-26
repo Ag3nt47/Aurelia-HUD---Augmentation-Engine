@@ -123,13 +123,13 @@ class Piece(QWidget):
         return paint.color(self.tokens["text_dim"])
 
     # -- shared strokes
-    def plate(self, painter: QPainter, rect: QRectF, cut: float = 9) -> None:
+    def plate(self, painter: QPainter, rect: QRectF, cut: float = 9, cover: float = 0.84) -> None:
         path = QPainterPath()
         path.moveTo(rect.left() + cut, rect.top())
         for point in ((rect.right(), rect.top()), (rect.right(), rect.bottom() - cut), (rect.right() - cut, rect.bottom()), (rect.left(), rect.bottom()), (rect.left(), rect.top() + cut)):
             path.lineTo(*point)
         path.closeSubpath()
-        painter.fillPath(path, paint.color(self.tokens["panel"], 0.84))
+        painter.fillPath(path, paint.color(self.tokens["panel"], cover))
         painter.setPen(QPen(paint.color(self.tokens["accent"], 0.45), 1))
         painter.drawPath(path)
 
@@ -460,7 +460,7 @@ class LockCard(_Unfolds):
             if down < 0:
                 open_.moveBottom(box.bottom() + 1)
             painter.setClipRect(open_)
-        self.plate(painter, box)
+        self.plate(painter, box, cover=0.96)           # it often lies on text
         painter.fillRect(QRectF(box.left(), box.top() + 9, 2, 14), head)
         self.write(painter, QRectF(box.left() + 10, box.top() + 3, box.width() - 80, 16), "SOURCES DISAGREE" if clash else title, head, -2, True)
         self.write(painter, QRectF(box.right() - 72, box.top() + 3, 62, 16), "HELD" if held else "LOCKED", head, -3, True, RIGHT)

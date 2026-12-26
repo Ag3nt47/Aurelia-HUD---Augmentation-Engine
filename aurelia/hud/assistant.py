@@ -16,7 +16,7 @@ import time
 from typing import Any, Optional
 
 from PySide6.QtCore import QObject, QRectF, QTimer, Signal
-from PySide6.QtGui import QCursor
+from PySide6.QtGui import QCursor, QGuiApplication
 
 from ..control.ledger import Ledger
 from ..control.operator import Ask, Operator
@@ -822,7 +822,12 @@ class Assistant(QObject):
         if on is None or on.target is None or not (on.pinned or on.locked and self.wants_details):
             self.visor.hold(None)
             return
-        self.visor.hold(space.from_pixels(on.target.rect), space.from_pixels((*on.point, 0, 0)).topLeft())
+        rect = space.from_pixels(on.target.rect)
+        whole = max((s.geometry().width() * s.geometry().height() for s in QGuiApplication.screens()), default=1)
+        if not on.pinned and (on.target.kind == "window" or rect.width() * rect.height() > whole / 2):
+            self.visor.hold(None)               # the bare desktop, or a window between its parts: nothing one points at
+            return
+        self.visor.hold(rect, space.from_pixels((*on.point, 0, 0)).topLeft())
 
     def _set_motion(self, on: bool) -> None:
         self.reticle.set_motion(on)

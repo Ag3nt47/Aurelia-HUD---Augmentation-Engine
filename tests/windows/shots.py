@@ -39,6 +39,9 @@ def main(folder: Path) -> None:
     form = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(HERE / "form.ps1"), "-Out", str(places)])
     while not places.exists():
         time.sleep(0.2)
+    # The runner has animations off, which gives the still reticle; most people have them on.
+    ctypes.windll.user32.SystemParametersInfoW(0x1043, 0, ctypes.c_void_p(1), 0)
+    (Path(home) / "welcomed").touch()       # its list of keys would lie over what is looked at
     log = open(folder / "aurelia.log", "w")
     app = subprocess.Popen([sys.executable, "-c", APP, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates"],
                            env={**os.environ, "LOCALAPPDATA": home, "AURELIA_HOME": home}, stdout=log, stderr=log)
@@ -65,6 +68,13 @@ def main(folder: Path) -> None:
             time.sleep(0.015)
         time.sleep(2.0)
         shoot(name)
+    x, y, w, h = at["name"]
+    move(x + 50, y + h // 2)
+    time.sleep(1.2)
+    keys(0x11, 0x12, 0x4C)              # Ctrl+Alt+L
+    time.sleep(1.0)
+    shoot("held")
+    keys(0x11, 0x12, 0x4C)
     move(300, 738)
     time.sleep(2.0)
     shoot("taskbar")

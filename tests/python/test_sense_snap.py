@@ -101,3 +101,10 @@ def test_a_word_is_cut_where_a_person_would_cut_it():
     cut = lambda text: (lambda span: line[slice(*span)] if span else None)(word_at(line, line.index(text)))
     assert [cut(t) for t in ("budget", "1,2", "see", "example")] == ["budget", "$1,200", "see", "https://example.com/a?b=1"]
     assert word_at(line, 5) is None and word_at("x" * 80, 3) is None and word_at("", 0) is None
+
+
+def test_a_shape_seen_in_the_picture_gives_no_name_to_a_field():
+    from aurelia.sense.snap import merge
+    field = Target("field", (10, 10, 200, 24), "", role="edit", source="access", exact=True)
+    kept = merge([field, Target("shape", (10, 10, 200, 24), "circle", role="circle", source="vision")])
+    assert [t.label for t in kept] == [""]

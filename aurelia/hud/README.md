@@ -23,6 +23,7 @@ and `libpulse0` for sound.
 |---|---|
 | Ctrl+Alt+Space | Talk or type |
 | Ctrl+Alt+L | Hold on to what is locked, or let go |
+| Ctrl+Alt+S | Mark everything on the screen, and again to clear it |
 | Ctrl+Alt+Up / Down | Widen or narrow: word, line, paragraph, control, window |
 | Ctrl+Alt+B | Live storyboard |
 | Ctrl+Alt+R | Reticle off (the system's pointer comes back) and on |
@@ -32,9 +33,23 @@ and `libpulse0` for sound.
 When another program has one of these, a spare is used; the tray menu and *help* show the keys that work.
 
 Things it understands by itself, with no model: *brief me*, *what is this*, *compare these*, *lock*,
-*wider*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *where is Lisbon*,
+*wider*, *scan the screen*, *lock on to 14*, *find the save button*, *hide details*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *where is Lisbon*,
 *show me the flight from JFK to Heathrow*, *what is at 48.8584, 2.2945*, *what's next*, *remind me to …*,
 *get me ready for …*, *plan my Kyoto trip*, *open the hotel and train pages*, *use your own voice*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
+
+## What it sees
+
+Rest on anything: a button, link, field, tab, menu, word, picture or plain shape, in any program. The reticle locks, a
+ring closes around it, and a line runs out to a box that says what it is, what it holds, what state it is in, what can
+be done with it, its keys, its window, and what else you read about it. *Hide details*, or the tray menu, leaves the box out.
+It does not come up over the bare desktop, nor over a whole window.
+
+*Scan the screen* marks all of it at once, with a number on whatever can be used. Say a number, or *find the save
+button*, and the pointer goes there. It never presses anything by that.
+
+Apps are asked first, through UI Automation on Windows and AT-SPI on Linux. What they do not name, such as a game, a video or
+a drawing, is read off the picture: words, and shapes with a clear edge. A program run as administrator does not answer
+others on Windows, so there it is the picture only, unless Aurelia is run as administrator too.
 
 ## What it brings up by itself
 
@@ -74,7 +89,7 @@ and landmarks are not known. The time in the air is worked out from the distance
 | Left | What had your attention, in minutes |
 | Top right | What the reticle is on; for a place its position, distance and local time |
 | Right | The whole day from top to bottom, with what is on it and where now is |
-| By a target you hold (Ctrl+Alt+L) | A ring, and on a line from it a box with what is known: values, when it is planned, and where sources disagree |
+| By what you rest on | A ring, and on a line from it a box with what it is and what is known: values, when it is planned, and where sources disagree. Held with Ctrl+Alt+L, it stays |
 | Bottom left | Processor, memory, graphics card and battery |
 | Bottom right | The storyboard's subjects, the latest nearest the middle, and red lines where two disagree |
 
