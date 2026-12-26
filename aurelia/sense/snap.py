@@ -94,7 +94,7 @@ def merge(targets: Iterable[Target]) -> list[Target]:
         for index, other in enumerate(kept):
             same = overlap(target.rect, other.rect) > 0.72
             if same and (target.source != other.source or target.kind == other.kind):
-                if not other.label and target.label:
+                if not other.label and target.label and target.kind != "shape":      # "circle" is no name for a button
                     kept[index] = replace(other, label=target.label, text=other.text or target.text)
                 break
         else:
@@ -121,7 +121,7 @@ def ladder(targets: Iterable[Target], x: float, y: float) -> list[Target]:
     for target in sorted(under, key=lambda t: (t.area, -TRUST.get(t.source, 0))):
         if not rungs or overlap(target.rect, rungs[-1].rect) < 0.9:
             rungs.append(target)
-        elif target.label and not rungs[-1].label:
+        elif target.label and not rungs[-1].label and target.kind != "shape":
             rungs[-1] = target  # the same place, by a name
     return rungs
 
