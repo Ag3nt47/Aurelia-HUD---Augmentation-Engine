@@ -59,7 +59,12 @@ def owner(window) -> int:
 def shown(pid: int) -> int:
     """How many windows this process has on the screen."""
     count = []
-    user.EnumWindows(Each(lambda window, _: count.append(1) if owner(window) == pid and user.IsWindowVisible(window) else None or True), 0)
+
+    def each(window, _):
+        if owner(window) == pid and user.IsWindowVisible(window):
+            count.append(window)
+        return True
+    user.EnumWindows(Each(each), 0)
     return len(count)
 
 
@@ -101,12 +106,13 @@ def press(*codes: int) -> None:
         user.keybd_event(code, 0, 2, 0)
 
 
-@pytest.fixture(scope="module")
-def her(tmp_path_factory):
+@pytest.fixture(scope="module", params=["", "story"], ids=["alone", "with a story"])
+def her(request, tmp_path_factory):
+    """With a story its lines lie over the whole screen, which Windows itself takes for a full-screen app."""
     home = tmp_path_factory.mktemp("home")
     code = "import sys; from aurelia.spatial.__main__ import assistant_main; sys.exit(assistant_main())"
     with open(home / "log", "w") as log:
-        app = subprocess.Popen([sys.executable, "-c", code, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates"],
+        app = subprocess.Popen([sys.executable, "-c", code, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", *(("--demo", request.param) if request.param else ())],
                                env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=log, stderr=log,
                                cwd=os.environ.get("AURELIA_OLD") or None)      # another version, to compare with
         ends = time.monotonic() + 40
@@ -143,7 +149,7 @@ def test_what_windows_says_of_a_sheet_of_glass(other):
 
 
 def test_she_stays_from_the_start(her):
-    assert turns(watch(her, 7, "just started")) == 0
+    assert turns(watch(her, 9, "just started")) == 0
 
 
 def test_she_stays_over_the_bare_desktop(her):
@@ -157,17 +163,6 @@ def test_she_stays_over_the_bare_desktop(her):
 def test_she_stays_over_a_maximised_window(her, other):
     other(WINDOW, "showMaximized")
     assert min(watch(her, 6, "maximised")) > 3
-
-
-def test_she_stays_while_she_shows_something(her):
-    """The flight brings lines over the whole screen, which might be taken for a full-screen app."""
-    press(0x11, 0x12, 0x20)             # Ctrl+Alt+Space
-    time.sleep(1)
-    for letter in "show me the flight from JFK to Heathrow".upper():
-        press(ord(letter))
-        time.sleep(0.02)
-    press(0x0D)
-    assert min(watch(her, 12, "a flight")) > 3
 
 
 def test_she_makes_way_for_a_full_screen_app_once_and_comes_back_once(her, other):
