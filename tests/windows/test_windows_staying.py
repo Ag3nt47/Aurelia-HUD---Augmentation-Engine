@@ -44,6 +44,9 @@ app = QApplication([])
 sheet = QWidget()
 glass(sheet)
 sheet.setGeometry(QGuiApplication.primaryScreen().geometry())
+if sys.argv[1] == "marked":
+    from aurelia.spatial.comfort import no_full_screen_app
+    no_full_screen_app(sheet)
 sheet.show()
 QTimer.singleShot(4000, app.quit)
 app.exec()
@@ -113,8 +116,7 @@ def her(request, tmp_path_factory):
     code = "import sys; from aurelia.spatial.__main__ import assistant_main; sys.exit(assistant_main())"
     with open(home / "log", "w") as log:
         app = subprocess.Popen([sys.executable, "-c", code, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", *(("--demo", request.param) if request.param else ())],
-                               env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=log, stderr=log,
-                               cwd=os.environ.get("AURELIA_OLD") or None)      # another version, to compare with
+                               env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=log, stderr=log)
         ends = time.monotonic() + 40
         while shown(app.pid) < 5 and time.monotonic() < ends:
             time.sleep(0.2)
@@ -139,13 +141,20 @@ def other():
         app.kill()
 
 
-def test_what_windows_says_of_a_sheet_of_glass(other):
-    print("staying: before", state(), front())
-    app = subprocess.Popen([sys.executable, "-c", SHEET])
-    for _ in range(12):
-        time.sleep(0.4)
-        print("staying: sheet of glass", state(), front())
-    app.kill()
+def test_windows_takes_a_sheet_of_glass_for_a_full_screen_app_unless_told():
+    """2 is what it says while one runs. For an hour after the first login it says 6 whatever happens."""
+    if state() == 6:
+        pytest.skip("Windows is in its quiet first hour")
+    said = {}
+    for how in ("bare", "marked"):
+        app = subprocess.Popen([sys.executable, "-c", SHEET, how])
+        time.sleep(2.5)
+        said[how] = state()
+        app.kill()
+        app.wait()
+        time.sleep(1)
+    print("staying: a sheet over the screen:", said)
+    assert said["bare"] == 2 and said["marked"] != 2
 
 
 def test_she_stays_from_the_start(her):

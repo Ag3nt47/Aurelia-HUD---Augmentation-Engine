@@ -32,6 +32,17 @@ def less_motion() -> bool:
     return False
 
 
+def no_full_screen_app(widget) -> None:
+    """Tells Windows that this window, though it covers the screen, is not a full-screen app. Else the
+    taskbar gives way to it and notifications are held back."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        mark = ctypes.WinDLL("user32").SetPropW
+        mark.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.HANDLE]
+        mark(int(widget.winId()), "NonRudeHWND", 1)
+
+
 def on_motion_change(call: Callable[[], None]) -> None:
     """Calls when the person changes their mind while Aurelia runs, where Qt can tell."""
     hints = _hints()

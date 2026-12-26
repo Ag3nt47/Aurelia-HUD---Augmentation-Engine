@@ -255,6 +255,10 @@ Run on a Linux desktop (X11) with a real editor: snapping, the storyboard, typin
 stale screens, stop, and giving the pointer back. The models were stand-ins: **no real model has driven it
 yet**.
 
+**Release 0.2.1 could come and go once a second on Windows**: it took its own lines, drawn over the whole screen, for a
+full-screen app and stepped aside for them. Now only another program's window that fills the screen counts, and she never
+steps aside more than twice in 20 seconds. With 0.2.1, `aurelia --stay` avoids it.
+
 Run on a real Windows desktop, a test computer at GitHub (`tests/windows`, on every push): finding buttons, fields, lists,
 links and the taskbar of other programs, a web page in Edge, words and shapes that no program names, the lock, the box,
 the scan and the hotkeys. A look at a web page took about 20 ms there, a scan of the whole screen 0.6 s. **Release 0.2.0 found no

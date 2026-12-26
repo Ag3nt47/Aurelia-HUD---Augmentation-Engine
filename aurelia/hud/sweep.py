@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QWidget
 from ..reticle import space
 from ..reticle.window import glass, keep_out_of_captures
 from ..sense.snap import Target
+from ..spatial.comfort import no_full_screen_app
 from ..spatial.widgets import paint
 
 STAYS_MS, DOWN_MS = 12_000, 700
@@ -100,6 +101,7 @@ class Sweep(QObject):
                 self.sheets.append(sheet)
         self._changed()                 # before it is drawn, so that no picture of the screen has it
         for sheet in self.sheets:
+            no_full_screen_app(sheet)
             sheet.show()
             keep_out_of_captures(sheet)
         if self.motion and self.sheets:

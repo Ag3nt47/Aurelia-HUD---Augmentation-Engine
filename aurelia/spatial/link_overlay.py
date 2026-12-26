@@ -16,6 +16,7 @@ from PySide6.QtGui import QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from . import themes
+from .comfort import no_full_screen_app
 from .widgets import paint
 
 PULSE_MS = 1100
@@ -134,6 +135,7 @@ class LinkOverlay(QWidget):
         busy = bool(self.leaders or self.sweeps or self.reticle is not None)
         # The canvas is only on screen, and only animating, while there is something on it.
         if busy and not self.isVisible():
+            no_full_screen_app(self)
             self.show()
         elif not busy and self.isVisible():
             self.hide()
