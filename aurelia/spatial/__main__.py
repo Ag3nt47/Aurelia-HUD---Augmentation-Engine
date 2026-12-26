@@ -47,6 +47,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
     from PySide6.QtGui import QAction, QActionGroup
 
     from ..control.policy import AUTONOMY
+    from ..mind.commands import Command
 
     menu.addSeparator()
     keyed = {menu.addAction(words, lambda name=name: assistant.key(name)): (words, name) for name, words in
@@ -116,6 +117,11 @@ def _assistant_menu(menu, assistant, settings) -> None:
     street_maps = QAction("Street maps (OpenStreetMap then sees the area you look at)", menu, checkable=True, checked=assistant.guide.foresight.streets)
     street_maps.triggered.connect(lambda on: assistant.guide.set_streets(on))
     menu.addAction(street_maps)
+    for words, on, order in (("Look things up by herself while I rest on them", assistant.research.scholar.online, "research"), ("Keep a record of what she saw and did, on this computer", assistant.research.record.on, "record")):
+        choice = QAction(words, menu, checkable=True, checked=on)
+        choice.triggered.connect(lambda on, order=order: assistant.research.obey(Command(f"{order}_{'on' if on else 'off'}", "")))
+        menu.addAction(choice)
+    menu.addAction("Check her work", assistant.research.check)
     first = QAction("Before other programs when the computer is busy", menu, checkable=True, checked=assistant.priority.on)
 
     def go_first(on: bool) -> None:

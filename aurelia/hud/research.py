@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import logging
 import re
+import subprocess
+import sys
 import threading
 import time
 from typing import Any, Optional
@@ -191,6 +193,8 @@ class Research(QObject):
             self.record.on = name == "record_on"
             self.host.guide.keep("record", self.record.on)
             self.host.say(f"I am keeping a record in {self.record.folder}." if self.record.on else "I have stopped keeping a record.")
+        elif name == "check":
+            self.check()
         elif name == "skin":
             self._mark_on_skin()
         else:
@@ -287,6 +291,11 @@ class Research(QObject):
         story.card("needs", "steps", "What I am missing", {"steps": [{"id": f"n{i}", "title": n.what[:110], "output": f"{n.why}{f', {n.times} times' if n.times > 1 else ''}"[:200]} for i, n in enumerate(wants)]}, slot="primary_left")
         self.host._scene.emit(story.build())
         self.host.say(f"{len(wants)} thing{'s' if len(wants) > 1 else ''}. The first is: {wants[0].what}. Say ask the council, and they can work out how to add it.")
+
+    def check(self) -> None:
+        """The second program goes over the record, and opens its page. It sends nothing."""
+        subprocess.Popen([sys.executable, "-m", "aurelia.review"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.host.say("The review program is going over my record. Its page opens in your browser.")
 
     def _store(self, where: str) -> None:
         def work() -> None:

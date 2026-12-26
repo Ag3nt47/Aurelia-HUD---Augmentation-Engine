@@ -558,7 +558,7 @@ class Assistant(QObject):
             self.scan(order.text)
         elif name in ("agenda", "remind", "home", "map", "route", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
-        elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "skin"):
+        elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin"):
             return self.research.obey(order)
         elif name == "forget":
             self.braid.clear()

@@ -44,6 +44,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("research_off", r"(turn off|stop|no) (your )?(research(ing)?|looking things up)"),
     ("record_on", r"(turn on|start|keep) (the |a |your )?(flight )?record(ing)?"),
     ("record_off", r"(turn off|stop|no) (the |your )?(flight )?record(ing)?"),
+    ("check", r"(check|review|verify) (your|her) (work|record|answers)"),
     ("skin", r"(what (could|might|can|is) (this|that) (mark|mole|spot|rash|bump|patch)( be| mean| on (my|the) skin)?|check this (mark|mole|spot|rash)|is (this|that) (mark|mole|spot|rash) (bad|dangerous|serious|normal))"),
     ("yes", r"(yes|yeah|yep|approve(d)?|go ahead|do it|allow( it)?|confirm(ed)?|proceed)"),
     ("no", r"(no|nope|reject(ed)?|deny|denied|don'?t( do (it|that))?|refuse)"),

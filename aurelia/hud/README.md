@@ -55,6 +55,56 @@ Apps are asked first, through UI Automation on Windows and AT-SPI on Linux. What
 a drawing, is read off the picture: words, and shapes with a clear edge. A program run as administrator does not answer
 others on Windows, so there it is the picture only, unless Aurelia is run as administrator too.
 
+## What it finds out
+
+Rest on a picture, a video or anything a program does not name, and the box says ANALYZING, then what it is. Stay, and it
+looks further; move on, and it stops.
+
+| You rest | It |
+|---|---|
+| A moment | Names it, and for an animal its likely sex and age |
+| 1.6 seconds | Looks it up: an info window, pictures, for an animal a map of where it lives, and what links it to your mails and documents |
+| 4.5 seconds | Digs: the news about it, and each part of the picture by itself, such as the helmet of a cyclist, with where to buy one like it and reviews |
+
+| | |
+|---|---|
+| **An aircraft** | By the number painted on it: type, airline, route, and where it is now. One that belongs to a private person or a company of one is not followed or named, and pilots never are |
+| **A page in the browser** | Read from its source, which is quicker and more exact than the screen: who wrote it and when, what else you read is about the same, and what others wrote. Mail, banks, shops' accounts and anything signed in are never asked for |
+| **A place in Google Earth or Maps** | From the address of the page: what is there, and which of your mails and notes are about it |
+| **A game** | Its guides and tips. For 2048 it reads the board and names the best move |
+| **An app** | On the desktop, taskbar or Start menu: its maker, version, when it was installed, and whether its signature is valid |
+| **An error, a file of code** | What the error means and where to look; what is in the file |
+
+- **It learns.** What it met before it knows without asking. Say *this is my bike*, *call it …* or *no, that is a …*, and it knows
+  that picture from then on. Meeting its first helicopter or beetle, it says so, fetches the names of a few hundred kinds, and tells them
+  apart from then on. Passing things are forgotten after a while; what belongs to something you work on is kept.
+- **It asks.** *Ask the free AI*, *ask Claude* or *ask the council what this is*. You see what would be sent first. The answer is kept.
+- **It says what it lacks.** *What do you need* lists what it could not name or do. It never changes its own program: such a list
+  is for you, a developer or the council.
+- **Skin.** *What could this mark be*, over a close picture, shows the warning signs doctors look for and where to read more. It is no
+  diagnosis, and nothing is ever said about somebody's looks or health unasked. People are never identified.
+- **Large files** go where you say: *keep your files on F:*.
+- *Stop looking things up*, `--no-research` or the tray menu keeps it off the internet. Else what a thing is called, never the
+  picture, goes to Wikipedia, Wikidata, GBIF, iNaturalist, Google News, adsbdb or adsb.lol.
+
+The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor.
+With 2,327 names to choose from it named 61% of 168 test photos right at once, and had the right name among its first five for 82%. It says
+*looks like* when it is not sure.
+
+## Checking her work
+
+What she saw, named, looked up, said and did is written to `record` in Aurelia's folder, with the pictures she named, on this computer
+only. Another program goes over it:
+
+```
+python -m aurelia.review                  what looks wrong, as a page to read
+python -m aurelia.review --with claude    a stronger AI checks the doubtful names; the pictures go to it
+python -m aurelia.review --learn          her names are put right
+python -m aurelia.review --requests       what to fix or build, for a developer
+```
+
+*Check your work* or the tray menu does the first. *Stop recording* or `--no-record` keeps no record.
+
 ## What it brings up by itself
 
 Rest on something, and a window comes up when it would help. It keeps off what you are reading, there is one
@@ -107,15 +157,14 @@ schedule and your attention stay up to date.
 
 ## Her voice
 
-She speaks with the computer's own voice until you choose hers, a warm English one, in the tray menu under *Voice*, with
-*use your own voice* or `--voice natural`. It needs one more package and fetches 93 MB from Hugging Face, once:
+She has a voice of her own, a conversational English one, and begins to speak while the rest of the sentence is still being made: about
+0.7 seconds after she decides to, on a test computer. About 240 MB are fetched for it from Hugging Face, once; until then the computer's
+voice speaks. The tray menu under *Voice*, or `--voice system`, goes back to that one. On Linux it needs
+`python -m pip install -e ".[assistant,natural-voice]"`.
 
-```
-python -m pip install -e ".[assistant,natural-voice]"
-```
-
-It is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), run on two processor cores, so the graphics card stays free for the
-model that thinks. The package is apart because the part that turns letters into sounds is GPL-3.0.
+It is [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai (program MIT, model CC BY 4.0) with the voice *Vera*, from the
+[VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0). It runs on two processor cores, so the graphics card stays free for
+the model that thinks.
 
 ## The reticle
 
@@ -186,8 +235,9 @@ model. Measured with `balanced` and the instruments on, on a virtual Linux deskt
 to work out; one frame in ten came late by a few milliseconds during constant motion. **Not yet measured on a GTX 1060.** Get the
 model first with `ollama pull qwen3:4b`.
 
-**Priority.** Aurelia goes before other programs when the computer is busy, and steps behind them for a game or
-another full-screen app, when it also hides and lets the model go (`--stay` keeps it there). On Linux going first needs
+**Priority.** Aurelia goes before other programs when the computer is busy, and steps behind a game or another full-screen
+app, so that it does not slow them. It stays on top of them all the same: it is many small windows, never one over the whole screen.
+*Hide while another app is full screen* in the tray menu, or `--step-aside`, hides it instead. On Linux going first needs
 rights most accounts lack; it then runs like any other program. `--priority normal` turns it off.
 
 ## Updates
