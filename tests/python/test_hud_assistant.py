@@ -13,6 +13,7 @@ from aurelia.hud.assistant import Assistant, outside_only
 from aurelia.hud.storyboard import Storyboard, weave
 from aurelia.mind.braid import Braid
 from aurelia.mind.brain import Reply, ScriptedBrain
+from aurelia.mind.commands import understand
 from aurelia.reticle import space
 from aurelia.spatial import themes
 from aurelia.spatial.journal import Journal
@@ -314,3 +315,53 @@ def test_a_storyboard_that_came_by_itself_makes_room_for_what_comes_next(app, he
     helper._on_scene({"type": "SCENE_SPAWN", "storyline_id": "x", "title": "X", "windows": [], "briefing": {"beats": [{"say": "Hello."}]}})
     assert helper.board.isVisible()
     helper.toggle_board()
+
+
+def seen(point, pinned=False, rect=(100, 100, 80, 20), kind="control"):
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    return Focus(Target(kind, rect, "Save", window="Letter"), locked=True, pinned=pinned, point=point)
+
+
+def test_what_lies_hidden_under_her_own_window_is_never_held(helper):
+    asked = []
+    helper.senses.ask = lambda what, by=0: asked.append(what)
+    helper._on_focus(seen((110, 110)))
+    helper.key("pin")
+    helper._on_focus(seen((110, 110), pinned=True))
+    helper.key("pin")
+    assert asked == ["pin", "unpin"]
+    helper._solid = [(0, 0, 400, 400)]
+    helper._on_focus(seen((120, 110)))              # something of an app, but one of her windows is over it
+    assert helper._on.target is None
+    helper.key("pin")
+    assert asked[-1] == "unpin"
+    helper._on_focus(seen((120, 110), pinned=True))  # held before the pointer went onto her window: still held
+    assert helper._on.target is not None
+
+
+def test_the_box_comes_for_what_is_rested_on_and_not_for_a_whole_window(helper, app):
+    helper._on_focus(seen((110, 110)))
+    assert until(app, lambda: helper.visor.card.rect_of is not None, 1.5)
+    helper._on_focus(seen((400, 300), rect=(0, 0, 5000, 5000), kind="panel"))
+    assert not until(app, lambda: helper.visor.card.rect_of is not None, 0.5)
+    helper.set_details(False)
+    helper._on_focus(seen((110, 110)))
+    assert not until(app, lambda: helper.visor.card.rect_of is not None, 0.5)
+
+
+def test_a_number_said_after_a_scan_takes_the_pointer_there(helper, app):
+    from aurelia.sense.snap import Target
+    save, link = Target("control", (100, 100, 80, 20), "Save", window="Letter"), Target("link", (100, 200, 80, 20), "Manual", window="Letter")
+    went = []
+    helper._warp.disconnect()
+    helper._warp.connect(lambda x, y: went.append((x, y)))
+    helper.senses.everything = lambda timeout=12.0: [link, save]
+    assert not helper._obey(understand("lock on to 2"), True)    # nothing is numbered yet
+    helper.scan()
+    assert until(app, lambda: helper.sweep.shown)
+    assert "1 control and 1 link" in helper.said[-1]
+    helper._obey(understand("lock on to 2"), True)
+    assert went == [(140, 210)] and not helper.sweep.shown
+    helper.scan("save button")
+    assert until(app, lambda: len(went) == 2) and went[-1] == (140, 110)
