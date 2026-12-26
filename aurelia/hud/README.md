@@ -64,7 +64,7 @@ looks further; move on, and it stops.
 |---|---|
 | A moment | Names it, and for an animal its likely sex and age |
 | 1.6 seconds | Looks it up: an info window, pictures, for an animal a map of where it lives, and what links it to your mails and documents |
-| 4.5 seconds | Digs: the news about it, and each part of the picture by itself, such as the helmet of a cyclist, with where to buy one like it and reviews |
+| 4.5 seconds | Digs: the news about it, and each part of the picture by itself, such as the helmet of a cyclist, with where to buy one like it and reviews. Where the maker's name can be read on it, that very make |
 
 | | |
 |---|---|
@@ -87,8 +87,9 @@ looks further; move on, and it stops.
 - *Stop looking things up*, `--no-research` or the tray menu keeps it off the internet. Else what a thing is called, never the
   picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or adsb.lol.
 
-The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor.
-With 2,327 names to choose from it named 61% of 168 test photos right at once, and had the right name among its first five for 82%. It says
+The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor. Learning a new kind also
+needs the half that reads names, 565 MB, fetched the first time and kept with the other large files, on another drive if you like.
+With 2,367 names to choose from, one word of its first guess fitted the label of 76% of 665 test photos, and one of its first five for 92%. It says
 *looks like* when it is not sure.
 
 ## Checking her work
