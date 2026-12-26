@@ -48,9 +48,18 @@ def decode(uri: Optional[str]) -> Optional[QImage]:
 
 
 class ImageCanvasView(SceneContent):
+    in_place = True
+
     def __init__(self, data, tokens, severity="info") -> None:
         super().__init__(data, tokens, severity)
         self.image = decode(data.image)
+
+    def set_data(self, data, severity: str) -> None:
+        if data.image != self.data.image:
+            self.image = decode(data.image)
+        self.data, self.severity = data, severity
+        self.layout(self._area())
+        self.update()
 
     def layout(self, area: QRectF) -> None:
         canvas = QRectF(area.left(), area.top(), area.width(), area.height() - FOOT)

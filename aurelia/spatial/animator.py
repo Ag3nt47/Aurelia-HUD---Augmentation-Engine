@@ -32,7 +32,7 @@ class Animator(QObject):
 
     def _run(self, key: str, duration: int, step: Callable[[float], None], done: Optional[Callable[[], None]] = None,
              easing=QEasingCurve.Type.OutCubic) -> None:
-        self.cancel(key)
+        self._halt(key)
         if not self.motion or duration <= 0:
             step(1.0)
             if done:
@@ -57,6 +57,11 @@ class Animator(QObject):
         animation.start()
 
     def cancel(self, key: str) -> None:
+        """Breaks it off for good. The line that was running out goes too: nothing else would take it away."""
+        self._halt(key)
+        self.overlay.set_sweep(key, None)
+
+    def _halt(self, key: str) -> None:
         animation = self._running.pop(key, None)
         if animation:
             animation.finished.disconnect()

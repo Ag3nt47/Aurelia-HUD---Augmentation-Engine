@@ -407,6 +407,7 @@ class LockCard(_Unfolds):
         self.sides, self._area = (1, 1), QRect(0, 0, 1920, 1080)
         self.over: Optional[QRectF] = None      # a window that no other can be above: the box goes beside it
         self.others: list[QRect] = []           # what it had better not cover
+        self.also: Callable[[], list[QRect]] = list     # and what may have come since
 
     def says(self, r: Readings) -> Any:
         if not (r.held or r.locked) or not r.known or self.rect_of is None:
@@ -437,11 +438,11 @@ class LockCard(_Unfolds):
             self.setGeometry(round(self.over.right() if right else self.over.left() - wide), round(max(area.top(), min(y, area.bottom() - tall))), wide, tall)
             return
         out = (_reach(rect) - 12) * math.sqrt(0.5)      # where the ring is at 45 degrees
-        inner, best = area.adjusted(0, 0, -60, -100), None
+        inner, best, also = area.adjusted(0, 0, -60, -100), None, self.also()
         for right, down in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
             place = QRect(round(x + out if right > 0 else x - out - wide), round(y + out if down > 0 else y - out - tall), wide, tall)
             size = lambda r: r.width() * r.height() if r.isValid() else 0
-            cost = 4 * (size(place) - size(place.intersected(inner))) + sum(size(place.intersected(other)) for other in self.others)
+            cost = 4 * (size(place) - size(place.intersected(inner))) + sum(size(place.intersected(other)) for other in (*self.others, *also))
             if best is None or cost < best[0] - 200:
                 best = cost, place, (right, down)
         self.sides = best[2]

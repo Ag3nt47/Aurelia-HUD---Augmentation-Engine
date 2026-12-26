@@ -112,7 +112,7 @@ class Closeups(QWidget):
 
     def _last(self) -> list[_Shown]:
         """The ones worth enlarging: numbers and what could be named first, then the latest."""
-        worth = [s for s in self.shown if s.image is not None]
+        worth = [s for s in self.shown if s.image is not None and not s.detail.vain]
         return sorted(worth, key=lambda s: (s.detail.how == "pointed", s.detail.how == "lettering", bool(s.detail.rows), s.detail.how != "seeker", self.shown.index(s) if s.detail.how != "atlas" else -self.shown.index(s)))[-MOST_INSETS:][::-1]
 
     def _place(self, screen: QRectF, count: int) -> list[QRectF]:

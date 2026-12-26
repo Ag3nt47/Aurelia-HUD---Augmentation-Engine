@@ -117,7 +117,8 @@ class Startup(QWidget):
         painter.setFont(paint.font(t, -2, bold=True))
         painter.setPen(paint.color(t["accent"]))
         paint.text(painter, QRectF(12, 7, 300, 16), "AURELIA  ·  ONLINE" if self.over else "AURELIA  ·  WAKING UP")
-        for n, (name, ok, words) in enumerate(self.lines):
+        coming = [(self.what[len(self.lines)].name, True, "checking")] if len(self.lines) < len(self.what) else []
+        for n, (name, ok, words) in enumerate([*self.lines, *coming]):
             y = 27 + 19 * n
             colour = paint.color(t["link"]["same"] if ok else t["severity"]["warning"])
             painter.setFont(paint.font(t, -2))

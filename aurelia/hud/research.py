@@ -63,6 +63,7 @@ class Research(QObject):
         self.nets = Nets(self.abilities, host.profile.threads)
         self.scholar.diver = Diver(self.scholar, self.abilities, self.nets, self._view)
         self.closeups = Closeups(host.manager.tokens, host._redraw)
+        self._vain_of: Any = None
         self.closeups.avoid = lambda: [host.visor.card.geometry()] if host.visor.card.isVisible() else []
         self._to_say: list[tuple[Any, str]] = []
         self._patient = QTimer(self)
@@ -181,13 +182,13 @@ class Research(QObject):
     def _on_detail(self, look: Look, detail: Any) -> None:
         if self.scholar.look is None or self.scholar.look is not look and self.scholar.look.whole is not look:
             return
-        self.closeups.show_detail(look.story, look.target.rect, detail)
+        self.closeups.show_detail(look.story, look.area, detail)
         self.host.sounds.play("detail")
         self._give(look)
 
     def _give(self, look: Look) -> None:
         """What she found can be locked on to like anything else on the screen."""
-        self.host.senses.give(tuple(look.target.rect), [Target("image", tuple(d.rect), label=d.name, role=d.sort, source="vision", extra={"detail": n, "of": look.story}) for n, d in enumerate(look.details)])
+        self.host.senses.give(tuple(look.area), [Target("image", tuple(d.rect), label=d.name, role=d.sort, source="vision", extra={"detail": n, "of": look.story}) for n, d in enumerate(look.details)])
 
     def _details_go(self) -> None:
         look = self.scholar.look
@@ -212,19 +213,22 @@ class Research(QObject):
             both.append(cv2.copyMakeBorder(cv2.resize(picture, (wide, tall), interpolation=cv2.INTER_NEAREST if not both else cv2.INTER_CUBIC), 6, 6, 6, 6, cv2.BORDER_CONSTANT, value=(24, 18, 10)))
         wide = max(b.shape[1] for b in both)
         sheet = numpy.vstack([cv2.copyMakeBorder(b, 0, 0, 0, wide - b.shape[1], cv2.BORDER_CONSTANT, value=(24, 18, 10)) for b in both])
-        story = Story("aurelia-clearing", "Clearing it up", ttl_seconds=120)
+        tried = f"{len(done.ways)} ways tried, the last read {done.ways[-1][1] or 'nothing'}" if done.ways else "Beginning"
+        said = f"Below, cleared up: {done.text}, {detail.chance}% sure. A good guess, not a proof." if ended and not detail.vain else "The ways of clearing it do not agree." if ended else tried
+        story = Story("aurelia-clearing", "Clearing it up", ttl_seconds=60)
         story.card("lens", "image_canvas", "Clearing it up", {"alt": "The hazy place as it was, and cleared up", "image": "data:image/jpeg;base64," + base64.b64encode(cv2.imencode(".jpg", sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode(),
-                                                             "caption": "Above: as it is on the screen. Below: cleared up. A sharpened picture is a good guess, not a proof.", "regions": []}, slot="primary_left")
-        story.card("ways", "table", "What each way reads", {"columns": ["Way", "Read"], "rows": [[way[:60], text[:40] or "nothing"] for way, text in done.ways[-12:]] or [["Beginning", "…"]],
-                                                            "row_keys": [f"w{n}" for n in range(max(1, len(done.ways[-12:])))]}, slot="secondary_right")
-        if ended:
-            story.entity("result", "Result", "generic", detail.name[:100], {k: str(v)[:158] for k, v in detail.rows.items()}, slot="secondary_right")
+                                                             "caption": said, "regions": []}, slot="secondary_right")
         self.host._scene.emit(story.build())
         if not ended:
             self.host.sounds.play("clear")
-        else:
-            self.host.sounds.play("found" if detail.chance >= 60 else "fail")
-            self._speak(look, f"It was hazy, so I cleared it up. It reads {' '.join(done.text)}, and I am {detail.chance} percent sure." if detail.chance >= 60 else "There is a number, but it is too hazy. The ways I tried do not agree.")
+            return
+        self.host.sounds.play("fail" if detail.vain else "found")
+        if not detail.vain:
+            self._speak(look, f"It was hazy, so I cleared it up. It reads {' '.join(done.text)}, and I am {detail.chance} percent sure.")
+        elif self._vain_of is not look:                 # once is enough
+            self._vain_of = look
+            self._speak(look, "There is a number, but it is too hazy even for me.")
+        QTimer.singleShot(3000 if detail.vain else 15000, self.closeups, lambda: self.host._back.emit("aurelia-clearing"))
 
     def _speak(self, look: Look, sentence: str) -> None:
         self._to_say = [*self._to_say, (look, sentence)][-4:]

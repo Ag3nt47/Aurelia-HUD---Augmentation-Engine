@@ -108,3 +108,15 @@ def test_a_shape_seen_in_the_picture_gives_no_name_to_a_field():
     field = Target("field", (10, 10, 200, 24), "", role="edit", source="access", exact=True)
     kept = merge([field, Target("shape", (10, 10, 200, 24), "circle", role="circle", source="vision")])
     assert [t.label for t in kept] == [""]
+
+
+def test_a_photo_that_fills_its_window_is_a_photo():
+    from aurelia.sense.snap import Snapper, Target
+    window = Target("window", (300, 80, 1024, 683), label="photo.jpg", source="access")
+    photo = Target("image", (300, 80, 1024, 683), source="vision")
+    snapper = Snapper()
+    snapper.see([window], 800, 420, 0)
+    snapper.see([window], 800, 420, 500)
+    assert snapper.locked and snapper.current.kind == "window"
+    snapper.see([window, photo], 800, 420, 600)
+    assert snapper.current.kind == "image" and [r.kind for r in snapper.rungs] == ["window", "image"]

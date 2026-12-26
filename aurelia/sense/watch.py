@@ -73,6 +73,7 @@ class Watch:
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._words: tuple[int, list[Target]] = (0, [])
+        self._whole: tuple = (None, 0.0, False)     # a window, when it was looked at, and whether it is all photo
         self._cut: Optional[tuple] = None       # the last thing cut out of a photo, and the frame of that photo
         self._given: tuple[tuple, list[Target]] = ((0, 0, 0, 0), [])
         self.pass_ms = 0.0
@@ -244,10 +245,11 @@ class Watch:
             if patch.size:
                 inside = next((t for t in found if t.kind == "window"), None)
                 extra = find_shapes(patch, corner)
+                spare = any(distance(t.rect, x, y) == 0 and t.label != "shape" for t in extra)
                 one = region_at(patch, corner, x, y)
                 if one is None and rested and not any(distance(t.rect, x, y) == 0 for t in extra):
                     one = self._large(eyes, inside.rect if inside else eyes.desktop(), x, y)
-                photo = rested and (one is None or one.area < LARGE / 4) and like_a_photo(patch)
+                photo = rested and (one is None or one.area < LARGE / 4 or one.extra.get("full", 1) < 0.5) and (like_a_photo(patch) or not spare and self._photo_all_over(eyes, found))      # a dark patch between trees is no thing
                 if photo and (seen := self._in_photo(eyes, found, x, y)):
                     one, extra = None, seen     # the outlines in a photo are scraps of light and shade
                 if one is not None:             # its edge is exact, those found by their outline are a little off
@@ -298,6 +300,16 @@ class Watch:
         scale = 3.0
         small = cv2.resize(whole, (max(1, round(whole.shape[1] / scale)), max(1, round(whole.shape[0] / scale))), interpolation=cv2.INTER_AREA)
         return region_at(small, corner, x, y, scale)
+
+    def _photo_all_over(self, eyes, found) -> bool:
+        """A dark or plain corner of a photo looks like none by itself. Then the whole window is asked, now and then."""
+        window = next((t for t in found if t.kind == "window"), None)
+        if window is None or any(t.kind not in ("window", "image", "panel") for t in found):
+            return False                    # the app has told what is here
+        if self._whole[0] != window.rect or time.monotonic() - self._whole[1] > 3:
+            whole, _ = eyes.grab(tuple(int(v) for v in window.rect))
+            self._whole = (window.rect, time.monotonic(), bool(whole.size) and like_a_photo(whole))
+        return self._whole[2]
 
     def _in_photo(self, eyes, found, x: int, y: int) -> list[Target]:
         """What the pointer is on in a photo, and the photo: the one the app names, or as far as plain ground goes."""

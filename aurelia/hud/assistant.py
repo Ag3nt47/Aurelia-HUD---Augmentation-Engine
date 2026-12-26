@@ -143,6 +143,7 @@ class Assistant(QObject):
         self.keys = Hotkeys() if hotkeys else None
         manager.overlay.marks_place = False
         self.visor = Visor(tokens, self, self._readings, lambda: self._drawn(False))
+        self.visor.card.also = lambda: [r.toAlignedRect() for r in self.research.closeups._insets] if self.research.closeups.isVisible() else []
         self._wants_visor = visor
         self.sweep = Sweep(tokens, self, self._redraw)
         self.wants_details = True               # the ring and the box on whatever is rested on
@@ -805,6 +806,7 @@ class Assistant(QObject):
             self.sounds.play("ignore")
             self.sounds.quiet = True
             self.research.leave()
+            threading.Thread(target=self.research.nets.rest, args=(0,), name="aurelia-rest", daemon=True).start()   # a game needs the memory more
             self._listened = self.listen
             self.set_listening("off")
             self.ignoring = True

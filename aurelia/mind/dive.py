@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("aurelia.mind")
 SEEK_S = 9.0                        # the slow search by name begins after this long a look
 MOST = 10
+NEARER = 0.001                      # the tilt of lettering that was read from nearer by
 POINT_S = 0.9                       # so long the pointer rests on one spot before it is meant
 CREATURES = {"animal", "dog", "cat", "bird", "bug"}
 #: What is worth looking for by its name, for each kind of thing. The names on the right are how it is then said.
@@ -69,6 +70,8 @@ class Detail:
     links: list[tuple[str, str]] = field(default_factory=list)
     how: str = "finder"                         # finder, seeker, lettering, atlas
     crop: Any = None
+    near: Any = None                            # with some room around it, and where that begins in the picture of the dive
+    vain: bool = False                          # a number that could not be read
     cleared: Optional[Cleared] = None
 
     @property
@@ -98,7 +101,7 @@ class Diver:
 
     # -- the order of things
     def dive(self, look: "Look") -> None:
-        view = self._view(look.target.rect, 1600)
+        view = self._view(look.area, 1600)
         if view is None or min(view.picture.shape[:2]) < 60:
             return
         look.details, look.depth = [], max(look.depth, 2)
@@ -140,11 +143,13 @@ class Diver:
             self.pointed(look)
             self.scholar._nap(0.35)
 
-    def pointed(self, look: "Look") -> Optional[Detail]:
+    def pointed(self, look: "Look", fetch: bool = True) -> Optional[Detail]:
         """The reticle holds the whole, but the pointer rests on one place of it: the hat of the person in the picture.
         What is there is found, named and locked on to; the rest is done as for any detail."""
+        if not fetch and not self.abilities.has("finder"):
+            return None                                 # it comes with the dive
         x, y, since = self.scholar.point
-        left, top, wide, tall = look.target.rect
+        left, top, wide, tall = look.area
         if time.monotonic() - since < POINT_S or not (left <= x < left + wide and top <= y < top + tall) or any(abs(x - a) < 14 and abs(y - b) < 14 for a, b in look.spots):
             return None
         look.spots = [*look.spots, (x, y)][-30:]
@@ -157,13 +162,14 @@ class Diver:
             found = self._at(look, x, y)
         finally:
             look.doing = ""
-        self.scholar.record.add("pointed", at=[round(x), round(y)], name=found.name if found else "", chance=found.chance if found else 0, ms=round((time.monotonic() - began) * 1000), of=look.record)
+        self.scholar.record.add("pointed", spot=[round(x), round(y)], name=found.name if found else "", chance=found.chance if found else 0, ms=round((time.monotonic() - began) * 1000), of=look.record)
         self.scholar._tell("deeper" if found else "state", look)
         return found
 
     def _at(self, look: "Look", x: float, y: float) -> Optional[Detail]:
-        left, top, wide, tall = look.target.rect
-        for share in (0.5, 0.25):                       # closer, then closer still: small things are sharper by themselves
+        # With what is around it first: cut out by its colours, a head has lost half the helmet on it.
+        left, top, wide, tall = look.target.extra.get("around") or look.target.rect
+        for share in (1.0, 0.5, 0.25):                  # then closer, and closer still: small things are sharper by themselves
             w, h = max(120.0, wide * share), max(120.0, tall * share)
             a, b = max(left, min(x - w / 2, left + wide - w)), max(top, min(y - h / 2, top + tall - h))
             near = self._view((a, b, min(w, wide), min(h, tall)), 1000)
@@ -173,28 +179,48 @@ class Diver:
             here = [s for s in (self.nets.things(near.picture, 0.3) if self.abilities.want("finder", "to find the details", wait=True) else []) if s.name not in ("Person", "None", "") and s.box[0] <= px < s.box[0] + s.box[2] and s.box[1] <= py < s.box[1] + s.box[3]]
             for seen in sorted(here, key=lambda s: s.box[2] * s.box[3]):
                 detail = self._name_it(look, near, seen)
-                if detail:
+                if detail and self._worth_saying(look, detail):
                     return self._point_out(look, near, detail)
-        # Nothing with an outline: what do pieces around the spot look like?
-        best = None
+        # Nothing with an outline: something is written there, or what do pieces around the spot look like?
+        if self.abilities.has("reader"):
+            for one in self.nets.writing(near.picture, 0.8, 1280):
+                a, b, w, h = one.box
+                if len(one.text) > 1 and a - 6 <= px < a + w + 6 and b - 6 <= py < b + h + 6:
+                    return self._point_out(look, near, Detail(f"“{one.text}”", "words", round(100 * min(0.99, one.score)), one.box, {"Read": one.text}))
+        best, names = None, []
         height, width = near.picture.shape[:2]
         for size in (0.35, 0.6, 0.95):
             side = size * min(height, width)
             a, b = round(max(0, min(px - side / 2, width - side))), round(max(0, min(py - side / 2, height - side)))
             sight = self.scholar.eyes.see(near.picture[b:b + round(side), a:a + round(side)])
             name = sight.best.name.lower() if sight.best else ""
-            if name and name not in PLAIN | PEOPLE and sight.best.sort not in ("scene", "screen") and name != re.split(r" or |, ", look.name)[0].lower() and sight.chance >= 60 and (best is None or sight.chance > best.chance):
+            names.append({g.name.lower() for g in sight.guesses[:3]})
+            if name and name not in PLAIN | PEOPLE and sight.best.sort not in ("scene", "screen") and name != re.split(r" or |, ", look.name)[0].lower() and sight.chance >= (75 if sight.best.sort in ("thing", "vehicle", "car") else 60) and (best is None or sight.chance > best.chance):
                 best = Detail(sight.best.name, sight.best.sort, sight.chance, (a, b, round(side), round(side)), links=shop_links(sight.best.name) if sight.best.sort == "thing" else [])
-        return self._point_out(look, near, best) if best else None
+        # A piece without an outline looks like many things. Only what several cut-outs agree on is said.
+        return self._point_out(look, near, best) if best and self._worth_saying(look, best) and sum(best.name.lower() in some for some in names) > 1 else None
+
+    def _worth_saying(self, look: "Look", detail: Detail) -> bool:
+        """The finder's faint guesses are worse than nothing, and a piece of a lion is neither a pig nor a fur coat."""
+        if look.sort in CREATURES and (detail.sort in CREATURES or re.search(r"\b(fur|coat|wig|rug|animal|pig|cow|horse|dog|cat|sheep|bear|lion|tiger|bird)\b", detail.name, re.IGNORECASE)):
+            return False
+        return detail.chance > 50
 
     def _point_out(self, look: "Look", near: View, detail: Detail) -> Detail:
         detail.how = "pointed"
         if detail.sort in ("thing", "vehicle", "car"):
-            x, y, w, h = detail.box
-            detail.crop = near.picture[y:y + h, x:x + w].copy()
+            self._cut_out(near, detail)
             self._maker(look, detail, quietly=True)
         self._add(look, near, detail)
         return detail
+
+    def _cut_out(self, view: View, detail: Detail) -> None:
+        x, y, w, h = detail.box
+        room = round(0.08 * max(w, h))
+        detail.crop = view.picture[max(0, y - room):y + h + room, max(0, x - room):x + w + room].copy()
+        room = round(0.25 * max(w, h))                  # lettering at the very edge of a cut-out is not read
+        a, b = max(0, x - room), max(0, y - room)
+        detail.near = view.picture[b:y + h + room, a:x + w + room].copy(), (a, b)
 
     def _add(self, look: "Look", view: View, detail: Detail) -> bool:
         """One more. Nothing twice, and not the whole of what is looked at."""
@@ -203,13 +229,12 @@ class Diver:
         if len(look.details) >= MOST + (30 if detail.how in ("atlas", "pointed") else 0) or detail.how in ("finder", "seeker") and (w * h > 0.55 * wide * tall or min(w, h) < 14):
             return False
         for other in look.details:
-            if detail.how != "atlas" and _shared(other.box, detail.box) > (0.45 if other.name.lower() == detail.name.lower() else 0.75):
+            if detail.how != "atlas" and _shared(other.box, detail.box) > (0.08 if other.name.lower() == detail.name.lower() else 0.75):
                 return False
         if detail.how in ("finder", "seeker") and sum(other.name.lower() == detail.name.lower() for other in look.details) >= 2:
             return False
         detail.rect = view.on_screen(detail.box)
-        room = round(0.08 * max(w, h))
-        detail.crop = view.picture[max(0, y - room):y + h + room, max(0, x - room):x + w + room].copy()
+        self._cut_out(view, detail)
         look.details.append(detail)
         self.scholar._tell("detail", (look, detail))
         return True
@@ -258,10 +283,16 @@ class Diver:
     def _maker(self, look: "Look", detail: Detail, quietly: bool = False) -> None:
         """Whose make it is, where that stands on it: then a shop finds the very one."""
         from .scholar import MAKER_NAMES, MAKERS
-        if not self.abilities.want("reader", "to read lettering", wait=True) or detail.crop is None:
+        if not self.abilities.want("reader", "to read lettering", wait=True) or detail.near is None:
             return
-        for picture in (detail.crop, *((self.nets.sharpen(detail.crop),) if max(detail.crop.shape[:2]) < 260 and self.abilities.has("sharpener") else ())):
-            brand = MAKERS.search(" ".join(w.text for w in self.nets.writing(picture, 0.5, 960)))
+        import cv2
+        near, (left, top) = detail.near
+        x, y, w, h = detail.box
+        larger = (2,) if max(near.shape[:2]) < 420 else ()
+        for times in (1, *larger):
+            found = [Written(o.text, o.score, (o.middle[0] / times + left, o.middle[1] / times + top), (o.size[0] / times, o.size[1] / times), o.tilt)
+                     for o in self.nets.writing(near if times == 1 else cv2.resize(near, None, fx=times, fy=times, interpolation=cv2.INTER_CUBIC), 0.5, 1280)]
+            brand = MAKERS.search(" ".join(o.text for o in found if x - 0.12 * w <= o.middle[0] <= x + 1.12 * w and y - 0.12 * h <= o.middle[1] <= y + 1.12 * h))
             if brand:
                 name = next(m for m in MAKER_NAMES if m.lower() == brand[1].lower())
                 detail.name = f"{name} {detail.name[0].lower()}{detail.name[1:]}"
@@ -290,14 +321,22 @@ class Diver:
         found = self.nets.writing(view.picture, 0.35)
         others = []
         self._brands(look, found)
-        for one in found:
+        signs = {id(one): self._number(look, one) for one in found}
+        hazy = lambda one: one.score < 0.93 or one.size[1] < 16 or haze(_cut(view.picture, one.middle, one.size, one.tilt)) > 0.75
+        # From nearer by most of what is hazy in the whole can simply be read.
+        found = [self._nearer(look, view, one, signs[id(one)]) if signs[id(one)] and hazy(one) else one for one in found]
+        for one in sorted(found, key=lambda o: (hazy(o) and o.tilt != NEARER, -o.score)):       # what is clear first: the rest may be the same
             if not self.scholar._still(look):
                 return
             sign = self._number(look, one)
             if sign:
-                strip = _cut(view.picture, one.middle, one.size, one.tilt)
-                if one.score < 0.93 or one.size[1] < 16 or haze(strip) > 0.75:
+                known = next((d for d in look.details if d.how == "lettering" and d.name.startswith(sign) and d.chance >= 85), None)
+                if known and sign == "Race number" and look.deeper.get("People", "one") == "one" and hazy(one):
+                    continue                            # the same number once more, on the arm or the bicycle
+                if hazy(one) and one.tilt != NEARER:
                     self.clear_up(look, view, one, sign)
+                elif any(d.name == f"{sign} {one.text}" for d in look.details):
+                    continue                            # it stands there twice
                 elif self._add(look, view, Detail(f"{sign} {one.text}", "number", round(100 * min(0.99, one.score)), one.box, {"Read": one.text}, how="lettering")):
                     look.deeper[sign] = one.text
                     self._follow(look, sign, one.text)
@@ -305,6 +344,24 @@ class Diver:
                 others.append(one.text)
         if others:
             look.deeper["Written on it"] = ", ".join(dict.fromkeys(others))[:150]
+
+    def _nearer(self, look: "Look", view: View, one: Written, sign: str) -> Written:
+        """The same piece of lettering, read from a cut-out around it, as it is and larger."""
+        import cv2
+        if sign != "Race number" and haze(_cut(view.picture, one.middle, one.size, one.tilt)) > 0.9:
+            return one                                  # so hazy that one good reading proves little: every way is tried
+        reach = round(max(60, 1.6 * max(one.size)))
+        a, b = max(0, round(one.middle[0]) - reach), max(0, round(one.middle[1]) - reach)
+        around = view.picture[b:b + 2 * reach, a:a + 2 * reach]
+        reads: list[Written] = []
+        for times in (1, 2):
+            for o in self.nets.writing(around if times == 1 else cv2.resize(around, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), 0.6, 1280):
+                spot = o.middle[0] / times + a, o.middle[1] / times + b
+                if abs(spot[0] - one.middle[0]) < 0.6 * max(one.size) and abs(spot[1] - one.middle[1]) < 0.6 * max(one.size) and self._number(look, o) == sign:
+                    reads.append(Written(o.text, o.score, spot, (o.size[0] / times, o.size[1] / times), NEARER))
+        best = max(reads, key=lambda r: r.score, default=None)
+        agree = best is not None and sum(r.text == best.text for r in reads) > 1
+        return best if best is not None and (best.score >= 0.95 or agree and best.score >= 0.85) else one
 
     def _brands(self, look: "Look", found: list[Written]) -> None:
         """A maker's name belongs to the smallest thing it stands on."""
@@ -338,7 +395,7 @@ class Diver:
         strip, more = cut(view), []
         for _ in range(5):                              # a video gives more of it to go by
             time.sleep(0.06)
-            again = self._view(look.target.rect, 1600)
+            again = self._view(look.area, 1600)
             if again is None or again.picture.shape != view.picture.shape:
                 break
             frame = cut(again)
@@ -355,7 +412,10 @@ class Diver:
         detail.chance = round(100 * min(0.99, done.chance))
         detail.name = f"{sign} {done.text}" if done.sure != "no" else f"{sign}, not to be read"
         detail.rows = {"Read": done.text or "nothing", "How sure": f"{detail.chance}%, {done.agree}"} if done.sure != "no" else {"Read": f"perhaps {done.text}" if done.text else "nothing", "How sure": "The ways of clearing it do not agree"}
-        look.deeper[sign] = f"{done.text} ({detail.chance}%)" if done.sure != "no" else "too hazy to be read"
+        detail.vain = done.sure == "no"
+        detail.chance = 0 if detail.vain else detail.chance
+        if not detail.vain or sign not in look.deeper:
+            look.deeper[sign] = f"{done.text} ({detail.chance}%)" if not detail.vain else "too hazy to be read"
         self.scholar.record.add("cleared", number=done.text, chance=round(done.chance, 2), ways=done.ways, frames=len(more) + 1, picture=_jpeg(strip), of=look.record)
         self.scholar._tell("clearing", (look, detail))
         if done.sure == "sure":
@@ -412,7 +472,7 @@ class Diver:
 
     def find_named(self, look: "Look", name: str) -> list[Detail]:
         """Asked in words: "find the tyres"."""
-        view = self._view(look.target.rect, 1600)
+        view = self._view(look.area, 1600)
         if view is None or not self.abilities.want("seeker", "to look for things by name", wait=True):
             return []
         found = []

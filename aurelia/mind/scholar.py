@@ -76,6 +76,7 @@ class Look:
     address: str = ""
     page: Optional[pages.Page] = None
     frame: Optional[tuple] = None           # the whole window it is in
+    around: Optional[tuple] = None           # the whole picture, where what was cut out is only a piece of it
     story: str = STORY
     # -- the deep dive (aurelia.mind.dive)
     details: list = field(default_factory=list)                 # what she locked on to in the picture
@@ -94,6 +95,11 @@ class Look:
         if self.detail is not None:
             return self.detail.chance
         return self.sight.chance if self.sight and self.about == "picture" and self.sort != "own" and self.sure in ("sure", "likely") else 0
+
+    @property
+    def area(self) -> tuple:
+        """Where on the screen the picture is that she studies."""
+        return self.around or self.target.rect
 
 
 BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium"}
@@ -293,6 +299,8 @@ class Scholar:
             return
         if look.about == "page" and not self._read_page(look):
             return
+        if self.diver is not None and look.picture is not None and look.about == "picture":
+            self.diver.pointed(look, fetch=False)           # the hat, before all there is to know of its wearer
         self._research(look)
         if self._wait(look, self.dig_s):
             self._dig(look)
@@ -356,13 +364,14 @@ class Scholar:
         if target.extra.get("around") and (wide := self._see(target.extra["around"])):
             other = self.eyes.see(wide[0])          # what was cut out may be only a piece of it: some fur is no fur coat
             if other.best and (look.sight.best is None or other.best.score > look.sight.best.score):
-                look.picture, look.jpeg, look.sight = *wide, other
+                look.picture, look.jpeg, look.sight, look.around = *wide, other, target.extra["around"]
         self.record.add("looked", picture=look.jpeg, of=look.record, ms=round(look.sight.ms))
         best = look.sight.best
         number = None
         if best and (FLIES.search(" ".join(g.name for g in look.sight.guesses[:3])) or best.sort in self.eyes.packs):
             number = TAIL.search(label.upper()) or self._painted(look.picture)
         if number:
+            look.around = target.extra.get("around")     # the number may be anywhere on it
             look.about, look.name, look.sort, look.sure = "aircraft", number.group(), "aircraft", "sure"
             return True
         if best is None or best.name.lower() in PLAIN or best.name.lower() in PEOPLE:
@@ -588,7 +597,7 @@ class Scholar:
         while still < 4 and len(seen) < 12:
             with self._wake:
                 self._wake.wait(1.3)
-            got = self._see(look.target.rect) if self._still(look) else None
+            got = self._see(look.area) if self._still(look) else None
             if got is None or not self._still(look):
                 return
             now = small(got[0])

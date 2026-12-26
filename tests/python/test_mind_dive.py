@@ -240,3 +240,35 @@ def test_every_file_is_pinned_and_checked():
 def test_how_it_is_asked_for(said, name, text):
     order = understand(said)
     assert order and order.name == name and (text is None or order.text == text)
+
+
+def test_a_number_is_read_from_nearer_by_before_anything_is_cleared_up(tmp_path):
+    class Closer(Nets):
+        def writing(self, picture, least=0.5, longest=1280):
+            tall, wide = picture.shape[:2]
+            if tall >= 600:                                             # the whole: hazy, and once more on the arm
+                return [Written("16", 0.6, (400, 300), (40, 20), 0.0), Written("26", 0.5, (600, 500), (40, 20), 0.0)]
+            return [Written("226", 0.97, (wide / 2, tall / 2), (40, 20), 0.0)] if wide < 200 else []
+    diver, owner, look = made(tmp_path, Closer(lines=[("9", 0.3)]))
+    diver._lettering(look, View(PHOTO, 100, 50, 1.0))
+    assert look.deeper["Race number"] == "226" and [d.name for d in look.details] == ["Race number 226"]     # and the hazy one is not tried in vain
+    assert not any(what == "clearing" for what, _ in owner.told)
+
+
+def test_the_makers_name_at_the_edge_of_a_thing_is_read(tmp_path):
+    class Edge(Nets):
+        def writing(self, picture, least=0.5, longest=1280):
+            return [Written("GIRO", 0.9, (picture.shape[1] / 2, picture.shape[0] * 0.75), (40, 12), 0.0)]
+    diver, owner, look = made(tmp_path, Edge([Seen("Bicycle Helmet", 0.7, (200, 100, 200, 120))]), names=("Bicycle helmet", "thing", 0.14))
+    diver._details(look, View(PHOTO, 100, 50, 1.0))
+    helmet = look.details[0]
+    assert helmet.name == "Giro bicycle helmet" and helmet.rows["Made by"].startswith("Giro") and any("Giro" in name or "giro" in url.lower() for name, url in helmet.links)
+
+
+def test_a_spot_is_not_called_what_it_only_faintly_resembles(tmp_path):
+    diver, owner, look = made(tmp_path, Nets())
+    guess = lambda name, sort, chance: diver._worth_saying(look, Detail(name, sort, chance, (0, 0, 50, 50)))
+    look.sort = "animal"
+    assert not guess("pig", "thing", 90) and not guess("fur coat", "thing", 82) and guess("grass", "nature", 61)
+    look.sort = "sport"
+    assert not guess("guitar", "thing", 33) and guess("Giro bicycle helmet", "thing", 62)

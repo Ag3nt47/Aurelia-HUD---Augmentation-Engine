@@ -109,7 +109,7 @@ def region_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float, sc
     tone = tuple(int(v) for v in np.median(patch[inside > 0], axis=0))
     word = f"{colour_name(tone)} {name}"
     return Target("shape", (origin[0] + left * scale, origin[1] + top * scale, wide * scale, tall * scale), label=word, role=name, source="vision",
-                  extra={"colour": "#%02x%02x%02x" % tone, "colour_name": colour_name(tone)})
+                  extra={"colour": "#%02x%02x%02x" % tone, "colour_name": colour_name(tone), "full": round(float((inside > 0).sum()) / max(1, wide * tall), 2)})
 
 
 def like_a_photo(patch: np.ndarray) -> bool:

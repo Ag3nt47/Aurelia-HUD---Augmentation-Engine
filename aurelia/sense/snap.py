@@ -77,6 +77,10 @@ def overlap(a: Rect, b: Rect) -> float:
     return shared / (a[2] * a[3] + b[2] * b[3] - shared)
 
 
+#: A picture as large as the window it is in is still a picture.
+PICTURE_IN = ({"image", "window"}, {"image", "panel"})
+
+
 @dataclass(frozen=True)
 class Tuning:
     reach: float = 26.0        # how near the pointer must come for a thing to be considered, in pixels
@@ -92,7 +96,7 @@ def merge(targets: Iterable[Target]) -> list[Target]:
     kept: list[Target] = []
     for target in sorted(targets, key=lambda t: -TRUST.get(t.source, 0)):
         for index, other in enumerate(kept):
-            same = overlap(target.rect, other.rect) > 0.72
+            same = overlap(target.rect, other.rect) > 0.72 and not {target.kind, other.kind} in PICTURE_IN
             if same and (target.source != other.source or target.kind == other.kind):
                 if not other.label and target.label and target.kind != "shape":      # "circle" is no name for a button
                     kept[index] = replace(other, label=target.label, text=other.text or target.text)
@@ -122,6 +126,8 @@ def ladder(targets: Iterable[Target], x: float, y: float) -> list[Target]:
     rungs: list[Target] = []
     for target in sorted(under, key=lambda t: (t.area, -TRUST.get(t.source, 0))):
         if not rungs or overlap(target.rect, rungs[-1].rect) < 0.9:
+            rungs.append(target)
+        elif {target.kind, rungs[-1].kind} in PICTURE_IN:
             rungs.append(target)
         elif target.label and not rungs[-1].label and target.kind != "shape":
             rungs[-1] = target  # the same place, by a name

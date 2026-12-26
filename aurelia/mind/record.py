@@ -54,7 +54,7 @@ class Record:
                 self._thread.start()
         clean = {key: _clean(value) for key, value in more.items() if value not in (None, "", (), [], {})}
         try:
-            self._line.put_nowait(({"id": step, "at": round(time.time(), 2), "kind": kind, **clean}, picture))
+            self._line.put_nowait(({**clean, "id": step, "at": round(time.time(), 2), "kind": kind}, picture))
         except queue.Full:
             self.lost += 1
         return step
@@ -71,7 +71,7 @@ class Record:
                     line["picture"] = f"{line['id']}.jpg"
                 with open(day / "record.jsonl", "a", encoding="utf-8") as out:
                     out.write(json.dumps(line, ensure_ascii=False) + "\n")
-            except OSError:
+            except (OSError, TypeError, ValueError):    # one line that cannot be written does not end the record
                 self.lost += 1
             finally:
                 self._line.task_done()

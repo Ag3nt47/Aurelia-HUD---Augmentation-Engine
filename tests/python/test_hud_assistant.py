@@ -556,3 +556,18 @@ def test_short_questions_get_one_sentence(app, helper):
     for asked, part in (("what time is it?", "It is "), ("how is the battery?", "81 percent"), ("how's the computer doing?", "All is well"), ("how much memory is left", "40 percent")):
         helper.hear(asked, typed=True)
         assert part in helper.said[-1], asked
+
+
+def test_a_window_replaced_while_it_opens_leaves_no_line_behind(app):
+    from PySide6.QtCore import QPointF, QRect
+    from aurelia.spatial.animator import Animator, Sweep
+    sweeps = {}
+
+    class Overlay:
+        def set_sweep(self, key, sweep):
+            sweeps.update({key: sweep}) if sweep else sweeps.pop(key, None)
+    moves = Animator(Overlay())
+    moves._run("a/b", 5000, lambda amount: moves.overlay.set_sweep("a/b", Sweep(QPointF(0, 0), QRect(9, 9, 50, 50), amount)))
+    assert until(app, lambda: sweeps)
+    moves.cancel("a/b")
+    assert not sweeps and not moves.busy("a/b")
