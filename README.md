@@ -54,6 +54,10 @@ with your approval.
 
 | | |
 |---|---|
+| **Knows what it sees** | Rest on a photo, a video or a drawing: ANALYZING, then its name. Stay, and she looks up facts, pictures, where it lives, the news, the parts of the picture with where to buy them, and what links it to your own mails. Meeting something new, she fetches what she lacks and tells you |
+| **Reads pages, games and code** | Who wrote an article and what others say, the best move in 2048, what an error means, where a map is and how far from the places in your mail |
+| **Learns, and asks** | Say *this is my bike* and she knows it from then on. She can ask a free AI, a paid one or the council, after showing you what would be sent |
+| **Can be checked** | What she saw and did is on record, on your computer, and [a second program](aurelia/hud/README.md#checking-her-work) goes over it |
 | **Sees any program** | Rest on a button, link, field, word or picture: the reticle locks on, and a box says what it is, what it holds and what can be done with it. *Scan the screen* marks everything at once |
 | **Live storyboard** | What you rest on is woven into threads, with a knot where two sources agree, change or contradict each other |
 | **Places** | Read about a city, an airport or coordinates, and a map comes up with the distance, the local time and what links it to your other places |
@@ -61,7 +65,7 @@ with your approval.
 | **Schedule and tasks** | It speaks up before what you kept begins, and gets the files and links for a task ready |
 | **Windows it makes** | Cards, tables, charts and forms, drawn while it talks |
 | **Instruments** | What you lock onto and what is known about it, your day on a scale, and where your attention went |
-| **Her voice** | A natural voice made on the processor, so the graphics card stays free. Optional, 93 MB once |
+| **Her voice** | Her own conversational voice, made on the processor, so the graphics card stays free. 240 MB, once |
 | **Updates** | Checks, downloads, installs and restarts by itself, and goes back when the new version does not start |
 
 ![A trip she planned, with the dinner that begins before the landing](media/assistant-trip.png)

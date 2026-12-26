@@ -115,9 +115,14 @@ def requests(found: list[dict], verdicts: list[dict], needs: list) -> str:
     for need in needs:
         lines.append(f"- [{need.kind}] {need.what}{f' (came up {need.times} times)' if need.times > 1 else ''}: {need.why}")
     fixes = Counter(v["fix"] for v in verdicts if v["fix"]) + Counter(p["fix"] for p in found if p["fix"])
-    lines += ["", "## Fixes that were suggested", "", *(f"- {fix} ({count})" for fix, count in fixes.most_common(20))]
+    if fixes:
+        lines += ["", "## Fixes that were suggested", "", *(f"- {fix} ({count})" for fix, count in fixes.most_common(20))]
+    failed = Counter(p["why"] for p in found if p["what"] == "Something failed")
+    if failed:
+        lines += ["", "## What failed", "", *(f"- {why} ({count})" for why, count in failed.most_common(20))]
     wrong = [v for v in verdicts if v["right"] is False]
-    lines += ["", "## Named wrongly", "", *(f"- {v['name']} should be {v['should_be']}: {v['why']}" for v in wrong)]
+    if wrong:
+        lines += ["", "## Named wrongly", "", *(f"- {v['name']} should be {v['should_be']}: {v['why']}" for v in wrong)]
     return "\n".join(lines) + "\n"
 
 

@@ -16,6 +16,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("brief", r"(brief me|give me (a |the )?(brief|briefing|rundown|summary)|catch me up|what('s| is) (the story|going on|happening)( so far)?|where (are|were) we|status( report)?|sitrep)"),
     ("what", r"(what('s| is) (this|that|here)|what am i (looking at|pointing at|on))"),
     ("compare", r"(compare( (this|these|them|both))?|what('s| is) (different|the difference)|what (changed|has changed)|do (they|these) (agree|match))"),
+    ("which", r"which (of (my|the|these|those|them|both)\b.{0,60}|one|note|number|date|mail|document|version|price) (is|are) (right|correct|true|wrong|the right one)"),
     ("pin", r"(lock( on)?( to)?( (this|that|it|here))?|pin (this|that|it)|hold (this|that|it))"),
     ("unpin", r"(unlock|unpin|let go|release( (this|that|it))?)( (this|that|it))?"),
     ("widen", r"(wider|widen|zoom out|bigger|expand|the whole (thing|line|paragraph|window))"),

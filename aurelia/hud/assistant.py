@@ -523,6 +523,12 @@ class Assistant(QObject):
                 return False
             for line in [self.braid.say(c) for c in found[:4]] or ["I see nothing yet that belongs together. Rest on both things for a moment."]:
                 self.say(line)
+        elif name == "which":           # a small model picks one and sounds sure of it
+            clash = [c for c in self.braid.notable() if c.kind == "conflict"]
+            if not clash:
+                return False
+            for line in [*(self.braid.say(c) for c in clash[:2]), "Nothing I have read settles which is right. The one who wrote them would know."]:
+                self.say(line)
         elif name in ("pin", "unpin"):
             self.senses.ask(name)
         elif name in ("widen", "narrow"):
