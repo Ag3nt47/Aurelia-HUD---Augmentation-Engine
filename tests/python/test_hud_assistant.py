@@ -299,3 +299,18 @@ def test_the_senses_know_of_a_window_before_it_is_on_the_screen(app, helper):
     assert near()
     frame.hide()
     assert not near()
+
+
+def test_a_storyboard_that_came_by_itself_makes_room_for_what_comes_next(app, helper):
+    from aurelia.mind.braid import Crossing
+    crossing = Crossing("conflict", "t1", "t2", "Aiko", "hotel budget", "$900", "$1,200")
+    helper._last_insight = -1e9
+    helper._notice([crossing])
+    assert helper.board.isVisible() and helper._board_came.isActive()
+    helper._board_goes()
+    assert not helper.board.isVisible()
+    # One that the person opened stays.
+    helper.toggle_board()
+    helper._on_scene({"type": "SCENE_SPAWN", "storyline_id": "x", "title": "X", "windows": [], "briefing": {"beats": [{"say": "Hello."}]}})
+    assert helper.board.isVisible()
+    helper.toggle_board()

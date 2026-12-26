@@ -59,6 +59,7 @@ from .vitals import Vitals
 log = logging.getLogger("aurelia.hud")
 OWN = "aurelia-"                 # storylines the HUD opens itself; no provider may use such an id
 DWELL_S = 0.9                    # resting this long on something is reading it
+BOARD_STAYS_MS = 14000
 INSIGHT_EVERY_S = 18.0
 _DEICTIC = ("this", "that", "these", "those", "here", "screen", "see", "look", "it ", "it?", "window", "page", "picture", "image", "what")
 
@@ -134,6 +135,9 @@ class Assistant(QObject):
         self.aside = 0                          # the full-screen window it has made way for
         self._stay_with = 0                     # the one it was called back over
         self._was_on = self._board_was = False
+        # A storyboard that came up by itself also goes by itself: after a while, or when something else comes up.
+        self._board_came = QTimer(self, singleShot=True, interval=BOARD_STAYS_MS)
+        self._board_came.timeout.connect(self._board_goes)
         self._away = False                      # asked not to look
         self._beats = self._quarters = 0
 
@@ -576,7 +580,15 @@ class Assistant(QObject):
         elif name == "stop":
             self.stop_everything()
 
+    def _board_goes(self) -> None:
+        if self.board.isVisible() and self.board.geometry().contains(QCursor.pos()):
+            self._board_came.start()                    # being read
+        else:
+            self._board_came.stop()
+            self.board.hide()
+
     def toggle_board(self) -> None:
+        self._board_came.stop()
         self.board.hide() if self.board.isVisible() else self.board.show_board()
         self._redraw()
 
@@ -863,6 +875,7 @@ class Assistant(QObject):
             self.say(self.braid.say(crossing))
             if not self.board.isVisible():
                 self.board.show_board()
+                self._board_came.start()
 
     def _context(self, text: str) -> tuple[str, Optional[bytes]]:
         """What goes with the person's words to a model. Runs on the conversation's thread."""
@@ -989,6 +1002,8 @@ class Assistant(QObject):
     def _on_scene(self, message: dict) -> None:
         message = {**message, "provider": "aurelia"} if message.get("type") == "SCENE_SPAWN" else message
         scripted = bool((message.get("briefing") or {}).get("beats"))
+        if scripted and self._board_came.isActive():
+            self._board_goes()
         if not self.manager.handle(message, narrate=scripted):
             log.warning("A card of its own was refused.")
         self._redraw()
