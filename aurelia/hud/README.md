@@ -154,7 +154,7 @@ at a time, and one you close does not come back by itself.
 
 Places are found on this computer, from 34,000 cities and 1,147 large airports. A name counts when the words around it
 say so, so Austin the colleague brings up nothing; towns under 100,000 people need their country or a street beside them,
-and landmarks are not known. The time in the air is worked out from the distance: it is no timetable.
+and some sixty parks, mountains and sights are known besides. The time in the air is worked out from the distance: it is no timetable.
 
 - **Trips** are made of what is on the schedule and in what you read; nothing is invented to fill a day. A page is the
   one your own documents link to, else a search on Google Flights, Google Maps or Booking.com with the places and dates

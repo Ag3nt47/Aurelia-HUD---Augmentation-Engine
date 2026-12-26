@@ -636,3 +636,19 @@ def test_dates_and_plain_things_are_spoken_as_one_says_them():
     from aurelia.mind.scholar import _an, _day
     assert _day("2026-12-14") == "14 December 2026" and _day("Google LLC") == "Google LLC"
     assert _an("Box", "thing") == "a box" and _an("Recycle Bin", "screen") == "the Recycle Bin" and _an("Aston Martin DB5", "car") == "an Aston Martin DB5"
+
+
+@pytest.mark.parametrize("name, sort, said", [("wool", "thing", "wool"), ("Giro bicycle helmet", "thing", "a Giro bicycle helmet"), ("Box", "thing", "a box"), ("Aston Martin DB5", "car", "an Aston Martin DB5")])
+def test_a_thing_has_its_article_and_stuff_none(name, sort, said):
+    from aurelia.mind.scholar import _an
+    assert _an(name, sort) == said
+
+
+def test_a_sure_closer_look_corrects_a_guess_about_the_whole(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from aurelia.mind.scholar import Look
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("Ford F-150", "car", 0.105)]), monkeypatch, online=False)
+    look = Look(PICTURE, ("k",), time.monotonic(), about="picture", name="Ford F-150", sort="car", sure="likely", rows={"Made by": "Ford"})
+    made._better_name(look, SimpleNamespace(name="Lamborghini Aventador", sort="car", chance=82))
+    assert look.name == "Lamborghini Aventador" and look.chance == 82 and look.sure == "sure" and not look.rows
+    made.close()

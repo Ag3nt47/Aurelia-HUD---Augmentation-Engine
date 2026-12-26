@@ -82,3 +82,10 @@ def test_other_plans_are_no_trips():
     for text in ("make a plan for the sprint", "open the training plan", "build the project", "create a visitor counter in python"):
         order = understand(text)
         assert order is None or order.name not in ("trip", "pages"), text
+
+
+def test_where_no_train_runs_it_is_a_drive():
+    arusha, park = look_up("Arusha"), look_up("Serengeti National Park")
+    leg = leg_between(arusha, park)
+    assert leg.mode == "drive" and 4 <= leg.hours <= 8 and leg.line.startswith("Drive Arusha")
+    assert "travelmode=driving" in search_page("roads", arusha, park)

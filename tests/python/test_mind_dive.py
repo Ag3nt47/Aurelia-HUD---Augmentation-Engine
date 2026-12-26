@@ -294,3 +294,12 @@ def test_a_piece_of_the_moon_or_of_a_plain_shape_gets_no_name_of_its_own(tmp_pat
         owner.eyes.see = lambda picture: Sight((Guess("flag", "thing", 0.16),), np.zeros(768, np.float32))
         owner.point = (480, 320, time.monotonic() - 2)
         assert diver.pointed(look) is None
+
+
+def test_a_ladybirds_back_is_no_planet_and_her_own_percentage_no_number(tmp_path):
+    diver, owner, look = made(tmp_path, Nets())
+    look.sort = "bug"
+    assert not diver._worth_saying(look, Detail("Mars", "sky", 90, (0, 0, 50, 50)))
+    look.name = "cyclist"
+    assert Diver._number(look, Written("226", 0.99, (400, 300), (60, 30), 0.0)) == "Race number"
+    assert Diver._number(look, Written("44%", 0.99, (400, 300), (60, 30), 0.0)) == ""

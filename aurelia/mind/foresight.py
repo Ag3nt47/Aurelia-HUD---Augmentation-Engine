@@ -266,7 +266,7 @@ class Foresight:
             if leg.start.key in spot and leg.end.key in spot:
                 routes.append({"from_pin": spot[leg.start.key], "to_pin": spot[leg.end.key], "label": far(leg.km)})
         story.card("map", "map_pin", "The way", {"pins": pins, "region": trip.stops[-1].place.full[:200], **({"routes": routes} if routes else {})}, slot="secondary_right")
-        names = {"flights": "Flights", "trains": "Trains", "hotels": "Hotel"}
+        names = {"flights": "Flights", "trains": "Trains", "roads": "The road", "hotels": "Hotel"}
         actions = {kind: names[kind] for kind in trip.pages}
         if len(actions) > 1:
             actions = {"pages": f"Open all {len(actions)}", **actions}
@@ -280,14 +280,14 @@ class Foresight:
         lead = (f"Your {trip.title[0].lower()}{trip.title[1:]}: {', then '.join(stays)}." if len(stays) > 1 else f"{trip.title}: {stays[0]}.") if trip.first else f"{trip.title}. Tell me the dates and I will fill in the days."
         said.append((lead, window, "d0" if days else "p0"))
         for leg in trip.legs[:2]:
-            said.append((f"{'The flight' if leg.mode == 'flight' else 'The train'} from {leg.start.short} to {leg.end.short} takes {leg.about}.", "map", spot.get(leg.end.key, "")))
+            said.append((f"{ {'flight': 'The flight', 'drive': 'The drive'}.get(leg.mode, 'The train')} from {leg.start.short} to {leg.end.short} takes {leg.about}.", "map", spot.get(leg.end.key, "")))
         for clash in trip.clashes[:1]:
             row = next((f"d{n}" for n, (_, _, kind) in enumerate(days) if kind == "clash"), "")
             said.append((f"One thing does not fit. {clash.text}", "plan", row))
             if clash.fix:
                 said.append((clash.fix, "plan", "d0"))
         mine = [kind for kind, page in trip.pages.items() if page.why != "a search"]
-        words_for = {"flights": "flight", "trains": "train", "hotels": "hotel"}
+        words_for = {"flights": "flight", "trains": "train", "roads": "route", "hotels": "hotel"}
         if mine:
             said.append((f"I have the {' and '.join(words_for[kind] for kind in mine)} page{'s' if len(mine) > 1 else ''} from {trip.pages[mine[0]].why}. Shall I open {'them' if len(mine) > 1 else 'it'}?", "do", ""))
         else:

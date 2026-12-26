@@ -226,6 +226,8 @@ class Diver:
             names.append({g.name.lower() for g in sight.guesses[:3]})
             if name and name not in PLAIN | PEOPLE and sight.best.sort not in ("scene", "screen") and name != re.split(r" or |, ", look.name)[0].lower() and sight.chance >= (75 if sight.best.sort in ("thing", "vehicle", "car") else 60) and (best is None or sight.chance > best.chance):
                 best = Detail(sight.best.name, sight.best.sort, sight.chance, (a, b, round(side), round(side)), links=shop_links(sight.best.name) if sight.best.sort == "thing" else [])
+        if best and not self._worth_saying(look, best):
+            return None
         # A piece without an outline looks like many things. Only what several cut-outs agree on is said, and only what is no part of the whole's own look.
         if best:
             a, b, side, _ = best.box
@@ -238,6 +240,8 @@ class Diver:
         """The finder's faint guesses are worse than nothing, and a piece of a lion is neither a pig nor a fur coat."""
         if look.sort in CREATURES and (detail.sort in CREATURES or re.search(r"\b(fur|coat|wig|rug|animal|pig|cow|horse|dog|cat|sheep|bear|lion|tiger|bird)\b", detail.name, re.IGNORECASE)):
             return False
+        if detail.sort == "sky" and look.sort not in ("sky", "scene", "place"):
+            return False                                # the red back of a ladybird is not Mars
         return detail.chance >= (60 if look.sort in CREATURES else 51)
 
     def _point_out(self, look: "Look", near: View, detail: Detail) -> Detail:
@@ -429,7 +433,7 @@ class Diver:
             return "Tail number"
         if (look.sort == "car" or re.search(r"truck|van|bus|motorcycle|car\b", look.name, re.I)) and 4 <= len(text) <= 9 and re.search(r"\d", text) and re.search(r"[A-Z]", text) and one.size[0] / max(1, one.size[1]) > 1.6:
             return "Number plate"
-        if re.search(r"cyclist|runner|race|bicycle", look.name, re.I) and re.fullmatch(r"\d{1,4}", text):
+        if re.search(r"cyclist|runner|race|bicycle", look.name, re.I) and re.fullmatch(r"\d{1,4}", text) and "%" not in one.text:
             return "Race number"
         return ""
 

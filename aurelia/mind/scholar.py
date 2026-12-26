@@ -32,7 +32,7 @@ from .knowledge import Knowledge
 from .lookup import TAIL, Found, Lookup, brief, sentences, shop_links, spoken, spot_in_address
 from .places import Place, distance_km, find, heading, nearest
 from .record import Record
-from .understanding import tells_nothing
+from .understanding import subject_of, tells_nothing
 
 log = logging.getLogger("aurelia.mind")
 STORY = "aurelia-found"
@@ -48,6 +48,8 @@ KINDS = {"helicopter", "airplane", "airliner", "aircraft", "fighter jet", "beetl
 #: Makers whose names stand on what riders, runners and photographers carry.
 MAKER_NAMES = ("Giro", "Uvex", "Bell", "POC", "Kask", "MET", "Specialized", "S-Works", "Lazer", "Smith", "Oakley", "Fox", "Abus", "Scott", "Limar", "Bontrager", "Trek", "Cannondale", "Bianchi", "Pinarello", "Colnago",
                "Giant", "Merida", "Cervelo", "Canyon", "Shimano", "Campagnolo", "Mavic", "Zipp", "Nike", "Adidas", "Puma", "Asics", "Reebok", "Brooks", "Garmin", "Canon", "Nikon", "Sony", "Fujifilm", "Leica", "Michelin", "Pirelli", "Bridgestone")
+_MAKER_WORDS = {m.lower() for m in MAKER_NAMES} | set(MAKER_NAMES)
+_STUFF = {"grass", "snow", "wool", "fur", "leather", "wood", "metal", "glass", "sand", "gravel", "ice", "rice", "bread", "cheese", "water", "coffee", "tea", "pasta", "sushi", "guacamole"}
 MAKERS = re.compile(r"(?<![A-Za-z])(" + "|".join(re.escape(m) for m in MAKER_NAMES) + r")(?![A-Za-z])", re.IGNORECASE)
 WARES = {"thing", "vehicle", "car"}
 SHOWN = {"car": "Car", "dog": "Dog", "cat": "Cat", "bug": "Insect or spider", "animal": "Animal", "sky": "Sky", "place": "Place", "vehicle": "Vehicle", "food": "Food", "plant": "Plant", "thing": "Object", "screen": "Icon or screen", "own": "Yours"}
@@ -94,6 +96,7 @@ class Look:
     unsaid: list[str] = field(default_factory=list)
     whole: Optional["Look"] = None                              # what this is a detail of
     detail: Any = None
+    better: int = 0                                             # how sure she is since a closer look, in percent
     slow: bool = False                                          # only a word: it takes a long rest to mean it
     file: dict[str, str] = field(default_factory=dict)          # what the file says about itself, which she did not see
     why_file: str = ""
@@ -103,6 +106,8 @@ class Look:
         """In percent, how likely the name is right. 0 where it is not a matter of guessing."""
         if self.detail is not None:
             return self.detail.chance
+        if self.better:
+            return self.better
         return self.sight.chance if self.sight and self.about == "picture" and self.sort != "own" and self.sure in ("sure", "likely") else 0
 
     @property
@@ -321,7 +326,9 @@ class Scholar:
         if look.about == "page" and not self._read_page(look):
             return
         if self.diver is not None and look.picture is not None and look.about == "picture":
-            self.diver.pointed(look, fetch=False)           # the hat, before all there is to know of its wearer
+            found = self.diver.pointed(look, fetch=False)   # the hat, before all there is to know of its wearer
+            if found and look.sure == "likely" and look.sort in ("car", "vehicle", "thing") and found.sort == look.sort and found.chance >= max(75, look.chance + 25):
+                self._better_name(look, found)
         self._research(look)
         if self._wait(look, self.dig_s):
             self._dig(look)
@@ -333,6 +340,14 @@ class Scholar:
                     self.read_file(look, "I was not sure of what I saw")
                 if self.diver is not None:
                     self.diver.stay(look)
+
+    def _better_name(self, look: Look, found: Any) -> None:
+        """The whole was a guess, and what the pointer rests on in it is all but certain: that is what it is."""
+        self.record.add("named", name=found.name, sort=found.sort, sure="sure", trait="", about=look.about, of=look.record, instead_of=look.name)
+        look.name, look.sort, look.sure, look.trait, look.rows, look.links = found.name, found.sort, "sure", "", {}, []
+        look.better = found.chance
+        look.details = [d for d in look.details if d is not found]
+        self._tell("state", look)
 
     # -- 1: naming
     def _name(self, look: Look, address: str) -> bool:
@@ -664,7 +679,7 @@ class Scholar:
             self.knowledge.need(look.name, "Looking things up is turned off", "know")
         self.knowledge.met(look.name, look.sort, sentences(look.found.text) if look.found else "", look.target.window)
         if look.about not in ("page", "code") and look.sure != "likely":        # a guess is nothing to build on
-            self.braid.add(look.target.window or look.target.app or "The desktop", f"{look.name}{f', {look.trait}' if look.trait else ''}", kind="seen", app=look.target.app)
+            self.braid.add(subject_of(look.target.window, look.target.app) or look.target.app or "The desktop", f"{look.name}{f', {look.trait}' if look.trait else ''}", kind="seen", app=look.target.app)
         look.ties, look.depth = look.ties if look.about == "page" else (self._ties_of_spot(look) if look.about == "map" else []) + self._ties(look), 1
         self._state(look, "ready")
         if look.about == "page" and look.page.kind == "article":
@@ -720,7 +735,7 @@ class Scholar:
                 seen.append(name)
                 look.rows = {"In the video": " → ".join(seen[-6:]), **{k: v for k, v in look.rows.items() if k != "In the video"}}
                 self.record.add("watched", name=name, picture=got[1], of=look.record)
-                self.braid.add(look.target.window or "A video", f"In the video: {name}", kind="seen", app=look.target.app)
+                self.braid.add(subject_of(look.target.window, look.target.app) or "A video", f"In the video: {name}", kind="seen", app=look.target.app)
                 self._tell("state", look)
 
     def _learn_kinds(self, look: Look, kind: str) -> None:
@@ -919,13 +934,17 @@ def _clip(text: str, most: int = 158) -> str:
 def _an(name: str, sort: str = "") -> str:
     """With its article, where a name wants one."""
     low = name.strip()
+    if low.lower() in _STUFF:
+        return low.lower()
+    if low[1:].islower() and low.split()[0] in _MAKER_WORDS:
+        return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
     if sort == "thing" and low[1:].islower() and low.replace(" ", "").isalpha():
         low = low.lower()                       # "Box" is how a list wrote it
     if low[:1].isupper() and sort in ("vehicle", "car", "dog", "cat", "bug", "bird", "thing") and not re.search(r"[^s]s$", low):
         return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
     if low in ("Moon", "Sun", "Earth", "Recycle Bin", "Start menu"):
         return f"the {low}"
-    if not low or low[0].isupper() or low.lower().startswith(("the ", "a ", "an ")) or re.search(r"[^s]s$", low) or low.lower() in ("pasta", "sushi", "guacamole", "grass", "snow", "bread", "cheese", "water", "coffee", "tea"):
+    if not low or low[0].isupper() or low.lower().startswith(("the ", "a ", "an ")) or re.search(r"[^s]s$", low):
         return low
     return f"{'an' if low[0].lower() in 'aeiou' else 'a'} {low}"
 
