@@ -117,9 +117,12 @@ def her(request, tmp_path_factory):
     with open(home / "log", "w") as log:
         app = subprocess.Popen([sys.executable, "-c", code, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", *(("--demo", request.param) if request.param else ())],
                                env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=log, stderr=log)
-        ends = time.monotonic() + 40
-        while shown(app.pid) < 5 and time.monotonic() < ends:
+        began = time.monotonic()
+        while shown(app.pid) < 5 and time.monotonic() - began < 90:
             time.sleep(0.2)
+        # The first start after the clock was put forward is slow on the test computer: 40 s, and else 5 to 10.
+        print(f"staying: she was there after {time.monotonic() - began:.0f} s")
+        assert shown(app.pid) >= 5, (home / "log").read_text(errors="replace")
         yield app.pid
         app.kill()
     print((home / "log").read_text(errors="replace"))
