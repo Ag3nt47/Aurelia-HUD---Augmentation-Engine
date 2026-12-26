@@ -100,10 +100,19 @@ def desktop() -> Path:
     return folder
 
 
+def quiet_browser() -> None:
+    """Edge greets whoever starts it first with three pages about itself."""
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Policies\Microsoft\Edge") as key:
+        for name in ("HideFirstRunExperience",):
+            winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, 1)
+
+
 def ready() -> Path:
     resize()
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
     wallpaper(Path(os.environ["TEMP"]) / "aurelia-wallpaper.bmp")
+    quiet_browser()
     folder = desktop()
     user = ctypes.windll.user32
     console = ctypes.windll.kernel32.GetConsoleWindow()

@@ -46,13 +46,15 @@ def mark(kind, **what):
 def fetch(url, params=None):
     if params:
         url += "?" + urllib.parse.urlencode(params)
-    for _ in range(3):
+    for wait in (4, 12, 30, 0):
         try:
+            time.sleep(0.7)
             with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=25) as reply:
                 return reply.read()
         except OSError as error:
-            print("again", url[:90], error)
-            time.sleep(3)
+            asked = str((getattr(error, "headers", None) or {}).get("Retry-After", ""))
+            print("again", urllib.parse.unquote(url)[60:260], error, asked)
+            time.sleep(min(60, int(asked)) if asked.isdigit() and wait else wait)
     return b""
 
 
@@ -115,16 +117,20 @@ MAIL = f"""<!doctype html><html><head><meta charset=utf-8><title>Inbox - Demo Ma
 <div style="display:flex"><div style="width:300px;padding:28px"><b style="font-size:24px">Demo Mail</b><p style="background:#d3e3fd;border-radius:20px;padding:10px 18px">Inbox</p><p style="padding:0 18px">Sent</p><p style="padding:0 18px">Drafts</p></div>
 <div style="background:#fff;margin:18px;padding:34px 44px;border-radius:18px;width:1000px;line-height:1.7"><h1 style="font-weight:500;font-size:28px">Our safari in January</h1>
 <p style="color:#5f6368"><b style="color:#202124">Priya</b> to me</p>
-<p id=a>Our flight lands in Arusha, Tanzania on 5 January 2027 at 14:20.</p>
-<p id=b>The camp is in Serengeti National Park, from 6 to 11 January.</p>
-<p id=c>Everybody hopes to see a lion. Bring the long lens.</p>
-<p id=d>On the way home we could stop in Nairobi for a night.</p><p>Priya</p></div></div></body></html>"""
+<p>Our flight lands in <span id=arusha>Arusha</span>, Tanzania on 5 January 2027 at 14:20.</p>
+<p>The camp is in <span id=serengeti>Serengeti</span> National Park, from 6 to 11 January.</p>
+<p>Everybody hopes to see a <span id=lion>lion</span>. Bring the long lens.</p>
+<p>On the way home we could stop in Nairobi for a night.</p><p>Priya</p></div></div>SPOTS</body></html>"""
+#: The page tells this script where its things are on the screen, so that the pointer finds them. She is not told.
+SPOTS = """<script>setInterval(()=>{if(document.hidden)return;const at={},bx=screenX+(outerWidth-innerWidth)/2,by=screenY+outerHeight-innerHeight;for(const e of document.querySelectorAll('[id]')){const r=e.getBoundingClientRect();if(r.width)at[e.id]=[bx+r.x+r.width/2,by+r.y+r.height/2,r.width,r.height]}
+fetch('/spots',{method:'POST',body:JSON.stringify(at)})},400)</script>"""
+AT = {}
 
 
 def pages(key):
-    (SITE / "mail.html").write_text(MAIL, encoding="utf-8")
-    cells = "".join(f'<img src="{n}.jpg" style="height:430px;margin:9px;border-radius:10px">' for n, _ in THINGS if (SITE / f"{n}.jpg").is_file())
-    (SITE / "album.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photos</title></head><body style="{DARK};padding:30px 60px">{cells}<div style="height:500px"></div></body></html>', encoding="utf-8")
+    (SITE / "mail.html").write_text(MAIL.replace("SPOTS", SPOTS), encoding="utf-8")
+    cells = "".join(f'<img id="{n}" src="{n}.jpg" style="height:430px;margin:9px;border-radius:10px">' for n, _ in THINGS if (SITE / f"{n}.jpg").is_file())
+    (SITE / "album.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photos</title></head><body style="{DARK};padding:30px 60px">{cells}<div style="height:700px"></div>{SPOTS}</body></html>', encoding="utf-8")
     (SITE / "test.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Photos</title></head><body style="{DARK};overflow:hidden">
 <img id=p style="position:absolute;left:0;top:0;width:100vw;height:100vh;object-fit:contain"><div id=t style="position:absolute;left:0;right:0;bottom:70px;text-align:center;font-size:30px;text-shadow:0 0 9px #000,0 0 5px #000"></div>
 <script>const key={json.dumps(key)};let n=1;const p=document.getElementById('p'),t=document.getElementById('t');const go=()=>{{p.src=n+'.jpg';t.textContent=''}};go();
@@ -134,6 +140,13 @@ addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The file was called
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
+
+        def do_POST(self):
+            got = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            AT.clear()
+            AT.update(got)
+            self.send_response(204)
+            self.end_headers()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), functools.partial(Quiet, directory=str(SITE)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
@@ -224,8 +237,21 @@ def hush(most=20, first=2.5, still=0.6):
         time.sleep(0.1)
 
 
+def under(x, y):
+    """Which of her windows are over this spot."""
+    return [k for k, v in where().items() if "/" in k and "#" not in k and v[0] - 12 <= x <= v[0] + v[2] + 12 and v[1] - 12 <= y <= v[1] + v[3] + 12]
+
+
 def rest(name, x, y, most=9, want="ready", then=0.0, s=None):
-    """Goes there, stays until she is ready, and notes what her box said."""
+    """Goes there, stays until she is ready, and notes what her box said. Waits for a window of hers that is in the way:
+    those about a thing go by themselves once it is left."""
+    x, y = round(x), round(y)
+    if under(x, y):
+        free = next(((a, b) for a, b in ((1000, 980), (1500, 980), (400, 980), (1500, 120), (400, 120)) if not under(a, b)), (960, 1000))
+        move(*free)
+        ends = time.time() + 11
+        while time.time() < ends and under(x, y):
+            time.sleep(0.2)
     move(x, y, s)
     began, best, first = time.time(), [], None
     while time.time() - began < most:
@@ -289,54 +315,77 @@ def center(name):
     return got
 
 
+def seek(box, name="", kind="", least=0, step=(70, 46)):
+    """The first thing in a part of the screen that is called so or is of that kind, asked of Windows itself."""
+    left, top, right, bottom = box
+    for y in range(top, bottom, step[1]):
+        for x in range(left, right, step[0]):
+            for t in around(x, y):
+                if t.kind != "window" and (not name or name.lower() in t.label.lower()) and (not kind or t.kind == kind) and least <= t.rect[2] * t.rect[3] < 500_000 and t.rect[2] < 900 and (t.label or kind):
+                    return round(t.rect[0] + t.rect[2] / 2), round(t.rect[1] + t.rect[3] / 2), t.label
+    return None
+
+
 # -- the scenes
 def desktop():
-    say("Good evening. I am Aurelia. Point at anything, and I will tell you what I see.")
+    say("Hello. I am Aurelia. Point at anything, and I will tell you what I see.")
     rest("bin", 47, 55, 5)
-    rest("chrome", 47, 293, 8, then=1.5)
-    rest("moon", 1344, 252, 12, then=2.5)
-    rest("gate", 1240, 760, 9, then=1.0)
-    rest("words", 780, 862, 8, then=1.5)
+    rest("chrome", 47, 237, 9, then=2.0)
+    rest("moon", 1344, 252, 14, then=5.0)
+    rest("gate", 1240, 640, 12, then=3.0)
+    rest("words", 800, 862, 9, then=3.0)
     rest("clock", 1840, 1052, 6, then=0.8)
 
 
 def start_menu():
     keys("win")
-    time.sleep(2.2)
-    rest("edge", 960, 360, 9, then=2.0)
-    rest("terminal", 1197, 360, 8, then=1.5)
+    time.sleep(2.5)
+    for name in ("Microsoft Edge", "Terminal"):
+        spot = seek((680, 400, 1300, 640), name)
+        mark("in the start menu", name=name, at=spot)
+        if spot:
+            rest(name, spot[0], spot[1] - 8, 12, then=3.0)
     move(900, 600, 0.6)
     keys("esc")
     time.sleep(0.8)
 
 
 def mail():
-    browse(f"http://127.0.0.1:{PORT}/mail.html", 5)
+    browse(f"http://127.0.0.1:{PORT}/mail.html", 6)
     say("A message from Priya. Let me read it with you.", wait=False)
-    rest("arusha", 640, 262, 10, then=1.0)
-    rest("serengeti", 700, 310, 10, then=2.0)
-    hush(14)
-    rest("lion word", 610, 357, 8, then=1.0)
+    for name in ("arusha", "serengeti", "lion"):
+        if name in AT:
+            rest(name, *AT[name][:2], 11, then=3.5)
+            hush(14)
 
 
 def album():
     browse(f"http://127.0.0.1:{PORT}/album.html", 4)
     say("Pictures next. No captions, and no names in the files.", wait=False)
-    spots = json.loads((OUT / "spots.json").read_text()) if (OUT / "spots.json").is_file() else {}
-    for n, name in enumerate(n for n, _ in THINGS if (SITE / f"{n}.jpg").is_file()):
-        row, column = divmod(n, 2)
-        wheel(-row * 4 if column == 0 and row else 0)
-        time.sleep(0.8)
-        x, y = spots.get(name, (420 if column == 0 else 1180, 380))
-        rest(name, x, y, 14, then=6.5 if name in ("lion", "cyclist", "plane") else 3.0)
+    for name in [n for n, _ in THINGS if (SITE / f"{n}.jpg").is_file()]:
+        for _ in range(30):                 # until the picture is well in view
+            if name in AT and 330 < AT[name][1] < 640:
+                break
+            wheel(-1 if name not in AT or AT[name][1] >= 640 else 1, 0.05)
+            time.sleep(0.45)
+        if name in AT:
+            deep = name in ("lion", "cyclist", "plane")
+            rest(name, AT[name][0], AT[name][1] + (0.1 * AT[name][3] if name != "cyclist" else 0), 15, then=8.0 if deep else 3.5)
+            hush(22 if deep else 10)
 
 
 def search():
-    browse("https://www.google.com/search?udm=2&hl=en&q=beetle+macro", 5)
-    shot("google")
-    rest("google 1", 300, 470, 10, then=2.0)
-    wheel(-5)
-    rest("google 2", 900, 500, 10, then=2.0)
+    """Google asks computers in a data centre to prove that they are people, so this is another search engine."""
+    for words in ("sports car", "dog breeds", "beetle macro"):
+        browse(f"https://www.bing.com/images/search?q={urllib.parse.quote_plus(words)}&setlang=en&cc=us", 5)
+        shot("search-" + words.split()[0])
+        wheel(-3)
+        time.sleep(1.2)
+        for n in range(2):
+            spot = seek(((260, 420, 900, 900), (1000, 380, 1700, 900))[n], kind="image", least=16000, step=(110, 90))
+            mark("found", words=words, at=spot)
+            if spot:
+                rest(f"{words} {n + 1}", *spot[:2], 11, then=2.5)
 
 
 def news():
@@ -351,18 +400,30 @@ def news():
         click()
         time.sleep(5)
     wheel(-4)
-    rest("article", 760, 560, 12, then=6.0)
+    rest("article", 760, 560, 14, then=8.0)
+    hush(20)
     wheel(-5)
     rest("further", 760, 520, 6, then=1.0)
 
 
 def earth():
-    browse("https://earth.google.com/web/@-2.3333,34.8333,1500a,60000d,35y,0h,0t,0r", 22)
+    browse("https://earth.google.com/web/@-2.3333,34.8333,1500a,60000d,35y,0h,0t,0r", 24)
+    for _ in range(3):                      # what Google wants to tell first
+        spot = seek((1100, 200, 1280, 420), "close", step=(20, 14)) or seek((1100, 200, 1280, 420), "dismiss", step=(20, 14))
+        if spot:
+            move(*spot[:2])
+            click()
+            time.sleep(1.5)
+            break
+        keys("esc")
+        time.sleep(1.2)
     shot("earth")
-    rest("earth", 960, 560, 12, then=5.0)
+    rest("earth", 960, 620, 14, then=6.0)
+    hush(20)
     drag(700, 420, 1.4)
-    time.sleep(2)
-    rest("earth 2", 1000, 600, 9, then=3.0)
+    time.sleep(3)
+    rest("earth 2", 1000, 600, 12, then=4.0)
+    hush(14)
     shot("earth2")
 
 
@@ -374,7 +435,7 @@ def game():
     say("A game. I will read the board, and find you the best move.", wait=False)
     rest("game", 960, 700, 8, then=2.0)
     last, moves = None, 0
-    until = time.time() + 26
+    until = time.time() + 28
     while time.time() < until:
         best = next((r[1] for r in where().get("box") or [] if r[0] == "Best move"), "")
         way = best.split(":")[0].lower()
@@ -474,6 +535,9 @@ def main():
     for scene in SCENES:
         if wanted and scene.__name__ not in wanted:
             continue
+        if time.time() - BEGAN > 1500:
+            mark("no time left")
+            break
         mark("scene", name=scene.__name__)
         try:
             scene()
