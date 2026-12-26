@@ -241,7 +241,7 @@ class Diver:
 
     # -- each thing in it
     def _details(self, look: "Look", view: View) -> None:
-        world = "moon" if re.search(r"\bmoon\b", look.name, re.I) else "mars" if re.fullmatch(r"(planet )?mars", look.name.strip(), re.I) else ""
+        world = "moon" if re.search(r"\bmoon\b|lunar eclipse", look.name, re.I) else "mars" if re.fullmatch(r"(planet )?mars", look.name.strip(), re.I) else ""
         if world:
             if self._named_places(look, view, world):
                 return
@@ -308,7 +308,7 @@ class Diver:
             return False
         places = self.atlas.places(fit)
         for one in places:
-            self._add(look, view, place(one))
+            self._add(look, view, place(one, fit))
         named = [p.name for p in places[:6]]
         look.deeper["Named places in sight"] = ", ".join(named)
         look.deeper["Laid against the map"] = f"{round(fit.score * 100)} % alike"
@@ -537,11 +537,14 @@ class Diver:
         look.links += [link for link in (("Videos", f"https://www.youtube.com/results?search_query={name}"), ("More pictures", f"https://commons.wikimedia.org/w/index.php?search={name}&ns6=1")) if link[0] not in have and not (link[0] == "More pictures" and "Pictures" in have)]
 
 
-def place(one: Feature) -> Detail:
-    side = round(one.r * 2)
+def place(one: Feature, fit: Any = None) -> Detail:
+    left, top, right, bottom = one.x - one.r, one.y - one.r, one.x + one.r, one.y + one.r
+    if fit is not None:                                 # a sea at the edge does not go on in the sky
+        (x, y), r = fit.middle, fit.radius
+        left, top, right, bottom = max(left, x - r), max(top, y - r), min(right, x + r), min(bottom, y + r)
     famous = quote(one.name.replace(" ", "_"))
     page = f"https://en.wikipedia.org/wiki/{famous}{'_(crater)' if one.sort == 'crater' else ''}"
-    return Detail(one.name, "place in space", 0, (round(one.x - one.r), round(one.y - one.r), side, side), one.rows, [("Its page", page), ("In the gazetteer", one.link), ("Videos", f"https://www.youtube.com/results?search_query={quote_plus(one.name)}+{one.sort.replace(' ', '+')}")], how="atlas")
+    return Detail(one.name, "place in space", 0, (round(left), round(top), round(right - left), round(bottom - top)), rows=dict(one.rows), links=[("Its page", page), ("In the gazetteer", one.link), ("Videos", f"https://www.youtube.com/results?search_query={quote_plus(one.name)}+{one.sort.replace(' ', '+')}")], how="atlas")
 
 
 def _jpeg(picture: np.ndarray) -> bytes:

@@ -60,6 +60,9 @@ class Closeups(QWidget):
             self.clear()
             self.story, self.about = story, space.from_pixels(about)
         old = next((s for s in self.shown if s.detail is detail), None)
+        if old is None:                         # found once more, after the pointer was elsewhere
+            again = lambda s: s.detail.name == detail.name and all(abs(a - b) < 12 for a, b in zip(s.detail.rect, detail.rect))
+            self.shown = [s for s in self.shown if not again(s)]
         if old is None:
             self.shown.append(_Shown(detail, space.from_pixels(detail.rect), _image(detail.crop), 0.0 if self.motion else 1.0))
             if self.motion:

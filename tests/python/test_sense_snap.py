@@ -120,3 +120,18 @@ def test_a_photo_that_fills_its_window_is_a_photo():
     assert snapper.locked and snapper.current.kind == "window"
     snapper.see([window, photo], 800, 420, 600)
     assert snapper.current.kind == "image" and [r.kind for r in snapper.rungs] == ["window", "image"]
+
+
+def test_a_moon_in_a_black_sky_is_a_photo_and_a_drawing_is_not():
+    import numpy as np
+    from aurelia.sense.shapes import like_a_photo
+    y, x = np.mgrid[0:600, 0:800]
+    away = np.hypot(x - 420, y - 300)
+    rough = np.random.default_rng(3).normal(0, 2, (600, 800))
+    moon = np.clip(np.where(away < 180, 150 + 40 * np.sin(x / 37) * np.cos(y / 29) + rough, 4), 0, 255).astype(np.uint8)
+    assert like_a_photo(np.dstack([moon] * 3))
+    flat = np.where(away < 180, 190, 4).astype(np.uint8)
+    assert not like_a_photo(np.dstack([flat] * 3))
+    text = np.full((600, 800), 255, np.uint8)
+    text[::14, 20:700:3] = 40
+    assert not like_a_photo(np.dstack([text] * 3))

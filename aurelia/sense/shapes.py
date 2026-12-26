@@ -113,10 +113,25 @@ def region_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float, sc
 
 
 def like_a_photo(patch: np.ndarray) -> bool:
-    """Whether this piece of screen has as many tones as a photo has. Text, buttons and flat drawings have far fewer."""
+    """Whether this piece of screen has as many tones as a photo has, or few that flow into each other, as on a moon in
+    a black sky. Text, buttons and flat drawings have neither."""
     import cv2
     few = cv2.resize(patch, (64, 64), interpolation=cv2.INTER_NEAREST).astype(np.int32) >> 4
-    return len(np.unique(few[..., 0] * 256 + few[..., 1] * 16 + few[..., 2])) >= 130
+    return len(np.unique(few[..., 0] * 256 + few[..., 1] * 16 + few[..., 2])) >= 130 or _flowing(patch)
+
+
+def _flowing(patch: np.ndarray) -> bool:
+    """Of what stands out from the ground, how much differs a little from its neighbours. Measured: 0.65 to 0.96 on
+    photos of the night sky, at most 0.2 on windows with text, forms, tables, code, drawings and gradients."""
+    step = max(1, max(patch.shape[:2]) // 500)
+    tone = patch[::step, ::step].max(2).astype(np.int16)
+    if min(tone.shape) < 24:
+        return False
+    out = np.abs(tone - np.bincount(tone.ravel(), minlength=256).argmax()) > 12
+    across, down = np.abs(np.diff(tone, axis=1))[:-1], np.abs(np.diff(tone, axis=0))[:, :-1]
+    out = out[:-1, :-1]
+    many = int(out.sum())
+    return many > 0.01 * out.size and bool((((across + down) > 0) & (across <= 14) & (down <= 14) & out).sum() > 0.55 * many)
 
 
 def thing_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float) -> Optional[Target]:
