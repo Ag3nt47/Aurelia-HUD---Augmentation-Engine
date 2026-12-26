@@ -47,6 +47,8 @@ at a time, and one you close does not come back by itself.
 | **A task** | *Get me ready for …* lists the files and links you read about it. Nothing opens until you say so. *Save this as my coding workspace* keeps what is open now |
 | **A trip** | *Plan my Kyoto trip* sets out the days, the way there on a map, and what cannot be, such as a dinner that begins before you land. Buttons open the pages to book flights, trains and hotels |
 
+![A trip she planned, with the dinner that begins before the landing](../../media/assistant-trip.png)
+
 Places are found on this computer, from 34,000 cities and 1,147 large airports. A name counts when the words around it
 say so, so Austin the colleague brings up nothing; towns under 100,000 people need their country or a street beside them,
 and landmarks are not known. The time in the air is worked out from the distance: it is no timetable.
@@ -160,7 +162,7 @@ one looks less often and uses smaller models.
 
 Seeing, snapping, hearing and the storyboard run on the processor, so the graphics card is left to the
 model. Measured with `balanced` and the instruments on, on a virtual Linux desktop of 1600x900:
-4% of one core at rest, 52% while the pointer sweeps over text without pause (half of it drawing, half of it looking). The reticle alone kept 62 frames a second, each taking about 1 ms
+4% of one core at rest, 47% while the pointer sweeps over text without pause (half of it drawing, half of it looking). The reticle alone kept 62 frames a second, each taking about 1 ms
 to work out; one frame in ten came late by a few milliseconds during constant motion. **Not yet measured on a GTX 1060.** Get the
 model first with `ollama pull qwen3:4b`.
 
