@@ -31,6 +31,7 @@ BLIND_AGAIN_MS = 700     # the same where the screen cannot be captured, so no c
 KEYS_MS = 160            # how often the keyboard's place is asked for while keys are being used
 AWAY_S = 60.0            # nobody has touched anything for this long
 SMALL_KINDS = {"word", "link", "control", "image", "shape", "line"}
+LARGE = 90_000           # square pixels: something this big may hold more than its app says (a video, a game, a drawing)
 
 
 @dataclass(frozen=True)
@@ -219,7 +220,7 @@ class Watch:
         now_ms = time.monotonic() * 1000
         found = finder.at(x, y)
         private = any(t.private and t.kind == "window" for t in found)
-        near = [t for t in found if t.kind in SMALL_KINDS and distance(t.rect, x, y) == 0]
+        near = [t for t in found if t.kind in SMALL_KINDS and t.area < LARGE and distance(t.rect, x, y) == 0]
         if eyes is not None and not near and not private:
             wide, tall = self.profile.patch
             patch, corner = eyes.grab((x - wide // 2, y - tall // 2, wide, tall))

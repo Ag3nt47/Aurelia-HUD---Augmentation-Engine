@@ -1,0 +1,39 @@
+# Aurelia on a real Windows desktop: her tests, and what she sees of other apps.
+name: windows
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["aurelia/**", "tests/**", pyproject.toml, .github/workflows/windows.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -q -e ".[assistant,test]"
+      - name: Other apps on the desktop
+        run: python -m pytest tests/windows -q -s -rA
+      - name: Everything else
+        if: always()
+        run: python -m pytest tests/python -q -x --maxfail=15
+      - name: What release 0.2.0 did here
+        if: always()
+        shell: pwsh
+        run: |
+          python -m pip download -q --no-deps -d old https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases/download/v0.2.0/aurelia_hud-0.2.0-py3-none-any.whl
+          Expand-Archive (Get-Item old/*.whl | Copy-Item -Destination old/old.zip -PassThru) old/x
+          cd old/x; python -c "import aurelia, aurelia.sense.elements as e; print(aurelia.__file__); print('0.2.0 finds things through:', e.open_finder().name)"

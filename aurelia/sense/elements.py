@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass, replace
 from typing import Iterator, Optional
 
@@ -81,6 +82,10 @@ class NoElements:
     def focused(self) -> Optional[Target]:
         """What the keyboard acts on now, if an app says so."""
         return None
+
+    def everything(self, window: Window, most: int = 600) -> list[Target]:
+        """All that can be seen in a window and has a name or can be used."""
+        return []
 
 
 class AtspiElements:
@@ -257,7 +262,40 @@ class AtspiElements:
         if not states.contains(self._a.StateType.SENSITIVE):
             flags += ("disabled",)
         return Target(kind_of(role), (box.x, box.y, box.width, box.height), label=("Password field" if secret else redact(label))[:300], role=role,
-                      text=redact(text), app=window.app, window=window.title, path=path, pid=window.pid, states=flags, private=secret)
+                      text=redact(text), app=window.app, window=window.title, path=path, pid=window.pid, states=flags, private=secret, extra=self._more(node))
+
+    #: What apps call their actions, in the words used here.
+    VERBS = {"click": "press", "press": "press", "activate": "press", "jump": "open", "open": "open", "toggle": "switch", "select": "choose", "edit": "type"}
+
+    def _more(self, node) -> dict:
+        try:
+            iface = node.get_action_iface()
+            names = [self._a.Action.get_action_name(iface, n).lower() for n in range(min(self._a.Action.get_n_actions(iface), 4))] if iface else []
+            keys = (self._a.Action.get_key_binding(iface, 0) or "") if names else ""
+            can = tuple(dict.fromkeys(self.VERBS[name] for name in names if name in self.VERBS))
+            return {"can": can, "keys": keys.split(";")[-1].replace("<Primary>", "Ctrl+").replace("<Alt>", "Alt+").replace("<Shift>", "Shift+")[:40]}
+        except Exception:
+            return {}
+
+    def everything(self, window: Window, most: int = 600) -> list[Target]:
+        frame = None if window.private else self._frame(window)
+        if frame is None:
+            return []
+        out, waiting, ends = [], [frame], time.monotonic() + 1.5
+        while waiting and len(out) < most and time.monotonic() < ends:
+            node = waiting.pop(0)
+            try:
+                for index in range(min(node.get_child_count(), 200)):
+                    child = node.get_child_at_index(index)
+                    if child is None or not child.get_state_set().contains(self._a.StateType.SHOWING):
+                        continue
+                    waiting.append(child)
+                    target = self._target(child, window, (window.app or window.title,))
+                    if target is not None and target.kind in ("control", "link", "field", "image", "line") and (target.label or target.kind not in ("image", "line")):
+                        out.append(target)
+            except Exception:           # it went away while being read
+                continue
+        return out
 
     def _words(self, node, x: int, y: int, owner: Target, path: tuple[str, ...]) -> list[Target]:
         """The word under the point and the line it is on, from the app's own text."""
@@ -300,6 +338,85 @@ class AtspiElements:
         return out
 
 
+class _Desktop:
+    """The windows on a Windows desktop, as the system itself lists them: topmost first, at once,
+    and without a word from the apps they belong to."""
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+        self._c, self._w = ctypes, wintypes
+        user, dwm = ctypes.WinDLL("user32"), ctypes.WinDLL("dwmapi")
+        self._visit = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        for name, takes, gives in (("EnumWindows", (self._visit, wintypes.LPARAM), wintypes.BOOL), ("IsWindowVisible", (wintypes.HWND,), wintypes.BOOL),
+                                   ("IsIconic", (wintypes.HWND,), wintypes.BOOL), ("IsHungAppWindow", (wintypes.HWND,), wintypes.BOOL),
+                                   ("GetWindowLongW", (wintypes.HWND, ctypes.c_int), wintypes.LONG), ("GetDesktopWindow", (), wintypes.HWND),
+                                   ("GetForegroundWindow", (), wintypes.HWND), ("GetWindowRect", (wintypes.HWND, ctypes.POINTER(wintypes.RECT)), wintypes.BOOL),
+                                   ("GetWindowTextW", (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int), ctypes.c_int),
+                                   ("GetClassNameW", (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int), ctypes.c_int),
+                                   ("GetAncestor", (wintypes.HWND, wintypes.UINT), wintypes.HWND),
+                                   ("GetWindowThreadProcessId", (wintypes.HWND, ctypes.POINTER(wintypes.DWORD)), wintypes.DWORD)):
+            call = getattr(user, name)
+            call.argtypes, call.restype = takes, gives
+        dwm.DwmGetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+        self.user, self._dwm = user, dwm
+        self.root = int(user.GetDesktopWindow() or 0)
+
+    def handles(self) -> list[int]:
+        found: list[int] = []
+
+        def visit(handle, _):
+            found.append(int(handle))
+            return True
+        self.user.EnumWindows(self._visit(visit), 0)
+        return found
+
+    def shown(self, handle: int) -> bool:
+        """Whether a person can see it and click on it: not another overlay that lets clicks through."""
+        if not self.user.IsWindowVisible(handle) or self.user.IsIconic(handle) or self.user.GetWindowLongW(handle, -20) & 0x20:
+            return False
+        hidden = self._w.DWORD()        # a store app put to sleep, or a window on another desktop
+        return self._dwm.DwmGetWindowAttribute(handle, 14, self._c.byref(hidden), 4) != 0 or not hidden.value
+
+    def pid(self, handle: int) -> int:
+        pid = self._w.DWORD()
+        self.user.GetWindowThreadProcessId(handle, self._c.byref(pid))
+        return pid.value
+
+    def rect(self, handle: int) -> Rect:
+        box = self._w.RECT()
+        # Without the wide invisible border Windows 10 and 11 put around a window.
+        if self._dwm.DwmGetWindowAttribute(handle, 9, self._c.byref(box), self._c.sizeof(box)) != 0:
+            self.user.GetWindowRect(handle, self._c.byref(box))
+        return box.left, box.top, box.right - box.left, box.bottom - box.top
+
+    def title(self, handle: int) -> str:
+        text = self._c.create_unicode_buffer(512)
+        self.user.GetWindowTextW(handle, text, 512)
+        return text.value
+
+    def kind(self, handle: int) -> str:
+        text = self._c.create_unicode_buffer(256)
+        self.user.GetClassNameW(handle, text, 256)
+        return text.value
+
+    def top(self, handle: int) -> int:
+        return int(self.user.GetAncestor(handle, 2) or handle)
+
+
+def start_com() -> None:
+    """COM for this thread, for many threads if it may choose. Importing ``comtypes`` starts it by itself
+    in the other way, and Windows refuses to change it afterwards: asked for so, it always failed."""
+    if "comtypes" not in sys.modules:
+        sys.coinit_flags = 0            # what comtypes looks at while it is imported
+    import comtypes
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    except OSError as error:            # started already, the other way: that serves as well
+        if error.winerror != -2147417850:
+            raise
+
+
 class UiaElements:
     """Windows, through UI Automation."""
 
@@ -310,141 +427,225 @@ class UiaElements:
              50014: "scroll bar", 50015: "slider", 50016: "spin button", 50017: "status bar", 50018: "tab", 50019: "tab item", 50020: "static",
              50021: "tool bar", 50022: "tool tip", 50023: "tree", 50024: "tree item", 50025: "custom", 50026: "group", 50027: "thumb",
              50028: "data grid", 50029: "data item", 50030: "document", 50031: "split button", 50032: "window", 50033: "pane", 50034: "header",
-             50035: "header item", 50036: "table", 50037: "title bar", 50038: "separator"}
-    TEXT_PATTERN, VALUE_PATTERN = 10014, 10002
+             50035: "header item", 50036: "table", 50037: "title bar", 50038: "separator", 50040: "app bar"}
+    HOLDERS = {"window", "pane", "group", "custom", "list", "tree", "tab", "tool bar", "menu bar", "menu", "document", "table", "data grid", "title bar", "app bar"}
+    #: Everything asked of an element, in one question. Each question to another app costs a round trip.
+    ASKED = {"box": 30001, "pid": 30002, "type": 30003, "name": 30005, "keys": 30006, "letter": 30007, "focused": 30008, "takes_keys": 30009, "enabled": 30010,
+             "id": 30011, "class": 30012, "help": 30013, "secret": 30019, "handle": 30020, "away": 30022,
+             "opens": 30028, "press": 30031, "ranged": 30033, "scrolls": 30034, "chosen_from": 30036, "texts": 30040, "toggles": 30041, "valued": 30043,
+             "value": 30045, "fixed": 30046, "amount": 30047, "open": 30070, "chosen": 30079, "on": 30086}
+    TEXT_PATTERN = 10014
     UNIT_WORD, UNIT_LINE = 2, 3
+    CHILDREN, DESCENDANTS = 2, 4
+    PATIENCE_MS = 700                   # for an app that does not answer
 
     def __init__(self, privacy: Optional[Privacy] = None, own_pids: Optional[set[int]] = None) -> None:
-        import comtypes
+        start_com()
         import comtypes.client
-        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
         comtypes.client.GetModule("UIAutomationCore.dll")
         from comtypes.gen import UIAutomationClient as uia
         self._uia = uia
         self._auto = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=uia.IUIAutomation)
-        self._walker = self._auto.ControlViewWalker
+        try:
+            newer = comtypes.client.CreateObject("{e22ad333-b25f-460c-83d0-0581107395c9}", interface=uia.IUIAutomation2)
+            newer.ConnectionTimeout = newer.TransactionTimeout = self.PATIENCE_MS
+            self._auto = newer
+        except Exception as error:      # before Windows 8
+            log.debug("UI Automation waits as long as it likes: %s", error)
+        self._ask = self._auto.CreateCacheRequest()
+        for number in self.ASKED.values():
+            self._ask.AddProperty(number)
+        self._walker, self._control = self._auto.ControlViewWalker, self._auto.ControlViewCondition
+        self._screen = _Desktop()
         self.privacy = privacy or Privacy()
         self.own = own_pids or {os.getpid()}
         self._names: dict[int, str] = {}
 
+    # -- windows
     def _app(self, pid: int) -> str:
         if pid not in self._names:
             import ctypes
             from ctypes import wintypes
-            kernel = ctypes.windll.kernel32
-            kernel.OpenProcess.restype = wintypes.HANDLE
+            kernel = ctypes.WinDLL("kernel32")
+            kernel.OpenProcess.argtypes, kernel.OpenProcess.restype = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD), wintypes.HANDLE
+            kernel.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD))
+            kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
             handle = kernel.OpenProcess(0x1000, False, pid)  # only enough to ask its name
             buffer, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
-            ok = handle and kernel.QueryFullProcessImageNameW(wintypes.HANDLE(handle), 0, buffer, ctypes.byref(size))
+            ok = handle and kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size))
             if handle:
-                kernel.CloseHandle(wintypes.HANDLE(handle))
+                kernel.CloseHandle(handle)
             self._names[pid] = os.path.splitext(os.path.basename(buffer.value))[0] if ok else ""
         return self._names[pid]
 
-    @staticmethod
-    def _rect(box) -> Rect:
-        return box.left, box.top, box.right - box.left, box.bottom - box.top
+    #: Windows of the desktop itself have no title worth saying.
+    SHELL = {"Shell_TrayWnd": "Taskbar", "Shell_SecondaryTrayWnd": "Taskbar", "Progman": "Desktop", "WorkerW": "Desktop"}
 
-    def _chain(self, x: int, y: int) -> list:
-        """The element at the point and everything around it, window first."""
-        from ctypes import wintypes
-        return self._around(self._auto.ElementFromPoint(wintypes.POINT(int(x), int(y))))
-
-    def _around(self, node) -> list:
-        chain: list = []
-        root = self._auto.GetRootElement()
-        while node and len(chain) < MAX_DEPTH and not self._auto.CompareElements(node, root):
-            chain.append(node)
-            node = self._walker.GetParentElement(node)
-        return chain[::-1]
-
-    def _window(self, chain: list) -> Optional[Window]:
-        if not chain:
-            return None
-        top = chain[0]
-        pid = top.CurrentProcessId
-        if pid in self.own:
-            return None
-        app, title = self._app(pid), top.CurrentName or ""
-        return Window(app, title[:300], pid, self._rect(top.CurrentBoundingRectangle), int(top.CurrentNativeWindowHandle or 0), self.privacy.private(app, title))
+    def _each(self) -> Iterator[Window]:
+        for handle in self._screen.handles():
+            if not self._screen.shown(handle):
+                continue
+            pid = self._screen.pid(handle)
+            rect = self._screen.rect(handle)
+            if pid in self.own or rect[2] <= 1 or rect[3] <= 1:
+                continue
+            title = self.SHELL.get(self._screen.kind(handle)) or self._screen.title(handle)
+            app = self._app(pid)
+            yield Window(app, title[:300], pid, rect, handle, self.privacy.private(app, title))
 
     def windows(self) -> list[Window]:
         """Every visible app window, topmost first."""
-        out, node = [], self._walker.GetFirstChildElement(self._auto.GetRootElement())
-        while node and len(out) < 200:
-            try:
-                window = None if node.CurrentIsOffscreen else self._window([node])
-                if window and window.rect[2] > 1 and window.rect[3] > 1:
-                    out.append(window)
-            except Exception:  # it closed while being read
-                pass
-            node = self._walker.GetNextSiblingElement(node)
-        return out
+        return list(self._each())
 
     def window_at(self, x: int, y: int) -> Optional[Window]:
+        return next((w for w in self._each() if w.rect[0] <= x < w.rect[0] + w.rect[2] and w.rect[1] <= y < w.rect[1] + w.rect[3]), None)
+
+    # -- elements
+    def _read(self, node) -> dict:
+        """What was asked of it. What an app does not know is None."""
+        out = {}
+        for name, number in self.ASKED.items():
+            try:
+                out[name] = node.GetCachedPropertyValue(number)
+            except Exception:
+                out[name] = None
+        return out
+
+    def _chain(self, x: int, y: int, window: Window) -> list[tuple]:
+        """The element at the point and everything around it, window first, each with what it says of itself."""
+        from ctypes import wintypes
         try:
-            return self._window(self._chain(x, y))
+            node = self._auto.ElementFromPointBuildCache(wintypes.POINT(int(x), int(y)), self._ask)
         except Exception as error:
             log.debug("UI Automation did not answer: %s", error)
+            node = None
+        chain: list[tuple] = []
+        while node and len(chain) < MAX_DEPTH:
+            facts = self._read(node)
+            if facts["handle"] == self._screen.root:
+                break
+            chain.append((node, facts))
+            if facts["handle"] and int(facts["handle"]) == window.handle:
+                break
+            node = self._walker.GetParentElementBuildCache(node, self._ask)
+        chain.reverse()
+        # A window drawn over this one can answer in its place, Aurelia's own included: then this one is asked itself.
+        if not chain or int(chain[0][1]["handle"] or 0) != window.handle:
+            node = self._auto.ElementFromHandleBuildCache(window.handle, self._ask)
+            chain = [(node, self._read(node))] if node else []
+        while chain and len(chain) < MAX_DEPTH and self.ROLES.get(chain[-1][1]["type"], "custom") in self.HOLDERS:
+            inner = self._inside(chain[-1][0], x, y)        # some answer with what holds the thing, not with the thing
+            if inner is None:
+                break
+            chain.append(inner)
+        return chain
+
+    def _inside(self, node, x: int, y: int) -> Optional[tuple]:
+        """The smallest child under the point."""
+        try:
+            children = node.FindAllBuildCache(self.CHILDREN, self._control, self._ask)
+            count = min(children.Length, 400)
+        except Exception:
             return None
+        best, best_area = None, None
+        for index in range(count):
+            child = children.GetElement(index)
+            box = child.CachedBoundingRectangle
+            if box.left <= x < box.right and box.top <= y < box.bottom and not child.CachedIsOffscreen:
+                area = (box.right - box.left) * (box.bottom - box.top)
+                if best is None or area < best_area:
+                    best, best_area = child, area
+        return (best, self._read(best)) if best is not None else None
 
     def at(self, x: int, y: int, window: Optional[Window] = None) -> list[Target]:
-        try:
-            chain = self._chain(x, y)
-            window = self._window(chain)
-        except Exception as error:
-            log.debug("UI Automation did not answer: %s", error)
-            return []
+        window = window or self.window_at(x, y)
         if window is None:
             return []
         shell = Target("window", window.rect, label=window.title, role="window", app=window.app, window=window.title, pid=window.pid, private=window.private)
         if window.private:
             return [replace(shell, label="Private window", window="", app="")]
-        out, path = [shell], [window.app or window.title]
-        for node in chain[1:]:
+        if self._screen.user.IsHungAppWindow(window.handle):
+            return [shell]
+        try:
+            chain = self._chain(x, y, window)
+        except Exception as error:
+            log.debug("UI Automation did not answer: %s", error)
+            return [shell]
+        out, path, texts = [shell], [window.app or window.title], None
+        for node, facts in chain[1:]:
+            target = self._target(facts, window, tuple(path))
+            if target is None:
+                continue
+            out.append(target)
+            if target.label:
+                path.append(target.label[:60])
+            texts = None if target.private else (node, target, tuple(path)) if facts["texts"] else texts
+        if texts:                       # the innermost that has text, and only that one: each costs several questions
             try:
-                target = self._target(node, window, tuple(path))
-                if target is None:
-                    continue
-                out.append(target)
-                if target.label:
-                    path.append(target.label[:60])
-                if not target.private:
-                    out += self._words(node, x, y, target, tuple(path))
+                out += self._words(*texts, x, y)
             except Exception as error:  # it went away while being read
-                log.debug("An element could not be read: %s", error)
+                log.debug("No words at the point: %s", error)
         return out
 
-    def _target(self, node, window: Window, path: tuple[str, ...]) -> Optional[Target]:
-        role = self.ROLES.get(node.CurrentControlType, "custom")
-        secret = bool(node.CurrentIsPassword)
-        rect = self._rect(node.CurrentBoundingRectangle)
-        if rect[2] <= 1 or rect[3] <= 1 or node.CurrentIsOffscreen:
+    def _target(self, facts: dict, window: Window, path: tuple[str, ...]) -> Optional[Target]:
+        role, box = self.ROLES.get(facts["type"], "custom"), facts["box"]
+        if not box or len(box) < 4 or not (box[2] > 1 and box[3] > 1) or facts["away"]:
             return None
-        label = "Password field" if secret else redact(node.CurrentName or node.CurrentHelpText or "")
-        text = "" if secret else redact(self._value(node))
-        states = tuple(name for name, on in (("focused", node.CurrentHasKeyboardFocus), ("disabled", not node.CurrentIsEnabled)) if on)
-        return Target(kind_of(role), rect, label=label[:300], role=role, text=text, app=window.app, window=window.title, path=path,
-                      pid=window.pid, states=states, private=secret)
+        secret = bool(facts["secret"])
+        label = "Password field" if secret else redact(facts["name"] or facts["help"] or "")
+        value = "" if secret or not facts["valued"] else str(facts["value"] or "")[:MAX_TEXT]
+        if facts["ranged"] and not value and facts["amount"] is not None:
+            value = f"{facts['amount']:g}"
+        states = [name for name, on in (("focused", facts["focused"]), ("disabled", facts["enabled"] is False), ("selected", facts["chosen_from"] and facts["chosen"]),
+                                        ("editable", facts["valued"] and facts["fixed"] is False and role in ("edit", "combo box", "document", "spin button"))) if on]
+        if facts["toggles"]:
+            states.append({0: "off", 1: "on"}.get(facts["on"], "partly on"))
+        if facts["opens"] and facts["open"] in (0, 1):
+            states.append("open" if facts["open"] == 1 else "closed")
+        can = [word for word, on in (("press", facts["press"]), ("switch", facts["toggles"]), ("choose", facts["chosen_from"]), ("open", facts["opens"]),
+                                     ("type", "editable" in states), ("set", facts["ranged"] and role in ("slider", "spin button")), ("scroll", facts["scrolls"])) if on]
+        more = {"can": tuple(can), "keys": str(facts["keys"] or facts["letter"] or "")[:40], "help": redact(str(facts["help"] or ""))[:200]}
+        kind = kind_of(role)
+        if kind == "panel" and facts["press"] and facts["name"]:
+            kind = "control"            # many an app draws its own buttons and calls them groups
+        return Target(kind, tuple(float(v) for v in box[:4]), label=label[:300], role=role, text=redact(value), app=window.app, window=window.title, path=path,
+                      pid=window.pid, states=tuple(states), private=secret, extra=more)
 
     def focused(self) -> Optional[Target]:
         try:
-            chain = self._around(self._auto.GetFocusedElement())
-            window = self._window(chain)
-            if window is None or window.private or len(chain) < 2:
+            front = self._screen.top(int(self._screen.user.GetForegroundWindow() or 0))
+            pid = self._screen.pid(front)
+            title, app = self._screen.title(front), self._app(pid)
+            if not front or pid in self.own or self.privacy.private(app, title):
                 return None
-            return self._target(chain[-1], window, (window.app or window.title,))
+            facts = self._read(self._auto.GetFocusedElementBuildCache(self._ask))
+            if facts["pid"] in self.own or int(facts["handle"] or 0) == front:
+                return None
+            return self._target(facts, Window(app, title[:300], pid, self._screen.rect(front), front), (app or title,))
         except Exception as error:
             log.debug("The keyboard's place is not known: %s", error)
             return None
 
-    def _value(self, node) -> str:
-        pattern = node.GetCurrentPattern(self.VALUE_PATTERN)
-        if not pattern:
-            return ""
-        return (pattern.QueryInterface(self._uia.IUIAutomationValuePattern).CurrentValue or "")[:MAX_TEXT]
+    def everything(self, window: Window, most: int = 600) -> list[Target]:
+        """All that can be seen in a window and has a name or can be used."""
+        if window.private or self._screen.user.IsHungAppWindow(window.handle):
+            return []
+        seen = self._auto.CreateAndCondition(self._control, self._auto.CreatePropertyCondition(self.ASKED["away"], False))
+        try:
+            found = self._auto.ElementFromHandle(window.handle).FindAllBuildCache(self.DESCENDANTS, seen, self._ask)
+        except Exception as error:
+            log.debug("This window did not tell what is in it: %s", error)
+            return []
+        out = []
+        for index in range(min(found.Length, 4000)):
+            target = self._target(self._read(found.GetElement(index)), window, (window.app or window.title,))
+            if target is not None and target.kind in ("control", "link", "field", "image", "line") and (target.label or target.kind != "image"):
+                out.append(target)
+                if len(out) >= most:
+                    break
+        return out
 
-    def _words(self, node, x: int, y: int, owner: Target, path: tuple[str, ...]) -> list[Target]:
+    def _words(self, node, owner: Target, path: tuple[str, ...], x: int, y: int) -> list[Target]:
         from ctypes import wintypes
         pattern = node.GetCurrentPattern(self.TEXT_PATTERN)
         if not pattern:

@@ -1,0 +1,178 @@
+"""On a real Windows desktop, with real apps: does she see what is there?
+
+    python -m pytest tests/windows
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+if sys.platform != "win32":
+    pytest.skip("needs a Windows desktop", allow_module_level=True)
+
+from aurelia.sense.elements import UiaElements, open_finder  # noqa: E402
+from aurelia.sense.process import Senses  # noqa: E402
+from aurelia.sense.profile import PROFILES  # noqa: E402
+
+
+@pytest.fixture(scope="module", autouse=True)
+def pixels():
+    import ctypes
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+
+
+@pytest.fixture(scope="module")
+def form(tmp_path_factory, pixels):
+    out = tmp_path_factory.mktemp("form") / "places.json"
+    app = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(Path(__file__).with_name("form.ps1")), "-Out", str(out)])
+    ends = time.monotonic() + 40
+    while not out.exists() and time.monotonic() < ends:
+        time.sleep(0.2)
+    time.sleep(1.0)
+    yield json.loads(out.read_text())
+    app.kill()
+
+
+@pytest.fixture(scope="module")
+def finder(form):
+    return open_finder()
+
+
+def middle(box):
+    return round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)
+
+
+def smallest(finder, box):
+    return min(finder.at(*middle(box)), key=lambda t: t.area)
+
+
+def test_windows_is_asked_and_not_given_up_on(finder):
+    assert isinstance(finder, UiaElements)
+
+
+def test_it_starts_also_where_com_was_started_the_other_way():
+    code = "import sys; sys.coinit_flags = 2; import comtypes; from aurelia.sense.elements import open_finder; print(open_finder().name)"
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "uia"
+
+
+def test_a_button_of_another_app(finder, form):
+    save, off = smallest(finder, form["save"]), smallest(finder, form["off"])
+    assert (save.kind, save.label, save.window) == ("control", "Save file", "Aurelia test form") and "press" in save.extra["can"]
+    assert off.label == "Not now" and "disabled" in off.states
+    assert abs(save.rect[0] - form["save"][0]) <= 2 and abs(save.rect[2] - form["save"][2]) <= 4
+
+
+def test_what_state_it_is_in_and_what_it_holds(finder, form):
+    check, name = smallest(finder, form["check"]), next(t for t in finder.at(*middle(form["name"])) if t.kind == "field")
+    assert check.label == "Keep a copy" and "on" in check.states and "switch" in check.extra["can"]
+    assert name.text == "Boston to Kyoto" and "type" in name.extra["can"]
+
+
+def test_a_password_is_never_read(finder, form):
+    found = finder.at(*middle(form["secret"]))
+    assert any(t.private for t in found) and not any("hunter2" in f"{t.label} {t.text}" for t in found)
+
+
+def test_lists_and_links(finder, form):
+    x, y, w, _ = form["list"]
+    assert smallest(finder, (x, y + 2, w, 12)).label == "Flights"
+    assert any(t.label == "Read the manual" for t in finder.at(form["link"][0] + 20, form["link"][1] + 8))
+
+
+def test_everything_in_the_window(finder, form):
+    window = finder.window_at(*middle(form["save"]))
+    names = {t.label for t in finder.everything(window)}
+    assert {"Save file", "Not now", "Keep a copy", "Flights", "Trains", "Hotels", "Read the manual"} <= names
+
+
+def test_the_taskbar(finder):
+    import ctypes
+    from ctypes import wintypes
+    box = wintypes.RECT()
+    ctypes.windll.user32.GetWindowRect(ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None), ctypes.byref(box))
+    found = finder.at(box.left + 24, (box.top + box.bottom) // 2)
+    assert found[0].label == "Taskbar" and any(t.kind == "control" for t in found), found
+
+
+OVER = """
+import sys
+from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtCore import QTimer
+from aurelia.reticle.window import glass
+app = QApplication([]); w = QWidget(); {glass}
+w.setWindowTitle("over"); w.setGeometry(0, 0, 900, 700); w.setStyleSheet("background: rgba(0, 255, 255, 40)"); w.show(); w.raise_()
+QTimer.singleShot(300, lambda: print("up", flush=True)); app.exec()
+"""
+
+
+@pytest.mark.parametrize("glass", ["glass(w)", "from PySide6.QtCore import Qt; w.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)"])
+def test_it_looks_through_aurelias_own_windows(form, glass):
+    over = subprocess.Popen([sys.executable, "-c", OVER.format(glass=glass)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert over.stdout.readline().strip() == "up"
+        # A venv's python is a small starter: the window belongs to its child.
+        import psutil
+        pids = {os.getpid(), over.pid, *(child.pid for child in psutil.Process(over.pid).children(recursive=True))}
+        assert smallest(open_finder(own_pids=pids), form["save"]).label == "Save file"
+    finally:
+        for child in psutil.Process(over.pid).children(recursive=True):
+            child.kill()
+        over.kill()
+
+
+def test_a_web_page(finder, tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text("<title>Aurelia test page</title><body style='font:24px sans-serif;margin:0'><button style='position:fixed;left:40px;top:40px;width:260px;height:70px;font-size:24px'>Buy the ticket</button>"
+                    "<p style='position:fixed;left:40px;top:140px'>The train to Kyoto leaves at <a href='#'>nine</a></p>", encoding="utf-8")
+    edge = next(p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.exists())
+    app = subprocess.Popen([str(edge), f"--app={page.as_uri()}", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run", "--window-position=80,60", "--window-size=800,560"])
+    try:
+        found, ends = [], time.monotonic() + 40
+        while not found and time.monotonic() < ends:
+            time.sleep(0.5)
+            window = next((w for w in finder.windows() if "Aurelia test page" in w.title), None)
+            found = [t for t in finder.everything(window) if t.label == "Buy the ticket"] if window else []
+        assert found, [w.title for w in finder.windows()]
+        for _ in range(20):             # the first question wakes the browser's accessibility up
+            here = finder.at(*middle(found[0].rect))
+            if any(t.label == "Buy the ticket" and t.kind == "control" for t in here):
+                break
+            time.sleep(0.3)
+        else:
+            pytest.fail(repr(here))
+        times = []
+        for step in range(20):
+            began = time.perf_counter()
+            finder.at(round(found[0].rect[0]) + 10 + step, round(found[0].rect[1]) + 20)
+            times.append((time.perf_counter() - began) * 1000)
+        print(f"\na look at a web page: {sorted(times)[10]:.1f} ms, the slowest {max(times):.1f} ms")
+    finally:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(app.pid)], capture_output=True)
+
+
+def test_the_whole_way_with_what_no_app_names(form):
+    """Her senses as they really run: a process of their own, the picture and Windows' own reader."""
+    seen = []
+    senses = Senses(PROFILES["balanced"], on_focus=seen.append)
+    senses.start()
+    try:
+        def rests_on(x, y, check):
+            ends = time.monotonic() + 15
+            while time.monotonic() < ends:
+                senses.point(x, y)
+                if seen and seen[-1].target and check(seen[-1]):
+                    return True
+                time.sleep(0.1)
+            return False
+        assert rests_on(*middle(form["save"]), lambda f: f.target.label == "Save file" and f.locked), seen[-1:]
+        x, y = form["canvas"][:2]
+        assert senses.words_from == "windows"
+        assert rests_on(x + 385, y + 45, lambda f: f.target.kind == "shape" and abs(f.target.rect[2] - 113) < 12), seen[-1:]
+        assert rests_on(x + 150, y + 38, lambda f: f.target.kind == "word" and f.target.label in ("Hidden", "treasure", "map")), seen[-1:]
+    finally:
+        senses.stop()
