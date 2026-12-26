@@ -305,6 +305,7 @@ def test_places_and_schedule_in_words():
     assert order("Aurelia, where is Lisbon?") == ("map", "Lisbon")
     assert order("show me a map of Porto") == ("map", "Porto")
     assert order("put this on the map") == ("map", "this")
+    assert order("Show me Arusha on a map.") == ("map", "Arusha")
     assert order("My home is in Leeds.") == ("home", "Leeds")
     assert order("remind me to call Sam at 3pm tomorrow") == ("remind", "call Sam at 3pm tomorrow")
     assert order("what's next?")[0] == "agenda" and order("what is on today")[0] == "agenda"
