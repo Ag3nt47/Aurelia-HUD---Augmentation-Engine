@@ -75,6 +75,7 @@ class Assistant(QObject):
     _level = Signal(float)
     _warp = Signal(int, int)
     _back = Signal(str)
+    _voice_here = Signal(bool)
     #: The brain, the level of freedom or the profile changed: the menu shows it.
     changed = Signal()
 
@@ -82,7 +83,7 @@ class Assistant(QObject):
                  autonomy: str = "assistant", pace: str = "normal", listen: str = "hold", private: tuple[str, ...] = (), replace_cursor: bool = True, touch: str = "auto",
                  step_aside: bool = True, keep_story: bool = True, voice=None, make_brain=None, hotkeys: bool = True, fullscreen=None,
                  visor: bool = True, foresight: str = "auto", street_maps: bool = False, calendars: tuple[str, ...] = (), first: bool = True,
-                 updates: str = "off", quit=lambda: None) -> None:
+                 updates: str = "off", natural_voice: bool = False, quit=lambda: None) -> None:
         super().__init__(manager)
         self.manager, self.profile = manager, pick(profile) if not isinstance(profile, Profile) else profile
         self.privacy = Privacy(private)
@@ -115,7 +116,9 @@ class Assistant(QObject):
         self.hands = Hands(self.operator, self.braid, self.memory, mark=self._mark.emit, show=self.cards.show, consult=self._consult,
                            sees=lambda: bool(self.talk.brain and self.talk.brain.sees), guide=self.guide)
         self.talk = Conversation(None, self.hands, context=self._context, tell=self._tell.emit)
-        self._real_voice, self._no_voice = voice or default_voice(), SilentVoice()
+        self._real_voice, self._no_voice = voice or default_voice(natural_voice), SilentVoice()
+        self.voice_choice, self._fetching = "natural" if natural_voice else "system", False
+        self._voice_here.connect(self._take_voice)
         self.speaker = Speaker(self, started=self._speaking, quiet=self._fell_silent)
         self.hearing = Hearing(lambda: open_ear(self.profile.hearing_model, self.profile.threads), heard=self._heard.emit, began=self._began.emit, level=self._level.emit)
         self.listen = listen
@@ -165,7 +168,8 @@ class Assistant(QObject):
         self.reticle.moved.connect(self._on_moved)
         self.reticle.placed.connect(self._drawn)
         self.reticle.clicked.connect(self.senses.clicked)
-        on_motion_change(lambda: self.reticle.set_motion(manager.motion and not less_motion()))
+        on_motion_change(lambda: (self.reticle.set_motion(manager.motion and not less_motion()), self.visor.set_motion(manager.motion and not less_motion())))
+        self.visor.set_motion(manager.motion and not less_motion())
         self.bar.said.connect(self._typed)
         self.bar.closed.connect(lambda: self._listening(False))
         self.bar.closed.connect(self.senses.clicked)    # the app under it has the keyboard again; nobody went there
@@ -323,6 +327,45 @@ class Assistant(QObject):
         loud = not self.manager.policy.muted and getattr(self._real_voice, "spoken", False)
         (self._real_voice if loud else self._no_voice).speak(text, done, hold_ms)
 
+    def set_voice(self, kind: str) -> None:
+        """``natural`` is Aurelia's own, fetched once when it is chosen; ``system`` is the computer's."""
+        from ..mind import natural
+        self.voice_choice = kind
+        self.guide.keep("voice", kind)
+        if kind == "natural" and not natural.installed():
+            self.voice_choice = "system"
+            self.say("My own voice needs one more package. Install Aurelia with the natural-voice extra, then choose it again.")
+        elif kind == "natural" and not natural.ready():
+            if not self._fetching:
+                self._fetching = True
+                self.say("I am fetching my own voice, 93 megabytes. I will use it as soon as it is here.")
+                threading.Thread(target=self._fetch_voice, name="aurelia-voice-fetch", daemon=True).start()
+        else:
+            self._take_voice(True)
+        self.changed.emit()
+
+    def _fetch_voice(self) -> None:
+        from ..mind import natural
+        try:
+            natural.fetch()
+            self._voice_here.emit(True)
+        except Exception as error:
+            log.warning("The natural voice could not be fetched: %s", error)
+            self._voice_here.emit(False)
+
+    def _take_voice(self, here: bool) -> None:
+        self._fetching = False
+        if not here:
+            self.voice_choice = "system"
+            self.say("I could not fetch my own voice. I keep this one.")
+            self.changed.emit()
+            return
+        self.speaker.stop()
+        self._real_voice = default_voice(self.voice_choice == "natural")
+        self.manager.director.use_voice(default_voice(self.voice_choice == "natural"))
+        if self.voice_choice == "natural":
+            self.say("This is my own voice.")
+
     def _speaking(self, sentence: str) -> None:
         if self.manager.director.active and not self.manager.director.paused:
             self.manager.director.toggle_pause()  # one voice at a time; it goes on afterwards
@@ -461,6 +504,8 @@ class Assistant(QObject):
             self.look_away(False)
         elif name == "board":
             self.toggle_board()
+        elif name in ("voice_natural", "voice_system"):
+            self.set_voice(name[6:])
         elif name in ("visor_on", "visor_off"):
             self.show_visor(name == "visor_on")
         elif name == "update":
@@ -471,7 +516,7 @@ class Assistant(QObject):
                 self.updater.install()
             else:
                 self.updater.press()
-        elif name in ("agenda", "remind", "home", "map", "route", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
+        elif name in ("agenda", "remind", "home", "map", "route", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
         elif name == "forget":
             self.braid.clear()
@@ -685,7 +730,7 @@ class Assistant(QObject):
     def _keep_clear(self) -> list[list[tuple[int, int, int, int]]]:
         """What the person is reading, and the instruments: the whole window, or just the lines around the reticle."""
         # Those that show nothing right now too: the target's place is empty until something is locked.
-        edges = [piece.geometry().getRect() for piece in self.visor.pieces if piece is not self.visor.ring] if self.visor.on else []
+        edges = [piece.geometry().getRect() for piece in self.visor.pieces if piece.stays] if self.visor.on else []
         on = self._on
         if not on or not on.target:     # the pointer is on nothing: what they were on last is still what they look at
             return [*([[*edges, self._last_window]] if self._last_window else []), edges]
@@ -714,7 +759,7 @@ class Assistant(QObject):
             self._since = time.monotonic()
         if self.reticle.on:
             self.reticle.show_focus(focus)
-        self.visor.ring.around(space.from_pixels(focus.target.rect) if focus.pinned and focus.target else None)
+        self.visor.hold(space.from_pixels(focus.target.rect) if focus.pinned and focus.target else None)
 
     def _finish_look(self, focus: Optional[Focus]) -> None:
         """Weaves what was rested on, once for each rest."""
@@ -777,7 +822,17 @@ class Assistant(QObject):
             else:
                 rows += [("AT", f"{round(x)}, {round(y)}"), ("SIZE", f"{round(w)} × {round(h)}")]
         marks = [Mark(e.start, e.title, e.due) for e in self.guide.agenda.coming(1, now) if not e.all_day]
-        return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, self.vitals.read(2.0))
+        known = self._known(attention) if held and attention else ()
+        return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, known, self.vitals.read(2.0))
+
+    def _known(self, attention: Attention) -> tuple[tuple[str, str, str], ...]:
+        """All there is about what is held: what it says, who says otherwise, and what is planned there."""
+        rows = self.braid.known(attention.subject, attention.sentence or attention.thing, attention.thing)
+        word = attention.thing.strip(" .,:;").lower()
+        plan = next((e for e in self.guide.agenda.coming(60) if len(word) > 2 and word in f"{e.where} {e.title}".lower()), None)
+        if plan:
+            rows = [*rows[:3], ("Planned", plan.title, ""), ("When", plan.when(self.guide.agenda._now()).removeprefix("on "), "")]
+        return tuple(rows) or (("Seen in", attention.subject or attention.app, ""),)
 
     def _on_input(self, call: str, tool: str, piece: str) -> None:
         """A model is writing a card: it grows on the screen as it is written."""

@@ -93,3 +93,11 @@ def test_shapes_are_found_in_a_picture():
     picture[60:120, 80:200] = (40, 90, 200)
     boxes = [target.rect for target in find_shapes(picture, (1000, 500))]
     assert any(abs(x - 1080) < 5 and abs(y - 560) < 5 and abs(w - 120) < 8 and abs(h - 60) < 8 for x, y, w, h in boxes)
+
+
+def test_a_word_is_cut_where_a_person_would_cut_it():
+    from aurelia.sense.elements import word_at
+    line = "Hotel budget: $1,200. (see https://example.com/a?b=1)"
+    cut = lambda text: (lambda span: line[slice(*span)] if span else None)(word_at(line, line.index(text)))
+    assert [cut(t) for t in ("budget", "1,2", "see", "example")] == ["budget", "$1,200", "see", "https://example.com/a?b=1"]
+    assert word_at(line, 5) is None and word_at("x" * 80, 3) is None and word_at("", 0) is None

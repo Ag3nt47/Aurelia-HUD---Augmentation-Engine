@@ -6,7 +6,8 @@
 - the dials at the bottom left are the computer: processor, memory, graphics card, battery;
 - the globe at the bottom right is the storyboard: a blip for each subject, joined where two meet,
   red where they disagree;
-- the large ring stands around a target that is held.
+- the scale down the right side is the whole day, with what is on it;
+- the large ring stands around a target that is held, and a line leads from it to what is known about it.
 
 Each is a small window of its own that lets every click through, dims when the pointer comes near, and
 is painted again only when what it says has changed. Together they cost next to nothing at rest.
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QObject, QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -59,11 +60,14 @@ class Readings:
     here: str = ""                  # the subject under the reticle
     target: tuple[tuple[str, str], ...] = ()
     held: bool = False
+    known: tuple[tuple[str, str, str], ...] = ()    # about what is held: what, its value, and agree, conflict, change or nothing
     vitals: dict[str, float] = field(default_factory=dict)
 
 
 class Piece(QWidget):
     """One instrument."""
+
+    stays = True                    # has a place of its own; otherwise it goes where the target is
 
     def __init__(self, tokens: dict[str, Any]) -> None:
         super().__init__()
@@ -314,21 +318,133 @@ class Globe(Piece):
         self.write(painter, QRectF(0, 148, self.width(), 15), f"CONFLICT · {clash}" if clash else here or f"{len(blips)} SUBJECTS", bad if clash else words, -2.5, bool(clash), CENTRE)
 
 
-class Ring(Piece):
-    """The large broken ring around a target that is held."""
+class DayScale(Piece):
+    """The day from midnight to midnight. What is over is dim."""
+
+    def says(self, r: Readings) -> Any:
+        day = r.now.date()
+        return r.now.hour * 60 + r.now.minute // 5 * 5, tuple((m.at.hour * 60 + m.at.minute, m.due) for m in r.marks if m.at.date() == day)
+
+    def draw(self, painter, tone, soft, words) -> None:
+        now, marks = self._shown
+        top, tall, line = 10, self.height() - 20, self.width() - 12
+        at = lambda minute: top + tall * minute / 1440
+        green, amber = paint.color(self.tokens["link"]["same"]), paint.color(self.tokens["severity"]["warning"])
+        painter.fillRect(QRectF(4, 0, self.width() - 4, self.height()), paint.color(self.tokens["panel"], 0.55))
+        painter.setPen(Qt.PenStyle.NoPen)
+        for quarter in range(0, 1441, 15):
+            colour = QColor(green)
+            colour.setAlphaF(0.35 if quarter < now else 0.95)
+            painter.setBrush(colour)
+            painter.drawEllipse(QPointF(line, at(quarter)), 1.1, 1.1)
+        for hour in range(0, 25, 3):
+            colour = QColor(green)
+            colour.setAlphaF(0.45 if hour * 60 < now else 1.0)
+            painter.setPen(QPen(colour, 1.4))
+            painter.drawLine(QPointF(line - 9, at(hour * 60)), QPointF(line - 2, at(hour * 60)))
+            if abs(at(hour * 60) - at(now)) > 11:
+                self.write(painter, QRectF(4, at(hour * 60) - 7, line - 16, 14), f"{hour:02d}", colour, -3, flags=RIGHT)
+        painter.setPen(Qt.PenStyle.NoPen)
+        for minute, due in marks:
+            painter.setBrush(paint.color(self.tokens["severity"]["critical"]) if due else amber)
+            painter.drawPolygon([QPointF(line + 1, at(minute)), QPointF(line + 6, at(minute) - 4), QPointF(line + 11, at(minute)), QPointF(line + 6, at(minute) + 4)])
+        painter.setBrush(tone)
+        painter.drawPolygon([QPointF(line - 1, at(now)), QPointF(line - 9, at(now) - 5), QPointF(line - 9, at(now) + 5)])
+        self.write(painter, QRectF(0, at(now) - 8, line - 11, 16), "NOW", words, -3, True, RIGHT)
+
+
+def _seen_by_the_ring(rect: Optional[QRectF]) -> Optional[QRectF]:
+    """Something large has corners of its own already and gets no ring."""
+    return rect if rect is not None and rect.width() <= 420 and rect.height() <= 260 else None
+
+
+def _reach(rect: QRectF) -> float:
+    return math.hypot(rect.width(), rect.height()) / 2 + 34
+
+
+class LockCard(Piece):
+    """What is known about the thing that is held, at the end of a line from its ring."""
+
+    stays = False
+    WIDE, RUN = 290, 34             # the box, and how far the line goes sideways and down to it
 
     def __init__(self, tokens) -> None:
         super().__init__(tokens)
         self.rect_of: Optional[QRectF] = None
+        self.sides = (1, 1)
+
+    def says(self, r: Readings) -> Any:
+        return (r.known, self.sides) if r.held and r.known and self.rect_of is not None else None
+
+    def around(self, rect: Optional[QRectF], area: QRect) -> None:
+        self.rect_of = rect = _seen_by_the_ring(rect)
+        if rect is None:
+            return
+        wide, tall = self.WIDE + self.RUN + 8, 30 + 17 * 5 + self.RUN
+        out = (_reach(rect) - 12) * math.sqrt(0.5)      # where the ring is at 45 degrees
+        x, y = rect.center().x(), rect.center().y()
+        right, down = x + out + wide <= area.right() - 60, y + out + tall <= area.bottom() - 100
+        self.sides = (1 if right else -1, 1 if down else -1)
+        self.setGeometry(round(x + out if right else x - out - wide), round(y + out if down else y - out - tall), wide, tall)
+
+    def draw(self, painter, tone, soft, words) -> None:
+        rows, (right, down) = self._shown
+        w, h, tall = self.width(), self.height(), 26 + 17 * len(rows)
+        flip_x, flip_y = (lambda x: x if right > 0 else w - x), (lambda y: y if down > 0 else h - y)
+        left = self.RUN + 6 if right > 0 else 1
+        box = QRectF(left, self.RUN if down > 0 else h - self.RUN - tall, self.WIDE, tall)
+        bad, good = paint.color(self.tokens["severity"]["critical"]), paint.color(self.tokens["link"]["same"])
+        colours = {"conflict": bad, "agree": good, "change": paint.color(self.tokens["severity"]["warning"])}
+        clash = any(state == "conflict" for _, _, state in rows)
+        painter.setPen(QPen(bad if clash else tone, 1.6))
+        bend = QPointF(flip_x(self.RUN / 2), flip_y(self.RUN / 2))
+        end = QPointF(flip_x(self.RUN + 60), flip_y(self.RUN / 2))
+        painter.drawPolyline([QPointF(flip_x(1), flip_y(1)), bend, end])
+        painter.drawLine(end, QPointF(end.x(), flip_y(self.RUN)))
+        painter.fillRect(QRectF(end.x() - 3, end.y() - 3, 6, 6), bad if clash else tone)
+        self.plate(painter, box)
+        self.write(painter, QRectF(box.left() + 10, box.top() + 3, box.width() - 20, 15), "SOURCES DISAGREE" if clash else "KNOWN", bad if clash else tone, -2.5, True)
+        for number, (name, value, state) in enumerate(rows):
+            y = box.top() + 20 + 17 * number
+            self.write(painter, QRectF(box.left() + 10, y, 84, 16), name, self.faint, -2.5)
+            self.write(painter, QRectF(box.left() + 98, y, box.width() - 108, 16), value, colours.get(state, words), -1.5, state == "conflict", RIGHT)
+
+
+class Ring(Piece):
+    """The large broken ring around a target that is held. It turns into place once, and then stands still."""
+
+    stays = False
+
+    def __init__(self, tokens) -> None:
+        super().__init__(tokens)
+        self.rect_of: Optional[QRectF] = None
+        self.motion, self.come = True, 1.0
+        self._turn = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=420)
+        self._turn.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._turn.valueChanged.connect(self._turned)
+
+    def _turned(self, value: float) -> None:
+        self.come = float(value)
+        self.update()
+
+    def sync(self, r: Readings) -> bool:
+        was = self.isVisible()
+        changed = super().sync(r)
+        if self.isVisible() and not was and self.motion:
+            self._turn.start()
+        elif self._shown is None or not self.motion:
+            self._turn.stop()
+            self.come = 1.0
+        return changed
 
     def says(self, r: Readings) -> Any:
         return (round(self.rect_of.width()), round(self.rect_of.height())) if r.held and self.rect_of is not None else None
 
     def around(self, rect: Optional[QRectF]) -> None:
-        """Fits it to what is held. Something large has corners of its own already and gets no ring."""
-        self.rect_of = rect if rect is not None and rect.width() <= 420 and rect.height() <= 260 else None
+        """Fits it to what is held."""
+        self.rect_of = _seen_by_the_ring(rect)
         if self.rect_of is not None:
-            reach = math.hypot(rect.width(), rect.height()) / 2 + 34
+            reach = _reach(rect)
             self.setGeometry(QRect(round(rect.center().x() - reach), round(rect.center().y() - reach), round(reach * 2), round(reach * 2)))
 
     def draw(self, painter, tone, soft, words) -> None:
@@ -338,7 +454,7 @@ class Ring(Piece):
         painter.setPen(QPen(tone, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
         ring = QRectF(c.x() - r, c.y() - r, r * 2, r * 2)
         for start, span in ((20, 50), (110, 50), (200, 50), (290, 50)):
-            painter.drawArc(ring, start * 16, span * 16)
+            painter.drawArc(ring, round((start + 140 * (1 - self.come)) * 16), round(span * self.come * 16))
         painter.setPen(QPen(soft, 1))
         painter.drawEllipse(c, r - 6, r - 6)
         for degree in range(0, 360, 6):
@@ -359,7 +475,9 @@ class Visor(QObject):
         self._readings, self._changed = readings, changed
         self.tape, self.ladder, self.block = TimeTape(tokens), Ladder(tokens), TargetBlock(tokens)
         self.dials, self.globe, self.ring = Dials(tokens), Globe(tokens), Ring(tokens)
-        self.pieces: tuple[Piece, ...] = (self.tape, self.ladder, self.block, self.dials, self.globe, self.ring)
+        self.day, self.card = DayScale(tokens), LockCard(tokens)
+        self.pieces: tuple[Piece, ...] = (self.tape, self.ladder, self.block, self.dials, self.globe, self.day, self.ring, self.card)
+        self.area = QRect(0, 0, 1920, 1080)
         self.on = False
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -369,13 +487,26 @@ class Visor(QObject):
         screen = QGuiApplication.primaryScreen()
         if screen is None:
             return
-        area = screen.availableGeometry()
+        self.area = area = screen.availableGeometry()
         wide = min(540, area.width() // 3)
         self.tape.setGeometry(area.left() + (area.width() - wide) // 2, area.top() + 6, wide, 48)
         self.ladder.setGeometry(area.left() + 14, area.top() + area.height() // 6, 176, 24 + 30 * Ladder.ROOM + 6)
         self.block.setGeometry(area.right() - 244, area.top() + 14, 230, 18 + 15 * 7 + 2)
         self.dials.setGeometry(area.left() + 14, area.bottom() - 74, 64 * len(Dials.NAMES), 62)
         self.globe.setGeometry(area.right() - 172, area.bottom() - 176, 160, 166)
+        top = self.block.geometry().bottom() + 24
+        self.day.setGeometry(area.right() - 58, top, 48, max(160, self.globe.geometry().top() - 24 - top))
+
+    def hold(self, rect: Optional[QRectF]) -> None:
+        """What is held, or nothing. Shown at once: the person has just pressed the keys for it."""
+        if rect == self.ring.rect_of:
+            return
+        self.ring.around(rect)
+        self.card.around(rect, self.area)
+        self.sync()
+
+    def set_motion(self, on: bool) -> None:
+        self.ring.motion = on
 
     def start(self) -> None:
         self.on = True
@@ -402,7 +533,7 @@ class Visor(QObject):
 
     def pointer(self, x: float, y: float) -> None:
         for piece in self.pieces:
-            if piece is not self.ring and piece.isVisible():
+            if piece.stays and piece.isVisible():
                 piece.near(x, y)
 
     def set_tokens(self, tokens: dict[str, Any]) -> None:

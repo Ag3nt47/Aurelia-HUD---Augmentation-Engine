@@ -79,11 +79,17 @@ class QtVoice:
         self._engine.stop()
 
 
-def default_voice():
+def default_voice(natural: bool = False):
+    """The computer's own voice or, when it is wanted and here, Aurelia's."""
     try:
-        return QtVoice()
+        voice = QtVoice()
     except Exception:  # no add-on, or no speech engine on this computer
-        return SilentVoice()
+        voice = SilentVoice()
+    if natural:
+        from ..mind.natural import NaturalVoice, ready
+        if ready():
+            return NaturalVoice(voice)
+    return voice
 
 
 class BriefingDirector(QObject):
@@ -149,6 +155,8 @@ class BriefingDirector(QObject):
         self.changed.emit()
         voice = self._voice if self._speak else self._silent
         voice.speak(current.say, lambda: self._gap.start(GAP_MS), current.hold_ms)
+        if self._speak and self.index + 1 < len(self.beats) and hasattr(voice, "ahead"):
+            voice.ahead(self.beats[self.index + 1].say)     # made while this one is heard
 
     def _advance(self) -> None:
         if not self.active or self.paused:
@@ -183,6 +191,12 @@ class BriefingDirector(QObject):
             self._stop_speaking()
             self.changed.emit()
         else:
+            self._play()
+
+    def use_voice(self, voice) -> None:
+        self._stop_speaking()
+        self._voice = voice
+        if self.active and not self.paused:
             self._play()
 
     def silence(self) -> None:

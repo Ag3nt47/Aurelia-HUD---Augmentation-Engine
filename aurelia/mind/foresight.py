@@ -17,6 +17,7 @@ from ..spatial.storyteller import Story
 from .agenda import Agenda, Event
 from .braid import Braid
 from .places import Atlas, Place, Sighting, distance_km, far, find, heading, hours_apart, nearest
+from .trip import Trip, plan_trip
 from .understanding import Attention
 from .workspace import Plan, Shelf, Workspaces
 
@@ -34,6 +35,7 @@ class Showing:
     places: list[Place] = field(default_factory=list)
     event: Optional[Event] = None
     plan: Optional[Plan] = None
+    trip: Optional[Trip] = None
 
     @property
     def story(self) -> str:
@@ -233,6 +235,59 @@ class Foresight:
         for n, sentence in enumerate(said):
             story.say(sentence, "day", f"e{n}")
         return Showing("schedule", story.build(), "day", said)
+
+    # -- a trip ------------------------------------------------------------------------------------------------
+    def trip(self, words: str) -> Optional[Showing]:
+        """The days, the way there, what does not fit, and the pages where it is booked."""
+        trip = plan_trip(words, self.agenda, self.shelf, self.atlas.home)
+        if trip is None:
+            return None
+        story = Story(PLAN, trip.title[:120], ttl_seconds=900)
+        days = trip.days()[:14]
+        tone = {"clash": "critical", "leg": "warning"}
+        if days:
+            story.timeline("plan", "Itinerary", [{"id": f"d{n}", "ts": when, "label": what[:200], "severity": tone.get(kind, "info")} for n, (when, what, kind) in enumerate(days)],
+                           slot="primary_left", severity="critical" if trip.clashes else "info")
+        pins, routes = [], []
+        if trip.home:
+            pins.append({"id": "home", "label": "Home", "lat": trip.home.lat, "lon": trip.home.lon, "severity": "info"})
+        pins += [{"id": f"p{n}", "label": stop.place.short, "lat": stop.place.lat, "lon": stop.place.lon, "severity": "warning"} for n, stop in enumerate(trip.stops[:8])]
+        spot = {stop.place.key: f"p{n}" for n, stop in enumerate(trip.stops[:8])} | ({trip.home.key: "home"} if trip.home else {})
+        for leg in trip.legs:
+            if leg.start.key in spot and leg.end.key in spot:
+                routes.append({"from_pin": spot[leg.start.key], "to_pin": spot[leg.end.key], "label": far(leg.km)})
+        story.card("map", "map_pin", "The way", {"pins": pins, "region": trip.stops[-1].place.full[:200], **({"routes": routes} if routes else {})}, slot="secondary_right")
+        names = {"flights": "Flights", "trains": "Trains", "hotels": "Hotel"}
+        actions = {kind: names[kind] for kind in trip.pages}
+        if len(actions) > 1:
+            actions = {"pages": f"Open all {len(actions)}", **actions}
+        if any(event.source == "seen" for stop in trip.stops for event in stop.events):
+            actions["schedule"] = "Put on my schedule"
+        searched = any(page.why == "a search" for page in trip.pages.values())
+        story.actions("do", "Book it", actions, primary=next(iter(actions)), prompt="A page you open sees the places and dates. Booking stays with you." if searched else "Booking stays with you.")
+        said: list[tuple[str, str, str]] = []
+        window = "plan" if days else "map"
+        stays = [f"{stop.place.short}, {stop.nights} night{'s' if stop.nights > 1 else ''}" if stop.nights else stop.place.short for stop in trip.stops]
+        lead = f"{trip.title}: " + "; then ".join(stays) + "." if trip.first else f"{trip.title}. Tell me the dates and I will fill in the days."
+        said.append((lead, window, "d0" if days else "p0"))
+        for leg in trip.legs[:2]:
+            said.append((f"{'The flight' if leg.mode == 'flight' else 'The train'} from {leg.start.short} to {leg.end.short} takes {leg.about}.", "map", spot.get(leg.end.key, "")))
+        for clash in trip.clashes[:1]:
+            row = next((f"d{n}" for n, (_, _, kind) in enumerate(days) if kind == "clash"), "")
+            said.append((f"One thing does not fit. {clash.text}", "plan", row))
+            if clash.fix:
+                said.append((clash.fix, "plan", "d0"))
+        mine = [kind for kind, page in trip.pages.items() if page.why != "a search"]
+        words_for = {"flights": "flight", "trains": "train", "hotels": "hotel"}
+        if mine:
+            said.append((f"I have the {' and '.join(words_for[kind] for kind in mine)} page{'s' if len(mine) > 1 else ''} from {trip.pages[mine[0]].why}. Shall I open {'them' if len(mine) > 1 else 'it'}?", "do", ""))
+        else:
+            said.append(("I can open the pages to book it, with everything filled in.", "do", ""))
+        for sentence, where, key in said:
+            story.say(sentence, where, key) if key else story.say(sentence, where)
+        for origin in dict.fromkeys(e.origin for stop in trip.stops for e in stop.events if e.origin):
+            story.source(origin[:100])
+        return Showing(f"trip|{trip.title.lower()}", story.build(), "trip", [sentence for sentence, _, _ in said], [stop.place for stop in trip.stops], trip=trip)
 
     # -- a task -----------------------------------------------------------------------------------------------
     def prepare(self, words: str, event: Optional[Event] = None, stage: str = "") -> Showing:

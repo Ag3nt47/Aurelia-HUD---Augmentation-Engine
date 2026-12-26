@@ -52,6 +52,18 @@ def kind_of(role: str) -> str:
     return next((kind for kind, roles in _KINDS.items() if role in roles), "panel")
 
 
+def word_at(line: str, place: int) -> Optional[tuple[int, int]]:
+    """From where to where the word at this place goes, without what surrounds it: "$1,200" and a
+    whole address are one. None between words, and where a script writes without spaces."""
+    found = next((m for m in re.finditer(r"\S+", line) if m.start() <= place < m.end()), None)
+    if found is None or len(found.group()) > 60 and not _URL.match(found.group()):
+        return None
+    word = found.group()
+    bare = word.strip(".,;:!?()[]{}\"'“”‘’")
+    start = found.start() + (word.index(bare) if bare else 0)
+    return start, start + len(bare or word)
+
+
 class NoElements:
     """For a desktop with no finder: windows are not known, and shapes and words do the work."""
 
@@ -267,6 +279,10 @@ class AtspiElements:
                     continue
                 lead = len(content) - len(content.lstrip())
                 start, end = piece.start_offset + lead, piece.start_offset + len(content)
+                if kind == "word" and line and (whole := word_at(line.content, offset - line.start_offset)):
+                    # GTK's words run on to the next one: "budget: $" and then "1".
+                    start, end = (line.start_offset + place for place in whole)
+                    content = line.content[whole[0]:whole[1]]
                 if kind == "word" and not start <= offset <= end:
                     continue
                 box = api.get_range_extents(text, start, end, screen)

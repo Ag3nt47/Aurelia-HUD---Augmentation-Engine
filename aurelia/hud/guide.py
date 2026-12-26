@@ -19,6 +19,7 @@ from ..mind.agenda import Agenda
 from ..mind.commands import Command
 from ..mind.foresight import ASKED, DAY, MAP, PLAN, Foresight, Showing, moved
 from ..mind.places import ends_of, look_up
+from ..mind.trip import KINDS
 from ..mind.understanding import Attention
 from ..mind.workspace import Workspaces, kind_of, what_is_open
 from ..spatial.streets import streets
@@ -191,7 +192,16 @@ class Guide(QObject):
         if action in ("open", "keep", "no", "finished"):
             QTimer.singleShot(0, self, lambda: self.host.manager.take_back(showing.story))
             self.standing.pop(showing.story, None)
-        if action == "streets":
+        if showing.trip and action in ("pages", *KINDS):
+            row = next(w for w in showing.scene["windows"] if w["id"] == "do")["payload"]["actions"]
+            self._open_pages(showing, " ".join(a["id"] for a in row if a["id"] in KINDS) if action == "pages" else action)
+        elif showing.trip and action == "schedule":
+            events = [event for stop in showing.trip.stops for event in stop.events if event.source == "seen"]
+            for event in events:
+                self.agenda.add(moved(event, "said"))
+            self.host.say(f"{len(events)} thing{'s are' if len(events) != 1 else ' is'} on your schedule.")
+            self._used(showing, ["schedule"])
+        elif action == "streets":
             self.set_streets(True)
         elif action == "browse":
             self._open([self._web_map(showing)])
@@ -270,7 +280,22 @@ class Guide(QObject):
             found = self.workspaces.save(text, what_is_open(self.host.operator.windows(), _own_pid()))
             say(f"Saved {len(found)} things as {text}. Say set up for {text} to have them back." if found else "I see no open windows I could keep.")
         elif order.name == "prepare":
-            self.show(self.foresight.prepare(text))
+            self.show(self._trip_in(text) or self.foresight.prepare(text))
+        elif order.name == "trip":
+            words = re.split(r",? and (?:then )?open\b", text, maxsplit=1, flags=re.IGNORECASE)
+            showing = self.foresight.trip(words[0])
+            if showing is None:
+                say("Where to? Name a place, or let me read something about the trip first.")
+                return True
+            self.show(showing)
+            if len(words) > 1:
+                self._open_pages(showing, words[1])
+        elif order.name == "pages":
+            named = re.split(r"\b(?:in|to|for|from)\b", text, maxsplit=1, flags=re.IGNORECASE)
+            standing = self.standing.get(PLAN)
+            showing = standing if standing and standing.trip and len(named) == 1 else self.foresight.trip(named[1] if len(named) > 1 else "")
+            if showing is None or not self._open_pages(showing, named[0]):
+                return False
         elif order.name == "finished":
             event = self.agenda.finish(text)
             if event is None:
@@ -282,6 +307,33 @@ class Guide(QObject):
         else:
             return False
         return True
+
+    def _trip_in(self, text: str) -> Optional[Showing]:
+        """Getting ready for a journey is a trip, when something is known about its days."""
+        showing = self.foresight.trip(text) if kind_of(text) == "travel" else None
+        return showing if showing and showing.trip.first else None
+
+    def _open_pages(self, showing: Showing, words: str = "") -> bool:
+        """The pages these words name, or all of them. Asked for in words or by a button, so they open."""
+        pages = showing.trip.pages
+        wanted = [kind for kind in KINDS if kind[:-1] in words.lower() and kind in pages] or ([] if re.search(r"hotel|train|flight", words, re.IGNORECASE) else list(pages))
+        self._open([pages[kind].what for kind in wanted])
+        self._used(showing, wanted)
+        return bool(wanted)
+
+    def _used(self, showing: Showing, done: list[str]) -> None:
+        """A row of buttons takes one answer. What is left to do stays up, ready to be pressed."""
+        window = next((w for w in showing.scene["windows"] if w["id"] == "do"), None)
+        if window is None or self.standing.get(showing.story) is not showing:
+            return
+        left = [action for action in window["payload"]["actions"] if action["id"] not in done]
+        rest = [action["id"] for action in left if action["id"] in KINDS]
+        left = [{**action, "label": f"Open the other {len(rest)}"} if action["id"] == "pages" and done != ["schedule"] else action
+                for action in left if action["id"] != "pages" or len(rest) > 1]
+        window["payload"]["actions"] = left
+        if left:
+            scene = {key: value for key, value in showing.scene.items() if key not in ("briefing", "links")} | {"windows": [window]}
+            QTimer.singleShot(0, self, lambda: self.standing.get(showing.story) is showing and self.host.manager.handle(scene))
 
     def _here(self):
         from ..mind.places import find
@@ -303,8 +355,11 @@ class Guide(QObject):
         return (True, f"Kept: {event.title}, {event.when(self.agenda._now())}.") if event else (False, "It has no date or time that can be read. Say when, such as \"Friday 15:00\".")
 
     def prepare(self, task: str) -> tuple[bool, str]:
-        showing = self.foresight.prepare(task)
+        showing = self._trip_in(task) or self.foresight.prepare(task)
         self.show(showing, quiet=True)
+        if showing.trip:
+            days = "; ".join(f"{when}: {what}" for when, what, _ in showing.trip.days())
+            return True, f"The itinerary, a map and buttons for the booking pages are up. {days}. {' '.join(showing.said[1:])}"
         items = [item.name for item in showing.plan.items]
         return True, f"A card with what goes with it is up: {', '.join(items) or 'nothing to open yet'}. They press to open it."
 

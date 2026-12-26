@@ -154,6 +154,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
     choices("Think with", {"auto": "A model on this computer, if there is one", "claude": "Claude (sends what you ask about to Anthropic)", "ollama": "Ollama on this computer",
                            "none": "No model"}, lambda: assistant.brain_choice, think)
     choices("Do without asking", {name: f"{name.capitalize()}: {words}" for name, words in AUTONOMY.items()}, lambda: assistant.operator.autonomy, free)
+    choices("Voice", {"natural": "Aurelia's own (fetches 93 MB once)", "system": "The computer's"}, lambda: assistant.voice_choice, assistant.set_voice)
     choices("Microphone", {"off": "Off", "hold": "While the command bar is open", "open": "Always, when called by name"}, lambda: assistant.listen, listen)
 
 
@@ -187,6 +188,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     helper.add_argument("--calendar", action="append", default=[], metavar="FILE_OR_ADDRESS", help="an iCalendar file or private address to read your schedule from; kept for next time")
     helper.add_argument("--foresight", choices=["auto", "off", "show", "think"], help="what it brings up by itself: nothing; maps, dates and what a task needs; or also a remark of the model's (auto: that with a model on this computer)")
     helper.add_argument("--streets", action="store_true", help="street maps from OpenStreetMap, which then sees the area you look at")
+    helper.add_argument("--voice", choices=["natural", "system"], help="natural: Aurelia's own voice, fetched once (93 MB); system: the computer's")
     helper.add_argument("--no-visor", action="store_true", help="no instruments around the edge of the screen")
     helper.add_argument("--priority", choices=["first", "normal"], default="first", help="first: before other programs when the computer is busy")
     helper.add_argument("--no-updates", action="store_true", help="do not ask GitHub whether there is a newer version")
@@ -205,6 +207,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     from .briefing import BriefingPolicy
     from .comfort import less_motion
     from .journal import Journal
+    from .narrator import default_voice
     from .scene_manager import SceneManager
     from .wire_client import WireClient
 
@@ -222,7 +225,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     policy = BriefingPolicy(muted=options.mute or settings.value("muted", False, type=bool))
     if options.quiet:
         policy.quiet_from, policy.quiet_to = options.quiet
-    manager = SceneManager(theme, policy=policy, journal=Journal(enabled=not options.no_journal), motion=not (options.no_motion or less_motion()))
+    # Aurelia's own voice, when it was chosen and is on this computer; chosen anew, it is fetched below.
+    wanted_voice = options.voice or settings.value("voice", "system")
+    own_voice = False
+    if options.assistant and wanted_voice == "natural":
+        from ..mind.natural import ready
+        own_voice = ready()
+    manager = SceneManager(theme, policy=policy, voice=default_voice(own_voice), journal=Journal(enabled=not options.no_journal), motion=not (options.no_motion or less_motion()))
     client = WireClient(host_bus=not options.join, port=options.port)
     assistant = None
     if options.assistant:
@@ -235,7 +244,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             keep_story=not options.no_journal, visor=not options.no_visor and settings.value("visor", True, type=bool),
             foresight=options.foresight or settings.value("foresight", "auto"), street_maps=options.streets or settings.value("streets", False, type=bool),
             calendars=tuple(options.calendar), first=options.priority != "normal" and settings.value("first", True, type=bool),
-            updates="off" if options.no_updates else "auto" if settings.value("auto_update", True, type=bool) else "ask", quit=app.quit)
+            updates="off" if options.no_updates else "auto" if settings.value("auto_update", True, type=bool) else "ask", natural_voice=own_voice, quit=app.quit)
+        if wanted_voice == "natural" and not own_voice:
+            QTimer.singleShot(3000, lambda: assistant.set_voice("natural"))
         client.message.connect(lambda message: outside_only(message) and manager.handle(message))
         manager.outbound.connect(lambda message: outside_only(message) and client.send(message))
     else:

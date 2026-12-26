@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication
 from aurelia.hud import priority, update, update_helper
 from aurelia.hud.cards import Cards, Written
 from aurelia.hud.visor import Blip, Mark, Readings, Visor
+from aurelia.mind.braid import Braid
 from aurelia.spatial.scene_manager import SceneManager
 from aurelia.spatial.schema import accept
 from aurelia.spatial.themes import AURELIA
@@ -259,12 +260,12 @@ def test_streets_ask_for_nothing_until_they_are_allowed(app, tmp_path):
 def test_instruments_show_what_is_there_and_are_painted_only_when_it_changes(app):
     now = datetime(2026, 12, 25, 14, 17)
     readings = Readings(now, [Mark(now + timedelta(minutes=43), "Falcon review")], [Blip("mail", 4, 0.1), Blip("notes", 2, 3, True)], [(0, 1, True)], "mail",
-                        (("KIND", "WORD"), ("THING", "Lisbon")), True, {"cpu": 30.0, "memory": 60.0})
+                        (("KIND", "WORD"), ("THING", "Lisbon")), True, (("Budget", "$5", "conflict"), ("notes", "$6", "conflict")), {"cpu": 30.0, "memory": 60.0})
     told, parent = [], QObject()
     visor = Visor(AURELIA, parent, lambda: readings, lambda: told.append(1))
-    visor.ring.around(QRectF(300, 300, 120, 30))
+    visor.hold(QRectF(300, 300, 120, 30))
     visor.start()
-    assert len(visor.visible()) == 6 and all(not piece.grab().isNull() for piece in visor.pieces)
+    assert len(visor.visible()) == 8 and all(not piece.grab().isNull() for piece in visor.pieces)
     told.clear()
     visor.sync()
     assert not told
@@ -276,7 +277,7 @@ def test_instruments_show_what_is_there_and_are_painted_only_when_it_changes(app
     assert told and visor.dials._shown == (("CPU", 70),)
     readings.held, readings.target, readings.blips = False, (), []
     visor.sync()
-    assert visor.visible() == [visor.tape, visor.dials]
+    assert visor.visible() == [visor.tape, visor.dials, visor.day]
     x, y = visor.tape.geometry().center().x(), visor.tape.geometry().center().y()
     visor.pointer(x, y)
     assert visor.tape._dim and not visor.dials._dim
@@ -287,8 +288,8 @@ def test_instruments_show_what_is_there_and_are_painted_only_when_it_changes(app
 def test_a_large_target_gets_no_ring(app):
     parent = QObject()
     visor = Visor(AURELIA, parent, lambda: None, lambda: None)
-    visor.ring.around(QRectF(0, 0, 900, 500))
-    assert visor.ring.rect_of is None
+    visor.hold(QRectF(0, 0, 900, 500))
+    assert visor.ring.rect_of is None and visor.card.rect_of is None
 
 
 # -- priority ----------------------------------------------------------------------------------------------------
@@ -528,9 +529,62 @@ def test_a_version_that_failed_is_not_tried_again_by_itself_and_trouble_is_told_
 
 
 def test_the_place_of_an_instrument_is_kept_free_while_it_shows_nothing(app):
-    visor = Visor(AURELIA, parent := QObject(), lambda: Readings(datetime(2026, 12, 25), [], [], [], "", (), False, {}), lambda: None)
+    visor = Visor(AURELIA, parent := QObject(), lambda: Readings(datetime(2026, 12, 25), [], [], [], ""), lambda: None)
     visor.start()
     block = next(piece for piece in visor.pieces if type(piece).__name__ == "TargetBlock")
     assert block not in visor.visible() and block.geometry().width() > 100
     visor.stop()
     assert parent is not None
+
+
+def test_what_is_known_about_what_is_held_and_where_it_is_told(app):
+    braid = Braid()
+    braid.add("notes.txt", "Budget for Falcon is $5,900.")
+    braid.add("mail", "Budget for Falcon is $6,500.")
+    rows = braid.known("mail", "Budget for Falcon is $6,500.", "Falcon")
+    assert rows[0] == ("notes.txt", "$5,900", "conflict") and rows[1][1:] == ("$6,500", "conflict")
+    assert ("Also in", "notes.txt", "") in rows
+    assert braid.known("mail", "Nothing is stated here", "is") == []
+    visor = Visor(AURELIA, parent := QObject(), lambda: Readings(datetime(2026, 12, 25), held=True, known=tuple(rows)), lambda: None)
+    visor.start()
+    area = visor.area
+    for x, y in ((area.left() + 40, area.top() + 40), (area.right() - 80, area.top() + 40), (area.left() + 40, area.bottom() - 60), (area.right() - 80, area.bottom() - 60)):
+        visor.hold(QRectF(x, y, 60, 20))        # in every corner it opens towards the middle
+        assert area.contains(visor.card.geometry()) and visor.card.isVisible() and not visor.card.grab().isNull()
+    visor.stop()
+    assert parent is not None
+
+
+# -- a trip, asked for in words ----------------------------------------------------------------------------------------
+def test_a_trip_is_shown_and_its_pages_open_only_when_that_is_asked(app, tmp_path):
+    from types import SimpleNamespace
+    from aurelia.hud.guide import Guide
+    from aurelia.mind.commands import understand
+    from aurelia.mind.places import look_up
+    opened, said, host = [], [], QObject()
+    host.manager = SceneManager(motion=False, screen=QRect(0, 0, 1600, 900))
+    host.manager.set_muted(True)
+    host.braid, host.say, host.attention, host._on_scene = Braid(), said.append, None, host.manager.handle
+    host.memory = SimpleNamespace(lines=lambda: [])
+    host.operator = SimpleNamespace(open=lambda what: (opened.append(what), SimpleNamespace(ok=True))[1])
+    guide = Guide(host, tmp_path)
+    guide.foresight.atlas.home = look_up("Boston, Massachusetts")
+    text = "The flight to Tokyo is on 6 January at 6pm.\nDinner with Aiko is in Kyoto on 7 January at 8pm.\nhttps://example.com/kyoto-hotel https://example.com/kyoto-train"
+    guide.foresight.shelf.put("trip.txt", text)
+    guide.agenda.see(text, "trip.txt")
+    assert guide.obey(understand("plan my Kyoto trip")) and until(app, lambda: "aurelia-plan" in host.manager.stories) is None
+    assert set(host.manager.stories["aurelia-plan"].frames) == {"plan", "map", "do"} and not opened
+    assert guide.obey(understand("open the hotel page"))
+    until(app, lambda: opened)
+    assert opened == ["https://example.com/kyoto-hotel"]
+    app.processEvents()
+    deck = host.manager.stories["aurelia-plan"].frames["do"].content
+    assert [a.id for a in deck.data.actions] == ["pages", "flights", "trains", "schedule"] and deck.chosen is None
+    assert deck.data.actions[0].label == "Open the other 2"
+    assert guide.outbound({"type": "USER_ACTION", "storyline_id": "aurelia-plan", "action_id": "pages"})
+    until(app, lambda: len(opened) == 3)
+    assert opened[1].startswith("https://www.google.com/travel/flights") and guide.standing
+    guide.outbound({"type": "USER_ACTION", "storyline_id": "aurelia-plan", "action_id": "schedule"})
+    assert len(guide.agenda._mine) == 2 and "2 things are on your schedule." in said
+    assert guide.obey(understand("plan a trip to nowhere in particular")) and said[-1].startswith("Where to?")
+    host.manager.shutdown()

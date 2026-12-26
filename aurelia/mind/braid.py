@@ -186,6 +186,31 @@ class Braid:
         found = self.threads.get(thread_id)
         return found.name if found else "something closed"
 
+    def known(self, name: str, sentence: str, thing: str, most: int = 5) -> list[tuple[str, str, str]]:
+        """What the storyboard has on one thing: rows of what, its value, and whether other places
+        ``agree`` with it, ``conflict``, or it ``change``d. The rows that matter most come first."""
+        rows: list[tuple[int, tuple[str, str, str]]] = []
+        with self._lock:
+            here = next((t for t in self.threads.values() if t.key == name.casefold()), None)
+            for fact in facts(sentence):
+                told = [c for c in self.crossings if here and here.id in (c.a, c.b) and c.kind != "shared"
+                        and c.key.casefold() == fact.key.casefold() and (not fact.about or c.about.casefold() in (fact.about.casefold(), ""))]
+                state = "conflict" if any(c.kind == "conflict" for c in told) else ""
+                rows.append((1 if state else 3, (fact.key.capitalize(), fact.value, state)))
+                for c in told:
+                    if c.kind == "change":
+                        rows.append((2, ("Before", c.left, "change")))
+                    else:
+                        other, value = (c.b, c.right) if c.a == here.id else (c.a, c.left)
+                        rows.append((0, (self.name(other), value, c.kind)) if c.kind == "conflict" else (4, (self.name(other), "says the same", "agree")))
+            word = thing.strip(" .,:;“”\"'()").casefold()
+            if len(word) > 2:
+                for other in sorted(self.threads.values(), key=lambda t: -t.last):
+                    if other is not here and any(word == n.casefold() or word in n.casefold().split() for n in other.names):
+                        rows.append((5, ("Also in", other.name, "")))
+        rows.sort(key=lambda row: row[0])
+        return list(dict.fromkeys(row for _, row in rows))[:most]
+
     def say(self, crossing: Crossing) -> str:
         """A crossing as one spoken sentence."""
         a, b = self.name(crossing.a), self.name(crossing.b)

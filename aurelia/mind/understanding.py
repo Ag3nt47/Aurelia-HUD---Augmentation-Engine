@@ -109,7 +109,8 @@ def facts(text: str, subject: str = "") -> list[Fact]:
 
     skipped = _MAIL_HEAD | {"date"} if _IS_MAIL.search(text) else _MAIL_HEAD
     for sentence in _sentences(text):
-        if URL.search(sentence) or len(sentence) > 400:
+        sentence = " ".join(URL.sub(" ", sentence).split())     # an address states nothing, but what stands beside it may
+        if not sentence or len(sentence) > 400:
             continue
         spoken = _FIELD.match(sentence)
         if spoken and len(spoken.group(2).split()) > 3 and _VERB.search(spoken.group(2)):

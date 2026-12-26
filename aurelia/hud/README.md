@@ -33,7 +33,7 @@ When another program has one of these, a spare is used; the tray menu and *help*
 Things it understands by itself, with no model: *brief me*, *what is this*, *compare these*, *lock*,
 *wider*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *where is Lisbon*,
 *show me the flight from JFK to Heathrow*, *what is at 48.8584, 2.2945*, *what's next*, *remind me to …*,
-*get me ready for …*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
+*get me ready for …*, *plan my Kyoto trip*, *open the hotel and train pages*, *use your own voice*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
 
 ## What it brings up by itself
 
@@ -45,11 +45,15 @@ at a time, and one you close does not come back by itself.
 | **A place** | A map: how far from home and from the other places you read about, what time it is there, and which of your documents name it. Say *my home is in …* once |
 | **A date** | Whether to keep it, and what it clashes with. It speaks up before what you kept begins |
 | **A task** | *Get me ready for …* lists the files and links you read about it. Nothing opens until you say so. *Save this as my coding workspace* keeps what is open now |
+| **A trip** | *Plan my Kyoto trip* sets out the days, the way there on a map, and what cannot be, such as a dinner that begins before you land. Buttons open the pages to book flights, trains and hotels |
 
 Places are found on this computer, from 34,000 cities and 1,147 large airports. A name counts when the words around it
 say so, so Austin the colleague brings up nothing; towns under 100,000 people need their country or a street beside them,
 and landmarks are not known. The time in the air is worked out from the distance: it is no timetable.
 
+- **Trips** are made of what is on the schedule and in what you read; nothing is invented to fill a day. A page is the
+  one your own documents link to, else a search on Google Flights, Google Maps or Booking.com with the places and dates
+  filled in, which that site then sees. Nothing opens until you ask, and nothing is ever booked or paid for you.
 - **Schedule:** `--calendar FILE_OR_ADDRESS` reads an iCalendar file or the private address your calendar gives you.
   The address is kept in a file only you can read.
 - **Streets** are off until you turn them on. OpenStreetMap then sees which area you look at and any address looked up.
@@ -66,6 +70,8 @@ and landmarks are not known. The time in the air is worked out from the distance
 | Top | The time, with what is on your schedule |
 | Left | What had your attention, in minutes |
 | Top right | What the reticle is on; for a place its position, distance and local time |
+| Right | The whole day from top to bottom, with what is on it and where now is |
+| By a target you hold (Ctrl+Alt+L) | A ring, and on a line from it a box with what is known: values, when it is planned, and where sources disagree |
 | Bottom left | Processor, memory, graphics card and battery |
 | Bottom right | The storyboard's subjects, the latest nearest the middle, and red lines where two disagree |
 
@@ -76,6 +82,18 @@ They let every click through, fade under the pointer and are painted only when s
 A model draws its answers as cards, in [OpenUI Lang](../../third_party/openui/README.md). A card grows on the screen while
 it is being written, can be changed where it stands ("make that a chart"), and its figures about the computer, your
 schedule and your attention stay up to date.
+
+## Her voice
+
+She speaks with the computer's own voice until you choose hers, a warm English one, in the tray menu under *Voice*, with
+*use your own voice* or `--voice natural`. It needs one more package and fetches 93 MB from Hugging Face, once:
+
+```
+python -m pip install -e ".[assistant,natural-voice]"
+```
+
+It is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), run on two processor cores, so the graphics card stays free for the
+model that thinks. The package is apart because the part that turns letters into sounds is GPL-3.0.
 
 ## The reticle
 
@@ -217,4 +235,5 @@ yet**. The Windows paths (UI Automation, Windows OCR, hiding the pointer, notici
 written and **have not been run**. The microphone was tested with synthetic speech only. NOCA's browser
 controller needs `browser-use` and is not connected to the tools; browsers are operated like any other app.
 Updating was tried with a stand-in for GitHub, forwards and back; no release exists yet. Address search was tried with a
-stand-in for its server. macOS and Wayland are not supported.
+stand-in for its server. The searches a trip opens at Google and Booking.com were not opened from the test computer. Her own
+voice was fetched and made there, but that computer has no loudspeaker. macOS and Wayland are not supported.

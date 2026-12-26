@@ -159,3 +159,10 @@ def test_the_canonical_form_matches_the_contract():
     from aurelia.mind.consilium import canonical
     value = {"b": [1, True, None, "é€😀\n\u0001"], "a": {"\ue000": 1, "😀": 2}}
     assert canonical(value) == rfc8785.dumps(value)
+
+
+def test_what_stands_beside_an_address_is_still_read():
+    from aurelia.mind.understanding import facts
+    fact, = facts("Hotel budget: $1,200. https://example.com/budget-900")
+    assert (fact.key, fact.value) == ("hotel budget", "$1,200")
+    assert facts("https://example.com/budget-900") == [] and facts("Tickets: https://example.com/kyoto") == []

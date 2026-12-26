@@ -54,6 +54,8 @@ assistant = [
   # thinking with Claude, only when it is chosen
   "anthropic>=1.0",
 ]
+# Aurelia's own voice. Apart, because the library that turns letters into sounds is GPL-3.0.
+natural-voice = ["kokoro-onnx>=0.6", "PySide6-Addons>=6.8", "numpy>=1.26"]
 test = ["icalendar>=6", "recurring-ical-events>=3.3", "psutil>=6", "pytest>=8", "PySide6-Essentials>=6.8", "Pillow>=11", "jsonschema>=4.23"]
 
 [project.scripts]
