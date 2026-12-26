@@ -223,6 +223,10 @@ class Scholar:
                 return False
             look.picture, look.jpeg = got
             look.sight = self.eyes.see(look.picture)
+            if target.extra.get("around") and look.sight.sure != "sure" and (wide := self._see(target.extra["around"])):
+                other = self.eyes.see(wide[0])          # what was cut out may be only a piece of it
+                if other.best and (look.sight.best is None or other.best.score > look.sight.best.score):
+                    look.picture, look.jpeg, look.sight = *wide, other
             self.record.add("looked", picture=look.jpeg, of=look.record, ms=round(look.sight.ms))
             best = look.sight.best
             number = TAIL.search(label.upper()) if best and best.sort == "vehicle" else None

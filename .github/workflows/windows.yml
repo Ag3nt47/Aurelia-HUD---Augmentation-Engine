@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [desktop, tests]
+        part: [desktop, hands, staying, tests]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -33,12 +33,12 @@ jobs:
         if: matrix.part == 'desktop'
         run: python -m pytest tests/windows/test_windows_desktop.py -q -s -rA
       - name: Her hands on other apps
-        if: matrix.part == 'desktop' && !cancelled()
+        if: matrix.part == 'hands'
         env: {PYTHONUTF8: "1"}
         run: python -m pytest tests/windows/test_windows_hands.py -q -s -rA
       - name: Does she stay on the screen
         # Windows notices full-screen apps only an hour after the first login, so the clock is put forward.
-        if: matrix.part == 'desktop' && !cancelled()
+        if: matrix.part == 'staying'
         shell: pwsh
         run: |
           $spent = [Diagnostics.Stopwatch]::StartNew(); $now = Get-Date

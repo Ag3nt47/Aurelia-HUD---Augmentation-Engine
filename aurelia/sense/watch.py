@@ -296,6 +296,8 @@ class Watch:
         left, top = max(box[0], x - wide // 2), max(box[1], y - tall // 2)
         whole, corner = eyes.grab((int(left), int(top), int(min(box[0] + box[2], x + wide // 2) - left), int(min(box[1] + box[3], y + tall // 2) - top)))
         thing = thing_at(whole, corner, x, y) if whole.size else None
+        if thing:
+            thing.extra["around"] = (*corner, whole.shape[1], whole.shape[0])
         self._cut = (frame and frame.rect, thing) if thing else None
         return thing
 
