@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aurelia-hud"
-version = "0.2.0"
+version = "0.2.1"
 description = "Aurelia HUD: storyline scenes, the scene bus and the spatial renderer."
 requires-python = ">=3.11"
 dependencies = [
