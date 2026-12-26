@@ -515,7 +515,7 @@ def test_the_maker_is_read_off_a_part_and_the_shop_link_names_it():
     from aurelia.sense.snap import Target
     word = lambda label: SimpleNamespace(kind="word", label=label)
     helmet = Guess("Bicycle helmet", "thing", 0.12)
-    reads = lambda *words: SimpleNamespace(reader=SimpleNamespace(read=lambda *_: [word(w) for w in words]))
+    reads = lambda *words: SimpleNamespace(reader=SimpleNamespace(kind="windows", read=lambda *_: [word(w) for w in words]))
     assert Scholar._made_by(reads("226", "GIRO"), STRIPES, helmet, (0, 0, 90, 90)).name == "Giro Bicycle helmet"
     assert Scholar._made_by(reads("bells", "226"), STRIPES, helmet, (0, 0, 90, 90)).name == "Bicycle helmet"
     look = Look(Target("image", (0, 0, 9, 9)), (), 0.0)

@@ -308,8 +308,10 @@ class Scholar:
         piece = picture[y:y + height, x:x + width]
         try:
             self.reader = self.reader or WordReader()
-            for scale in (2, 3):
-                large = cv2.resize(piece, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)[..., ::-1].copy()
+            for scale, tilt in ((3, 0), (2, 0), (3, 15), (3, -15), (3, 30), (3, -30)) if self.reader.kind == "windows" else ((3, 0), (2, 0)):
+                turn = cv2.getRotationMatrix2D((width / 2, height / 2), tilt, scale)
+                turn[:, 2] += ((scale - 1) * width / 2, (scale - 1) * height / 2)
+                large = cv2.warpAffine(piece, turn, (width * scale, height * scale), flags=cv2.INTER_CUBIC)[..., ::-1].copy()
                 said = " ".join(t.label for t in self.reader.read(large, (0, 0)) if t.kind == "word")
                 brand = MAKERS.search(said)
                 if brand:
