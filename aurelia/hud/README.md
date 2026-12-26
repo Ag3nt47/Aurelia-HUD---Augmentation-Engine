@@ -4,9 +4,9 @@ A reticle takes the place of the mouse pointer and locks onto whatever is under 
 on is woven into a live storyboard. You talk or type to Aurelia, it answers, draws on the screen,
 and does things on the computer with your approval.
 
-![Two documents that disagree, found by resting the reticle on each](../../media/assistant-storyboard.png)
+![Two documents that disagree, found by resting the reticle on each](../../media/assistant-storyboard.jpg)
 
-*The real program on a Linux desktop, with no model running. It read both windows through the
+*The real program on a Windows desktop, with no model running. It read a mail and two notes through the
 reticle and said so when they disagreed.*
 
 ## Start it
@@ -40,7 +40,7 @@ Things it understands by itself, with no model: *brief me*, *what is this*, *com
 
 ## What it sees
 
-![The reticle locked on to a number, and a box that says another document has a different one](../../media/assistant-lock.png)
+![The reticle locked on to a number, and a box that says another document has a different one](../../media/assistant-lock.jpg)
 
 Rest on anything: a button, link, field, tab, menu, word, picture or plain shape, in any program. The reticle locks, a
 ring closes around it, and a line runs out to a box that says what it is, what it holds, what state it is in, what can
@@ -50,13 +50,15 @@ It does not come up over the bare desktop, nor over a whole window.
 *Scan the screen* marks all of it at once, with a number on whatever can be used. Say a number, or *find the save
 button*, and the pointer goes there. It never presses anything by that.
 
-![Both windows after a scan, with a number on every button and field](../../media/assistant-scan.png)
+![The desktop after a scan, with a number on every icon and button](../../media/assistant-scan.jpg)
 
 Apps are asked first, through UI Automation on Windows and AT-SPI on Linux. What they do not name, such as a game, a video or
 a drawing, is read off the picture: words, and shapes with a clear edge. A program run as administrator does not answer
 others on Windows, so there it is the picture only, unless Aurelia is run as administrator too.
 
 ## What it finds out
+
+![A lion in a full-screen video, with what she found about it](../../media/assistant-video.jpg)
 
 Rest on a picture, a video or anything a program does not name, and the box says ANALYZING, then what it is. Stay, and it
 looks further; move on, and it stops.
@@ -68,6 +70,8 @@ looks further; move on, and it stops.
 | 4.5 seconds | Digs: the news about it, then each thing in the picture by itself, enlarged at the edge and tied to its place by a line: the helmet of a cyclist with where to buy one like it and reviews, the tyres of a car, its recalls and prices. Where the maker's name can be read on it, that very make |
 | 9 seconds and more | Looks for what belongs to such a thing by name, reads what is written on it, and tells the setting, weather, light and plants. On the Moon and Mars she names the seas and craters in sight |
 
+![The Moon, laid against her map: its seas and craters named](../../media/assistant-moon.jpg)
+
 **What exactly is under the pointer** counts too. Rest on the cyclist's helmet, and the box is about the helmet, while the
 cyclist stays known. **Percentages** say how sure she is, from how often she was right on 665 photos at the same score.
 
@@ -77,6 +81,8 @@ when she was unsure, or when you ask: *read the metadata*, *when was this taken*
 came from the file, shows it in a window of its own, and never raises a percentage for it. *Eyes only* turns it off altogether.
 Pictures on public web pages are fetched for this only when you ask. Files that look like they hold keys or passwords, files on other computers
 and files that are still in the cloud are not opened, and none of it goes to another AI.
+
+![A hazy tail number, cleared up in a window of its own](../../media/assistant-haze.jpg)
 
 **Too hazy to read?** A number that is not clear comes up in a window of its own. She clears it up in several ways and
 says what it reads only as far as they agree; else she says that it is too hazy. It can bring back no detail that is not in
@@ -150,7 +156,7 @@ at a time, and one you close does not come back by itself.
 | **A task** | *Get me ready for …* lists the files and links you read about it. Nothing opens until you say so. *Save this as my coding workspace* keeps what is open now |
 | **A trip** | *Plan my Kyoto trip* sets out the days, the way there on a map, and what cannot be, such as a dinner that begins before you land. Buttons open the pages to book flights, trains and hotels |
 
-![A trip she planned, with the dinner that begins before the landing](../../media/assistant-trip.png)
+![A safari planned from a mail and two notes](../../media/assistant-trip.jpg)
 
 Places are found on this computer, from 34,000 cities and 1,147 large airports. A name counts when the words around it
 say so, so Austin the colleague brings up nothing; towns under 100,000 people need their country or a street beside them,
@@ -168,7 +174,7 @@ and some sixty parks, mountains and sights are known besides. The time in the ai
 
 ## The instruments
 
-![Aurelia with a map she brought up for a mail about Tokyo](../../media/assistant-map.png)
+![Aurelia with a map she brought up for a mail about a safari](../../media/assistant-map.jpg)
 
 | | |
 |---|---|

@@ -54,8 +54,8 @@ def web(url, params=None, **more):
     if "species/match" in url:
         return {"usageKey": 5219404, "matchType": "EXACT"}
     if "occurrence" in url:
-        seen = {"AFRICA": [(-2.3, 34.8, "Tanzania")] * 6, "ASIA": [(21.1, 70.8, "India")] * 5, "EUROPE": [(52.5, 13.4, "Germany")]}.get(params["continent"], [])
-        return {"results": [{"decimalLatitude": a + n / 100, "decimalLongitude": b, "country": c} for n, (a, b, c) in enumerate(seen)]}
+        seen = {"AFRICA": [(-2.3, 34.8, "Tanzania")] * 6, "ASIA": [(21.1, 70.8, "India")] * 5, "EUROPE": [(52.5, 13.4, "Germany")] * 9}.get(params["continent"], [])
+        return {"count": {"AFRICA": 30000, "ASIA": 900}.get(params["continent"], len(seen)), "results": [{"decimalLatitude": a + n / 100, "decimalLongitude": b, "country": c} for n, (a, b, c) in enumerate(seen)]}
     if "adsbdb" in url and "N628TS" in url:
         return {"response": {"aircraft": {"type": "G650", "manufacturer": "Gulfstream", "registered_owner": "Falcon Rest LLC", "mode_s": "A835AF"}}}
     if "aircraft/G-EUUU" in url:

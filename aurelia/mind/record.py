@@ -77,10 +77,11 @@ class Record:
                 self._line.task_done()
 
     def close(self) -> None:
-        if self._thread:
+        with self._lock:                    # another thread may be starting it this very moment
+            writer, self._thread = self._thread, None
+        if writer:
             self._line.put(None)
-            self._thread.join(3)
-            self._thread = None
+            writer.join(3)
 
     def tidy(self) -> None:
         """Old days go, and the oldest first when there is too much."""

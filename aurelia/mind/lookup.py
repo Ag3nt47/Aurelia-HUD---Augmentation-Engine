@@ -181,7 +181,7 @@ class Lookup:
         if _NOT_SHOWN.search(f"{held.line} {held.text[:300]}"):
             held = Found(name, sort, name)
         if news:
-            held.news = self.news(f'"{name}" {NEWS.get(sort, "")}'.strip(), only=name)
+            held.news = self.news_of(name, sort)
         return held
 
     @staticmethod
@@ -290,17 +290,20 @@ class Lookup:
         cells: dict[tuple[int, int], dict] = {}
         ask = {"taxonKey": kind["usageKey"], "hasCoordinate": "true", "hasGeospatialIssue": "false", "basisOfRecord": "HUMAN_OBSERVATION", "occurrenceStatus": "PRESENT", "limit": 100}
 
-        def some(more: dict) -> list[dict]:
+        def some(more: dict) -> tuple[int, list[dict]]:
             try:
-                return self._web("https://api.gbif.org/v1/occurrence/search", {**ask, **more}, timeout=8.0).get("results", [])
+                got = self._web("https://api.gbif.org/v1/occurrence/search", {**ask, **more}, timeout=8.0)
+                return int(got.get("count") or len(got.get("results", []))), got.get("results", [])
             except (OSError, ValueError):
-                return []
+                return 0, []
         # Each part of the world is asked for itself: the first hundred of all would come from one country.
         lands = ("AFRICA", "ASIA", "EUROPE", "NORTH_AMERICA", "SOUTH_AMERICA", "OCEANIA")
         with ThreadPoolExecutor(len(lands)) as pool:
-            for rows in pool.map(lambda land: some({"continent": land}), lands):
-                if len(rows) < 5:
-                    continue                # one that got out of a zoo is not where it lives
+            by_land = list(pool.map(lambda land: some({"continent": land}), lands))
+            everywhere = sum(count for count, _ in by_land)
+            for count, rows in by_land:
+                if len(rows) < 5 or count < 500 and count < everywhere / 50:
+                    continue                # a few in a zoo are not where it lives
                 for row in rows:
                     lat, lon = row.get("decimalLatitude"), row.get("decimalLongitude")
                     if lat is not None and lon is not None:
@@ -323,6 +326,10 @@ class Lookup:
         if found.news:
             self.keep(key, found)
         return found.news
+
+    def news_of(self, name: str, sort: str = "") -> list[dict[str, str]]:
+        """What has the thing's own name in its headline."""
+        return self.news(f'"{name}" {NEWS.get(sort, "")}'.strip(), only=name)
 
     def _news_into(self, found: Found, about: str, most: int, only: str = "") -> None:
         body = self._raw(f"https://news.google.com/rss/search?q={quote(about)}&hl=en-US&gl=US&ceid=US:en")

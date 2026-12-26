@@ -698,7 +698,7 @@ class Scholar:
             look.parts = [(self._made_by(look.picture, guess, box), box) for guess, box in self.eyes.parts(look.picture, look.sight)]
         name = re.split(r" or |, ", look.name)[0]
         if look.found and look.about == "picture" and self.online and self._still(look) and not (look.sort in ("thing", "food") and name[1:].islower()):
-            look.found.news = self.lookup.news(name)    # a box or a hat is in no news worth telling
+            look.found.news = self.lookup.news_of(name, look.sort)    # a box or a hat is in no news worth telling
         if look.about == "page" and self.online:
             self._dug.add(pages.public(look.address))
             look.found = Found(look.name, "page", look.name, look.page.about, text=look.page.text or look.page.about, page=look.page.address, sources=[look.page.site])
