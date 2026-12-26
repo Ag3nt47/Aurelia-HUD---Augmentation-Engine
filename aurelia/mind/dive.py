@@ -1,0 +1,519 @@
+"""The longer one looks at a picture, the deeper she goes: from what it is to everything that is in it.
+
+After the first look-up she goes on in layers, for as long as the pointer rests. Each layer is short, says on the
+screen what it does, and is not begun once the person has gone on:
+
+- **details**: each thing in the picture is found, locked on to and named; on the Moon and Mars, each named place;
+- **lettering**: number plates, tail numbers and brand names are read, and hazy ones cleared up first;
+- **surroundings**: where it was taken, the light, the weather, what grows there, what the animal is doing;
+- **by name**: what belongs to such a thing and was not found yet is looked for: a car's tyres, the insects round a lion;
+- **research**: what matters for its kind: a car's years, recalls and price, where a crater's name comes from;
+- **a second opinion**: other pictures of it, and of what it might be instead, are held against this one;
+- **more**: pages and videos.
+
+What a layer finds is kept with the thing only when it is worth keeping: tied to a task or a project, or asked for.
+People are counted and never described or named.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from dataclasses import dataclass, field
+from datetime import date
+from typing import TYPE_CHECKING, Any, Callable, Optional
+from urllib.parse import quote, quote_plus
+
+import numpy as np
+
+from .abilities import Abilities
+from .atlas import Atlas, Feature
+from .clearing import Cleared, clear, haze
+from .eyes import FLIES, KINDS_ONLY, PEOPLE, PLAIN
+from .lookup import TAIL, shop_links
+from .nets import Box, Nets, Seen, Written, _cut, _shared
+
+if TYPE_CHECKING:
+    from .scholar import Look, Scholar
+
+log = logging.getLogger("aurelia.mind")
+SEEK_S = 9.0                        # the slow search by name begins after this long a look
+MOST = 10
+POINT_S = 0.9                       # so long the pointer rests on one spot before it is meant
+CREATURES = {"animal", "dog", "cat", "bird", "bug"}
+#: What is worth looking for by its name, for each kind of thing. The names on the right are how it is then said.
+WANTED: tuple[tuple[Callable[["Look"], bool], tuple[str, ...]], ...] = (
+    (lambda k: k.sort == "car" or bool(re.search(r"\b(truck|van|bus|suv)\b", k.name, re.I)), ("tire", "wheel", "headlight", "license plate", "side mirror", "windshield", "car grille", "door handle", "exhaust pipe", "car badge")),
+    (lambda k: bool(re.search(r"cycl|bike|bicycle|motorcycle", k.name, re.I)), ("bicycle helmet", "sunglasses", "bicycle wheel", "water bottle", "cycling shoe", "glove", "bicycle saddle", "race number")),
+    (lambda k: bool(FLIES.search(k.name)) or k.about == "aircraft", ("jet engine", "propeller", "landing gear", "cockpit window", "tail fin", "wing", "rotor", "airport vehicle")),
+    (lambda k: k.sort in CREATURES, ("fly", "insect", "bird", "tree", "grass", "log", "rock", "flower", "bamboo", "water", "fence", "collar")),
+    (lambda k: k.sort == "place", ("clock", "statue", "flag", "tree", "boat", "car", "bridge", "tower", "street lamp", "sign")),
+    (lambda k: k.sort == "food", ("fork", "plate", "glass", "bowl", "herb", "lemon", "sauce", "bread")),
+)
+SAID = {"tire": "tyre", "license plate": "number plate", "car grille": "grille", "car badge": "badge", "airport vehicle": "airport vehicle"}
+ASPECTS = {"setting": "Where", "weather": "Weather", "light": "Light", "plants": "Plants", "doing": "Doing", "wheels": "Wheels", "condition": "Condition", "made": "Made as"}
+OUTSIDE = {"savanna", "forest", "jungle", "desert", "beach", "mountains", "a meadow or lawn", "a garden or park", "a zoo enclosure", "a city street", "a country road", "a car park", "a race track", "an airfield", "in the air", "open water", "a snowy place", "a farm"}
+
+
+@dataclass
+class Detail:
+    """One thing she locked on to within a picture."""
+
+    name: str
+    sort: str = "thing"
+    chance: int = 0                             # percent; 0 where there is none to give
+    box: Box = (0, 0, 1, 1)                     # in the picture of the dive
+    rect: tuple[float, float, float, float] = (0, 0, 1, 1)     # on the screen
+    rows: dict[str, str] = field(default_factory=dict)
+    links: list[tuple[str, str]] = field(default_factory=list)
+    how: str = "finder"                         # finder, seeker, lettering, atlas
+    crop: Any = None
+    cleared: Optional[Cleared] = None
+
+    @property
+    def said(self) -> str:
+        return f"{self.name}  {self.chance}%" if self.chance else self.name
+
+
+@dataclass
+class View:
+    """A sharp look at the thing for the dive: its pixels, and where they are on the screen."""
+
+    picture: np.ndarray
+    left: float
+    top: float
+    scale: float                                # screen pixels for one of the picture
+
+    def on_screen(self, box: Box) -> tuple[float, float, float, float]:
+        x, y, w, h = box
+        return self.left + x * self.scale, self.top + y * self.scale, w * self.scale, h * self.scale
+
+
+class Diver:
+    """Runs on the scholar's thread. ``view(rect, longest)`` looks closely at a place on the screen."""
+
+    def __init__(self, scholar: "Scholar", abilities: Abilities, nets: Nets, view: Callable[[tuple, int], Optional[View]], atlas: Optional[Atlas] = None) -> None:
+        self.scholar, self.abilities, self.nets, self._view, self.atlas = scholar, abilities, nets, view, atlas or Atlas()
+
+    # -- the order of things
+    def dive(self, look: "Look") -> None:
+        view = self._view(look.target.rect, 1600)
+        if view is None or min(view.picture.shape[:2]) < 60:
+            return
+        look.details, look.depth = [], max(look.depth, 2)
+        for title, at, layer in (("Finding the details", 0.0, self._details), ("Reading what is written on it", 0.0, self._lettering), ("Looking at the surroundings", 0.0, self._surroundings),
+                                 ("Researching it further", 0.0, self._research), ("Comparing it with other pictures", 0.0, self._confirm), ("Looking for what belongs to it", SEEK_S, self._seek), ("Finding pages and videos", 0.0, self._more)):
+            if at and not self._linger(look, look.began + at) or not self.scholar._still(look):
+                return
+            self.pointed(look)
+            look.doing = title
+            self.scholar._tell("state", look)
+            began, before = time.monotonic(), (len(look.details), len(look.deeper))
+            try:
+                layer(look, view)
+            except Exception as error:              # a layer that fails leaves the rest
+                log.exception("A layer of the dive failed")
+                self.scholar.record.add("error", where=f"dive: {title}", error=f"{type(error).__name__}: {error}", of=look.record)
+                continue
+            finally:
+                look.doing = ""
+            if (len(look.details), len(look.deeper)) != before:
+                look.depth += 1
+                self.scholar.record.add("deeper", layer=title, name=look.name, details=[[d.name, d.chance] for d in look.details[before[0]:]], rows=dict(list(look.deeper.items())[before[1]:]), ms=round((time.monotonic() - began) * 1000), of=look.record)
+                if self.scholar._still(look):
+                    self.scholar._tell("deeper", look)
+        look.settled = True
+        if self.scholar._still(look):
+            self.scholar._tell("deeper", look)
+
+    # -- the very spot the pointer is on
+    def _linger(self, look: "Look", until: float) -> bool:
+        while self.scholar._still(look) and time.monotonic() < until:
+            self.pointed(look)
+            self.scholar._nap(0.25)
+        return self.scholar._still(look)
+
+    def stay(self, look: "Look") -> None:
+        """All is found: from now on she follows the pointer over the picture, for as long as it is there."""
+        while self.scholar._still(look):
+            self.pointed(look)
+            self.scholar._nap(0.35)
+
+    def pointed(self, look: "Look") -> Optional[Detail]:
+        """The reticle holds the whole, but the pointer rests on one place of it: the hat of the person in the picture.
+        What is there is found, named and locked on to; the rest is done as for any detail."""
+        x, y, since = self.scholar.point
+        left, top, wide, tall = look.target.rect
+        if time.monotonic() - since < POINT_S or not (left <= x < left + wide and top <= y < top + tall) or any(abs(x - a) < 14 and abs(y - b) < 14 for a, b in look.spots):
+            return None
+        look.spots = [*look.spots, (x, y)][-30:]
+        if any(d.rect[0] <= x < d.rect[0] + d.rect[2] and d.rect[1] <= y < d.rect[1] + d.rect[3] and d.rect[2] * d.rect[3] < 0.3 * wide * tall for d in look.details):
+            return None                                 # known: the reticle finds it by itself
+        look.doing = "Looking at this very spot"
+        self.scholar._tell("state", look)
+        began = time.monotonic()
+        try:
+            found = self._at(look, x, y)
+        finally:
+            look.doing = ""
+        self.scholar.record.add("pointed", at=[round(x), round(y)], name=found.name if found else "", chance=found.chance if found else 0, ms=round((time.monotonic() - began) * 1000), of=look.record)
+        self.scholar._tell("deeper" if found else "state", look)
+        return found
+
+    def _at(self, look: "Look", x: float, y: float) -> Optional[Detail]:
+        left, top, wide, tall = look.target.rect
+        for share in (0.5, 0.25):                       # closer, then closer still: small things are sharper by themselves
+            w, h = max(120.0, wide * share), max(120.0, tall * share)
+            a, b = max(left, min(x - w / 2, left + wide - w)), max(top, min(y - h / 2, top + tall - h))
+            near = self._view((a, b, min(w, wide), min(h, tall)), 1000)
+            if near is None or min(near.picture.shape[:2]) < 40 or not self.scholar._still(look):
+                return None
+            px, py = (x - near.left) / near.scale, (y - near.top) / near.scale
+            here = [s for s in (self.nets.things(near.picture, 0.3) if self.abilities.want("finder", "to find the details", wait=True) else []) if s.name not in ("Person", "None", "") and s.box[0] <= px < s.box[0] + s.box[2] and s.box[1] <= py < s.box[1] + s.box[3]]
+            for seen in sorted(here, key=lambda s: s.box[2] * s.box[3]):
+                detail = self._name_it(look, near, seen)
+                if detail:
+                    return self._point_out(look, near, detail)
+        # Nothing with an outline: what do pieces around the spot look like?
+        best = None
+        height, width = near.picture.shape[:2]
+        for size in (0.35, 0.6, 0.95):
+            side = size * min(height, width)
+            a, b = round(max(0, min(px - side / 2, width - side))), round(max(0, min(py - side / 2, height - side)))
+            sight = self.scholar.eyes.see(near.picture[b:b + round(side), a:a + round(side)])
+            name = sight.best.name.lower() if sight.best else ""
+            if name and name not in PLAIN | PEOPLE and sight.best.sort not in ("scene", "screen") and name != re.split(r" or |, ", look.name)[0].lower() and sight.chance >= 60 and (best is None or sight.chance > best.chance):
+                best = Detail(sight.best.name, sight.best.sort, sight.chance, (a, b, round(side), round(side)), links=shop_links(sight.best.name) if sight.best.sort == "thing" else [])
+        return self._point_out(look, near, best) if best else None
+
+    def _point_out(self, look: "Look", near: View, detail: Detail) -> Detail:
+        detail.how = "pointed"
+        if detail.sort in ("thing", "vehicle", "car"):
+            x, y, w, h = detail.box
+            detail.crop = near.picture[y:y + h, x:x + w].copy()
+            self._maker(look, detail, quietly=True)
+        self._add(look, near, detail)
+        return detail
+
+    def _add(self, look: "Look", view: View, detail: Detail) -> bool:
+        """One more. Nothing twice, and not the whole of what is looked at."""
+        x, y, w, h = detail.box
+        tall, wide = view.picture.shape[:2]
+        if len(look.details) >= MOST + (30 if detail.how in ("atlas", "pointed") else 0) or detail.how in ("finder", "seeker") and (w * h > 0.55 * wide * tall or min(w, h) < 14):
+            return False
+        for other in look.details:
+            if detail.how != "atlas" and _shared(other.box, detail.box) > (0.45 if other.name.lower() == detail.name.lower() else 0.75):
+                return False
+        if detail.how in ("finder", "seeker") and sum(other.name.lower() == detail.name.lower() for other in look.details) >= 2:
+            return False
+        detail.rect = view.on_screen(detail.box)
+        room = round(0.08 * max(w, h))
+        detail.crop = view.picture[max(0, y - room):y + h + room, max(0, x - room):x + w + room].copy()
+        look.details.append(detail)
+        self.scholar._tell("detail", (look, detail))
+        return True
+
+    # -- each thing in it
+    def _details(self, look: "Look", view: View) -> None:
+        world = "moon" if re.search(r"\bmoon\b", look.name, re.I) else "mars" if re.fullmatch(r"(planet )?mars", look.name.strip(), re.I) else ""
+        if world:
+            if self._named_places(look, view, world):
+                return
+        if look.sort == "sky" or not self.abilities.want("finder", "to find the details", wait=True):
+            return
+        people, wares = 0, []
+        for seen in self.nets.things(view.picture):
+            if not self.scholar._still(look):
+                return
+            if seen.name in ("Person", "None", ""):
+                people += seen.name == "Person"
+                continue
+            named = self._name_it(look, view, seen)
+            if named and self._add(look, view, named) and named.sort in ("thing", "vehicle", "car"):
+                wares.append(named)
+        if people:
+            look.deeper["People"] = f"{people}" if people > 1 else "one"
+        for detail in wares[:4]:
+            self._maker(look, detail)
+
+    def _name_it(self, look: "Look", view: View, seen: Seen) -> Optional[Detail]:
+        """The finder knows where it is, the recogniser what it is: a finder's bear may be a lion."""
+        x, y, w, h = seen.box
+        if min(w, h) < 14 or w * h > 0.55 * view.picture.shape[0] * view.picture.shape[1]:
+            return None
+        side = round(0.06 * max(w, h))
+        sight = self.scholar.eyes.see(view.picture[max(0, y - side):y + h + side, max(0, x - side):x + w + side])
+        rough = seen.name.split("/")[0].strip().lower().removeprefix("other ")
+        best, good = sight.best, False
+        if best and best.name.lower() not in PLAIN | PEOPLE:
+            same = any(word in best.name.lower() for word in re.findall(r"[a-z]{4,}", rough))
+            good = sight.chance >= (55 if same else 80) and (same or best.sort not in ("scene", "screen"))
+        name, sort, chance = (best.name, best.sort, sight.chance) if good else (rough, "thing", round(100 * min(0.95, seen.score)))
+        first = re.split(r" or |, ", look.name)[0].lower()
+        if name.lower() == first and w * h > 0.2 * view.picture.shape[0] * view.picture.shape[1]:
+            return None                                 # the thing itself once more
+        return Detail(name, sort, chance, seen.box, links=shop_links(name) if sort == "thing" else [])
+
+    def _maker(self, look: "Look", detail: Detail, quietly: bool = False) -> None:
+        """Whose make it is, where that stands on it: then a shop finds the very one."""
+        from .scholar import MAKER_NAMES, MAKERS
+        if not self.abilities.want("reader", "to read lettering", wait=True) or detail.crop is None:
+            return
+        for picture in (detail.crop, *((self.nets.sharpen(detail.crop),) if max(detail.crop.shape[:2]) < 260 and self.abilities.has("sharpener") else ())):
+            brand = MAKERS.search(" ".join(w.text for w in self.nets.writing(picture, 0.5, 960)))
+            if brand:
+                name = next(m for m in MAKER_NAMES if m.lower() == brand[1].lower())
+                detail.name = f"{name} {detail.name[0].lower()}{detail.name[1:]}"
+                detail.rows["Made by"], detail.links = f"{name}, read off it", shop_links(detail.name)
+                if not quietly:
+                    self.scholar._tell("detail", (look, detail))
+                return
+
+    def _named_places(self, look: "Look", view: View, world: str) -> bool:
+        fit = self.atlas.fit(view.picture, world)
+        self.scholar.record.add("laid_against_the_map", world=world, fits=round(fit.score, 2) if fit else 0, of=look.record)
+        if fit is None:
+            return False
+        places = self.atlas.places(fit)
+        for one in places:
+            self._add(look, view, place(one))
+        named = [p.name for p in places[:6]]
+        look.deeper["Named places in sight"] = ", ".join(named)
+        look.deeper["Laid against the map"] = f"{round(fit.score * 100)} % alike"
+        return bool(places)
+
+    # -- what is written on it
+    def _lettering(self, look: "Look", view: View) -> None:
+        if look.sort in CREATURES | {"sky", "plant", "food"} or not self.abilities.want("reader", "to read lettering", wait=True):
+            return
+        found = self.nets.writing(view.picture, 0.35)
+        others = []
+        self._brands(look, found)
+        for one in found:
+            if not self.scholar._still(look):
+                return
+            sign = self._number(look, one)
+            if sign:
+                strip = _cut(view.picture, one.middle, one.size, one.tilt)
+                if one.score < 0.93 or one.size[1] < 16 or haze(strip) > 0.75:
+                    self.clear_up(look, view, one, sign)
+                elif self._add(look, view, Detail(f"{sign} {one.text}", "number", round(100 * min(0.99, one.score)), one.box, {"Read": one.text}, how="lettering")):
+                    look.deeper[sign] = one.text
+                    self._follow(look, sign, one.text)
+            elif one.score > 0.8 and len(one.text) > 2:
+                others.append(one.text)
+        if others:
+            look.deeper["Written on it"] = ", ".join(dict.fromkeys(others))[:150]
+
+    def _brands(self, look: "Look", found: list[Written]) -> None:
+        """A maker's name belongs to the smallest thing it stands on."""
+        from .scholar import MAKER_NAMES, MAKERS
+        for one in found:
+            brand = MAKERS.search(one.text)
+            on = [d for d in look.details if d.sort in ("thing", "vehicle") and "Made by" not in d.rows and d.box[0] <= one.middle[0] <= d.box[0] + d.box[2] and d.box[1] <= one.middle[1] <= d.box[1] + d.box[3]]
+            if brand and on:
+                detail, name = min(on, key=lambda d: d.box[2] * d.box[3]), next(m for m in MAKER_NAMES if m.lower() == brand[1].lower())
+                detail.name = f"{name} {detail.name[0].lower()}{detail.name[1:]}"
+                detail.rows["Made by"], detail.links = f"{name}, read off it", shop_links(detail.name)
+                self.scholar._tell("detail", (look, detail))
+
+    @staticmethod
+    def _number(look: "Look", one: Written) -> str:
+        """What kind of number this is, if one."""
+        text = re.sub(r"[^A-Z0-9-]", "", one.text.upper())
+        flies = bool(FLIES.search(look.name)) or look.about == "aircraft"
+        if flies and TAIL.fullmatch(text) and re.search(r"\d|-", text):
+            return "Tail number"
+        if (look.sort == "car" or re.search(r"truck|van|bus|motorcycle|car\b", look.name, re.I)) and 4 <= len(text) <= 9 and re.search(r"\d", text) and re.search(r"[A-Z]", text) and one.size[0] / max(1, one.size[1]) > 1.6:
+            return "Number plate"
+        if re.search(r"cyclist|runner|race|bicycle", look.name, re.I) and re.fullmatch(r"\d{1,4}", text):
+            return "Race number"
+        return ""
+
+    def clear_up(self, look: "Look", view: View, one: Written, sign: str = "Number") -> Cleared:
+        """A hazy number: its own window, every way tried in front of the person, and the vote."""
+        self.abilities.want("sharpener", "to clear it up", wait=True)
+        cut = lambda v: _cut(v.picture, one.middle, one.size, one.tilt)
+        strip, more = cut(view), []
+        for _ in range(5):                              # a video gives more of it to go by
+            time.sleep(0.06)
+            again = self._view(look.target.rect, 1600)
+            if again is None or again.picture.shape != view.picture.shape:
+                break
+            frame = cut(again)
+            if frame.shape == strip.shape and 0.6 < float(np.abs(frame.astype(np.int16) - strip).mean()) < 22:
+                more.append(frame)
+        detail = Detail(f"{sign} …", "number", 0, one.box, {"Status": "CLEARING IT UP"}, how="lettering", cleared=Cleared(before=strip))
+        self._add(look, view, detail)
+
+        def told(way: str, picture: np.ndarray, text: str) -> None:
+            detail.cleared.ways.append((way, text))
+            detail.cleared.picture = picture
+            self.scholar._tell("clearing", (look, detail))
+        detail.cleared = done = clear(self.nets, strip, self.abilities.has("sharpener"), told, more)
+        detail.chance = round(100 * min(0.99, done.chance))
+        detail.name = f"{sign} {done.text}" if done.sure != "no" else f"{sign}, not to be read"
+        detail.rows = {"Read": done.text or "nothing", "How sure": f"{detail.chance}%, {done.agree}"} if done.sure != "no" else {"Read": f"perhaps {done.text}" if done.text else "nothing", "How sure": "The ways of clearing it do not agree"}
+        look.deeper[sign] = f"{done.text} ({detail.chance}%)" if done.sure != "no" else "too hazy to be read"
+        self.scholar.record.add("cleared", number=done.text, chance=round(done.chance, 2), ways=done.ways, frames=len(more) + 1, picture=_jpeg(strip), of=look.record)
+        self.scholar._tell("clearing", (look, detail))
+        if done.sure == "sure":
+            self._follow(look, sign, done.text)
+        return done
+
+    def _follow(self, look: "Look", sign: str, text: str) -> None:
+        """What a number leads to. A number plate leads nowhere: whose car it is, is nobody's business."""
+        number = re.sub(r"[^A-Z0-9-]", "", text.upper())
+        if sign != "Tail number" or look.about == "aircraft" or not self.scholar.online:
+            return
+        found = self.scholar.lookup.aircraft(number)
+        if not found.empty:
+            look.links = [*found.links, *look.links]
+            if look.found is not None:
+                look.found.spots = found.spots or look.found.spots
+            look.deeper.update({k: v for k, v in found.facts.items() if k in ("Type", "Owner", "Now", "Flight", "From", "To")})
+
+    # -- what is around it
+    def _surroundings(self, look: "Look", view: View) -> None:
+        if look.sort in ("sky", "screen", "own") or look.sight is None or look.sight.numbers is None:
+            return
+        asked = ["setting", "light", "plants"] + (["doing"] if look.sort in CREATURES else ["wheels", "condition"] if look.sort == "car" else [])
+        numbers = self.scholar.eyes.numbers(view.picture)
+        got = self.scholar.eyes.notice(numbers, *asked, least=1.5)
+        if got.get("setting", "") in OUTSIDE:
+            got.update(self.scholar.eyes.notice(numbers, "weather", least=1.7))
+            if got.get("weather") == "indoors":
+                del got["weather"]
+        got.update({k: v for k, v in self.scholar.eyes.notice(numbers, "made", least=2.6).items() if v != "photograph"})
+        for aspect, said in got.items():
+            look.deeper[ASPECTS[aspect]] = f"{said}, by the look of it" if aspect in ("setting", "weather") else said
+        self._weather_then(look)
+
+    def _weather_then(self, look: "Look") -> None:
+        """The real weather of that day, where a caption or the page tells the place and the date."""
+        from .places import find
+        text = " ".join(filter(None, (look.target.label, look.target.text, look.page.about if look.page else "", look.page.at if look.page else "")))[:1500]
+        day, places = day_in(text), find(text) if text else []
+        if day and places and self.scholar.online and (said := self.scholar.lookup.weather_on(places[0].lat, places[0].lon, day)):
+            look.deeper[f"Weather in {places[0].name}"[:40]] = f"{said}, on {day:%d %B %Y}"
+
+    # -- by name
+    def _seek(self, look: "Look", view: View) -> None:
+        names = next((names for fits, names in WANTED if fits(look)), ())
+        if not names or not self.abilities.want("seeker", "to look for things by name"):
+            return                                      # it is large: it comes in the background, for the next time
+        there = " ".join(d.name.lower() for d in look.details)
+        for seen in self.nets.seek(view.picture, [n for n in names if n not in there]):
+            self._add(look, view, Detail(SAID.get(seen.name, seen.name), "thing", round(100 * min(0.95, 0.35 + seen.score)), seen.box, how="seeker", links=shop_links(f"{look.name} {seen.name}") if look.sort == "car" else []))
+        kinds = [d.name for d in look.details if d.how == "seeker"]
+        if kinds:
+            look.deeper["Also there"] = ", ".join(dict.fromkeys(kinds))[:150]
+
+    def find_named(self, look: "Look", name: str) -> list[Detail]:
+        """Asked in words: "find the tyres"."""
+        view = self._view(look.target.rect, 1600)
+        if view is None or not self.abilities.want("seeker", "to look for things by name", wait=True):
+            return []
+        found = []
+        for seen in self.nets.seek(view.picture, [name], 0.2, 4):
+            detail = Detail(name, "thing", round(100 * min(0.95, 0.35 + seen.score)), seen.box, how="seeker")
+            if self._add(look, view, detail):
+                found.append(detail)
+        return found
+
+    # -- what matters for its kind
+    def _research(self, look: "Look", view: View) -> None:
+        if look.sort == "car" and look.found:
+            self._car(look)
+
+    def _car(self, look: "Look") -> None:
+        name = re.split(r" or |, ", look.name)[0]
+        years = years_made(f"{look.found.line}. {look.found.text}")
+        if years:
+            look.deeper["Built"] = f"{years[0]} to {years[1]}" if years[1] != years[0] else str(years[0])
+        make, _, model = name.partition(" ")
+        if make in ("Aston", "Alfa", "Land"):
+            make, model = f"{make} {model.split()[0]}", " ".join(model.split()[1:])
+        if model and years and self.scholar.online:
+            said = self.scholar.lookup.car_safety(make, model, years[1])
+            look.deeper.update(said)
+        if model:
+            old = bool(years and years[1] < 1995)
+            ask = quote_plus(name)
+            look.links = [("For sale", f"https://www.ebay.com/sch/i.html?_nkw={ask}&_sacat=6001"), ("What it costs", f"https://www.classic.com/search/?q={ask}" if old else f"https://www.google.com/search?q={ask}+price+value"),
+                          ("Safety and recalls", f"https://www.nhtsa.gov/vehicle/{years[1] if years else date.today().year}/{quote(make.upper())}/{quote(model.upper())}"), ("Tyres for it", f"https://www.google.com/search?q={ask}+tyre+size"), *look.links]
+
+    # -- a second opinion
+    def _confirm(self, look: "Look", view: View) -> None:
+        """Holds it against other pictures of the same, and of what it might be instead."""
+        if not self.scholar.online or look.sight is None or look.sight.numbers is None or look.about != "picture" or look.sort in ("own", "screen", "scene"):
+            return
+        first = re.split(r" or |, ", look.name)[0]
+        other = next((g.name for g in look.sight.guesses[1:4] if g.name.lower() not in KINDS_ONLY and g.name.lower() not in first.lower() and first.lower() not in g.name.lower()), "")
+        alike: dict[str, float] = {}
+        for name in filter(None, (first, other)):
+            near = []
+            for picture in self.scholar.lookup.pictures(name, look.sort, 4):
+                if not self.scholar._still(look):
+                    return
+                near.append(float(self.scholar.eyes.numbers(picture) @ look.sight.numbers))
+            if len(near) >= 2:
+                alike[name] = float(np.mean(sorted(near)[-3:]))
+        if first not in alike:
+            return
+        look.deeper["Other pictures of it"] = f"{'very much' if alike[first] > 0.85 else 'much' if alike[first] > 0.74 else 'somewhat' if alike[first] > 0.62 else 'not much'} like this one"
+        if other in alike:
+            lead = alike[first] - alike[other]
+            look.deeper["Against"] = f"{other}: {'less alike, so it stays' if lead > 0.015 else 'as much alike, so it may be that' if lead > -0.03 else 'more alike: it may well be that'}"
+            if lead < -0.03 and look.sure == "sure":
+                look.sure = "likely"
+        self.scholar.record.add("compared", name=first, alike={k: round(v, 3) for k, v in alike.items()}, of=look.record)
+
+    # -- to read and to watch
+    def _more(self, look: "Look", view: View) -> None:
+        name = quote_plus(re.split(r" or |, ", look.name)[0])
+        have = {label for label, _ in look.links}
+        look.links += [link for link in (("Videos", f"https://www.youtube.com/results?search_query={name}"), ("More pictures", f"https://commons.wikimedia.org/w/index.php?search={name}&ns6=1")) if link[0] not in have and not (link[0] == "More pictures" and "Pictures" in have)]
+
+
+def place(one: Feature) -> Detail:
+    side = round(one.r * 2)
+    famous = quote(one.name.replace(" ", "_"))
+    page = f"https://en.wikipedia.org/wiki/{famous}{'_(crater)' if one.sort == 'crater' else ''}"
+    return Detail(one.name, "place in space", 0, (round(one.x - one.r), round(one.y - one.r), side, side), one.rows, [("Its page", page), ("In the gazetteer", one.link), ("Videos", f"https://www.youtube.com/results?search_query={quote_plus(one.name)}+{one.sort.replace(' ', '+')}")], how="atlas")
+
+
+def _jpeg(picture: np.ndarray) -> bytes:
+    import cv2
+    return cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
+
+
+_MONTHS = "january february march april may june july august september october november december".split()
+
+
+def day_in(text: str) -> Optional[date]:
+    """The first full date in a text."""
+    found = re.search(r"\b(\d{4})-(\d\d)-(\d\d)\b", text)
+    try:
+        if found:
+            return date(int(found[1]), int(found[2]), int(found[3]))
+        names = "|".join(f"{m}|{m[:3]}" for m in _MONTHS)
+        found = re.search(rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)? ({names})\.?|({names})\.? (\d{{1,2}})(?:st|nd|rd|th)?),? (\d{{4}})\b", text, re.IGNORECASE)
+        if found:
+            month = next(n for n, m in enumerate(_MONTHS, 1) if m.startswith((found[2] or found[3]).lower()[:3]))
+            return date(int(found[5]), month, int(found[1] or found[4]))
+    except ValueError:
+        pass
+    return None
+
+
+def years_made(text: str) -> Optional[tuple[int, int]]:
+    """From when to when a car was built, as an encyclopedia puts it."""
+    this = date.today().year
+    found = re.search(r"\b(?:produced|manufactured|built|made|marketed|sold|production)\b[^.]{0,120}?\b((?:19|20)\d\d)\b(?:\s*(?:to|until|till|through|and|–|—|-)\s*(?:\w+ )?((?:19|20)\d\d|present|today))?", text, re.IGNORECASE)
+    if not found:
+        return None
+    first = int(found[1])
+    last = this if found[2] in ("present", "today") else int(found[2]) if found[2] else (this if re.search(r"\bsince (?:\w+ )?" + found[1], text) else first)
+    return (first, max(first, min(this, last)))

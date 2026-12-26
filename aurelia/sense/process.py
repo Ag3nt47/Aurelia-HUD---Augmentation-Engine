@@ -86,6 +86,10 @@ class Senses:
             self._told = boxes
             self._child.send(("own", boxes))
 
+    def give(self, inside: tuple, targets: list) -> None:
+        """Things in a picture that no app tells of: from now on the reticle finds them too, for as long as the pointer stays inside."""
+        self._child.send(("given", inside, targets))
+
     def clicked(self) -> None:
         self._child.send(("clicked",))
 
@@ -183,6 +187,8 @@ def main(argv: list[str]) -> None:
             watch.clicked()
         elif what == "own":
             own.now(rest[0])
+        elif what == "given":
+            watch.give(*rest)
         elif what == "ask":
             watch.ask(*rest)
         elif what == "pause":

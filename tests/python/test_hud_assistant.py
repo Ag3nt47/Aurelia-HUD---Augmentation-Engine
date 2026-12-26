@@ -433,3 +433,126 @@ def test_the_clock_says_what_is_next(app, helper):
     helper.guide.agenda.note("Dentist tomorrow at 10am")
     (what, value, _), = helper._known(clock)
     assert what == "Next" and "Dentist" in value and "tomorrow" in value
+
+
+def test_ignoring_the_screen_is_silent_until_called_back(app, helper):
+    played = []
+    helper.sounds.played = played.append
+    helper.senses.pause = lambda on: setattr(helper.senses, "paused", on)
+    helper.key("ignore")
+    assert helper.ignoring and helper.senses.paused and not helper.reticle.on and not helper.visor.on
+    assert played == ["ignore"]
+    said = len(helper.said)
+    helper.say("The dentist is in ten minutes.")
+    helper.sounds.play("notice")
+    helper.key("scan")                                      # her other keys do nothing either
+    helper._mind_games()                                    # no full-screen app is in front: that does not bring her back
+    assert helper.ignoring and len(helper.said) == said and played == ["ignore"]
+    assert until(app, lambda: not helper.manager.caption.isVisible(), 4)
+    helper.key("ignore")
+    assert not helper.ignoring and not helper.senses.paused
+    assert until(app, lambda: "The dentist is in ten minutes." in helper.said)      # what came up is told then
+    assert played[-1] == "back"
+
+
+def test_talking_to_her_ends_the_ignoring_without_a_word(app, helper):
+    helper.hear("ignore the screen", typed=True)
+    assert helper.ignoring
+    said = len(helper.said)
+    helper.key("talk")
+    assert not helper.ignoring and helper.bar.isVisible() and len(helper.said) == said
+    helper.bar.dismiss()
+
+
+def test_sounds_can_be_turned_off_and_stay_apart(app, helper, tmp_path):
+    from aurelia.hud.sounds import NAMES, Sounds, make, write
+    played = []
+    sounds = Sounds(tmp_path, played=played.append)
+    sounds._broken = True                                   # no loudspeaker is needed here
+    assert sounds.play("lock") and not sounds.play("lock")  # not twice in a breath
+    sounds.on = False
+    assert not sounds.play("found") and played == ["lock"]
+    assert set(make()) == set(NAMES)
+    files = write(tmp_path / "made")
+    assert all(path.stat().st_size > 1000 for path in files.values())
+    helper.hear("turn off the sound effects", typed=True)
+    assert not helper.sounds.on
+    helper.hear("sounds on", typed=True)
+    assert helper.sounds.on
+
+
+def test_a_detail_gets_brackets_and_an_enlarged_picture(app, helper):
+    import numpy
+    from aurelia.mind.clearing import Cleared
+    from aurelia.mind.dive import Detail
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    look = Look(Target("image", (60, 60, 400, 300)), ("p",), 0.0, about="picture", name="cyclist", sort="scene", sure="sure", state="ready", story="aurelia-found-9")
+    helper.research.scholar.look = look
+    given = []
+    helper.senses.give = lambda inside, targets: given.append(targets)
+    hat = Detail("Giro bicycle helmet", "thing", 82, (10, 10, 80, 60), (70, 70, 80, 60), {"Made by": "Giro, read off it"}, crop=numpy.zeros((60, 80, 3), numpy.uint8))
+    look.details = [hat]
+    helper.research._on_told("detail", (look, hat))
+    closeups = helper.research.closeups
+    assert closeups.isVisible() and len(closeups._insets) == 1
+    assert given[-1][0].label == "Giro bicycle helmet" and given[-1][0].extra == {"detail": 0, "of": "aurelia-found-9"}
+    assert not closeups.grab().isNull()
+    number = Detail("Tail number PH-KZR", "number", 91, (10, 100, 60, 14), (70, 160, 60, 14), {"Read": "PH-KZR", "How sure": "91%, 7 of 8 ways agree"}, how="lettering", crop=hat.crop)
+    number.cleared = Cleared("PH-KZR", 0.91, hat.crop, hat.crop, [("Enlarged", "PH-KZR"), ("Sharpened", "PH-KZR")])
+    look.details.append(number)
+    helper.research._on_told("clearing", (look, number))
+    assert "aurelia-clearing" in helper.manager.stories
+    assert until(app, lambda: any("91 percent" in s for s in helper.said))
+    helper.research.scholar.look = None
+    closeups.about = closeups.about.translated(5000, 0)     # the pointer is elsewhere
+    helper.research._details_go()
+    assert not closeups.isVisible()
+
+
+def test_what_she_can_add_is_listed_and_got_when_asked(app, helper):
+    asked = []
+    helper.research.abilities._bring = lambda key: asked.append(key) or True
+    helper.hear("what can you add?", typed=True)
+    assert "aurelia-abilities" in helper.manager.stories
+    helper.hear("download the image tools", typed=True)
+    assert until(app, lambda: asked == ["sharpener"])
+
+
+def test_waking_up_checks_each_part_and_says_what_is_missing(app, helper):
+    from aurelia.hud.startup import Check, Startup
+    lit, ended, late = [], [], iter([None, None, (True, "watching")])
+    startup = Startup(helper, [Check("Sight", lambda: next(late)), Check("Voice", lambda: (False, "none"), "I have no voice"), Check("Broken", lambda: 1 / 0)], lit=lit.append, done=ended.append)
+    startup._timer.setInterval(5)
+    startup.start()
+    assert until(app, lambda: ended)
+    assert lit == [1, 2, 3] and ended == [["I have no voice"]]
+    assert [ok for _, ok, _ in startup.lines] == [True, False, False] and not startup.grab().isNull()
+    startup.close()
+
+
+def test_the_real_checks_answer(app, helper):
+    from aurelia.hud.startup import checks
+    helper.senses.names_from = "at-spi"
+    for check in checks(helper):
+        ok, words = check.ask()
+        assert isinstance(ok, bool) and words
+
+
+def test_warnings_come_once_and_again_after_it_was_well():
+    from aurelia.hud.startup import Watchman
+    free = [100.0]
+    man = Watchman(lambda: free[0])
+    assert man.look({"battery": 60}, 0) == []
+    assert man.look({"battery": 17}, 1) == ["The battery is down to 17 percent."] and man.look({"battery": 16}, 2) == []
+    assert man.look({"battery": 16, "charging": 1}, 3) == [] and man.look({"battery": 17}, 4) != []
+    assert man.look({"memory": 96}, 10) == [] and "Memory" in man.look({"memory": 96}, 31)[0]       # a moment is no warning
+    free[0] = 2.0
+    assert "2.0 gigabytes" in man.look({}, 40)[0]
+
+
+def test_short_questions_get_one_sentence(app, helper):
+    helper.vitals.read = lambda fresh=1.0: {"cpu": 12.0, "memory": 40.0, "battery": 81.0, "charging": 0.0}
+    for asked, part in (("what time is it?", "It is "), ("how is the battery?", "81 percent"), ("how's the computer doing?", "All is well"), ("how much memory is left", "40 percent")):
+        helper.hear(asked, typed=True)
+        assert part in helper.said[-1], asked

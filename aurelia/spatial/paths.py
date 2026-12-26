@@ -10,7 +10,7 @@ from typing import Optional
 
 BUS_FILE = "scene-bus.json"
 #: The folders that may grow large.
-STORED = ("voice", "eyes", "record", "knowledge")
+STORED = ("voice", "eyes", "record", "knowledge", "abilities")
 
 
 def data_dir() -> Path:

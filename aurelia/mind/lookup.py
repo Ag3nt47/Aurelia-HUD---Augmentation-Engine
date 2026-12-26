@@ -316,6 +316,59 @@ class Lookup:
             if len(found.news) >= most:
                 break
 
+    # -- for a deeper look
+    def _once(self, key: str, days: float, work: Callable[[Found], None]) -> Found:
+        found = self.kept(key, days)
+        if found is None:
+            found = Found(key)
+            self._try(lambda: work(found))
+            if found.facts:
+                self.keep(key, found)
+        return found
+
+    def weather_on(self, lat: float, lon: float, day: Any) -> str:
+        """What the weather was at a place on a day gone by, from measurements."""
+        def work(found: Found) -> None:
+            daily = self._web("https://archive-api.open-meteo.com/v1/archive", {"latitude": round(lat, 2), "longitude": round(lon, 2), "start_date": f"{day}", "end_date": f"{day}", "timezone": "auto",
+                                                                                 "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max"})["daily"]
+            code, warm, cold, wet, wind = (daily[k][0] for k in ("weather_code", "temperature_2m_max", "temperature_2m_min", "precipitation_sum", "wind_speed_10m_max"))
+            if warm is None:
+                return
+            sky = next(said for least, said in ((95, "thunderstorms"), (85, "snow showers"), (80, "showers"), (71, "snow"), (61, "rain"), (51, "drizzle"), (45, "fog"), (3, "overcast"), (2, "partly cloudy"), (0, "clear")) if (code or 0) >= least)
+            found.facts = {"said": f"{sky}, {cold:.0f} to {warm:.0f} °C" + (f", {wet:.0f} mm of rain" if (wet or 0) >= 1 else "") + (f", wind up to {wind:.0f} km/h" if (wind or 0) >= 35 else "")}
+        return self._once(f"weather|{lat:.1f},{lon:.1f}|{day}", 3650, work).facts.get("said", "")
+
+    def car_safety(self, make: str, model: str, year: int) -> dict[str, str]:
+        """Recalls and crash-test stars of one model year, from the American road safety office."""
+        def work(found: Found) -> None:
+            recalls = self._web("https://api.nhtsa.gov/recalls/recallsByVehicle", {"make": make, "model": model, "modelYear": year})
+            rows = recalls.get("results") or []
+            found.facts["Recalls"] = f"{len(rows)} for the {year} model" + (f", the last about {rows[0].get('Component', '').lower().split(':')[0]}" if rows and rows[0].get("Component") else "") if rows else f"none on file for the {year} model"
+            tested = self._web(f"https://api.nhtsa.gov/SafetyRatings/modelyear/{year}/make/{quote(make)}/model/{quote(model)}").get("Results") or []
+            if tested:
+                stars = (self._web(f"https://api.nhtsa.gov/SafetyRatings/VehicleId/{int(tested[0]['VehicleId'])}").get("Results") or [{}])[0].get("OverallRating", "")
+                if str(stars).isdigit():
+                    found.facts["Crash test"] = f"{stars} of 5 stars"
+        return self._once(f"safety|{make}|{model}|{year}".lower(), 30, work).facts
+
+    def pictures(self, name: str, sort: str = "", most: int = 4) -> list[Any]:
+        """Other pictures of it, small, for comparing."""
+        import cv2
+        import numpy
+        out: list[Any] = []
+
+        def work() -> None:
+            pages = self._web("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "generator": "search", "gsrnamespace": 6, "gsrlimit": most + 3, "gsrsearch": f'"{name}" {HINT.get(sort, "")} filetype:bitmap'.strip(),
+                                                                           "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 320})["query"]["pages"].values()
+            for page in sorted(pages, key=lambda p: p.get("index", 99)):
+                if len(out) >= most:
+                    return
+                picture = cv2.imdecode(numpy.frombuffer(self._raw(page["imageinfo"][0]["thumburl"]), numpy.uint8), cv2.IMREAD_COLOR)
+                if picture is not None and min(picture.shape[:2]) >= 80:
+                    out.append(picture)
+        self._try(work)
+        return out
+
     # -- aircraft
     def aircraft(self, number: str) -> Found:
         """By the number painted on it: what it is, whose it is, and where it is now."""

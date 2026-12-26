@@ -74,6 +74,7 @@ class Watch:
         self._thread: Optional[threading.Thread] = None
         self._words: tuple[int, list[Target]] = (0, [])
         self._cut: Optional[tuple] = None       # the last thing cut out of a photo, and the frame of that photo
+        self._given: tuple[tuple, list[Target]] = ((0, 0, 0, 0), [])
         self.pass_ms = 0.0
         self.words_from = "none"
 
@@ -96,6 +97,10 @@ class Watch:
     def clicked(self) -> None:
         """A mouse button went down or up. What a click brings forward is not the keyboard's doing."""
         self._moved_at, self._lead, self._keys_on = time.monotonic(), None, None
+        self._wake.set()
+
+    def give(self, inside: tuple, targets: list) -> None:
+        self._given = (tuple(inside), list(targets))
         self._wake.set()
 
     def pause(self, on: bool) -> None:
@@ -225,6 +230,13 @@ class Watch:
         now_ms = time.monotonic() * 1000
         found = finder.at(x, y)
         private = any(t.private and t.kind == "window" for t in found)
+        if self._given[1]:
+            if distance(self._given[0], x, y) > 40:
+                self._given = ((0, 0, 0, 0), [])        # on to something else
+            else:
+                here = [t for t in self._given[1] if distance(t.rect, x, y) == 0]
+                app = next((t for t in found if t.kind == "window"), None)
+                found = [*(replace(t, app=app.app, window=app.window, pid=app.pid) if app else t for t in here), *found]
         near = [t for t in found if t.kind in SMALL_KINDS and t.area < LARGE and distance(t.rect, x, y) == 0]
         if eyes is not None and not near and not private:
             wide, tall = self.profile.patch

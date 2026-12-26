@@ -14,6 +14,7 @@ of is said that way, and people are never named.
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
@@ -95,6 +96,18 @@ class Sight:
         enough = EXACT if self.guesses[0].sort in ("car", "vehicle") and re.search(r"\d", self.guesses[0].name) else SURE
         return "sure" if self.guesses[0].score >= enough and lead >= 0.006 else "likely"
 
+    @property
+    def chance(self) -> int:
+        """How likely the first name is right, in percent. Fitted on 665 photos with known answers: of the names she gave
+        90 to 95 percent, 93 in 100 were right, of those with 50 to 65 percent 63 (665 photos, five-fold)."""
+        if not self.guesses:
+            return 0
+        best = self.guesses[0]
+        other = next((g for g in self.guesses[1:] if g.name.lower() not in KINDS_ONLY), None)
+        lead = min(0.03, max(0.0, best.score - (other.score if other else 0)))
+        score = best.score - (EXACT - SURE if best.sort in ("car", "vehicle") and re.search(r"\d", best.name) else 0)       # an exact model needs more
+        return round(100 * min(0.98, 1 / (1 + math.exp(0.101 - 0.636 * 50 * (score - 0.12) - 0.555 * 100 * lead))))
+
     def words(self) -> str:
         if self.sure == "no":
             return "something I cannot name"
@@ -129,6 +142,7 @@ class Eyes:
         self._looks: Optional[np.ndarray] = None
         self.packs: dict[str, tuple[list[str], np.ndarray]] = {}
         self.own: dict[str, list[list[float]]] = {}
+        self._aspects: Optional[tuple] = None
 
     @property
     def folder(self) -> Path:
@@ -224,6 +238,23 @@ class Eyes:
             return ""
         said = {"male": "a grown male", "female": "a grown female", "young": "a young one", "grown": "a grown one"}[scored[0][1]]
         return f"{'most likely' if lead > 0.02 else 'perhaps'} {said}"
+
+    def notice(self, numbers: np.ndarray, *aspects: str, least: float = 1.3) -> dict[str, str]:
+        """What else can be told of a picture: where it was taken, the light, the weather, what grows there, what the animal
+        is doing, what wheels the car has. ``least`` is how far it must stand out from what fits any photo."""
+        if self._aspects is None:
+            with resources.files("aurelia.data").joinpath("aspects.npz").open("rb") as file:
+                held = np.load(file)
+                table = held["table"].astype(np.float32)
+                self._aspects = ([tuple(str(n).split("\t")) for n in held["names"]], table / np.linalg.norm(table, axis=1, keepdims=True), held["usual"], held["spread"])
+        names, table, usual, spread = self._aspects
+        stands = (table @ numbers - usual) / spread
+        out = {}
+        for aspect in aspects:
+            ranked = sorted(((float(stands[n]), said) for n, (of, said) in enumerate(names) if of == aspect), reverse=True)
+            if ranked and ranked[0][0] >= least and ranked[0][1] != "none":
+                out[aspect] = ranked[0][1]
+        return out
 
     def parts(self, picture: np.ndarray, whole: Sight, most: int = 6) -> list[tuple[Guess, tuple[int, int, int, int]]]:
         """The things in a picture of many things: the helmet, the glasses and the bicycle of a rider. Looks at

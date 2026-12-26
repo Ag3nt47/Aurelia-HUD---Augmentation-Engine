@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from .abilities import CATALOGUE
+
 CALLED = re.compile(r"^\s*(?:hey |ok(?:ay)? |hi )?(?:aurelia|orelia|aurellia|aurelia's)\b[\s,.!:?-]*", re.IGNORECASE)
 
 #: Each is the whole of what was said, not a word inside it: "stop" is an order, "stop the server
@@ -21,6 +23,15 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("unpin", r"(unlock|unpin|let go|release( (this|that|it))?)( (this|that|it))?"),
     ("widen", r"(wider|widen|zoom out|bigger|expand|the whole (thing|line|paragraph|window))"),
     ("narrow", r"(narrower|narrow|zoom in|smaller|just the word)"),
+    ("abilities", r"(what (else )?can you (add|download|install|get)( to yourself)?|(show me |what are |list )?(your |the )?(abilities|skills|downloads|add-?ons|catalog(ue)?)( can you (add|get))?)"),
+    ("clear_up", r"((clear|clean|sharpen|enhance|deblur|unblur|focus|improve)( (this|that|it|the (picture|image|photo|number|text)))( up)?|(read|make out) (this|that|the) (hazy |blurry )?(number|plate|text)( for me)?|enhance)"),
+    ("how_sure", r"(how (sure|certain|confident) are you( (about|of) (this|that|it))?|are you (sure|certain)( (about|of) (this|that|it))?|what('s| is) the (chance|probability|likelihood))"),
+    ("time", r"(what('s| is) the (time|date)|what time is it|what('s| is) today'?s? date|what day is it)"),
+    ("vitals", r"(how('s| is) (the |my |this )?(computer|pc|machine|laptop|battery|memory|system)( doing| holding up)?|(what('s| is) )?(the |my )?(battery|power|memory|gpu|cpu|system)( level| usage| status| temperature)|how (much|many) (battery|power|memory|ram|disk space|space|storage)( (is|are|do i have))?( left| free)?|how hot is (the |my )?(gpu|computer|pc|graphics card)|(run )?(a )?(system|status) check)"),
+    ("ignore", r"((ignore|leave) (the |my |this )?screen( alone)?|ignore (screen|everything|me)( mode)?|do not disturb( me)?|don'?t (disturb|interrupt|bother)( me)?|(leave|let) me (alone|be|work|play|watch|focus)|i('m| am) (watching (a|the) (movie|film|show|video)|playing( a game)?|doing (my )?homework)|(focus|quiet|movie|film|game|homework) mode( on)?)"),
+    ("unignore", r"(come back|stop ignoring( (the |my )?screen| me)?|(focus|quiet|movie|film|game|homework|ignore) mode off|i('m| am) back)"),
+    ("sounds_on", r"(turn on|enable|play|use) (the |your )?(sounds?|sound effects?)|(sounds?|sound effects?) on"),
+    ("sounds_off", r"(turn off|disable|no|stop( the)?|mute( the)?) (the |your )?(sounds|sound effects?)|(sounds?|sound effects?) off"),
     ("away", r"(look away|stop (looking|watching)|close your eyes|privacy( mode)?|don'?t look|pause (watching|looking))"),
     ("back", r"(look (back|again)|open your eyes|start (looking|watching)|resume (watching|looking)|you can look)"),
     ("board", r"(show|open|hide|close)( me)? the (story ?board|story|braid|board)"),
@@ -52,6 +63,9 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
 )
 _COMPILED = tuple((name, re.compile(rf"(?:please |can you |could you |now |just )*{pattern}(?: please| now| for me| aurelia)*[.!?\s]*", re.IGNORECASE)) for name, pattern in _PATTERNS)
 _WITH = (
+    ("get_ability", re.compile(r"(?:get|download|install|fetch|add) (?:the |your |a |yourself )*(.{3,40}?)(?: (?:ability|skill|model|pack))?[.!\s]*", re.IGNORECASE)),
+    ("drop_ability", re.compile(r"(?:remove|uninstall|delete|drop) (?:the |your )*(.{3,40}?) (?:ability|skill|tools?|model|download|pack)[.!\s]*", re.IGNORECASE)),
+    ("seek", re.compile(r"(?:find|show me|where (?:is|are)|look for|point out) (?:the |a |an |any |all the )?(.{2,40}?) in (?:this|the|that) (?:picture|image|photo|video)[?.!\s]*", re.IGNORECASE)),
     ("go", re.compile(r"(?:(?:lock|snap|jump|go|point|move)(?: on)?(?: ?to)? |select |pick |take )?(?:the )?(?:number |no\.? ?|#)?(\d{1,3})[.!\s]*", re.IGNORECASE)),
     ("find", re.compile(r"(?:where(?:'s| is)|find|locate|lock on ?to|snap to|point (?:at|to|me to)|show me|go to) (?:the |a |an |my )?(.{2,60}? (?:button|link|field|box|icon|menu|tab|checkbox|setting))(?: on (?:the|my|this) screen)?[?.!\s]*|(?:where(?:'s| is)|find|locate|show me) (?:the |a |an |my )?(.{2,60}?) on (?:the|my|this) screen[?.!\s]*", re.IGNORECASE)),
     ("remind", re.compile(r"(?:remind me (?:to |about |of |that )?|i have (?:an? |my )?|put on my (?:schedule|calendar|agenda)[:,]?\s*|(?:add|schedule) (?=.{3,200} (?:on|at|for|by|tomorrow|today)\b))(.{3,300})", re.IGNORECASE)),
@@ -80,6 +94,12 @@ class Command:
     text: str = ""
 
 
+def ability_called(words: str) -> Optional[str]:
+    """Which of the things she can add to herself is meant, if one."""
+    words = words.lower().strip()
+    return next((a.key for a in CATALOGUE if words in (a.key, a.name.lower()) or re.fullmatch(a.called, words)), None)
+
+
 def called(text: str) -> tuple[bool, str]:
     """Whether Aurelia was addressed by name, and what was said without it."""
     found = CALLED.match(text)
@@ -94,6 +114,10 @@ def understand(text: str) -> Optional[Command]:
             return Command(name, text)
     for name, pattern in _WITH:
         found = pattern.fullmatch(text)
+        if found and name in ("get_ability", "drop_ability"):
+            if (meant := ability_called(found[1])) is None:
+                continue
+            return Command(name, meant)
         if found and name == "ask":
             who = {"claude": "paid", "paid ai": "paid", "council": "council", "everyone": "all", "all of them": "all", "both": "all"}.get(re.sub("smart(er)? ai", "paid ai", found[1].lower()), "free")
             return Command(name, f"{who}|{found[2].strip()}")

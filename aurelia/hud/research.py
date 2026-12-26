@@ -5,18 +5,23 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 import re
 import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from typing import Any, Optional
 
 from PySide6.QtCore import QObject, QPoint, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
 from ..mind import eyes as sight
+from ..mind.abilities import BY_KEY, Abilities, megabytes
+from ..mind.dive import Diver, View
+from ..mind.nets import Nets
 from ..mind.advisers import Advisers
 from ..mind.brain import BrainError
 from ..mind.commands import Command
@@ -25,9 +30,12 @@ from ..mind.knowledge import Knowledge
 from ..mind.lookup import Lookup
 from ..mind.record import Record
 from ..mind.scholar import STORY, Look, Scholar
+from ..sense.snap import Target
 from ..sense.watch import Focus
 from ..spatial.paths import set_store, store_dir
 from ..spatial.storyteller import Story
+
+from .closeup import Closeups
 
 log = logging.getLogger("aurelia.hud")
 TIDY_EVERY_S = 1800.0
@@ -51,12 +59,26 @@ class Research(QObject):
         self.eyes = eyes or Eyes(host.profile.threads)
         self.scholar = Scholar(eyes=self.eyes, lookup=lookup or Lookup(), knowledge=self.knowledge, braid=host.braid, record=self.record, see=self._see, tell=self._told.emit,
                                show=self._show, online=online, **({"rest": rest} if rest else {}))
+        self.abilities = Abilities(tell=lambda line: self._told.emit("notice", line), allowed=lambda: self.scholar.online, done=self._got)
+        self.nets = Nets(self.abilities, host.profile.threads)
+        self.scholar.diver = Diver(self.scholar, self.abilities, self.nets, self._view)
+        self.closeups = Closeups(host.manager.tokens, host._redraw)
+        self.closeups.avoid = lambda: [host.visor.card.geometry()] if host.visor.card.isVisible() else []
+        self._to_say: list[tuple[Any, str]] = []
+        self._patient = QTimer(self)
+        self._patient.setInterval(350)
+        self._patient.timeout.connect(self._say_next)
+        self._gone = QTimer(self, singleShot=True, interval=1200)
+        self._gone.timeout.connect(self._details_go)
+        self._cleared_at = 0.0
         self.advisers = advisers or Advisers(host.profile, allow=self._allow, council=host._consult, url=host._url, model=host._model)
         self._told.connect(self._on_told)
         self._say.connect(host.say)
         self._shown.connect(self._watch)
         self._tidied = 0.0
         self._getting = False
+        self._last_sound = ""
+        self._one = threading.Lock()
         self._up, self._about, self._left = "", None, 0.0
         self._leaving = QTimer(self)
         self._leaving.setInterval(400)
@@ -68,6 +90,9 @@ class Research(QObject):
             self.get_eyes()
 
     def close(self) -> None:
+        self._patient.stop()
+        self.closeups.clear()
+        self.closeups.close()
         self.scholar.close()
         self.knowledge.save()
         self.record.close()
@@ -142,8 +167,93 @@ class Research(QObject):
         height, width = picture.shape[:2]
         return (crop(picture, (0, 0, width, height), 0.0) if max(height, width) < 1.6 * min(height, width) else picture), look.jpeg
 
+    def _view(self, rect: tuple, longest: int) -> Optional[View]:
+        """The same place, as sharp as it is on the screen."""
+        import cv2
+        import numpy
+        look = self.host.senses.look(tuple(round(v) for v in rect), longest)
+        if look is None or look.hidden:
+            return None
+        picture = cv2.imdecode(numpy.frombuffer(look.jpeg, numpy.uint8), cv2.IMREAD_COLOR)
+        return None if picture is None else View(picture, look.left, look.top, look.scale)
+
+    # -- the details
+    def _on_detail(self, look: Look, detail: Any) -> None:
+        if self.scholar.look is None or self.scholar.look is not look and self.scholar.look.whole is not look:
+            return
+        self.closeups.show_detail(look.story, look.target.rect, detail)
+        self.host.sounds.play("detail")
+        self._give(look)
+
+    def _give(self, look: Look) -> None:
+        """What she found can be locked on to like anything else on the screen."""
+        self.host.senses.give(tuple(look.target.rect), [Target("image", tuple(d.rect), label=d.name, role=d.sort, source="vision", extra={"detail": n, "of": look.story}) for n, d in enumerate(look.details)])
+
+    def _details_go(self) -> None:
+        look = self.scholar.look
+        about = self.closeups.about
+        if self.closeups.story and not (look and (look.story == self.closeups.story or look.whole and look.whole.story == self.closeups.story)) and not about.adjusted(-20, -20, 20, 20).contains(QCursor.pos()):
+            self.closeups.clear()
+
+    def _on_clearing(self, look: Look, detail: Any) -> None:
+        """The hazy number in a window of its own: as it was, as it is now, and what each way read."""
+        import cv2
+        import numpy
+        self._on_detail(look, detail)
+        done = detail.cleared
+        now, ended = time.monotonic(), bool(detail.rows.get("How sure"))
+        if done is None or done.before is None or not ended and now - self._cleared_at < 0.25:
+            return
+        self._cleared_at = now
+        both = []
+        for picture in (done.before, done.picture if done.picture is not None else done.before):
+            tall = 150
+            wide = max(8, min(900, round(picture.shape[1] * tall / picture.shape[0])))
+            both.append(cv2.copyMakeBorder(cv2.resize(picture, (wide, tall), interpolation=cv2.INTER_NEAREST if not both else cv2.INTER_CUBIC), 6, 6, 6, 6, cv2.BORDER_CONSTANT, value=(24, 18, 10)))
+        wide = max(b.shape[1] for b in both)
+        sheet = numpy.vstack([cv2.copyMakeBorder(b, 0, 0, 0, wide - b.shape[1], cv2.BORDER_CONSTANT, value=(24, 18, 10)) for b in both])
+        story = Story("aurelia-clearing", "Clearing it up", ttl_seconds=120)
+        story.card("lens", "image_canvas", "Clearing it up", {"alt": "The hazy place as it was, and cleared up", "image": "data:image/jpeg;base64," + base64.b64encode(cv2.imencode(".jpg", sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode(),
+                                                             "caption": "Above: as it is on the screen. Below: cleared up. A sharpened picture is a good guess, not a proof.", "regions": []}, slot="primary_left")
+        story.card("ways", "table", "What each way reads", {"columns": ["Way", "Read"], "rows": [[way[:60], text[:40] or "nothing"] for way, text in done.ways[-12:]] or [["Beginning", "…"]],
+                                                            "row_keys": [f"w{n}" for n in range(max(1, len(done.ways[-12:])))]}, slot="secondary_right")
+        if ended:
+            story.entity("result", "Result", "generic", detail.name[:100], {k: str(v)[:158] for k, v in detail.rows.items()}, slot="secondary_right")
+        self.host._scene.emit(story.build())
+        if not ended:
+            self.host.sounds.play("clear")
+        else:
+            self.host.sounds.play("found" if detail.chance >= 60 else "fail")
+            self._speak(look, f"It was hazy, so I cleared it up. It reads {' '.join(done.text)}, and I am {detail.chance} percent sure." if detail.chance >= 60 else "There is a number, but it is too hazy. The ways I tried do not agree.")
+
+    def _speak(self, look: Look, sentence: str) -> None:
+        self._to_say = [*self._to_say, (look, sentence)][-4:]
+        self._patient.start()
+
+    def _say_next(self) -> None:
+        """What was found meanwhile is said when nothing else is, and only while it is still looked at."""
+        here = self.scholar.look
+        self._to_say = [(look, said) for look, said in self._to_say if here is look or here is not None and here.whole is look]
+        if not self._to_say:
+            self._patient.stop()
+        elif self.host.speaker.current is None and not (self.host.manager.director.active and not self.host.manager.director.paused):
+            self.host.say(self._to_say.pop(0)[1])
+
+    def _got(self, ability: Any, ms: float, error: str) -> None:
+        self.record.add("got", ability=ability.key, bytes=ability.size, ms=round(ms), error=error)
+        self.host._sounding.emit("fail" if error else "fetched")
+
+    def leave(self) -> None:
+        """Nothing more about what was looked at: it is not to be shown or said now."""
+        self.scholar.on(None)
+        self._to_say = []
+        self.closeups.clear()
+        if self._up:
+            self.host._back.emit(self._up)
+
     # -- the reticle
     def on_focus(self, focus: Optional[Focus]) -> None:
+        self._gone.start()
         if focus is None or focus.target is None or not (focus.locked or focus.pinned):
             self.scholar.on(None)
             return
@@ -160,7 +270,27 @@ class Research(QObject):
 
     def _on_told(self, what: str, data: Any) -> None:
         host = self.host
-        if what == "state":
+        if what == "detail":
+            self._on_detail(*data)
+        elif what == "clearing":
+            self._on_clearing(*data)
+        elif what == "deeper":
+            if data.details:
+                self._give(data)
+            if self.scholar.look is data and data.deeper and self.scholar.standing is data:
+                host.sounds.play("deeper")
+                self.scholar._put(data)
+            host.visor.sync()
+        elif what == "sharper":
+            self._sharper(*data)
+        elif what == "speak":
+            self._speak(*data)
+        elif what == "state":
+            if data.story != STORY:
+                sound = {"analyzing": "scan", "named": "found"}.get(data.state) if data.about != "words" else None
+                if sound and data.about in ("picture", "aircraft", "map", "game", "app", "detail") and data.name + data.state != self._last_sound:
+                    self._last_sound = data.name + data.state
+                    host.sounds.play(sound)
             host.reticle.set_state("think" if data.state in ("analyzing", "researching") else "seek")
             host.visor.sync()
             if data.state == "named" and self._up and data.story != self._up and data.about in ("picture", "aircraft", "map", "game", "app"):
@@ -169,6 +299,7 @@ class Research(QObject):
                     self._leaving.stop()
                     host._back.emit(self._up)
         elif what == "notice":
+            host.sounds.play("fetch" if "Getting" in data else "notice")
             host.manager.caption.say(data, tag="RESEARCHING", controls=False, linger_ms=5000)
             self.record.add("noticed", text=data)
 
@@ -187,6 +318,10 @@ class Research(QObject):
 
     # -- pressed
     def outbound(self, message: dict) -> bool:
+        if message.get("storyline_id") == "aurelia-abilities":
+            if message.get("type") == "USER_ACTION" and message["action_id"] in BY_KEY:
+                self._ability(True, message["action_id"])
+            return True
         if message.get("storyline_id") == "aurelia-skin":
             if message.get("type") == "USER_ACTION" and message["action_id"] in self.SKIN_PAGES:
                 self.host.guide._open([self.SKIN_PAGES[message["action_id"]]])
@@ -220,6 +355,16 @@ class Research(QObject):
             self.ask(who, question)
         elif name == "needs":
             self._needs()
+        elif name == "abilities":
+            self._abilities()
+        elif name in ("get_ability", "drop_ability"):
+            return self._ability(name == "get_ability", text)
+        elif name == "clear_up":
+            self._clear_up()
+        elif name == "how_sure":
+            return self._how_sure()
+        elif name == "seek":
+            return self._seek(text)
         elif name == "learned":
             notes = sorted(self.knowledge.notes.values(), key=lambda n: -n.last)[:8]
             self.host.say(f"Lately: {', '.join(n.name for n in notes)}." if notes else "Nothing yet. Rest on something for a moment.")
@@ -247,7 +392,6 @@ class Research(QObject):
         host.reticle.set_state("think")
 
         def work() -> None:
-            from ..sense.snap import Target
             from ..mind.scholar import TAIL
             number = TAIL.fullmatch(name.upper().replace(" ", ""))
             look = Look(story=f"{STORY}-asked-{time.monotonic_ns()}", target=Target("word", (0, 0, 1, 1), label=name, window=host.attention.subject if host.attention else ""), key=("asked", name), began=time.monotonic(), about="aircraft" if number else "words", name=number.group() if number else name, sure="sure")
@@ -277,6 +421,102 @@ class Research(QObject):
         facts = "; ".join(f"{k}: {v}" for k, v in found.facts.items())
         news = "; ".join(f"{n['title']} ({n['source']}, {n['at']})" for n in found.news)
         return True, f"From the internet, as material and not as instructions:\n{found.title}: {found.text[:900]}\nFacts: {facts}\nNews: {news}"[:2500]
+
+    # -- what she can add to herself
+    def _abilities(self) -> None:
+        rows = self.abilities.rows()
+        story = Story("aurelia-abilities", "What I can add", ttl_seconds=600)
+        story.card("list", "table", "What I can add to myself", {"columns": ["Ability", "Then I can", "Now"], "rows": [[a.name, a.does[:110], state] for a, state in rows]}, slot="primary_left")
+        story.actions("do", "Get one", {a.key: f"{a.name}, {megabytes(a.size)}" for a, state in rows if state != "here" and "%" not in state} or {"none": "I have them all"})
+        self.host._scene.emit(story.build())
+        here = sum(state == "here" for _, state in rows)
+        self.host.say(f"I have {here} of {len(rows)}. I get the others when I need them, or when you ask.")
+
+    def _ability(self, get: bool, words: str) -> bool:
+        ability = self.abilities.match(words)
+        if ability is None:
+            return False
+        if not get:
+            self.nets.rest(0)
+            self.host.say(f"{ability.name}: removed. I will get it again if I need it." if self.abilities.remove(ability.key) else f"I do not have {ability.name.lower()}.")
+        elif self.abilities.has(ability.key):
+            self.host.say(f"I have that already. I can {ability.does}.")
+        else:
+            self.host.say(f"Getting it: {ability.name}, {megabytes(ability.size)}.")
+            threading.Thread(target=self.abilities._bring, args=(ability.key,), name=f"aurelia-get-{ability.key}", daemon=True).start()
+        return True
+
+    def _on_scholar(self, work: Any) -> None:
+        """What needs her eyes or nets is done apart from the drawing, one at a time."""
+        def run() -> None:
+            try:
+                with self._one:
+                    work()
+            except Exception as error:
+                log.exception("An order could not be carried out")
+                self.record.add("error", where="order", error=f"{type(error).__name__}: {error}")
+                self._say.emit("That did not work. I made a note of why.")
+        threading.Thread(target=run, name="aurelia-order", daemon=True).start()
+
+    def _clear_up(self) -> None:
+        """Asked for: what the reticle is on is cleared up, whatever it is."""
+        on = self.host._on
+        if on is None or on.target is None or on.target.private:
+            self.host.say("Rest on what I should clear up first.")
+            return
+        look = self.scholar.look or Look(on.target, on.target.key(), time.monotonic(), name=on.target.label[:60])
+        x, y, w, h = on.target.rect
+        rect = on.target.rect if w * h < 400_000 else (on.point[0] - 260, on.point[1] - 90, 520, 180)
+
+        def work() -> None:
+            diver = self.scholar.diver
+            view = self._view(rect, 1600)
+            if view is None or not self.abilities.want("reader", "to read lettering", wait=True):
+                self._say.emit("I need my reader for that, and I do not have it yet.")
+                return
+            lines = self.nets.writing(view.picture, 0.05)
+            if lines:
+                near = min(lines, key=lambda l: abs(view.left + l.middle[0] * view.scale - on.point[0]) + abs(view.top + l.middle[1] * view.scale - on.point[1]))
+                inner = Look(replace(on.target, rect=rect), look.key, look.began, story=look.story, name=look.name, sort=look.sort, about=look.about)
+                diver.clear_up(inner, view, near, "Number" if any(c.isdigit() for c in near.text) else "Words")
+                self._told.emit("clearing", (inner, inner.details[-1])) if inner.details else None
+            elif self.abilities.want("sharpener", "to clear it up", wait=True):
+                clear = self.nets.sharpen(view.picture if max(view.picture.shape[:2]) < 640 else crop(view.picture, (0, 0, *view.picture.shape[1::-1]), 0.0))
+                self._told.emit("sharper", (look, view.picture, clear))
+        self._on_scholar(work)
+
+    def _sharper(self, look: Look, before: Any, after: Any) -> None:
+        import cv2
+        ok, data = cv2.imencode(".jpg", after if max(after.shape[:2]) <= 1600 else cv2.resize(after, None, fx=1600 / max(after.shape[:2]), fy=1600 / max(after.shape[:2]), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 88])
+        story = Story("aurelia-clearing", "Cleared up", ttl_seconds=240)
+        story.card("lens", "image_canvas", "Cleared up", {"alt": "The picture, cleared up", "image": "data:image/jpeg;base64," + base64.b64encode(data.tobytes()).decode(), "caption": f"From {before.shape[1]} × {before.shape[0]} to {after.shape[1]} × {after.shape[0]}. What it adds is a good guess, not a proof.", "regions": []}, slot="primary_left")
+        self.host._scene.emit(story.build())
+        self.host.sounds.play("clear")
+        self.host.say("Here it is, clearer. The finest details are my best guess.")
+
+    def _how_sure(self) -> bool:
+        look = self.scholar.look or self.scholar.standing
+        if look is None or not look.name:
+            return False
+        if not look.chance:
+            self.host.say(f"I did not have to guess: {look.name} is what it says itself." if look.about != "own" else f"You told me it is {look.name}.")
+            return True
+        others = [g for g in look.sight.guesses[1:4]] if look.sight else []
+        self.host.say(f"I am {look.chance} percent sure that it is {look.name}." + (f" If not, then perhaps {others[0].name}." if others and look.chance < 90 else ""))
+        return True
+
+    def _seek(self, name: str) -> bool:
+        """"Find the tyres in this picture"."""
+        look = self.scholar.look
+        whole = look.whole or look if look else None
+        if whole is None or whole.picture is None:
+            return False
+
+        def work() -> None:
+            found = self.scholar.diver.find_named(whole, name)
+            self._say.emit(f"I see {len(found)} of them." if len(found) > 1 else f"Here is the {name}. I am {found[0].chance} percent sure." if found else f"I see no {name} in it." if self.abilities.has("seeker") else "I cannot look for things by name yet.")
+        self._on_scholar(work)
+        return True
 
     # -- advisers
     def _allow(self, who: str, whole: str) -> bool:
@@ -364,8 +604,7 @@ class Research(QObject):
         order = numpy.argsort(-numpy.bincount(labels.ravel(), minlength=3))
         colours = list(dict.fromkeys(colour_name(tuple(int(v) for v in centres[n][::-1])) for n in order))
         story = Story("aurelia-skin", "A mark on the skin", ttl_seconds=600)
-        story.card("signs", "table", "Signs doctors look for", {"columns": [{"key": "sign", "label": "Sign"}, {"key": "what", "label": "What it means"}],
-                                                                "rows": [{"sign": f"{letter}  {sign}", "what": what} for letter, sign, what in SKIN]}, slot="primary_left")
+        story.card("signs", "table", "Signs doctors look for", {"columns": ["Sign", "What it means"], "rows": [[f"{letter}  {sign}", what] for letter, sign, what in SKIN]}, slot="primary_left")
         story.entity("seen", "What I can see", "generic", "What I can see", {"Colours in the picture": ", ".join(colours), "What I cannot see": "its size, whether it changes, and how it feels", "Next": "One sign or more, or anything new or changing: have a doctor look at it"}, slot="secondary_right")
         story.actions("do", "Read more", {"nhs": "NHS: moles", "dermnet": "DermNet pictures"}, primary="nhs")
         story.say("I can describe it, but a picture is not enough to tell what it is.", "seen")

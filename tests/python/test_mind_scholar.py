@@ -148,7 +148,7 @@ def scholar(tmp_path, eyes, monkeypatch, online=True, lookup=None):
     told, shown = [], []
     braid = Braid()
     made = Scholar(eyes=eyes, lookup=lookup or Lookup(web, raw), knowledge=Knowledge(), braid=braid, record=Record(), see=lambda rect: (STRIPES, b"\xff\xd8jpeg"),
-                   tell=lambda what, data: told.append((what, data if what == "notice" else data.state)), show=shown.append, online=online, rest=(0.05, 0.1))
+                   tell=lambda what, data: told.append((what, data if what == "notice" else data[1] if what == "speak" else data.state if hasattr(data, "state") else data)), show=shown.append, online=online, rest=(0.05, 0.1))
     return made, told, shown
 
 
@@ -172,10 +172,11 @@ def test_a_lion_is_analysed_named_researched_and_shown(tmp_path, monkeypatch):
     first, last = shown
     assert {w["id"] for w in first["windows"]} >= {"picture", "facts", "where", "do"}
     assert {"news", "parts"} <= {w["id"] for w in last["windows"]}
-    said = " ".join(b["say"] for b in last["briefing"]["beats"])
+    until(lambda: any(w == "speak" for w, _ in told))
+    said = " ".join([*(b["say"] for b in first["briefing"]["beats"]), *(s for w, s in told if w == "speak")])     # nothing is told twice
     assert "This is a lion" in said and "Tanzania and India" in said and "The Herald" in said and "Mail from Sam" in said
     rows = dict((k, v) for k, v, _ in made.rows())
-    assert rows["This is"] == "lion" and "Mail from Sam" in rows["Linked to"]
+    assert rows["This is"] == "lion  93%" and "Mail from Sam" in rows["Linked to"]
     made.close()
 
 

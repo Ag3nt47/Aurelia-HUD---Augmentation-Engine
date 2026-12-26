@@ -57,6 +57,8 @@ from .hotkeys import Hotkeys
 from .priority import Priority
 from .research import Research
 from .storyboard import Storyboard
+from .sounds import Sounds
+from .startup import Startup, Watchman, checks
 from .sweep import Sweep, in_words, named
 from .update import Updater
 from .visor import Blip, Mark, Readings, Visor
@@ -86,6 +88,7 @@ class Assistant(QObject):
     _back = Signal(str)
     _scanned = Signal(object, str)
     _voice_here = Signal(bool)
+    _sounding = Signal(str)
     #: The brain, the level of freedom or the profile changed: the menu shows it.
     changed = Signal()
 
@@ -93,7 +96,7 @@ class Assistant(QObject):
                  autonomy: str = "assistant", pace: str = "normal", listen: str = "hold", private: tuple[str, ...] = (), replace_cursor: bool = True, touch: str = "auto",
                  step_aside: bool = True, keep_story: bool = True, voice=None, make_brain=None, hotkeys: bool = True, fullscreen=None,
                  visor: bool = True, foresight: str = "auto", street_maps: bool = False, calendars: tuple[str, ...] = (), first: bool = True,
-                 updates: str = "off", natural_voice: bool = False, research: bool = True, record: bool = True, quit=lambda: None) -> None:
+                 updates: str = "off", natural_voice: bool = False, research: bool = True, record: bool = True, sounds: bool = True, wakes: bool = False, quit=lambda: None) -> None:
         super().__init__(manager)
         self.manager, self.profile = manager, pick(profile) if not isinstance(profile, Profile) else profile
         self.privacy = Privacy(private)
@@ -125,6 +128,8 @@ class Assistant(QObject):
             "attention": lambda _: {"subjects": [{"name": blip.name, "minutes": round(blip.minutes, 1), "conflict": blip.conflict} for blip in self._blips()[0]]}})
         self.hands = Hands(self.operator, self.braid, self.memory, mark=self._mark.emit, show=self.cards.show, consult=self._consult,
                            sees=lambda: bool(self.talk.brain and self.talk.brain.sees), guide=self.guide)
+        self.sounds = Sounds(home / "sounds", sounds, speaking=lambda: self.speaker.current is not None)
+        self._sounding.connect(self.sounds.play)
         self.research = Research(self, online=research, recording=record)
         self.hands.research = self.research
         self.talk = Conversation(None, self.hands, context=self._context, tell=self._tell.emit)
@@ -154,6 +159,14 @@ class Assistant(QObject):
         self.aside = 0                          # the full-screen window it has made way for
         self._stay_with = 0                     # the one it was called back over
         self._was_on = self._board_was = False
+        self.ignoring = False                   # asked to leave the person alone, until asked back
+        self._rang: Optional[tuple] = None      # what last made a sound when it was locked on to
+        self.wakes = wakes                      # shows how she wakes up
+        self._first_time = False
+        self.startup: Optional[Startup] = None
+        self.watchman = Watchman()
+        self._missed: list[str] = []            # what she would have said meanwhile
+        self._listened = listen
         # A storyboard that came up by itself also goes by itself: after a while, or when something else comes up.
         self._board_came = QTimer(self, singleShot=True, interval=BOARD_STAYS_MS)
         self._board_came.timeout.connect(self._board_goes)
@@ -184,7 +197,7 @@ class Assistant(QObject):
         self._question.connect(self._on_question)
         self._mark.connect(lambda kind, rect, note, tone: self.marks.add(kind, rect, text=note, severity=tone))
         self._scene.connect(self._on_scene)
-        self._back.connect(self.manager.take_back)
+        self._back.connect(self._take_back)
         self._heard.connect(self._on_heard)
         self._began.connect(self._on_began)
         self._level.connect(self._on_level)
@@ -225,7 +238,7 @@ class Assistant(QObject):
         self._rare.start()
         self.guide.start()
         self.research.start()
-        self.show_visor(self._wants_visor)
+        self._wake_up()
         self.priority.set(self.priority.on, False)
         if self.updater:
             self.updater.told.connect(self.say)
@@ -259,6 +272,7 @@ class Assistant(QObject):
         if self.keys:
             self.keys.stop()
         self.research.close()
+        self.sounds.close()
         self.senses.stop()
         self.operator.close()
         self.braid.save()
@@ -271,6 +285,7 @@ class Assistant(QObject):
         tokens = self.manager.tokens
         for piece in (self.reticle, self.board, self.bar, self.visor):
             piece.set_tokens(tokens)
+        self.research.closeups.tokens = tokens
         self.marks.tokens = self.asker.tokens = self.sweep.tokens = tokens
 
     # -- choices ------------------------------------------------------------------------------------------
@@ -347,6 +362,10 @@ class Assistant(QObject):
 
     # -- saying ----------------------------------------------------------------------------------------------
     def say(self, sentence: str) -> None:
+        if self.ignoring:
+            if sentence not in self._missed:
+                self._missed = [*self._missed, sentence][-40:]
+            return
         self.research.record.add("said", text=sentence)
         self.speaker.say(sentence)
 
@@ -420,11 +439,37 @@ class Assistant(QObject):
         self._no_voice.stop()
         self._real_voice.stop()
 
+    def _wake_up(self) -> None:
+        """The instruments come alive one after another, while what she is made of is checked."""
+        if not self.wakes or not self.manager.motion or less_motion():
+            self.show_visor(self._wants_visor)
+            return
+        self.visor.lit = 0
+
+        def lit(count: int) -> None:
+            self.visor.lit = count
+            self.visor.sync()
+
+        def done(missing: list[str]) -> None:
+            self.visor.lit = 99
+            self.visor.sync()
+            if self.ignoring or self.aside:
+                return
+            hour = local_now().hour
+            hello = "Good morning" if 4 <= hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
+            if not self._first_time:
+                self.say(f"{hello}. {'All systems are up.' if not missing else 'I am up. ' + '. '.join(missing[:2]) + '.'}")
+        self.show_visor(self._wants_visor)
+        self.sounds.play("start")
+        self.startup = Startup(self, checks(self), lit=lit, tick=lambda: self.sounds.play("detail"), done=done)
+        self.startup.start()
+
     def _welcome(self) -> None:
         """Once, the first time: a reticle alone does not say what it is for."""
         seen = data_dir() / "welcomed"
         if seen.exists():
             return
+        self._first_time = True
         try:
             seen.parent.mkdir(parents=True, exist_ok=True)
             seen.touch()
@@ -438,7 +483,7 @@ class Assistant(QObject):
 
     def help(self, sentence: str = "These are my keys, and what you can say.") -> None:
         rows = {"Talk or type": "talk", "Stop everything": "stop", "Hold on to it": "pin", "Wider": "widen", "Narrower": "narrow",
-                "Scan the screen": "scan", "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor"}
+                "Scan the screen": "scan", "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor", "Ignore the screen": "ignore"}
         rows = {label: self.words(name) or "in the menu" for label, name in rows.items()}
         rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Find the …”": "I lock on to it", "“Look away”": "I stop looking"}
         rows["Thinking"] = self.talk.brain.name if self.talk.brain else "no model yet"
@@ -533,6 +578,15 @@ class Assistant(QObject):
             self.senses.ask(name)
         elif name in ("widen", "narrow"):
             self.senses.ask("climb", 1 if name == "widen" else -1)
+        elif name == "time":
+            now = local_now()
+            self.say(f"It is {now:%H:%M}, {now:%A} the {now.day}{'th' if 10 < now.day < 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(now.day % 10, 'th')}.")
+        elif name == "vitals":
+            self.say(self._how_it_is(order.text.lower()))
+        elif name in ("ignore", "unignore"):
+            self.ignore_screen(name == "ignore")
+        elif name in ("sounds_on", "sounds_off"):
+            self.set_sounds(name == "sounds_on")
         elif name == "away":
             self.look_away(True)
         elif name == "back":
@@ -564,7 +618,7 @@ class Assistant(QObject):
             self.scan(order.text)
         elif name in ("agenda", "remind", "home", "map", "route", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
-        elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin"):
+        elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek"):
             return self.research.obey(order)
         elif name == "forget":
             self.braid.clear()
@@ -597,6 +651,14 @@ class Assistant(QObject):
         return True
 
     def key(self, name: str) -> None:
+        if name == "ignore":
+            self.ignore_screen(not self.ignoring)
+            return
+        if self.ignoring:
+            if name == "talk":                  # called for: she comes back, without a word
+                self.ignore_screen(False, quiet=True)
+            else:
+                return
         if self.aside and name in ("talk", "reticle"):
             self.come_back(stay=True)
             if name == "reticle":
@@ -670,6 +732,8 @@ class Assistant(QObject):
     # -- out of the way --------------------------------------------------------------------------------------
     def _mind_games(self) -> None:
         """Stays above whatever comes to the front or, when the person wants that, makes way for a full-screen app."""
+        if self.ignoring:
+            return
         self._stay_above()
         front = self.fullscreen.window() if self.step_aside else 0
         if self.aside:
@@ -727,6 +791,72 @@ class Assistant(QObject):
         self.senses.pause(self._away)
         self.changed.emit()
 
+    def ignore_screen(self, on: bool, quiet: bool = False) -> None:
+        """For homework, a film, a game: she does not look, show, say, sound or listen, and the computer has its own
+        pointer back. What comes in meanwhile waits. One key ends it."""
+        if on == self.ignoring:
+            return
+        if on:
+            self.stop_everything(quiet=True)
+            if self.talk.busy:
+                self.talk.stop()
+            self._release_all("no")
+            self.bar.hide()
+            self.sounds.play("ignore")
+            self.sounds.quiet = True
+            self.research.leave()
+            self._listened = self.listen
+            self.set_listening("off")
+            self.ignoring = True
+            if not self.aside:
+                self.make_way(-1)
+            self._stay_with = 0
+            self.manager.caption.away = False       # the one thing still shown, for two seconds
+            key = self.words("ignore")
+            self.manager.caption.say(f"Ignoring the screen. {key} brings me back." if key else "Ignoring the screen. The menu brings me back.", tag="IGNORING", controls=False, linger_ms=2200)
+            QTimer.singleShot(2600, self, self._all_quiet)
+        else:
+            self.ignoring, self.sounds.quiet = False, False
+            self.come_back()
+            self.set_listening(self._listened)
+            self.sounds.play("back")
+            missed, self._missed = self._missed, []
+            if not quiet:
+                self.say("I am back." if not missed else f"I am back. {len(missed)} things came up." if len(missed) > 2 else "I am back. This came up:")
+                for sentence in missed[-3:]:
+                    self.say(sentence)
+        self.research.record.add("ignoring" if on else "back")
+        self.changed.emit()
+
+    def _all_quiet(self) -> None:
+        if self.ignoring:
+            self.manager.caption.away = True
+            self.manager.caption.hide()
+
+    def _how_it_is(self, asked: str) -> str:
+        """One sentence on what was asked about the computer."""
+        import shutil
+        now = self.vitals.read(0.5)
+        battery = f"{now['battery']:.0f} percent{', and charging' if now.get('charging') else ''}" if "battery" in now else ""
+        if "battery" in asked or "power" in asked:
+            return f"The battery is at {battery}." if battery else "This computer runs on mains."
+        if re.search(r"disk|storage|space|drive", asked):
+            free = shutil.disk_usage(data_dir()).free / 1e9
+            return f"{free:,.0f} gigabytes are free."
+        if "memory" in asked or "ram" in asked.split():
+            return f"Memory is {now.get('memory', 0):.0f} percent full."
+        if re.search(r"hot|temperature|graphics|gpu", asked):
+            return f"The graphics card is at {now['heat']:.0f} degrees and {now['gpu']:.0f} percent busy." if "heat" in now else "I cannot read the temperature on this computer."
+        busy = f"The processor is {now.get('cpu', 0):.0f} percent busy and memory {now.get('memory', 0):.0f} percent full"
+        return f"{busy}{f'; the battery is at {battery}' if battery else ''}. {'It is working hard.' if max(now.get('cpu', 0), now.get('memory', 0)) > 85 else 'All is well.'}"
+
+    def set_sounds(self, on: bool) -> None:
+        self.sounds.on = on
+        self.guide.keep("sounds", on)
+        if on:
+            self.sounds.play("done")
+        self.changed.emit()
+
     @property
     def looks_away(self) -> bool:
         return self._away
@@ -772,6 +902,7 @@ class Assistant(QObject):
     def _on_moved(self, x: int, y: int) -> None:
         self._stirred = time.monotonic()
         self.visor.pointer(*space_now_of(self.reticle))
+        self.research.scholar.pointer(x, y)
         self._drawn(tell=False)
         self.senses.point(x, y)  # takes the boxes along: one message for each frame, not two
         self.operator.person_moved()
@@ -804,7 +935,7 @@ class Assistant(QObject):
     def _measure(self) -> None:
         solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
         self._solid = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in solid if piece is not self.manager.overlay]
-        self._marked = self.marks.boxes() + (self.sweep.boxes() if sys.platform != "win32" else [])     # there it is in no picture anyway
+        self._marked = self.marks.boxes() + self.research.closeups.boxes() + (self.sweep.boxes() if sys.platform != "win32" else [])     # there it is in no picture anyway
         self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.visor.visible()]
         self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
 
@@ -869,6 +1000,9 @@ class Assistant(QObject):
             self.visor.hold(None)               # the bare desktop, or a window between its parts: nothing one points at
             return
         over = on.target.extra.get("over")
+        if self._rang != on.target.key():
+            self._rang = on.target.key()
+            self.sounds.play("lock")
         self.visor.hold(rect, space.from_pixels((*on.point, 0, 0)).topLeft(), over=space.from_pixels(over) if over else None,
                         others=[space.from_pixels(box).toAlignedRect() for box in self._solid])
 
@@ -876,6 +1010,7 @@ class Assistant(QObject):
         self.reticle.set_motion(on)
         self.visor.set_motion(on)
         self.sweep.motion = on
+        self.research.closeups.motion = on
 
     # -- everything at once --------------------------------------------------------------------------------------
     def scan(self, find: str = "") -> None:
@@ -1002,6 +1137,10 @@ class Assistant(QObject):
             self.say("I cannot ask the other apps what is on the screen here. I go by the picture alone, so I will miss names and buttons.")
         self.guide.tick()
         self.research.tidy()
+        if not self.aside:
+            for warning in self.watchman.look(self.vitals.read(2.0)):
+                self.sounds.play("warning")
+                self.say(warning)
         self.priority.set(self.priority.on, bool(self.aside))   # the helper may be a new one
         if not self.aside and self.cards.live:
             threading.Thread(target=self.cards.refresh, args=(lambda story: getattr(self.manager.stories.get(story), "state", "") == "open",), name="aurelia-cards", daemon=True).start()
@@ -1079,10 +1218,13 @@ class Assistant(QObject):
         if what == "waiting":
             self.manager.caption.say(more["text"], tag="WAITING", controls=False, linger_ms=3000)
         elif what == "acting":
+            self.sounds.play("type" if re.search(r"\b(type|typing|write|fill|key|press)", more["text"], re.IGNORECASE) else "click")
             self.manager.caption.say(more["text"], tag="DOING", footnote=f"{self.words('stop')} stops everything" if self.words("stop") else "Say stop to stop everything", controls=False)
             if more.get("rect"):
                 self.marks.add("box", more["rect"], severity="warning", seconds=1.6)
         elif what == "acted":
+            if not more["ok"]:
+                self.sounds.play("fail")
             self.research.record.add("acted", text=more["text"], ok=more["ok"])
         if what == "acted" and more["ok"]:
             self.braid.add("What I did", more["text"], kind="did")
@@ -1114,6 +1256,7 @@ class Assistant(QObject):
 
     def _on_question(self, ask: Ask, answered) -> None:
         self._asked = ask
+        self.sounds.play("ask")
         self.reticle.set_state("listen")
 
         outline = self.marks.add("box", ask.rect, severity="critical" if ask.risk == "high" else "warning", seconds=120) if ask.rect else None
@@ -1154,9 +1297,18 @@ class Assistant(QObject):
         scripted = bool((message.get("briefing") or {}).get("beats"))
         if scripted and self._board_came.isActive():
             self._board_goes()
+        fresh = message.get("type") == "SCENE_SPAWN" and message.get("storyline_id") not in self.manager.stories
         if not self.manager.handle(message, narrate=scripted):
             log.warning("A card of its own was refused.")
+        elif fresh:
+            self.sounds.play("open")
         self._redraw()
+
+    def _take_back(self, story: str) -> None:
+        there = self.manager.stories.get(story)
+        if there is not None and there.state == "open":
+            self.sounds.play("close")
+        self.manager.take_back(story)
 
     def _on_outbound(self, message: dict) -> None:
         """An answer on one of Aurelia's own cards becomes the person's next words."""

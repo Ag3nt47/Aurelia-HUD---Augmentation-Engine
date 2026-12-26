@@ -541,6 +541,7 @@ class Visor(QObject):
         self.pieces: tuple[Piece, ...] = (self.tape, self.ladder, self.block, self.dials, self.globe, self.day, self.ring, self.card)
         self.area = QRect(0, 0, 1920, 1080)
         self.on = False
+        self.lit = 99                           # how many are awake: at the start they come one after another
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self.sync)
@@ -595,7 +596,7 @@ class Visor(QObject):
         self._place()
         readings = self._readings()
         # Every one is asked, also after the first that changed.
-        if any([piece.sync(readings) for piece in self.pieces]):
+        if any([piece.sync(readings) for number, piece in enumerate(self.pieces) if number < self.lit or not piece.stays]):
             self._changed()
 
     def pointer(self, x: float, y: float) -> None:

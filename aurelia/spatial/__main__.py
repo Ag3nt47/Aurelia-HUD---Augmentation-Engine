@@ -67,6 +67,12 @@ def _assistant_menu(menu, assistant, settings) -> None:
 
     aside.toggled.connect(step_aside)
     menu.addAction(aside)
+    ignore = QAction("Ignore the screen: no windows, no voice, no sounds", menu, checkable=True)
+    ignore.triggered.connect(assistant.ignore_screen)
+    menu.addAction(ignore)
+    noises = QAction("Sound effects", menu, checkable=True, checked=assistant.sounds.on)
+    noises.triggered.connect(assistant.set_sounds)
+    menu.addAction(noises)
     away = QAction("Look away", menu, checkable=True)
     away.triggered.connect(assistant.look_away)
     menu.addAction(away)
@@ -85,6 +91,8 @@ def _assistant_menu(menu, assistant, settings) -> None:
             for action in group.actions():
                 action.setChecked(action.data() == current())
             away.setChecked(assistant.looks_away)
+            ignore.setChecked(assistant.ignoring)
+            noises.setChecked(assistant.sounds.on)
 
         assistant.changed.connect(show)
         show()
@@ -121,6 +129,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
         choice = QAction(words, menu, checkable=True, checked=on)
         choice.triggered.connect(lambda on, order=order: assistant.research.obey(Command(f"{order}_{'on' if on else 'off'}", "")))
         menu.addAction(choice)
+    menu.addAction("What she can add to herself", lambda: assistant.research.obey(Command("abilities", "")))
     menu.addAction("Check her work", assistant.research.check)
 
     def elsewhere() -> None:
@@ -211,6 +220,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     helper.add_argument("--no-research", action="store_true", help="look nothing up on the internet by herself")
     helper.add_argument("--no-record", action="store_true", help="keep no record of what she saw and did for a later check")
     helper.add_argument("--voice", choices=["natural", "system"], help="natural: Aurelia's own voice, fetched once; this is the default; system: the computer's")
+    helper.add_argument("--no-sounds", action="store_true", help="no sound effects; also in the tray menu")
     helper.add_argument("--no-visor", action="store_true", help="no instruments around the edge of the screen")
     helper.add_argument("--priority", choices=["first", "normal"], default="first", help="first: before other programs when the computer is busy")
     helper.add_argument("--no-updates", action="store_true", help="do not ask GitHub whether there is a newer version")
@@ -269,7 +279,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             keep_story=not options.no_journal, visor=not options.no_visor and settings.value("visor", True, type=bool),
             foresight=options.foresight or settings.value("foresight", "auto"), street_maps=options.streets or settings.value("streets", False, type=bool),
             calendars=tuple(options.calendar), first=options.priority != "normal" and settings.value("first", True, type=bool),
-            updates="off" if options.no_updates else "auto" if settings.value("auto_update", True, type=bool) else "ask", natural_voice=own_voice, research=settings.value("research", True, type=bool) and not options.no_research, record=settings.value("record", True, type=bool) and not options.no_record, quit=app.quit)
+            updates="off" if options.no_updates else "auto" if settings.value("auto_update", True, type=bool) else "ask", natural_voice=own_voice, research=settings.value("research", True, type=bool) and not options.no_research, record=settings.value("record", True, type=bool) and not options.no_record, sounds=settings.value("sounds", True, type=bool) and not options.no_sounds, wakes=True, quit=app.quit)
         if wanted_voice == "natural" and not own_voice:
             QTimer.singleShot(3000, lambda: assistant.set_voice("natural"))
         client.message.connect(lambda message: outside_only(message) and manager.handle(message))
