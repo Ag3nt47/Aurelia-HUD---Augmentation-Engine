@@ -178,6 +178,7 @@ class Assistant(QObject):
         self._bar_about: Optional[tuple] = None  # what was under the reticle when the bar opened
         self._meant: Optional[tuple] = None
         self._on: Optional[Focus] = None
+        self.beneath: Any = None        # the window under the pointer, though one of hers be over it
         self._last_window: Optional[tuple[int, int, int, int]] = None      # where the last thing was that they rested on
         self._since = 0.0
         self._woven: Optional[tuple] = None
@@ -213,7 +214,7 @@ class Assistant(QObject):
         self.bar.closed.connect(self.senses.clicked)    # the app under it has the keyboard again; nobody went there
         self.board.chosen.connect(lambda name: self.hear(f"Tell me where “{name}” stands.", typed=True))
         manager.outbound.connect(self._on_outbound)
-        manager.keep_clear = self._keep_clear
+        manager.keep_clear, manager.keep_off = self._keep_clear, self._keep_off
         self._settle = QTimer(self, singleShot=True, interval=0)
         self._settle.timeout.connect(self._redraw)
         manager.placed.connect(self._placed)
@@ -234,6 +235,7 @@ class Assistant(QObject):
         self.reticle.start()
         self._redraw()          # before the first look, or the reticle would lock onto itself
         self.senses.start()
+        self.senses.point(*space.to_pixels(QCursor.pos()))      # a pointer that is not moved is somewhere too
         self.talk.start()
         self._slow.start()
         self._rare.start()
@@ -964,6 +966,25 @@ class Assistant(QObject):
             window = (left, 0, right - left, 10000)
         return [*([[*edges, window]] if window else []), [*edges, line]]
 
+    def _keep_off(self) -> Optional[tuple[list, list]]:
+        """While a picture is looked at, her windows stand beside it. Where it leaves no room they cover its edge, and
+        hardly ever the place one looks at."""
+        look, on = self.research.scholar.look, self._on
+        if look is None or not on or not on.target or look.about not in ("picture", "aircraft", "detail", "map", "game"):
+            return None
+        area = look.whole.area if look.whole else look.area
+        if min(area[2:]) < 60:
+            return None
+        flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
+        hard = [piece.geometry().getRect() for piece in self.visor.pieces if piece.stays or piece.isVisible()] if self.visor.on else []
+        hard.append(self.manager.caption.geometry().getRect())      # what she says is written there
+        x, y, w, h = flat(area)
+        small = flat(on.target.rect)
+        soft = [((x, y, w, h), 1.0), ((x + w, y, 196, h), 0.5), ((round(on.point[0]) - 150, round(on.point[1]) - 110, 300, 220), 6.0)]
+        if small[2] * small[3] < 0.5 * w * h:
+            soft.append((small, 4.0))
+        return hard, soft + [(r.toAlignedRect().getRect(), 2.0) for r in self.research.closeups._insets]
+
     def _window_of(self, focus: Focus) -> Optional[tuple[int, int, int, int]]:
         return next((space.from_pixels(r.rect).toAlignedRect().getRect() for r in reversed(focus.rungs) if r.kind == "window"), None)
 
@@ -971,6 +992,7 @@ class Assistant(QObject):
         return any(x <= point[0] < x + w and y <= point[1] < y + h for x, y, w, h in self._solid)
 
     def _on_focus(self, focus: Focus) -> None:
+        self.beneath = next((r for r in reversed(focus.rungs) if r.kind == "window"), None)      # what is there, under her own windows too
         if self._covered(focus.point) and not focus.pinned:
             focus = Focus(None, point=focus.point)  # over one of Aurelia's own windows
         before = self._on

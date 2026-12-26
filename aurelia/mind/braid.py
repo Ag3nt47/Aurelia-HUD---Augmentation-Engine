@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from ..sense.privacy import redact
-from .understanding import FILE, Attention, Fact, facts, names
+from .understanding import Attention, FILE, Fact, facts, names, tells_nothing
 
 MAX_THREADS, MAX_BEADS = 12, 40
 KINDS = ("seen", "said", "did", "idea", "question", "decision", "plan")
@@ -124,7 +124,7 @@ class Braid:
 
     def look(self, attention: Attention, seconds: float, at: Optional[float] = None) -> list[Crossing]:
         """The person rested on something for this long."""
-        if not attention.subject:
+        if not attention.subject or tells_nothing(attention.subject):
             return []
         shown = attention.sentence or ("" if attention.kind in ("shape", "panel", "window") else attention.thing)  # "rectangle" tells no story
         made = self.add(attention.subject, shown if len(shown) > 3 else "", app=attention.app, more=attention.text, at=at)

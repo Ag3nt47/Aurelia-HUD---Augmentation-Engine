@@ -107,7 +107,12 @@ def started(self, *a, **k):
                 self.say(words)
             part = OUT / "where.new"
             part.write_text(json.dumps(at), encoding="utf-8")
-            os.replace(part, OUT / "where.json")
+            for _ in range(20):                 # the other one may be reading it this moment
+                try:
+                    os.replace(part, OUT / "where.json")
+                    break
+                except PermissionError:
+                    time.sleep(0.005)
         except (RuntimeError, OSError, AttributeError) as error:
             note(kind="tell", error=repr(error))
     self.sounds.played = lambda name: note(kind="sound", name=name)

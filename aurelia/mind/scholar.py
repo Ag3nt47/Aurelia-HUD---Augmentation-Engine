@@ -32,6 +32,7 @@ from .knowledge import Knowledge
 from .lookup import TAIL, Found, Lookup, sentences, shop_links, spot_in_address
 from .places import Place, distance_km, find, heading, nearest
 from .record import Record
+from .understanding import tells_nothing
 
 log = logging.getLogger("aurelia.mind")
 STORY = "aurelia-found"
@@ -83,6 +84,7 @@ class Look:
     deeper: dict[str, str] = field(default_factory=dict)        # what the layers found
     doing: str = ""                                             # the layer she is at
     settled: bool = False                                       # there is no deeper to go
+    moving: bool = False                                        # it is a video
     spots: list = field(default_factory=list)                   # where in it the pointer rested, already looked at
     told: list[str] = field(default_factory=list)               # sentences that were said about it
     unsaid: list[str] = field(default_factory=list)
@@ -102,6 +104,7 @@ class Look:
         return self.around or self.target.rect
 
 
+FURTHER = ("article", "product", "video", "event", "recipe")        # pages that others have more on
 BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium"}
 
 
@@ -131,6 +134,7 @@ class Scholar:
         self._next: Optional[tuple[Target, str]] = None
         self._thread: Optional[threading.Thread] = None
         self._open, self._read = True, {}               # pages that were read: address -> page
+        self._dug: set[str] = set()                     # those whose windows came up: once is enough
         self._count = 0
         self.point: tuple[float, float, float] = (-1, -1, 0.0)      # where the pointer is, and since when
         self.diver: Any = None                          # goes on from where the digging ends
@@ -147,8 +151,11 @@ class Scholar:
     def on(self, target: Optional[Target], address: str = "", frame: Optional[tuple] = None) -> None:
         """The reticle locked on to this, or left."""
         with self._wake:
-            key = target.key() if target else None
+            key = (*target.key(), target.extra.get("turn", 0)) if target else None
             if self.look and self.look.key == key:
+                return
+            if self.look and key and self.look.moving and self.look.key[:-1] == key[:-1]:
+                self.look.key = key             # the same video, further on
                 return
             self._next = (target, address) if target and not target.private else None
             self._count += 1
@@ -432,8 +439,9 @@ class Scholar:
             look.page = self._read.get(address)
             if look.page:
                 look.name, look.rows = look.page.title, self._of_page(look.page)
+                look.ties = self._ties_of_page(look)
                 self._state(look, "ready")
-            return False
+            return bool(self.online and look.page and look.page.kind in FURTHER and address not in self._dug)
         began = time.monotonic()
         try:
             look.page = pages.read_page(address, self.lookup.raw)
@@ -452,7 +460,7 @@ class Scholar:
             return False
         look.ties = self._ties_of_page(look)
         self._state(look, "ready")
-        return page.kind in ("article", "product", "video", "event", "recipe")
+        return page.kind in FURTHER
 
     @staticmethod
     def _of_page(page: pages.Page) -> dict[str, str]:
@@ -512,7 +520,7 @@ class Scholar:
         note = self.knowledge.get(first)
         with self.braid._lock:
             for thread in self.braid.threads.values():
-                if thread.name in here:
+                if thread.name in here or tells_nothing(thread.name):
                     continue
                 said = next((b.text for b in reversed(thread.beads) if re.search(rf"\b{re.escape(first)}s?\b", b.text, re.IGNORECASE)), "")
                 if said or first.casefold() in (n.casefold() for n in thread.names):
@@ -525,7 +533,7 @@ class Scholar:
         """What was read before is about this part of the world: which of it, and how far from here."""
         here, out = Place("here", lat=look.spot[0], lon=look.spot[1]), []
         with self.braid._lock:
-            said = [(thread.name, " ".join(b.text for b in thread.beads)[:8000]) for thread in self.braid.threads.values() if thread.name not in look.target.window]
+            said = [(thread.name, " ".join(b.text for b in thread.beads)[:8000]) for thread in self.braid.threads.values() if thread.name not in look.target.window and not tells_nothing(thread.name)]
         for name, text in said:
             near = sorted((distance_km(here, place), place) for place in find(text))[:1] if text else []
             if near and near[0][0] < 800:
@@ -558,7 +566,7 @@ class Scholar:
         else:
             self.knowledge.need(look.name, "Looking things up is turned off", "know")
         self.knowledge.met(look.name, look.sort, sentences(look.found.text) if look.found else "", look.target.window)
-        if look.about not in ("page", "code"):
+        if look.about not in ("page", "code") and look.sure != "likely":        # a guess is nothing to build on
             self.braid.add(look.target.window or look.target.app or "The desktop", f"{look.name}{f', {look.trait}' if look.trait else ''}", kind="seen", app=look.target.app)
         look.ties, look.depth = look.ties if look.about == "page" else (self._ties_of_spot(look) if look.about == "map" else []) + self._ties(look), 1
         self._state(look, "ready")
@@ -579,6 +587,7 @@ class Scholar:
         if look.found and look.about == "picture" and self.online and self._still(look):
             look.found.news = self.lookup.news(re.split(r" or |, ", look.name)[0])
         if look.about == "page" and self.online:
+            self._dug.add(pages.public(look.address))
             look.found = Found(look.name, "page", look.name, look.page.about, text=look.page.text or look.page.about, page=look.page.address, sources=[look.page.site])
             look.found.news = [n for n in self.lookup.news(look.page.topic) if n["title"][:30].lower() != look.page.title[:30].lower()] if look.page.topic else []
             if self._still(look):
@@ -593,7 +602,7 @@ class Scholar:
         """A picture that moves is a video. What comes by in it is noted, for as long as one watches."""
         import cv2
         small = lambda picture: cv2.resize(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), (32, 32), interpolation=cv2.INTER_AREA).astype("float32")
-        last, seen, still = small(look.picture), [look.name], 0
+        last, seen, still, moves = small(look.picture), [look.name], 0, 0
         while still < 4 and len(seen) < 12:
             with self._wake:
                 self._wake.wait(1.3)
@@ -603,8 +612,10 @@ class Scholar:
             now = small(got[0])
             moved, last = float(abs(now - last).mean()), now
             still = 0 if moved > 3 else still + 1
-            if moved <= 3:
+            moves = moves + 1 if moved > 3 else 0
+            if moves < 2:                   # once is the next picture of a slide show
                 continue
+            look.moving = True
             sight = self.eyes.see(got[0])
             name = sight.best.name if sight.sure == "sure" else ""
             if name and name.lower() not in PLAIN | PEOPLE and name not in seen:
@@ -717,7 +728,7 @@ class Scholar:
         if look.ties:
             tell(f"{'This touches something you read' if look.about in ('page', 'map') else 'You met this before'}: {look.ties[0].replace('“', '').replace('”', '')}."[:300], "facts")
         if found and found.news:
-            story.timeline("news", ("Others on this" if look.about == "page" else f"In the news: {name}")[:110], [{"id": f"n{n}", "ts": (row["at"] or "lately")[:40], "label": f"{row['title']}  ·  {row['source']}"[:200], "severity": "info"} for n, row in enumerate(found.news[:5])], slot="secondary_right")
+            story.timeline("news", ("Others on this" if look.about == "page" else f"In the news: {name}")[:110], [{"id": f"n{n}", "ts": (row["at"] or "lately")[:40], "label": f"{row['title']}  ·  {row['source']}"[:160], "severity": "info"} for n, row in enumerate(found.news[:5])], slot="secondary_right")
             tell(f"{'Others on this' if look.about == 'page' else 'In the news'}: {found.news[0]['title'].rstrip('.')}, says {found.news[0]['source']}."[:300], "news", "n0")
         if look.deeper:
             story.entity("deeper", "Going deeper", "generic", "Going deeper", {k[:60]: _clip(str(v)) for k, v in list(look.deeper.items())[:12]}, subtitle="the longer you look", slot="secondary_right", severity="info")
@@ -738,7 +749,8 @@ class Scholar:
         """What can be opened: an id, its label and the address."""
         news = [("Read the news", look.found.news[0]["link"])] if look.found and look.found.news else []
         wares = [g.name for g, _ in look.parts if g.sort in WARES][:1] or ([look.name] if look.sort in WARES and look.about == "picture" else [])
-        links = [*look.links[:6 - len(news) - 2 * len(wares)], *news]
+        links = list({label: (label, address) for label, address in look.links[::-1]}.values())[::-1]       # each once, though two sources gave it
+        links = [*links[:6 - len(news) - 2 * len(wares)], *news]
         for ware in wares:
             links += [(f"{label}: {ware}"[:46], address) for label, address in shop_links(ware)]
         return {f"go{n}": (label, address) for n, (label, address) in enumerate(links[:6]) if address.startswith("https://")}

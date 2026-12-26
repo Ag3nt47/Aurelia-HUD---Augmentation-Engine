@@ -21,6 +21,7 @@ from .nets import Nets, _cut
 #: more, 99 in 100 were right, from 0.6 on 91 in 100, below 0.3 hardly any. Clearing up one picture reads no more of them
 #: than looking at it as it is (62 and 63 in 100); it is the vote that tells which are right. Six frames read 69.
 SURE, LIKELY = 0.86, 0.6
+BLURRED = 14.0           # photos have 24 and more, one enlarged to seven times its size has 8
 
 
 @dataclass
@@ -52,6 +53,14 @@ def haze(picture: np.ndarray) -> float:
     spread = float(grey.std()) or 1.0
     edges = float(np.abs(cv2.Laplacian(cv2.resize(grey, None, fx=48 / max(8, grey.shape[0]), fy=48 / max(8, grey.shape[0]), interpolation=cv2.INTER_AREA), cv2.CV_32F)).mean()) / spread
     return min(1.0, max(0.0, 1.25 - edges * 1.6))
+
+
+def blurred(picture: np.ndarray) -> bool:
+    """A whole photo without one sharp edge in it."""
+    import cv2
+    grey = cv2.cvtColor(picture[..., :3], cv2.COLOR_BGR2GRAY)
+    grey = cv2.resize(grey, None, fx=min(1.0, 900 / max(grey.shape)), fy=min(1.0, 900 / max(grey.shape)), interpolation=cv2.INTER_AREA)
+    return float(np.percentile(np.abs(cv2.Laplacian(grey, cv2.CV_32F)), 99.5)) < BLURRED
 
 
 def _large(strip: np.ndarray, tall: int = 96) -> np.ndarray:

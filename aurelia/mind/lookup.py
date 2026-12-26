@@ -193,7 +193,7 @@ class Lookup:
 
     def _article_into(self, found: Found) -> None:
         page = self.article(found.name, found.sort)
-        if not page:
+        if not page or page["title"].startswith("List of "):        # where a name leads that has no page of its own
             return
         if found.name.islower() and " " in found.name and page["title"][:1].isupper() and all(w[:1].isupper() for w in page["title"].split(" (")[0].split()) and page["title"].lower() != found.name:
             return                          # a snowy mountain is not the Snowy Mountains in Australia
@@ -213,7 +213,7 @@ class Lookup:
         self._try(lambda: self._related_into(found))
 
     _FACTS = (("P225", "Scientific name"), ("P141", "Status"), ("P176", "Made by"), ("P178", "Developer"), ("P287", "Designer"), ("P571", "Since"), ("P577", "Released"), ("P606", "First flight"),
-              ("P495", "From"), ("P17", "Country"), ("P1092", "Built"), ("P2043", "Length"), ("P2048", "Height"), ("P2067", "Mass"), ("P2052", "Top speed"), ("P2250", "Lives"), ("P404", "Game mode"), ("P136", "Genre"))
+              ("P495", "From"), ("P17", "Country"), ("P1092", "Number made"), ("P2043", "Length"), ("P2048", "Height"), ("P2067", "Mass"), ("P2052", "Top speed"), ("P2250", "Lives"), ("P404", "Game mode"), ("P136", "Genre"))
 
     def _facts_into(self, found: Found, item: str) -> None:
         said = self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": item, "props": "claims", "format": "json"}, pause=0.2)

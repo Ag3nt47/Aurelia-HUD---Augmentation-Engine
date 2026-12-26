@@ -525,3 +525,43 @@ def test_the_maker_is_read_off_a_part_and_the_shop_link_names_it():
     look.parts = [(Guess("Giro Bicycle helmet", "thing", 0.12), (0, 0, 9, 9)), (Guess("Bicycle wheel", "thing", 0.14), (0, 0, 9, 9))]
     labels = [label for label, _ in Scholar.actions(look).values()]
     assert len(labels) == 6 and "Where to buy: Giro Bicycle helmet" in labels and "Reviews: Giro Bicycle helmet" in labels
+
+
+def test_an_article_left_before_its_windows_came_brings_them_up_at_the_next_line(tmp_path, monkeypatch):
+    lookup = Lookup(web, lambda url, *a, **k: PAGE if "herald" in url else RSS.replace(b"Lion cubs born in Gir", b"Lion cubs " + b"born in Gir " * 20))
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
+    made.dig_s = 60
+    window = "Storm shuts Osaka airport - Chrome"
+    made.on(Target("line", (0, 0, 300, 20), label="Osaka airport closed", window=window, app="chrome"), NEWS)
+    until(lambda: made._read)
+    made.dig_s = 0.1
+    made.on(Target("line", (0, 40, 300, 20), label="Another line", window=window, app="chrome"), NEWS)
+    until(lambda: shown)
+    assert all(len(e["label"]) <= 160 for w in shown[0]["windows"] if w["id"] == "news" for e in w["payload"]["events"])      # a long headline is cut, and drops nothing
+    made.close()
+
+
+def test_the_next_picture_in_the_same_place_is_studied_anew(tmp_path, monkeypatch):
+    from dataclasses import replace
+    eyes = FakeEyes(tmp_path, [("lion", "animal", 0.15), ("tiger", "animal", 0.11)])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch)
+    made.on(PICTURE)
+    until(lambda: made.look and made.look.name == "lion")
+    eyes.given = [("tiger", "animal", 0.15), ("lion", "animal", 0.11)]
+    made.on(replace(PICTURE, extra={"turn": 1}))
+    until(lambda: made.look and made.look.name == "tiger")
+    made.close()
+
+
+def test_one_name_within_the_other_is_said_once():
+    see = lambda *names: Sight(tuple(Guess(n, "thing", 0.115 - i / 1000) for i, n in enumerate(names)), None)
+    assert see("Bicycle helmet", "helmet").words() == "Bicycle helmet" and see("Dalmatian", "Dalmatian dog").words() == "Dalmatian"
+    assert see("obelisk", "observatory").words() == "obelisk or observatory"
+
+
+def test_the_taskbar_and_a_page_still_loading_tell_no_story():
+    from aurelia.mind.understanding import Attention, tells_nothing
+    braid = Braid()
+    braid.look(Attention("Taskbar", "explorer", "Clock 7:13 PM 12/26/2026", "control", "", "Clock 7:13 PM 12/26/2026"), 1.0)
+    assert not braid.threads
+    assert tells_nothing("earth.google.com/static/versions/index.html?#@-2.3,34.8") and tells_nothing("https://a.example/b") and not tells_nothing("notes.txt") and not tells_nothing("Google Earth")

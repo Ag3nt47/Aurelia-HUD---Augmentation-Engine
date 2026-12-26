@@ -23,7 +23,7 @@ from .snap import Rect, Target
 
 log = logging.getLogger("aurelia.sense")
 MAX_DEPTH = 40
-MAX_TEXT = 2000
+MAX_TEXT = 4000
 _URL = re.compile(r"^(https?://|www\.)\S+$", re.IGNORECASE)
 
 
@@ -478,6 +478,7 @@ class UiaElements:
         self.privacy = privacy or Privacy()
         self.own = own_pids or {os.getpid()}
         self._names: dict[int, str] = {}
+        self._paged: tuple = (None, 0.0, "")        # the text of the page the pointer is on
 
     # -- windows
     def _app(self, pid: int) -> str:
@@ -611,6 +612,9 @@ class UiaElements:
         if texts:                       # the innermost that has text, and only that one: each costs several questions
             try:
                 out += self._words(*texts, x, y)
+                node, owner, _ = texts
+                if not owner.text and owner.kind in ("field", "text", "panel") and (whole := self._all_of(node, owner)):
+                    out[out.index(owner)] = replace(owner, text=whole)
             except Exception as error:  # it went away while being read
                 log.debug("No words at the point: %s", error)
         page = next((str(facts["value"]) for _, facts in reversed(chain) if facts["type"] == 50030 and str(facts["value"] or "").startswith("http")), "")
@@ -623,6 +627,8 @@ class UiaElements:
             return None
         secret = bool(facts["secret"])
         label = "Password field" if secret else redact(facts["name"] or facts["help"] or "")
+        if role == "image" and label.startswith("To get missing image descriptions"):
+            label = ""                  # what Chrome says of a picture without a name
         value = "" if secret or not facts["valued"] else str(facts["value"] or "")[:MAX_TEXT]
         if facts["ranged"] and not value and facts["amount"] is not None:
             value = f"{facts['amount']:g}"
@@ -674,6 +680,15 @@ class UiaElements:
                 if len(out) >= most:
                     break
         return out
+
+    def _all_of(self, node, owner: Target) -> str:
+        """The page as text, as far as she reads one. Asked for once in a while: it is the same at the next word."""
+        now, key = time.monotonic(), (owner.pid, owner.window, owner.rect)
+        if self._paged[0] != key or now - self._paged[1] > 4:
+            pattern = node.GetCurrentPattern(self.TEXT_PATTERN)
+            text = pattern.QueryInterface(self._uia.IUIAutomationTextPattern).DocumentRange.GetText(MAX_TEXT) if pattern else ""
+            self._paged = (key, now, redact((text or "").replace("\r", "\n").replace("\ufffc", " ").strip()))
+        return self._paged[2]
 
     def _words(self, node, owner: Target, path: tuple[str, ...], x: int, y: int) -> list[Target]:
         from ctypes import wintypes

@@ -81,6 +81,8 @@ class SceneManager(QObject):
         self.afresh: set[str] = set()
         #: What new windows should stay off, the most wished for first: lists of rectangles, in the units windows are placed in.
         self.keep_clear: Callable[[], list[list[tuple[int, int, int, int]]]] = list
+        #: What must stay free though, and what should as far as it goes: (box, how much it matters). For when a picture is looked at.
+        self.keep_off: Callable[[], Optional[tuple[list, list]]] = lambda: None
         self.tokens = themes.resolve(theme)
         self.policy = policy or BriefingPolicy()
         self.journal = journal if journal is not None else Journal()
@@ -191,10 +193,14 @@ class SceneManager(QObject):
         rects: dict = {}
         # Beside what the person is reading where there is room for it, else at least off the line they are on.
         told = [self.caption.place(screen).getRect()] if scene.briefing else []   # the words come there
-        for clear in [*([*told, *clear] for clear in self.keep_clear()), told, []]:
+        levels = [([*told, *clear], None) for clear in self.keep_clear()]
+        off = self.keep_off()
+        if off:
+            levels.insert(max(0, len(levels) - 1), ([*told, *off[0]], off[1]))
+        for clear, soft in [*levels, (told, None), ([], None)]:
             used = taken + list(clear)
-            rects = place(screen.getRect(), (int(story.anchor.x()), int(story.anchor.y())), sizes, used)
-            if not any(QRect(*rect).intersects(QRect(*other)) for rect in rects.values() for other in used):
+            rects = place(screen.getRect(), (int(story.anchor.x()), int(story.anchor.y())), sizes, used, soft)
+            if soft or not any(QRect(*rect).intersects(QRect(*other)) for rect in rects.values() for other in used):       # soft is as good as it gets
                 break
         for spec in specs:
             frame = build(spec, self.tokens, scene.provider or "")

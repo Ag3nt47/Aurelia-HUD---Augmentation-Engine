@@ -15,7 +15,7 @@ import time
 from dataclasses import replace
 from typing import Any, Optional
 
-from PySide6.QtCore import QObject, QPoint, QRectF, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
 from ..mind import eyes as sight
@@ -30,6 +30,8 @@ from ..mind.knowledge import Knowledge
 from ..mind.lookup import Lookup
 from ..mind.record import Record
 from ..mind.scholar import STORY, Look, Scholar
+from ..mind.understanding import subject_of
+from ..reticle import space
 from ..sense.snap import Target
 from ..sense.watch import Focus
 from ..spatial.paths import set_store, store_dir
@@ -64,7 +66,9 @@ class Research(QObject):
         self.scholar.diver = Diver(self.scholar, self.abilities, self.nets, self._view)
         self.closeups = Closeups(host.manager.tokens, host._redraw)
         self._vain_of: Any = None
-        self.closeups.avoid = lambda: [host.visor.card.geometry()] if host.visor.card.isVisible() else []
+        self.closeups.avoid = lambda: [*([host.visor.card.geometry()] if host.visor.card.isVisible() else []), *(QRect(*box) for box in self._windows()),
+                                       *([host.manager.caption.geometry()] if host.manager.caption.isVisible() else [])]
+        self._turns = 0
         self._to_say: list[tuple[Any, str]] = []
         self._patient = QTimer(self)
         self._patient.setInterval(350)
@@ -112,6 +116,10 @@ class Research(QObject):
         self._about, self._left = (QRectF(*look.target.rect) if look and look.key[0] != "asked" and look.target.rect[2] > 1 else None), 0.0
         self._leaving.start()
 
+    def _windows(self) -> list[tuple]:
+        story = self.host.manager.stories.get(self._up)
+        return [f.geometry().getRect() for name, f in story.frames.items() if name not in story.closed] if story and story.state == "open" else []
+
     def _leave(self) -> None:
         """What came up by itself goes by itself: once the pointer is elsewhere and she has said her say. A window
         that somebody goes to, drags or locks on to stays."""
@@ -124,6 +132,10 @@ class Research(QObject):
         if any(f.by_hand for f in frames):
             self._leaving.stop()
             return
+        if self._elsewhere(here) and self.host.manager._focus.get("lock", ("",))[0] != self._up:
+            self._leaving.stop()                # another page is there now: what is up is about the last one
+            self.host._back.emit(self._up)
+            return
         near = self._about.adjusted(-30, -30, 30, 30).contains(here) or any(f.isVisible() and f.frameGeometry().adjusted(-24, -24, 24, 24).contains(here) for f in frames)
         locked = self.host.manager._focus.get("lock", ("",))[0] == self._up
         if near or locked or self.host.manager.director.storyline == self._up:
@@ -133,6 +145,16 @@ class Research(QObject):
         if time.monotonic() - self._left >= LEAVE_S:
             self._leaving.stop()
             self.host._back.emit(self._up)
+
+    def _elsewhere(self, here: QPoint) -> bool:
+        """Another page or program is where the looked at thing was. Over her own windows only a change within the same
+        program counts: they may reach over others."""
+        look, under = self.scholar.standing, self.host.beneath
+        if look is None or under is None or not look.target.pid or look.key[0] == "asked":
+            return False
+        if under.pid == look.target.pid:
+            return subject_of(under.window or under.label, under.app) != subject_of(look.target.window, look.target.app)
+        return bool(self._about and self._about.contains(here)) and not self.host._covered(space.to_pixels(here))
 
     # -- her eyes
     def get_eyes(self) -> None:
@@ -193,7 +215,7 @@ class Research(QObject):
     def _details_go(self) -> None:
         look = self.scholar.look
         about = self.closeups.about
-        if self.closeups.story and not (look and (look.story == self.closeups.story or look.whole and look.whole.story == self.closeups.story)) and not about.adjusted(-20, -20, 20, 20).contains(QCursor.pos()):
+        if self.closeups.story and not (look and (look.story == self.closeups.story or look.whole and look.whole.story == self.closeups.story)) and (self._elsewhere(QCursor.pos()) or not about.adjusted(-20, -20, 20, 20).contains(QCursor.pos())):
             self.closeups.clear()
 
     def _on_clearing(self, look: Look, detail: Any) -> None:
@@ -258,6 +280,13 @@ class Research(QObject):
     # -- the reticle
     def on_focus(self, focus: Optional[Focus]) -> None:
         self._gone.start()
+        if focus is not None and focus.gone != self._turns:
+            self._turns = focus.gone
+            self.closeups.clear()               # another picture is there now, and what is up is about the last one
+            story = self.host.manager.stories.get(self._up)
+            if story is not None and story.state == "open" and not any(f.by_hand for f in story.frames.values()) and self.host.manager._focus.get("lock", ("",))[0] != self._up:
+                self._leaving.stop()
+                self.host._back.emit(self._up)
         if focus is None or focus.target is None or not (focus.locked or focus.pinned):
             self.scholar.on(None)
             return

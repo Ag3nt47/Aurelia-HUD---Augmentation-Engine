@@ -135,3 +135,14 @@ def test_a_moon_in_a_black_sky_is_a_photo_and_a_drawing_is_not():
     text = np.full((600, 800), 255, np.uint8)
     text[::14, 20:700:3] = 40
     assert not like_a_photo(np.dstack([text] * 3))
+
+
+def test_what_she_draws_beside_a_photo_does_not_widen_it():
+    import numpy as np
+    from aurelia.sense.shapes import photo_at
+    screen = np.full((900, 1600, 3), 20, np.uint8)
+    screen[100:780, 300:1300] = np.random.default_rng(1).integers(0, 255, (680, 1000, 3), np.uint8)
+    screen[300:500, 110:300] = 90                   # one of hers, as it was seen there before
+    assert photo_at(screen, (0, 0), 800, 400).rect[0] < 200
+    x, y, w, h = photo_at(screen, (0, 0), 800, 400, [(110, 300, 190, 200), (720, 320, 160, 160)]).rect    # and the reticle itself
+    assert abs(x - 300) < 14 and abs(w - 1000) < 24 and abs(y - 100) < 14

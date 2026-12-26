@@ -29,7 +29,7 @@ import numpy as np
 
 from .abilities import Abilities
 from .atlas import Atlas, Feature
-from .clearing import Cleared, clear, haze
+from .clearing import Cleared, blurred, clear, haze, plain
 from .eyes import FLIES, KINDS_ONLY, PEOPLE, PLAIN
 from .lookup import TAIL, shop_links
 from .nets import Box, Nets, Seen, Written, _cut, _shared
@@ -409,6 +409,8 @@ class Diver:
             detail.cleared.picture = picture
             self.scholar._tell("clearing", (look, detail))
         detail.cleared = done = clear(self.nets, strip, self.abilities.has("sharpener"), told, more)
+        if sign == "Tail number" and look.about == "aircraft" and plain(done.text) == plain(look.name):
+            done.chance = 1 - 0.5 * (1 - done.chance)       # another reader, off another copy of it, read the same before
         detail.chance = round(100 * min(0.99, done.chance))
         detail.name = f"{sign} {done.text}" if done.sure != "no" else f"{sign}, not to be read"
         detail.rows = {"Read": done.text or "nothing", "How sure": f"{detail.chance}%, {done.agree}"} if done.sure != "no" else {"Read": f"perhaps {done.text}" if done.text else "nothing", "How sure": "The ways of clearing it do not agree"}
@@ -445,7 +447,10 @@ class Diver:
             got.update(self.scholar.eyes.notice(numbers, "weather", least=1.7))
             if got.get("weather") == "indoors":
                 del got["weather"]
-        got.update({k: v for k, v in self.scholar.eyes.notice(numbers, "made", least=2.6).items() if v != "photograph"})
+        if blurred(view.picture):               # a haze looks like dusk, and like a drawing
+            got = {k: v for k, v in got.items() if k == "setting"}
+        else:
+            got.update({k: v for k, v in self.scholar.eyes.notice(numbers, "made", least=4.0).items() if v != "photograph"})
         for aspect, said in got.items():
             look.deeper[ASPECTS[aspect]] = f"{said}, by the look of it" if aspect in ("setting", "weather") else said
         self._weather_then(look)

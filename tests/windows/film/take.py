@@ -62,6 +62,29 @@ def fetch(url, params=None):
 CREDITS = []
 
 
+def clip():
+    """A short video of animals, in a size that a browser without a graphics card can play."""
+    for search in ("lion Serengeti", "lions walking", "cheetah", "elephants savanna", "giraffe"):
+        time.sleep(4)
+        got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {
+            "action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrsearch": f"filetype:video {search}", "gsrlimit": 15,
+            "prop": "videoinfo", "viprop": "url|size|mime|derivatives|extmetadata", "viextmetadatafilter": "LicenseShortName|Artist"}) or b"{}")
+        found = sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
+        print("CLIPS", search, [(p["title"][5:60], (p.get("videoinfo") or [{}])[0].get("duration")) for p in found], str(got)[:200] if not found else "", flush=True)
+        for page in found:
+            info = (page.get("videoinfo") or [{}])[0]
+            sizes = [d for d in info.get("derivatives") or [] if "webm" in d.get("type", "") and 400 <= (d.get("height") or 0) <= 800]
+            if not 8 <= (info.get("duration") or 0) <= 180 or not sizes:
+                continue
+            body = fetch(max(sizes, key=lambda d: d["height"])["src"])
+            print("CLIP", page["title"], len(body), flush=True)
+            if 200_000 < len(body) < 90_000_000:
+                extra = info.get("extmetadata") or {}
+                (SITE / "clip.webm").write_bytes(body)
+                CREDITS.append(page["title"][5:] + " (" + re.sub(r"<[^>]+>", "", (extra.get("Artist") or {}).get("value", "")).strip()[:80] + ", " + (extra.get("LicenseShortName") or {}).get("value", "") + ")")
+                return
+
+
 def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
     got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {
         "action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrsearch": f"filetype:{kind} {search}", "gsrlimit": 12 if order == "relevance" else 6,
@@ -140,16 +163,8 @@ def pictures():
         (SITE / f"{number}.jpg").write_bytes(photo(photo_id))
         key[number] = label
         CREDITS.append(credit)
-    for search in ("lion Serengeti", "lions", "cheetah", "elephants"):
-        time.sleep(5)
-        clip = commons(search, kind="video", least=600)
-        for _, title, credit, url in clip[:1]:
-            body = fetch(url)
-            if 100_000 < len(body) < 90_000_000:
-                (SITE / "clip.webm").write_bytes(body)
-                CREDITS.append(f"{title} ({credit})")
-        if (SITE / "clip.webm").is_file():
-            break
+    if not sys.argv[2:] or "c" in sys.argv[2:] or "video" in sys.argv[2:]:
+        clip()
     print("CREDITS", json.dumps(CREDITS, ensure_ascii=False))
     print("KEY", json.dumps(key, ensure_ascii=False))
     return key
@@ -270,11 +285,12 @@ KEYS = {"space": 0x20, "win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "e
 def keys(*names):
     codes = [KEYS.get(n) or ord(n.upper()) for n in names]
     far = {0x25, 0x26, 0x27, 0x28, 0x5B}
+    press = lambda code, how: user.keybd_event(code, user.MapVirtualKeyW(code, 0), how, 0)     # games go by the key's place
     for code in codes:
-        user.keybd_event(code, 0, 1 if code in far else 0, 0)
+        press(code, 1 if code in far else 0)
     time.sleep(0.05)
     for code in reversed(codes):
-        user.keybd_event(code, 0, 3 if code in far else 2, 0)
+        press(code, 3 if code in far else 2)
 
 
 # -- what she is doing
@@ -434,6 +450,29 @@ def mail():
             hush(14)
 
 
+def notes():
+    """Two notes on the desktop that do not agree. She reads both, and says so."""
+    for name, words in (("Safari", "Two notes about the same trip."), ("Trip budget", "")):
+        keys("win", "d")
+        time.sleep(1.8)
+        spot = seek((20, 20, 700, 980), name, step=(44, 34))
+        mark("note", name=name, at=spot)
+        if not spot:
+            continue
+        move(spot[0], spot[1] - 14)
+        time.sleep(0.6)
+        click()
+        time.sleep(0.09)
+        click()
+        time.sleep(4)
+        if words:
+            say(words, wait=False)
+        text = next(((x, y) for y in range(140, 900, 24) for x in (300, 500, 760) for t in around(x, y) if t.kind in ("word", "line") and re.search("budget for|serengeti", t.label, re.I)), (420, 330))
+        rest("note " + name, *text, 9, then=4.0)
+        hush(16)
+        shot("note-" + name.split()[0])
+
+
 def trip():
     """What she read in the mail and in the notes is enough to plan with."""
     tell("plan the safari trip", 7, 40)
@@ -568,6 +607,7 @@ def game():
     shot("game")
     say("A game. I will read the board, and find you the best move.", wait=False)
     move(960, 640)
+    keys("esc")                             # its welcome, over the upper edge
     click()
     rest("game", 960, 640, 10, then=2.0)
     last, moves = None, 0
@@ -630,7 +670,7 @@ def blind():
     for n in range(1, 9):
         if not (SITE / f"{n}.jpg").is_file():
             break
-        rest(f"blind {n}", 960 + random.randint(-30, 30), 540 + random.randint(-30, 30), 5, want="named", then=1.2, s=0.6)
+        rest(f"blind {n}", 960 + random.randint(-30, 30), 540 + random.randint(-30, 30), 14, want="named", then=1.6, s=0.6)
         keys("r")
         time.sleep(1.8)
         keys("n")
@@ -660,7 +700,7 @@ def shot(name):
     Image.frombytes("RGB", raw.size, raw.rgb).resize((960, 540)).save(OUT / f"shot-{name}.jpg", quality=70)
 
 
-PARTS = {"a": [desktop, start_menu, mail, trip, scan], "b": [moon, album, haze, search], "c": [news, earth, game, video, ignore, blind, abilities]}
+PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [news, game, video, ignore, blind, abilities, scan]}
 SCENES = [scene for part in PARTS.values() for scene in part]
 
 
@@ -692,6 +732,11 @@ def main():
     told = open(OUT / "ffmpeg.log", "w")
     camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "take.mkv")],
                               stdin=subprocess.PIPE, stdout=told, stderr=told)
+    def tidy():                             # Windows wants to talk about its paging file
+        while camera.poll() is None:
+            subprocess.run(["taskkill", "/F", "/IM", "SystemPropertiesPerformance.exe"], capture_output=True)
+            time.sleep(4)
+    threading.Thread(target=tidy, daemon=True).start()
     time.sleep(3)                           # how she wakes is part of it
     mark("scene", name="wakes")
     app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--voice", "natural", "--verbose"], env=env, stdout=errors, stderr=errors)

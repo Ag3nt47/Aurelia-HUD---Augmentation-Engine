@@ -411,6 +411,28 @@ def test_windows_that_came_by_themselves_go_by_themselves(app, helper, monkeypat
     assert until(app, lambda: not up(), 5)
 
 
+def test_what_is_up_about_a_page_goes_when_the_page_changes(app, helper, monkeypatch):
+    """Also when the pointer rests on one of her windows: a new page must not carry the last one's."""
+    from aurelia.hud import research as module
+    from aurelia.mind.lookup import Found
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    monkeypatch.setattr(module.QCursor, "pos", staticmethod(lambda: module.QPoint(150, 150)))
+    work = helper.research
+    page = lambda title: Target("window", (0, 0, 1000, 800), title, app="chrome", window=title, pid=7)
+    look = Look(Target("image", (100, 100, 90, 90), window="Photos - Google Chrome", app="chrome", pid=7), ("image", "", 1), 0.0, about="picture", name="lion", sort="animal", sure="sure", found=Found("lion", "animal", title="Lion", text="The lion is a large cat."))
+    look.state = "ready"
+    work.scholar.standing, helper.beneath = look, page("Photos - Google Chrome")
+    work._show(work.scholar.scene(look))
+    up = lambda: (story := helper.manager.stories.get(look.story)) is not None and story.state == "open"
+    assert until(app, up)
+    helper.manager.director.stop()
+    until(app, lambda: False, 1.2)
+    assert up()
+    helper.beneath = page("Google Earth - Google Chrome")
+    assert until(app, lambda: not up(), 4)
+
+
 def test_the_tray_menu_moves_large_files(app, helper, monkeypatch, tmp_path):
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QFileDialog, QMenu

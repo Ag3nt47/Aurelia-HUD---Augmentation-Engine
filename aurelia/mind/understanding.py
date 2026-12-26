@@ -180,6 +180,15 @@ def subject_of(title: str, app: str = "") -> str:
     return re.sub(r"\s*\(\d+\)$", "", name.strip())[:120]  # "Inbox (3)" is the inbox, however much is in it
 
 
+#: The desktop's own places: they are gone past on the way to something, and tell no story.
+_SHELL = {"taskbar", "program manager", "desktop", "start", "search", "system tray overflow window", "untitled", "new tab", "jump list", "task switching", "task view"}
+
+
+def tells_nothing(subject: str) -> bool:
+    """A taskbar with its clock, or a page that has only its address yet."""
+    return subject.strip().casefold() in _SHELL or bool(re.match(r"(?:https?://|about:|[\w-]+(?:\.[\w-]+)+/)\S*$", subject.strip()))
+
+
 def attend(focus: Focus) -> Optional[Attention]:
     """What the reticle is on, or None when it is on nothing or on something private."""
     target = focus.target

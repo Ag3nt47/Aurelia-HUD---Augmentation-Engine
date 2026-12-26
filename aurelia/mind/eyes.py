@@ -112,7 +112,9 @@ class Sight:
         if self.sure == "no":
             return "something I cannot name"
         first = self.guesses[0].name
-        close = [g.name for g in self.guesses[1:3] if g.name.lower() not in KINDS_ONLY and self.guesses[0].score - g.score < 0.006]
+        words = set(first.lower().split())
+        close = [g.name for g in self.guesses[1:3] if g.name.lower() not in KINDS_ONLY and self.guesses[0].score - g.score < 0.006
+                 and not words <= set(g.name.lower().split()) and not words >= set(g.name.lower().split())]     # "Bicycle helmet or helmet" are one
         return first if self.sure == "sure" or not close else f"{first} or {close[0]}"
 
 

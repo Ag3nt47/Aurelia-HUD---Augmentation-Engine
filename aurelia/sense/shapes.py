@@ -12,7 +12,7 @@ import logging
 import shutil
 import subprocess
 import sys
-from typing import Optional
+from typing import Iterable, Optional
 
 import numpy as np
 
@@ -171,8 +171,9 @@ def thing_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float) -> 
                   extra={"cut_out": True})
 
 
-def photo_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float) -> Optional[Target]:
-    """The whole photo the point is in: as far as the plain ground around it, on each side."""
+def photo_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float, but: Iterable[Rect] = ()) -> Optional[Target]:
+    """The whole photo the point is in: as far as the plain ground around it, on each side. ``but`` is drawn over it, and
+    tells nothing about where it ends."""
     import cv2
     scale = max(1.0, max(patch.shape[:2]) / 480)
     small = cv2.resize(patch, (max(8, round(patch.shape[1] / scale)), max(8, round(patch.shape[0] / scale))), interpolation=cv2.INTER_AREA).astype(np.int16)
@@ -180,18 +181,26 @@ def photo_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float) -> 
     px, py = int((x - origin[0]) / scale), int((y - origin[1]) / scale)
     if not (0 <= px < wide and 0 <= py < tall):
         return None
+    free = np.ones((tall, wide), bool)
+    for a, b, c, d in but:
+        free[max(0, int((b - origin[1]) / scale) - 1):max(0, int((b + d - origin[1]) / scale) + 2), max(0, int((a - origin[0]) / scale) - 1):max(0, int((a + c - origin[0]) / scale) + 2)] = False
     left, right, top, bottom = max(0, px - 12), min(wide, px + 13), max(0, py - 12), min(tall, py + 13)
-    plain = lambda strip: strip.size == 0 or int((strip.max(axis=(0, 1)) - strip.min(axis=(0, 1))).max()) <= 6
+
+    def plain(a: int, b: int, c: int, d: int) -> bool:
+        strip = small[a:b, c:d][free[a:b, c:d]]
+        if not strip.size and small[a:b, c:d].size:
+            return False                    # all of it is under something: what comes after that tells
+        return strip.size == 0 or int((strip.max(axis=0) - strip.min(axis=0)).max()) <= 6
     STEP, moved = 3, True
     while moved:                        # each side goes out until a strip along all of it has one colour
         moved = False
-        if left > 0 and not plain(small[top:bottom, max(0, left - STEP):left]):
+        if left > 0 and not plain(top, bottom, max(0, left - STEP), left):
             left, moved = max(0, left - STEP), True
-        if right < wide and not plain(small[top:bottom, right:right + STEP]):
+        if right < wide and not plain(top, bottom, right, right + STEP):
             right, moved = min(wide, right + STEP), True
-        if top > 0 and not plain(small[max(0, top - STEP):top, left:right]):
+        if top > 0 and not plain(max(0, top - STEP), top, left, right):
             top, moved = max(0, top - STEP), True
-        if bottom < tall and not plain(small[bottom:bottom + STEP, left:right]):
+        if bottom < tall and not plain(bottom, bottom + STEP, left, right):
             bottom, moved = min(tall, bottom + STEP), True
     rect = origin[0] + left * scale, origin[1] + top * scale, (right - left) * scale, (bottom - top) * scale
     if min(rect[2:]) < 70 or not like_a_photo(patch[int(top * scale):int(bottom * scale), int(left * scale):int(right * scale)]):
