@@ -45,12 +45,13 @@ class Research(QObject):
         self.knowledge = Knowledge()
         self.eyes = eyes or Eyes(host.profile.threads)
         self.scholar = Scholar(eyes=self.eyes, lookup=lookup or Lookup(), knowledge=self.knowledge, braid=host.braid, record=self.record, see=self._see, tell=self._told.emit,
-                               show=host._scene.emit, online=online, **({"rest": rest} if rest else {}))
+                               show=self._show, online=online, **({"rest": rest} if rest else {}))
         self.advisers = advisers or Advisers(host.profile, allow=self._allow, council=host._consult, url=host._url, model=host._model)
         self._told.connect(self._on_told)
         self._say.connect(host.say)
         self._tidied = 0.0
         self._getting = False
+        self._up = ""
         self.wants_eyes = True
 
     def start(self) -> None:
@@ -61,6 +62,14 @@ class Research(QObject):
         self.scholar.close()
         self.knowledge.save()
         self.record.close()
+
+    def _show(self, scene: dict) -> None:
+        """The windows about the thing before go: those about this one come."""
+        story = scene["storyline_id"]
+        if self._up and self._up != story:
+            self.host._back.emit(self._up)
+        self._up = story
+        self.host._scene.emit(scene)
 
     # -- her eyes
     def get_eyes(self) -> None:
@@ -106,7 +115,8 @@ class Research(QObject):
         if target.kind == "window" and not address:
             self.scholar.on(None)
             return
-        self.scholar.on(target, address)
+        frame = next((r.rect for r in reversed(focus.rungs) if r.kind == "window"), None)
+        self.scholar.on(target, address, frame)
 
     def rows(self) -> tuple[tuple[str, str, str], ...]:
         return self.scholar.rows()
@@ -139,7 +149,7 @@ class Research(QObject):
             if message.get("type") == "USER_ACTION" and message["action_id"] in self.SKIN_PAGES:
                 self.host.guide._open([self.SKIN_PAGES[message["action_id"]]])
             return True
-        if message.get("storyline_id") != STORY:
+        if not str(message.get("storyline_id", "")).startswith(STORY):
             return False
         look = self.scholar.standing
         if message.get("type") == "USER_ACTION" and look:
@@ -196,7 +206,7 @@ class Research(QObject):
             from ..sense.snap import Target
             from ..mind.scholar import TAIL
             number = TAIL.fullmatch(name.upper().replace(" ", ""))
-            look = Look(Target("word", (0, 0, 1, 1), label=name, window=host.attention.subject if host.attention else ""), ("asked", name), time.monotonic(), about="aircraft" if number else "words", name=number.group() if number else name, sure="sure")
+            look = Look(story=f"{STORY}-asked-{time.monotonic_ns()}", target=Target("word", (0, 0, 1, 1), label=name, window=host.attention.subject if host.attention else ""), key=("asked", name), began=time.monotonic(), about="aircraft" if number else "words", name=number.group() if number else name, sure="sure")
             look.found = self.scholar.lookup.aircraft(look.name) if number else self.scholar.lookup.about(name)
             self.record.add("looked_up", name=name, asked=True, sources=look.found.sources, empty=look.found.empty)
             self._told.emit("state", Look(look.target, look.key, 0.0, state="ready"))
@@ -209,7 +219,7 @@ class Research(QObject):
             look.ties = self.scholar._ties(look)
             self.knowledge.met(look.name, "", look.found.text[:400], look.target.window).keep = "asked"
             self.scholar.standing = look
-            host._scene.emit(self.scholar.scene(look))
+            self._show(self.scholar.scene(look))
         threading.Thread(target=work, name="aurelia-look-up", daemon=True).start()
 
     def tell_model(self, name: str) -> tuple[bool, str]:
@@ -274,7 +284,7 @@ class Research(QObject):
             self.host.say("I am missing nothing that I know of.")
             return
         story = Story("aurelia-needs", "What I am missing", ttl_seconds=600)
-        story.card("needs", "steps", "What I am missing", {"steps": [{"label": n.what[:120], "detail": f"{n.why}{f', {n.times} times' if n.times > 1 else ''}"[:200], "state": "todo"} for n in wants]}, slot="primary_left")
+        story.card("needs", "steps", "What I am missing", {"steps": [{"id": f"n{i}", "title": n.what[:110], "output": f"{n.why}{f', {n.times} times' if n.times > 1 else ''}"[:200]} for i, n in enumerate(wants)]}, slot="primary_left")
         self.host._scene.emit(story.build())
         self.host.say(f"{len(wants)} thing{'s' if len(wants) > 1 else ''}. The first is: {wants[0].what}. Say ask the council, and they can work out how to add it.")
 

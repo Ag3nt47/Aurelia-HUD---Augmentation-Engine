@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from aurelia.mind import code, games, pages
 from aurelia.mind.braid import Braid
 from aurelia.mind.commands import understand
 from aurelia.mind.eyes import Eyes, Guess, Sight
@@ -31,6 +32,8 @@ LION = {"title": "Lion", "index": 2, "extract": "The lion (Panthera leo) is a la
 
 def web(url, params=None, **more):
     params = params or {}
+    if "wikipedia" in url and params.get("titles"):
+        return {"query": {"pages": [LION if params["titles"] == "Lion" else {"title": params["titles"], "missing": True}]}}
     if "wikipedia" in url and params.get("generator"):
         return {"query": {"pages": [{"title": "Lion (disambiguation)", "index": 1, "pageprops": {"disambiguation": ""}}, LION]}} if "lion" in params["gsrsearch"].lower() else {}
     if "wikipedia" in url:
@@ -42,10 +45,10 @@ def web(url, params=None, **more):
     if "species/match" in url:
         return {"usageKey": 5219404, "matchType": "EXACT"}
     if "occurrence" in url:
-        return {"results": [{"decimalLatitude": -2.3, "decimalLongitude": 34.8, "country": "Tanzania"}, {"decimalLatitude": -2.4, "decimalLongitude": 34.7, "country": "Tanzania"},
-                            {"decimalLatitude": 21.1, "decimalLongitude": 70.8, "country": "India"}], "endOfRecords": True}
+        seen = {"AFRICA": [(-2.3, 34.8, "Tanzania")] * 6, "ASIA": [(21.1, 70.8, "India")] * 5, "EUROPE": [(52.5, 13.4, "Germany")]}.get(params["continent"], [])
+        return {"results": [{"decimalLatitude": a + n / 100, "decimalLongitude": b, "country": c} for n, (a, b, c) in enumerate(seen)]}
     if "adsbdb" in url and "N628TS" in url:
-        return {"response": {"aircraft": {"type": "G650", "manufacturer": "Gulfstream", "registered_owner": "Jane Roe", "mode_s": "A835AF"}}}
+        return {"response": {"aircraft": {"type": "G650", "manufacturer": "Gulfstream", "registered_owner": "Falcon Rest LLC", "mode_s": "A835AF"}}}
     if "aircraft/G-EUUU" in url:
         return {"response": {"aircraft": {"type": "A320 232", "manufacturer": "Airbus", "registered_owner": "British Airways", "registered_owner_operator_flag_code": "BAW", "mode_s": "400F01", "registered_owner_country_name": "United Kingdom"}}}
     if "adsb.lol" in url:
@@ -69,7 +72,7 @@ def raw(url, params=None, **more):
 def test_an_animal_is_found_with_its_facts_places_news_and_picture():
     found = Lookup(web, raw).about("lion", "animal")
     assert (found.title, found.facts["Scientific name"], found.facts["Status"]) == ("Lion", "Panthera leo", "Vulnerable")
-    assert found.facts["Seen in"] == "Tanzania, India" and len(found.spots) == 2     # one spot for one part of the world
+    assert found.facts["Seen in"] == "Tanzania, India" and len(found.spots) == 2     # one spot for one part of the world, and none for the one that got out in Berlin
     assert found.news[0] == {"title": "Lion cubs born in Gir", "link": "https://example.com/a", "source": "The Herald", "at": "25 Dec 2026"}
     assert found.picture.startswith("data:image/jpeg;base64,") and found.related == ["Tiger"]
 
@@ -90,8 +93,8 @@ def test_an_airliner_is_shown_with_its_owner_and_flight():
 
 def test_a_private_owner_is_neither_named_nor_followed():
     found = Lookup(web, raw).aircraft("N628TS")
-    assert found.facts["Owner"] == "privately owned" and not found.spots and not found.links
-    assert "Jane" not in json.dumps(found.__dict__) and "Roe" not in "".join(p.read_text() for p in paths.store_dir().rglob("*.json"))
+    assert found.facts["Owner"] == "held by a company" and not found.spots and not found.links
+    assert "Falcon" not in json.dumps(found.__dict__) and "Falcon" not in "".join(p.read_text() for p in paths.store_dir().rglob("*.json"))
 
 
 def test_the_address_of_a_map_is_a_place():
@@ -183,7 +186,7 @@ def test_leaving_early_looks_nothing_up(tmp_path, monkeypatch):
 def test_what_is_only_a_kind_makes_her_get_every_kind(tmp_path, monkeypatch):
     eyes = FakeEyes(tmp_path, [("helicopter", "vehicle", 0.14)], [("Bell UH-1 Iroquois", "helicopter", 0.15), ("helicopter", "vehicle", 0.14)])
     lookup = Lookup(web, raw)
-    lookup.kinds = lambda name: [f"Helicopter {n}" for n in range(20)]
+    lookup.kinds = lambda name, sort="": [f"Helicopter {n}" for n in range(20)]
     lookup.about = lambda name, sort="", news=True: Found(name, sort, name, text=f"{name} flies. It is known.", sources=["Wikipedia"])
     made, told, shown = scholar(tmp_path, eyes, monkeypatch, lookup=lookup)
     made.on(PICTURE)
@@ -291,3 +294,91 @@ def test_what_is_said_is_understood(said, name, text):
 
 def test_ordinary_talk_is_not_an_order():
     assert understand("this is great") is None
+
+
+PAGE = b"""<!doctype html><html><head><title>Storm shuts Kyoto airport | The Herald</title><meta property="og:site_name" content="The Herald">
+<meta name="description" content="Flights to Osaka were cancelled on Friday."><script type="application/ld+json">{"@type": "NewsArticle", "headline": "Storm shuts Osaka airport",
+"datePublished": "2026-12-25T08:00:00Z", "author": [{"@type": "Person", "name": "A. Writer"}]}</script></head><body><nav><p>Subscribe to all of our newsletters today, please do.</p></nav>
+<h1>Storm shuts Osaka airport</h1><p>Osaka airport closed on Friday morning as a storm crossed Japan, and trains to Kyoto stopped.</p><script>var p = "<p>not text at all, this is code of the page</p>";</script></body></html>"""
+NEWS = "https://www.herald.example.com/news/storm-shuts-osaka-airport?session=abc"
+
+
+def test_a_page_is_read_from_its_source():
+    page = pages.read_page(NEWS, lambda url, **more: PAGE if "?" not in url else b"")
+    assert (page.title, page.kind, page.at, page.by, page.site) == ("Storm shuts Osaka airport", "article", "2026-12-25", "A. Writer", "The Herald")
+    assert "trains to Kyoto" in page.text and "Subscribe" not in page.text and "code of the page" not in page.text
+
+
+@pytest.mark.parametrize("address", ["https://mail.example.com/inbox", "http://192.168.1.4/", "https://localhost/", "https://user:pw@example.com/", "https://example.com:8443/", "https://www.mybank.com/",
+                                     "https://example.com/account/7", "file:///C:/notes.html", "https://www.google.com/search?q=x", "https://example.com/s/9f8Asd7f98a7sdf98a7sdf98a7sd9f87a9sd8f7a"])
+def test_private_pages_are_never_asked_for(address):
+    assert pages.public(address) == ""
+
+
+def test_an_article_is_tied_to_a_mail_and_to_what_others_wrote(tmp_path, monkeypatch):
+    lookup = Lookup(web, lambda url, *a, **k: PAGE if "herald" in url else RSS)
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
+    made.braid.add("Kyoto trip", "Fly from Boston to Osaka on 5 January. Dinner in Kyoto.")
+    line = Target("line", (0, 0, 300, 20), label="Osaka airport closed on Friday morning", window="Storm shuts Osaka airport - Chrome", app="chrome")
+    made.on(line, NEWS)
+    until(lambda: shown)
+    said = " ".join(b["say"] for b in shown[0]["briefing"]["beats"])
+    assert "I read the page. The Herald wrote this on 2026-12-25." in said and "Kyoto trip" in said and "Lion cubs" in said
+    made.on(None)
+    made.on(Target("line", (0, 40, 300, 20), label="Another line", window=line.window, app="chrome"), NEWS)
+    time.sleep(0.4)
+    assert len(shown) == 1          # once for each page
+    made.close()
+
+
+def draw_2048(board, side=430):
+    import cv2
+    picture, scale = np.full((side + 160, side + 260, 3), (239, 248, 250), np.uint8), side / 500
+    cv2.rectangle(picture, (90, 70), (90 + side, 70 + side), games._BOARD[::-1], -1)
+    for r, c in np.ndindex(4, 4):
+        x, y = 90 + scale * (15 + c * 121.25), 70 + scale * (15 + r * 121.25)
+        cv2.rectangle(picture, (round(x), round(y)), (round(x + scale * 106.25), round(y + scale * 106.25)), games._TILES[board[r][c]][::-1], -1)
+    return cv2.imdecode(cv2.imencode(".jpg", picture, [1, 80])[1], 1)
+
+
+BOARD = ((2, 0, 0, 2), (4, 8, 16, 0), (128, 64, 32, 4), (1024, 512, 256, 2))
+
+
+def test_the_board_of_2048_is_read_from_its_picture_and_a_move_is_found():
+    assert games.read_2048(draw_2048(BOARD))[0] == BOARD
+    assert games.read_2048(np.zeros((300, 300, 3), np.uint8)) is None
+    assert games.best_move(((2, 4, 8, 16), (4, 8, 16, 32), (8, 16, 32, 64), (16, 32, 64, 64))) 
+    assert games.best_move(((2, 4, 2, 4), (4, 2, 4, 2), (2, 4, 2, 4), (4, 2, 4, 2))) == ""
+
+
+def test_she_plays_along(tmp_path, monkeypatch):
+    lookup = Lookup(web, raw)
+    lookup.about = lambda name, sort="", news=True: Found(name, sort, name, "2014 video game", "It is a puzzle. By Gabriele Cirulli.", sources=["Wikipedia"])
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
+    made._see = lambda rect: (draw_2048(BOARD), b"\xff\xd8jpeg")
+    made.on(Target("shape", (0, 0, 400, 400), window="2048 - Google Chrome", app="chrome"))
+    until(lambda: "Best move" in made.look.rows)
+    assert "How to win at 2048" in [w["title"] for w in shown[0]["windows"]] and dict((k, v) for k, v, _ in made.rows())["Largest"] == "1024"
+    made.close()
+
+
+def test_what_comes_by_in_a_video_is_noted(tmp_path, monkeypatch):
+    eyes = FakeEyes(tmp_path, [("lion", "animal", 0.15)])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch)
+    frames, names = iter(range(10 ** 6)), iter(["lion", "zebra", "elephant"])
+    made._see = lambda rect: (np.full((200, 200, 3), next(frames) * 40 % 256, np.uint8), b"\xff\xd8jpeg")
+    eyes.see = lambda picture, most=5: Sight((Guess(next(names, "elephant"), "animal", 0.15),), eyes.numbers(None))
+    made.on(PICTURE)
+    until(lambda: "In the video" in made.look.rows and "elephant" in made.look.rows["In the video"], 8)
+    assert made.look.rows["In the video"] == "lion → zebra → elephant"
+    made.close()
+
+
+def test_an_error_is_explained_and_nothing_private_goes_into_the_search():
+    name, rows, links = code.error_in('File "/home/ada/secret/main.py", line 12, in run\nKeyError: \'total\' in /home/ada/secret/data.json')
+    assert name == "KeyError" and rows["At"] == "main.py, line 12" and rows["Means"] and all("ada" not in address and "secret" not in address for _, address in links)
+
+
+def test_a_file_of_code_is_outlined():
+    name, rows = code.outline("main.py - Notepad", "import os\n\ndef one(:\n    pass\n\nclass Two:\n    pass\n")
+    assert name == "main.py" and rows["In it"] == "one, Two" and rows["Problem"].startswith("line 3")

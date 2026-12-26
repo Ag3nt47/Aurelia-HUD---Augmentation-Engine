@@ -404,7 +404,9 @@ class LockCard(_Unfolds):
 
     def __init__(self, tokens) -> None:
         super().__init__(tokens)
-        self.sides, self._from, self._area = (1, 1), QPointF(), QRect(0, 0, 1920, 1080)
+        self.sides, self._area = (1, 1), QRect(0, 0, 1920, 1080)
+        self.over: Optional[QRectF] = None      # a window that no other can be above: the box goes beside it
+        self.others: list[QRect] = []           # what it had better not cover
 
     def says(self, r: Readings) -> Any:
         if not (r.held or r.locked) or not r.known or self.rect_of is None:
@@ -428,11 +430,22 @@ class LockCard(_Unfolds):
     def _fit(self, box: int) -> None:
         rect, area = self.rect_of, self._area
         wide, tall = self.WIDE + self.RUN + 8, box + self.RUN + 2
-        out = (_reach(rect) - 12) * math.sqrt(0.5)      # where the ring is at 45 degrees
         x, y = rect.center().x(), rect.center().y()
-        right, down = x + out + wide <= area.right() - 60, y + out + tall <= area.bottom() - 100
-        self.sides = (1 if right else -1, 1 if down else -1)
-        self.setGeometry(round(x + out if right else x - out - wide), round(y + out if down else y - out - tall), wide, tall)
+        if self.over is not None:
+            right = self.over.right() + wide <= area.right()
+            self.sides = (1 if right else -1, 1)
+            self.setGeometry(round(self.over.right() if right else self.over.left() - wide), round(max(area.top(), min(y, area.bottom() - tall))), wide, tall)
+            return
+        out = (_reach(rect) - 12) * math.sqrt(0.5)      # where the ring is at 45 degrees
+        inner, best = area.adjusted(0, 0, -60, -100), None
+        for right, down in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+            place = QRect(round(x + out if right > 0 else x - out - wide), round(y + out if down > 0 else y - out - tall), wide, tall)
+            size = lambda r: r.width() * r.height() if r.isValid() else 0
+            cost = 4 * (size(place) - size(place.intersected(inner))) + sum(size(place.intersected(other)) for other in self.others)
+            if best is None or cost < best[0] - 200:
+                best = cost, place, (right, down)
+        self.sides = best[2]
+        self.setGeometry(best[1])
 
     def draw(self, painter, tone, soft, words) -> None:
         title, rows, held, (right, down) = self._shown
@@ -546,7 +559,7 @@ class Visor(QObject):
         top = self.block.geometry().bottom() + 24
         self.day.setGeometry(area.right() - 58, top, 48, max(160, self.globe.geometry().top() - 24 - top))
 
-    def hold(self, rect: Optional[QRectF], point: Optional[QPointF] = None, anew: bool = False) -> None:
+    def hold(self, rect: Optional[QRectF], point: Optional[QPointF] = None, anew: bool = False, over: Optional[QRectF] = None, others: tuple = ()) -> None:
         """What is locked on to, or nothing. Shown at once. ``anew``: it is another thing than before."""
         if rect is None and self.ring.rect_of is None and self.card.rect_of is None:
             return
@@ -555,6 +568,7 @@ class Visor(QObject):
                 piece.hide()
                 piece._shown = None
         self.ring.around(rect)
+        self.card.over, self.card.others = over, list(others)
         self.card.around(rect, self.area, point)
         self.sync()
 

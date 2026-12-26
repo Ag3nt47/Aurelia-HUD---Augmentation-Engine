@@ -51,7 +51,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $form = New-Object Windows.Forms.Form -Property @{ Text = 'Aurelia pad'; StartPosition = 'Manual'; Left = 80; Top = 80; Width = 620; Height = 420 }
 $name = New-Object Windows.Forms.TextBox; $name.SetBounds(20, 20, 300, 28); $name.AccessibleName = 'Name'
 $go = New-Object Windows.Forms.Button; $go.SetBounds(20, 70, 140, 36); $go.Text = 'Greet'
-$said = New-Object Windows.Forms.Label; $said.SetBounds(20, 125, 500, 30); $said.Text = 'Nothing yet'
+$said = New-Object Windows.Forms.Label; $said.SetBounds(20, 125, 500, 30); $said.Text = 'Nothing yet'; $said.UseMnemonic = $false
 $list = New-Object Windows.Forms.ListBox; $list.SetBounds(20, 170, 200, 120); 1..60 | ForEach-Object { [void]$list.Items.Add("Row $_") }
 $secret = New-Object Windows.Forms.TextBox; $secret.SetBounds(340, 20, 200, 28); $secret.AccessibleName = 'Password'; $secret.UseSystemPasswordChar = $true
 $go.Add_Click({ $said.Text = 'Hello ' + $name.Text })
@@ -80,6 +80,7 @@ def shows(hands, text):
         if any(text in (e.name, e.value) for e in look(hands).elements.values()):
             return True
         time.sleep(0.3)
+    print("hands: not shown:", text, "but", [(e.role, e.name, e.value) for e in look(hands).elements.values() if e.role in ("text", "textbox")])
     return False
 
 
@@ -159,6 +160,7 @@ def test_she_opens_an_app_and_brings_it_forward(hands, pad):
     ends = time.monotonic() + 20
     while time.monotonic() < ends and not any("Character Map" in w["title"] for w in hands.windows()):
         time.sleep(0.4)
+    print("hands: open", [w["title"] for w in hands.windows()])
     assert hands.focus("Aurelia pad").ok and hands.windows()[0]["title"].startswith("Aurelia pad")
     assert hands.focus("Character Map").ok and "Character Map" in hands.windows()[0]["title"]
     view = look(hands, "Character Map")

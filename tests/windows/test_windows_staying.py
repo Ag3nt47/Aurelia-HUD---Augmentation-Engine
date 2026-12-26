@@ -1,7 +1,8 @@
 """Does she stay on the screen? The real program, sampled ten times a second while other windows come and go.
 
-She makes way for a full-screen app and comes back after it. Were she to take anything else for one,
-least of all herself, she would come and go once a second.
+She stays above everything, full-screen apps too, and is never the size of a screen herself. Asked to, she makes
+way for a full-screen app and comes back after it. Were she to take anything else for one, least of all herself,
+she would come and go once a second.
 """
 
 import ctypes
@@ -109,13 +110,11 @@ def press(*codes: int) -> None:
         user.keybd_event(code, 0, 2, 0)
 
 
-@pytest.fixture(scope="module", params=["", "story"], ids=["alone", "with a story"])
-def her(request, tmp_path_factory):
-    """With a story its lines lie over the whole screen, which Windows itself takes for a full-screen app."""
+def run(tmp_path_factory, *more: str):
     home = tmp_path_factory.mktemp("home")
     code = "import sys; from aurelia.spatial.__main__ import assistant_main; sys.exit(assistant_main())"
     with open(home / "log", "w") as log:
-        app = subprocess.Popen([sys.executable, "-c", code, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", *(("--demo", request.param) if request.param else ())],
+        app = subprocess.Popen([sys.executable, "-c", code, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--no-research", "--voice", "system", *more],
                                env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=log, stderr=log)
         began = time.monotonic()
         while shown(app.pid) < 5 and time.monotonic() - began < 90:
@@ -126,6 +125,36 @@ def her(request, tmp_path_factory):
         yield app.pid
         app.kill()
     print((home / "log").read_text(errors="replace"))
+
+
+@pytest.fixture(scope="module", params=[(), ("--demo", "story")], ids=["alone", "with a story"])
+def her(request, tmp_path_factory):
+    yield from run(tmp_path_factory, *request.param)
+
+
+@pytest.fixture(scope="module")
+def polite(tmp_path_factory):
+    yield from run(tmp_path_factory, "--step-aside")
+
+
+def order() -> list[int]:
+    """The windows on the screen, the uppermost first."""
+    found = []
+
+    def each(window, _):
+        if user.IsWindowVisible(window):
+            found.append(window)
+        return True
+    user.EnumWindows(Each(each), 0)
+    return found
+
+
+def largest(pid: int) -> tuple[int, int]:
+    rect, most = wintypes.RECT(), (0, 0)
+    for window in order():
+        if owner(window) == pid and user.GetWindowRect(wintypes.HWND(window), ctypes.byref(rect)):
+            most = max(most, (rect.right - rect.left, rect.bottom - rect.top), key=lambda size: size[0] * size[1])
+    return most
 
 
 @pytest.fixture
@@ -177,11 +206,30 @@ def test_she_stays_over_a_maximised_window(her, other):
     assert min(watch(her, 6, "maximised")) > 3
 
 
-def test_she_makes_way_for_a_full_screen_app_once_and_comes_back_once(her, other):
+@pytest.mark.parametrize("how", ["showFullScreen", "on top"])
+def test_she_stays_above_a_full_screen_app(her, other, how):
+    code = WINDOW if how == "showFullScreen" else WINDOW.replace("getattr(label, sys.argv[1])()", "label.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint); label.showFullScreen()")
+    other(code, how)
+    counts = watch(her, 5, "full screen")
+    its = next(n for n, window in enumerate(order()) if user.GetWindowTextLengthW(wintypes.HWND(window)) == len("another app"))
+    hers = [n for n, window in enumerate(order()) if owner(window) == her]
+    print("staying: its place from the top", its, "hers", hers, "her largest window", largest(her))
+    assert min(counts) > 3 and sum(n < its for n in hers) > 3
+
+
+def test_no_window_of_hers_is_the_size_of_the_screen(her):
+    wide, tall = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+    for _ in range(20):
+        size = largest(her)
+        assert not (size[0] >= wide and size[1] >= tall), size
+        time.sleep(0.1)
+
+
+def test_asked_to_she_makes_way_once_and_comes_back_once(polite, other):
     other(WINDOW, "showFullScreen")
-    counts = watch(her, 8, "full screen")
+    counts = watch(polite, 8, "full screen")
     assert turns(counts) <= 1 and counts[-1] <= 3
 
 
-def test_and_is_back_when_it_is_gone(her):
-    assert watch(her, 5, "gone again")[-1] > 3
+def test_and_is_back_when_it_is_gone(polite):
+    assert watch(polite, 5, "gone again")[-1] > 3

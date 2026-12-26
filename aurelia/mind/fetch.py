@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-AGENT = {"User-Agent": "Aurelia-HUD (https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine)"}
+AGENT = {"User-Agent": "Aurelia-HUD/0.3 (desktop assistant)"}
 KEEP_FREE = 2_000_000_000
 _turn = threading.Lock()
 _last: dict[str, float] = {}

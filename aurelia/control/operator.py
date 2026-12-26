@@ -520,7 +520,9 @@ class Operator:
             spot = (field.rect[0] + field.rect[2] / 2, field.rect[1] + field.rect[3] / 2)
             steps.append(("/mouse/click", {"target": {"point": view.to_capture(*spot)}, "button": "left", "count": 1}))
         if replace_all:
-            steps.append(("/keyboard/hotkey", {"target": {"focused": True}, "keys": ["cmd" if sys.platform == "darwin" else "ctrl", "a"]}))
+            # Not Ctrl+A: many a plain field on Windows does not know it.
+            for keys in [["cmd", "a"]] if sys.platform == "darwin" else [["ctrl", "home"], ["ctrl", "shift", "end"]]:
+                steps.append(("/keyboard/hotkey", {"target": {"focused": True}, "keys": keys}))
         steps.append(("/keyboard/type", {"target": {"focused": True}, "text": text, "replace": False}))
         now = view
         for number, (path, body) in enumerate(steps):

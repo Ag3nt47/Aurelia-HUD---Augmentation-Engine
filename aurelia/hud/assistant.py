@@ -15,8 +15,9 @@ import threading
 import time
 from typing import Any, Optional
 
-from PySide6.QtCore import QObject, QRectF, QTimer, Signal
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtWidgets import QApplication
 
 from ..control.ledger import Ledger
 from ..control.operator import Ask, Operator
@@ -39,7 +40,7 @@ from ..sense.privacy import Privacy
 from ..sense.process import Senses
 from ..sense.profile import Profile, pick
 from ..sense.watch import Focus
-from ..spatial.comfort import less_motion, on_motion_change
+from ..spatial.comfort import less_motion, on_motion_change, over_everything
 from ..spatial.narrator import SilentVoice, default_voice
 from ..spatial.paths import data_dir
 from ..spatial.scene_manager import SceneManager
@@ -148,6 +149,7 @@ class Assistant(QObject):
         self.updater = Updater(self, home, idle=self._idle, quit=quit, automatic=updates == "auto") if updates != "off" else None
         self.step_aside = step_aside            # for games and other full-screen apps
         self.fullscreen = fullscreen or open_fullscreen()
+        self._front = 0
         self._made_way: list[float] = []        # when she last did
         self.aside = 0                          # the full-screen window it has made way for
         self._stay_with = 0                     # the one it was called back over
@@ -661,7 +663,8 @@ class Assistant(QObject):
 
     # -- out of the way --------------------------------------------------------------------------------------
     def _mind_games(self) -> None:
-        """Makes way for a full-screen app, and comes back when it is gone from the front."""
+        """Stays above whatever comes to the front or, when the person wants that, makes way for a full-screen app."""
+        self._stay_above()
         front = self.fullscreen.window() if self.step_aside else 0
         if self.aside:
             if not front:
@@ -678,6 +681,13 @@ class Assistant(QObject):
                 return
             self._made_way.append(now)
             self.make_way(front)
+
+    def _stay_above(self) -> None:
+        """An app that goes full screen, or that also wants to be on top, comes up over the HUD: the HUD goes back over it."""
+        front = getattr(self.fullscreen, "front", int)()
+        if front and front != self._front and not self.aside:
+            self._front = front
+            over_everything([w for w in QApplication.topLevelWidgets() if w.isVisible() and w.windowFlags() & Qt.WindowType.WindowStaysOnTopHint])
 
     def make_way(self, window: int) -> None:
         """No reticle, no looking, and the graphics card's memory back. Its keys still work."""
@@ -823,6 +833,7 @@ class Assistant(QObject):
         if not same:
             self._since = time.monotonic()
         if self.reticle.on:
+            self.reticle.under(any(rung.extra.get("over") for rung in (*focus.rungs, *((focus.target,) if focus.target else ()))))
             self.reticle.show_focus(focus)
         self.research.on_focus(focus)
         if focus.target is None:
@@ -847,7 +858,9 @@ class Assistant(QObject):
         if not on.pinned and (on.target.kind == "window" or rect.width() * rect.height() > whole / 2):
             self.visor.hold(None)               # the bare desktop, or a window between its parts: nothing one points at
             return
-        self.visor.hold(rect, space.from_pixels((*on.point, 0, 0)).topLeft())
+        over = on.target.extra.get("over")
+        self.visor.hold(rect, space.from_pixels((*on.point, 0, 0)).topLeft(), over=space.from_pixels(over) if over else None,
+                        others=[space.from_pixels(box).toAlignedRect() for box in self._solid])
 
     def _set_motion(self, on: bool) -> None:
         self.reticle.set_motion(on)

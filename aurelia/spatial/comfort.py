@@ -43,6 +43,18 @@ def no_full_screen_app(widget) -> None:
         mark(int(widget.winId()), "NonRudeHWND", 1)
 
 
+def over_everything(widgets) -> None:
+    """Puts these above whatever came to the front since, without taking the keyboard from it."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes
+    place = ctypes.WinDLL("user32").SetWindowPos
+    place.argtypes = [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]
+    for widget in widgets:
+        place(int(widget.winId()), -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200 | 0x4000)     # topmost; no size, move, focus or owner; not waited for
+
+
 def on_motion_change(call: Callable[[], None]) -> None:
     """Calls when the person changes their mind while Aurelia runs, where Qt can tell."""
     hints = _hints()

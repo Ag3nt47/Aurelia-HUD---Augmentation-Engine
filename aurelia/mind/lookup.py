@@ -4,7 +4,8 @@ Only the general name of a thing leaves this computer ("lion", "Bell UH-1", "N62
 never what else is on the screen. Everything found is kept, so the same thing is asked for once.
 
 People are left out on purpose. An aircraft that belongs to an airline, a company or a state is shown with
-its owner and place. One that belongs to a private person is "privately owned", and is not followed.
+its owner and place. One that belongs to a private person is "privately owned", and is not followed. Neither is one held
+by a company that flies nobody: behind such a name there is often one person.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import re
 import threading
 import time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -28,10 +30,11 @@ from .fetch import get, get_json
 WIKI = "https://en.wikipedia.org/w/api.php"
 DAY = 86400.0
 #: What is added to a name so that a jaguar on the road is not looked up as the cat.
-HINT = {"car": "car", "dog": "dog breed", "cat": "cat breed", "bug": "insect", "sky": "astronomy", "screen": "software", "vehicle": "vehicle", "food": "food", "plant": "plant"}
+HINT = {"car": "car", "dog": "dog breed", "cat": "cat breed", "bug": "insect", "sky": "astronomy", "screen": "software", "vehicle": "vehicle", "food": "food", "plant": "plant", "game": "video game"}
 LIVING = {"animal", "bug", "plant", "bird"}
 TAIL = re.compile(r"\b(N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}|(?:G|D|F|I)-[A-Z]{4}|(?:C-[FG][A-Z]{3})|(?:VH|EC|EI|PH|OO|OE|HB|LN|SE|OY|OH|TC|SU|9V|HS|VT|JA|HL|B|A6|A7|HZ|ZK|ZS|XA|PP|PR|PT|LV|CC)-?[A-Z0-9]{3,5})\b")
-_COMPANY = re.compile(r"\b(llc|inc|ltd|corp|co|company|gmbh|ag|sa|plc|air|airlines?|airways|aviation|aero|jet|jets|cargo|express|leasing|lease|bank|trust(?:ee)?|university|college|school|club|police|sheriff|coast guard|navy|army|air force|marine|government|ministry|state of|county|city of|department|nasa|federal|hospital|medical|services?|group|holdings?|foundation|museum|systems|industries|international)\b", re.IGNORECASE)
+_PUBLIC = re.compile(r"\b(air ?lines?|airways|air force|air ambulance|cargo|university|college|police|sheriff|coast guard|coastguard|navy|army|marine corps|government|ministry|state of|county of|city of|department of|nasa|federal|hospital|red cross|fire service|forest service|museum|foundation|air methods|lufthansa|klm)\b", re.IGNORECASE)
+_COMPANY = re.compile(r"\b(llc|inc|ltd|limited|corp(?:oration)?|company|gmbh|ag|sa|plc|bank|trust(?:ee)?|leasing|holdings?|group|partners|lp|llp)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -76,6 +79,7 @@ class Lookup:
 
     def __init__(self, web: Callable[..., Any] = get_json, raw: Callable[..., bytes] = get, folder: Optional[Path] = None) -> None:
         self._web, self._raw, self._folder = web, raw, folder
+        self.raw = raw
         self._lock = threading.Lock()
 
     # -- kept answers
@@ -117,6 +121,11 @@ class Lookup:
         ask = {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrsearch": like or f"{name} {HINT.get(sort, '')}".strip(),
                "gsrlimit": 5, "prop": "extracts|pageimages|info|coordinates|description|pageprops", "exintro": 1, "explaintext": 1, "exlimit": 5, "piprop": "thumbnail", "pithumbsize": 640,
                "pilimit": 5, "inprop": "url", "ppprop": "wikibase_item|disambiguation", "redirects": 1}
+        if not like and (" " in name or sort not in ("car", "screen", "game")):          # the page of that very name, or where it leads: "ladybug" is a beetle first
+            same = {k: v for k, v in ask.items() if not k.startswith("gsr") and k != "generator"}
+            for page in (self._web(WIKI, {**same, "titles": name[:1].upper() + name[1:]}, pause=0.2).get("query") or {}).get("pages") or []:
+                if "missing" not in page and page.get("extract") and "disambiguation" not in (page.get("pageprops") or {}):
+                    return page
         pages = sorted((self._web(WIKI, ask, pause=0.2).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
         pages = [p for p in pages if "disambiguation" not in (p.get("pageprops") or {}) and not p.get("title", "").startswith("List of")]
         plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
@@ -130,10 +139,8 @@ class Lookup:
         if held is None:
             held = Found(name, sort, name)
             self._try(lambda: self._article_into(held))
-            if sort in LIVING or sort not in ("car", "screen", "sky", "place", "vehicle", "food", "own"):
+            if sort in LIVING or sort not in ("car", "screen", "sky", "place", "vehicle", "food", "own", "game"):
                 self._try(lambda: self._range_into(held))
-            if sort == "place" and not held.spots:
-                pass
             if not held.empty:
                 self.keep(key, held)
         if news:
@@ -173,11 +180,15 @@ class Lookup:
         said = self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": item, "props": "claims", "format": "json"}, pause=0.2)
         claims, names, wanted = said["entities"][item]["claims"], [], {}
         for prop, label in self._FACTS:
+            if label in ("Mass", "Length", "Height", "Since") and found.sort in LIVING | {"sky"}:
+                continue                    # often of a newborn, or in units nobody says
             for claim in claims.get(prop, [])[:1]:
                 value = (claim.get("mainsnak", {}).get("datavalue") or {}).get("value")
                 if isinstance(value, dict) and "id" in value:
                     names.append(value["id"])
                     wanted[label] = ("item", value["id"])
+                elif isinstance(value, dict) and "time" in value and value["time"][:1] == "-":
+                    continue
                 elif isinstance(value, dict) and "time" in value:
                     wanted[label] = ("text", value["time"][1:5])
                 elif isinstance(value, dict) and "amount" in value:
@@ -212,15 +223,23 @@ class Lookup:
         if not kind.get("usageKey") or kind.get("matchType") == "NONE":
             return
         cells: dict[tuple[int, int], dict] = {}
-        for offset in (0, 300, 5000):
-            got = self._web("https://api.gbif.org/v1/occurrence/search", {"taxonKey": kind["usageKey"], "hasCoordinate": "true", "hasGeospatialIssue": "false", "basisOfRecord": "HUMAN_OBSERVATION",
-                                                                          "occurrenceStatus": "PRESENT", "limit": 300, "offset": offset})
-            for row in got.get("results", []):
-                lat, lon = row.get("decimalLatitude"), row.get("decimalLongitude")
-                if lat is not None and lon is not None:
-                    cells.setdefault((round(lat / 6), round(lon / 6)), {"lat": round(lat, 2), "lon": round(lon, 2), "label": (row.get("country") or found.name)[:60]})
-            if got.get("endOfRecords", True):
-                break
+        ask = {"taxonKey": kind["usageKey"], "hasCoordinate": "true", "hasGeospatialIssue": "false", "basisOfRecord": "HUMAN_OBSERVATION", "occurrenceStatus": "PRESENT", "limit": 100}
+
+        def some(more: dict) -> list[dict]:
+            try:
+                return self._web("https://api.gbif.org/v1/occurrence/search", {**ask, **more}, timeout=8.0).get("results", [])
+            except (OSError, ValueError):
+                return []
+        # Each part of the world is asked for itself: the first hundred of all would come from one country.
+        lands = ("AFRICA", "ASIA", "EUROPE", "NORTH_AMERICA", "SOUTH_AMERICA", "OCEANIA")
+        with ThreadPoolExecutor(len(lands)) as pool:
+            for rows in pool.map(lambda land: some({"continent": land}), lands):
+                if len(rows) < 5:
+                    continue                # one that got out of a zoo is not where it lives
+                for row in rows:
+                    lat, lon = row.get("decimalLatitude"), row.get("decimalLongitude")
+                    if lat is not None and lon is not None:
+                        cells.setdefault((round(lat / 6), round(lon / 6)), {"lat": round(lat, 2), "lon": round(lon, 2), "label": (row.get("country") or found.name).split(",")[0][:60]})
         found.spots = list(cells.values())[:36]
         if found.spots:
             found.facts["Seen in"] = ", ".join(list(dict.fromkeys(s["label"] for s in found.spots))[:6])
@@ -266,19 +285,20 @@ class Lookup:
             self._try(lambda: self._airframe_into(found, number))
             if not found.empty:
                 self.keep(key, found)
-        if found.facts.get("Owner") and found.facts["Owner"] != "privately owned":
+        if found.facts.get("Owner") and found.facts["Owner"] not in ("privately owned", "held by a company"):
             self._try(lambda: self._flight_into(found, number))
         return found
 
     def _airframe_into(self, found: Found, number: str) -> None:
         plane = self._web(f"https://api.adsbdb.com/v0/aircraft/{quote(number)}")["response"]["aircraft"]
         owner = str(plane.get("registered_owner") or "")
-        known = bool(plane.get("registered_owner_operator_flag_code")) or bool(_COMPANY.search(owner))
+        known = bool(plane.get("registered_owner_operator_flag_code")) or bool(_PUBLIC.search(owner))
         kind = f"{plane.get('manufacturer', '')} {plane.get('type', '')}".strip()
         found.title, found.line = f"{kind} {number}".strip(), kind
-        found.facts = {"Number": number, "Type": kind, "Owner": owner if known else "privately owned", "Registered in": str(plane.get("registered_owner_country_name") or "")}
+        held = "held by a company" if _COMPANY.search(owner) else "privately owned"
+        found.facts = {"Number": number, "Type": kind, "Owner": owner if known else held, "Registered in": str(plane.get("registered_owner_country_name") or "")}
         found.facts = {k: v for k, v in found.facts.items() if v}
-        found.text = f"This is a {kind}, registered as {number}. It belongs to {owner}." if known else f"This is a {kind}, registered as {number}. It is privately owned."
+        found.text = f"This is a {kind}, registered as {number}. It belongs to {owner}." if known else f"This is a {kind}, registered as {number}. It is {held}."
         found.sources.append("adsbdb")
         if known:
             found.picture = self.picture(str(plane.get("url_photo_thumbnail") or ""))
@@ -307,42 +327,39 @@ class Lookup:
             found.sources.append("adsb.lol")
 
     # -- every kind of one thing
-    def kinds(self, name: str, most: int = 400) -> list[str]:
+    def kinds(self, name: str, sort: str = "", most: int = 400) -> list[str]:
         """The names of all known kinds of helicopter, beetle or whatever it is, the best known first."""
-        page = self.article(name)
-        item = ((page or {}).get("pageprops") or {}).get("wikibase_item")
-        if not item:
-            return []
         out: list[str] = []
-        ways = (f"?i (wdt:P31|wdt:P279)/wdt:P279* wd:{item}.", f"?i wdt:P171+ wd:{item}. ?i wdt:P105 wd:Q7432.")
-        for way in ways:
-            query = (f"SELECT ?l ?n WHERE {{ {{ SELECT DISTINCT ?i ?n WHERE {{ {way} ?i wikibase:sitelinks ?n. FILTER(?n > 9) }} ORDER BY DESC(?n) LIMIT {most} }} "
-                     "?i rdfs:label ?l. FILTER(LANG(?l) = 'en') } ORDER BY DESC(?n)")
+        for way in ((self._kinds_alive, self._kinds_made) if sort in LIVING else (self._kinds_made, self._kinds_alive)):
             try:
-                got = self._web("https://query.wikidata.org/sparql", {"query": query, "format": "json"}, timeout=45.0)
-                out += [row["l"]["value"] for row in got["results"]["bindings"]]
-            except (OSError, ValueError, KeyError):
+                out = way(name, most)
+            except (OSError, ValueError, KeyError, TypeError):
                 continue
-            if len(out) > 30:
+            if len(out) >= 8:
                 break
-        bad = re.compile(r"^(Q\d+|list of|type of|category)|\b(accident|crash|incident|squadron|museum)\b", re.IGNORECASE)
-        return [n for n in dict.fromkeys(out) if not bad.search(n)][:most]
+        bad = re.compile(r"^(list of|type of|category|index of|history of)|\b(accident|crash|incident|squadron|museum|disaster|shootdown)\b", re.IGNORECASE)
+        return [n for n in dict.fromkeys(out) if n.lower() != name.lower() and not bad.search(n)][:most]
 
+    def _kinds_alive(self, name: str, most: int) -> list[str]:
+        """Species under this group, those seen most often first, from iNaturalist."""
+        groups = self._web("https://api.inaturalist.org/v1/taxa", {"q": name, "per_page": 5, "is_active": "true"}, pause=0.5)["results"]
+        group = next((g for g in groups if g.get("observations_count", 0) > 500 and g.get("rank_level", 0) > 10), None)
+        if group is None:
+            return []
+        rows = self._web("https://api.inaturalist.org/v1/observations/species_counts", {"taxon_id": group["id"], "per_page": min(500, most), "verifiable": "true"}, pause=0.5, timeout=20.0)["results"]
+        names = [row["taxon"].get("preferred_common_name") or row["taxon"].get("name", "") for row in rows]
+        return [n[:1].upper() + n[1:] for n in names if n]
 
-def shop_links(thing: str) -> list[tuple[str, str]]:
-    """Where to look for one to buy, and what others say about it. Opened only when pressed."""
-    return [("Where to buy", f"https://www.google.com/search?udm=28&q={quote_plus(thing)}"), ("Reviews", f"https://www.google.com/search?q={quote_plus(thing + ' review rating')}")]
-
-
-_ADDRESS = re.compile(r"[@/](-?\d{1,2}\.\d{2,}),(-?\d{1,3}\.\d{2,})(?:,([\d.]+)([azm]))?|#map=(\d+)/(-?\d{1,2}\.\d+)/(-?\d{1,3}\.\d+)")
-
-
-def spot_in_address(address: str) -> Optional[tuple[float, float]]:
-    """Where a map in the browser is looking: Google Earth, Google Maps and OpenStreetMap write it in the address."""
-    if not re.search(r"(?:earth\.google|google\.[a-z.]+/maps|maps\.google|openstreetmap\.org|bing\.com/maps)", address):
-        return None
-    hit = _ADDRESS.search(address)
-    if not hit:
-        return None
-    lat, lon = (hit[1], hit[2]) if hit[1] else (hit[6], hit[7])
-    return (float(lat), float(lon)) if abs(float(lat)) <= 90 and abs(float(lon)) <= 180 else None
+    def _kinds_made(self, name: str, most: int) -> list[str]:
+        """Pages of the encyclopedia whose short description says that they are one, the most linked to first."""
+        out, more = [], {}
+        ask = {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrsearch": f'"{name}" -intitle:"list of" -intitle:{name.split()[-1]}s', "gsrsort": "incoming_links_desc", "gsrlimit": 500, "prop": "description"}
+        is_one = re.compile(rf"\b{re.escape(name)}s?\b(?! (?:pilot|manufacturer|company|component|part|operator|unit|base|squadron|museum|designer|maker|player|type|rotor|crash|in|at))", re.IGNORECASE)
+        for _ in range(3):
+            got = self._web(WIKI, {**ask, **more}, pause=0.3, timeout=20.0)
+            pages = sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 9999))
+            out += [re.sub(r"\s*\(.*?\)$", "", p["title"]) for p in pages if is_one.search(p.get("description", "")) and re.search(r"[A-Z0-9]", p["title"][1:])]
+            more = got.get("continue") or {}
+            if not more or len(out) >= most:
+                break
+        return out

@@ -308,6 +308,7 @@ class Reticle(QObject):
                  timing: Timing = Timing(), cursor=None, pointer=None, clock: Optional[Callable[[], float]] = None, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
         self.tokens, self.motion, self.replace_cursor, self.timing = tokens, motion, replace_cursor, timing
+        self._under = False
         self.cursor = cursor if cursor is not None else (open_cursor() if replace_cursor else NoCursor())
         self._pointer = pointer or QCursor.pos
         self._clock = clock or (lambda: time.perf_counter() * 1000)
@@ -458,6 +459,14 @@ class Reticle(QObject):
         self._goal = self._box = None
         for piece in (*self.corners, *self.edges, self.scan, self.tether, self.tag):
             piece.hide()
+
+    def under(self, on: bool) -> None:
+        """The pointer is over a window that Windows keeps above every program, such as the Start menu. No
+        drawing can be there; only the pointer can, and so the pointer looks like the reticle."""
+        if on != self._under:
+            self._under = on
+            if self.replace_cursor and self.on and not self.touch:
+                self.cursor.stand_in(on)
 
     def show_focus(self, focus: Focus) -> None:
         now = self._clock()
