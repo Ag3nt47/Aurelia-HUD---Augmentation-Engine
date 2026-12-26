@@ -1,8 +1,11 @@
 """Runs the real Aurelia on this Windows desktop, rests the pointer on things, and photographs it.
 
-    python tests/windows/shots.py FOLDER
+    python tests/windows/shots.py FOLDER [--print]
+
+``--print`` also writes small copies into the log, for whoever can read the log but not the files.
 """
 
+import base64
 import ctypes
 import json
 import os
@@ -75,3 +78,12 @@ def main(folder: Path) -> None:
 
 if __name__ == "__main__":
     main(Path(sys.argv[1]))
+    if "--print" in sys.argv:
+        from io import BytesIO
+        from PIL import Image
+        for path in sorted(Path(sys.argv[1]).glob("*.png")):
+            small = BytesIO()
+            Image.open(path).convert("RGB").save(small, "JPEG", quality=62)
+            text = base64.b64encode(small.getvalue()).decode()
+            for at in range(0, len(text), 4000):
+                print("PIC", path.stem, text[at:at + 4000])

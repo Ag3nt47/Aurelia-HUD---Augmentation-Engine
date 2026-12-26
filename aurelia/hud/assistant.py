@@ -428,9 +428,9 @@ class Assistant(QObject):
 
     def help(self, sentence: str = "These are my keys, and what you can say.") -> None:
         rows = {"Talk or type": "talk", "Stop everything": "stop", "Hold on to it": "pin", "Wider": "widen", "Narrower": "narrow",
-                "Everything on the screen": "scan", "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor"}
+                "Scan the screen": "scan", "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor"}
         rows = {label: self.words(name) or "in the menu" for label, name in rows.items()}
-        rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Find the … button”": "I lock on to it", "“Hide details”": "no box beside it", "“Look away”": "I stop looking"}
+        rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Find the …”": "I lock on to it", "“Look away”": "I stop looking"}
         rows["Thinking"] = self.talk.brain.name if self.talk.brain else "no model yet"
         self._scene.emit(Story(f"{OWN}help", "Aurelia", ttl_seconds=90).entity("help", "What I answer to", "generic", "Aurelia", rows).build())
         self.say(sentence)
