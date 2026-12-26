@@ -112,6 +112,50 @@ def region_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float, sc
                   extra={"colour": "#%02x%02x%02x" % tone, "colour_name": colour_name(tone)})
 
 
+def like_a_photo(patch: np.ndarray) -> bool:
+    """Whether this piece of screen has as many tones as a photo has. Text, buttons and flat drawings have far fewer."""
+    import cv2
+    few = cv2.resize(patch, (64, 64), interpolation=cv2.INTER_NEAREST).astype(np.int32) >> 4
+    return len(np.unique(few[..., 0] * 256 + few[..., 1] * 16 + few[..., 2])) >= 130
+
+
+def thing_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float) -> Optional[Target]:
+    """The thing of many colours the point is on, cut out of the photo around it: a lion, a car, a helmet.
+    About a tenth of a second, so only once the pointer rests."""
+    try:
+        import cv2
+    except ImportError:
+        return None
+    height, width = patch.shape[:2]
+    scale = max(height, width) / 200
+    if min(height, width) < 60 or not (0 <= x - origin[0] < width and 0 <= y - origin[1] < height):
+        return None
+    small = cv2.GaussianBlur(cv2.resize(patch, (max(8, round(width / scale)), max(8, round(height / scale))), interpolation=cv2.INTER_AREA), (3, 3), 0)
+    tall, wide = small.shape[:2]
+    px, py, short = min(wide - 1, int((x - origin[0]) / scale)), min(tall - 1, int((y - origin[1]) / scale)), min(wide, tall)
+    edge = max(2, round(0.03 * short))
+    mask = np.full((tall, wide), cv2.GC_PR_BGD, np.uint8)
+    cv2.circle(mask, (px, py), round(0.3 * short), cv2.GC_PR_FGD, -1)
+    mask[:edge] = mask[-edge:] = cv2.GC_BGD
+    mask[:, :edge] = mask[:, -edge:] = cv2.GC_BGD
+    cv2.circle(mask, (px, py), max(2, round(0.035 * short)), cv2.GC_FGD, -1)
+    cv2.setRNGSeed(1)
+    try:
+        cv2.grabCut(small, mask, None, np.zeros((1, 65)), np.zeros((1, 65)), 3, cv2.GC_INIT_WITH_MASK)
+    except cv2.error:
+        return None
+    inside = cv2.morphologyEx(((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    _, parts, sizes, _ = cv2.connectedComponentsWithStats(inside)
+    part = parts[py, px]
+    if not part:
+        return None
+    left, top, w, h, area = (int(v) for v in sizes[part])
+    if area < 0.02 * wide * tall or area > 0.85 * wide * tall:
+        return None                     # a scrap of it, or all there is
+    return Target("shape", (origin[0] + left * scale, origin[1] + top * scale, w * scale, h * scale), label="Something in the picture", role="thing", source="vision",
+                  extra={"cut_out": True})
+
+
 def _form(contour, w: int, h: int, cv2) -> str:
     """What its outline is called."""
     corners = len(cv2.approxPolyDP(contour, 0.03 * cv2.arcLength(contour, True), True))

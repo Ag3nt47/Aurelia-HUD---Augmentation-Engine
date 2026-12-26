@@ -21,7 +21,7 @@ from typing import Callable, Iterable, Optional
 from .person import open_person
 from .privacy import Privacy, redact
 from .profile import Profile
-from .shapes import WordReader, find_shapes, region_at, set_threads
+from .shapes import WordReader, find_shapes, like_a_photo, region_at, set_threads, thing_at
 from .snap import Snapper, Target, distance, overlap
 
 log = logging.getLogger("aurelia.sense")
@@ -73,6 +73,7 @@ class Watch:
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._words: tuple[int, list[Target]] = (0, [])
+        self._cut: Optional[tuple] = None       # the last thing cut out of a photo, and the frame of that photo
         self.pass_ms = 0.0
         self.words_from = "none"
 
@@ -163,6 +164,8 @@ class Watch:
             settling = not self.snapper.locked and (now - self._moved_at < 1.0 or self.snapper.held_ms(now * 1000) < 1000)
             due = bool(seen_point != (x, y) or self._ask or stale or settling or (rested and (now - last_seen) * 1000 >= again * (4 if away else 1)))
             if not self.paused and due:
+                if stale:
+                    self._cut = None        # that picture has changed
                 began, stale = time.perf_counter(), False
                 try:
                     focus = self._look(finder, eyes, reader, x, y, rested, lead)
@@ -232,6 +235,8 @@ class Watch:
                 one = region_at(patch, corner, x, y)
                 if one is None and rested and not any(distance(t.rect, x, y) == 0 for t in extra):
                     one = self._large(eyes, inside.rect if inside else eyes.desktop(), x, y)
+                if rested and (one is None or one.area < LARGE / 4) and like_a_photo(patch):
+                    one = self._thing(eyes, found, x, y) or one
                 if one is not None:             # its edge is exact, those found by their outline are a little off
                     extra = [one, *(t for t in extra if overlap(t.rect, one.rect) < 0.55)]
                 # An app that gives its text has been asked already; reading its pixels adds nothing.
@@ -279,6 +284,20 @@ class Watch:
         scale = 3.0
         small = cv2.resize(whole, (max(1, round(whole.shape[1] / scale)), max(1, round(whole.shape[0] / scale))), interpolation=cv2.INTER_AREA)
         return region_at(small, corner, x, y, scale)
+
+    def _thing(self, eyes, found, x: int, y: int) -> Optional[Target]:
+        """What the pointer is on in a photo, looked for in that picture alone, or in what is around the pointer."""
+        frame = min((t for t in found if t.kind == "image" and distance(t.rect, x, y) == 0), key=lambda t: t.area, default=None)
+        spot = (x, y)
+        if self._cut is not None and self._cut[0] == (frame and frame.rect) and distance(self._cut[1].rect, *spot) == 0:
+            return self._cut[1]             # still on the same thing: it does not wobble as the hand does
+        wide, tall = (2 * v for v in self.profile.patch)
+        box = frame.rect if frame else next((t.rect for t in found if t.kind == "window"), eyes.desktop())
+        left, top = max(box[0], x - wide // 2), max(box[1], y - tall // 2)
+        whole, corner = eyes.grab((int(left), int(top), int(min(box[0] + box[2], x + wide // 2) - left), int(min(box[1] + box[3], y + tall // 2) - top)))
+        thing = thing_at(whole, corner, x, y) if whole.size else None
+        self._cut = (frame and frame.rect, thing) if thing else None
+        return thing
 
     def _named(self, finder, eyes, reader, x: int, y: int) -> list[Target]:
         """Everything known to be at a point, smallest first, for an action aimed there."""

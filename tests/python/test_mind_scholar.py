@@ -382,3 +382,16 @@ def test_an_error_is_explained_and_nothing_private_goes_into_the_search():
 def test_a_file_of_code_is_outlined():
     name, rows = code.outline("main.py - Notepad", "import os\n\ndef one(:\n    pass\n\nclass Two:\n    pass\n")
     assert name == "main.py" and rows["In it"] == "one, Two" and rows["Problem"].startswith("line 3")
+
+
+def test_a_thing_is_cut_out_of_a_photo():
+    import cv2
+    from aurelia.sense.shapes import like_a_photo, thing_at
+    dots = np.random.default_rng(3)
+    grass = np.clip(dots.normal((40, 120, 50), 22, (300, 420, 3)), 0, 255).astype(np.uint8)
+    lion = np.clip(dots.normal((60, 140, 205), 22, (300, 420, 3)), 0, 255).astype(np.uint8)
+    where = cv2.ellipse(np.zeros((300, 420), np.uint8), (210, 150), (90, 60), 0, 0, 360, 1, -1)
+    photo = np.where(where[..., None] > 0, lion, grass)
+    assert like_a_photo(photo) and not like_a_photo(np.full((300, 420, 3), 240, np.uint8))
+    left, top, wide, tall = thing_at(photo, (1000, 500), 1210, 650).rect
+    assert abs(left - 1120) < 12 and abs(top - 590) < 12 and abs(wide - 180) < 20 and abs(tall - 120) < 20
