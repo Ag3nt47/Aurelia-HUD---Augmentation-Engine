@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -q numpy PySide6-Essentials pydantic
+      - run: python -m pip install -q numpy PySide6-Essentials pydantic opencv-python-headless
       - run: PYTHONPATH=. python tests/windows/film/lookups.py
   reads:
     runs-on: windows-latest
