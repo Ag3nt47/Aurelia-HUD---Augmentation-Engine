@@ -269,29 +269,36 @@ class Watch:
         return sorted(found, key=lambda t: (not t.private, t.area))
 
     def _everything(self, finder, eyes, reader) -> list[Target]:
-        """What can be seen in every window: asked of the apps, and read off the picture where an app says little."""
-        out: list[Target] = []
+        """What can be seen in every window: first what the apps say, then what is only in the picture of them."""
         above: list[tuple] = []
-        ends = time.monotonic() + 8
+        asked: list[tuple] = []         # a window, what covers it, and what its app says is in it
+        began = time.monotonic()
         for window in finder.windows()[:12]:
-            if time.monotonic() > ends:
+            if time.monotonic() - began > 5:
                 break
-            hidden = lambda t: any(distance(box, *t.centre) == 0 for box in above)
             if not window.private:
-                found = [t for t in finder.everything(window) if not hidden(t) and distance(window.rect, *t.centre) == 0]
-                if sum(bool(t.label) for t in found) < 4 and eyes is not None:
-                    patch, corner = eyes.grab(tuple(int(v) for v in window.rect))
-                    if patch.size:
-                        secret = [t.rect for t in found if t.private]
-                        seen = [t for t in [*reader.read(patch, corner), *find_shapes(patch, corner, 80)]
-                                if t.kind != "word" and not hidden(t) and not any(distance(box, *t.centre) == 0 for box in secret)]
-                        found += [replace(t, label=redact(t.label), text=redact(t.text), app=window.app, window=window.title, pid=window.pid) for t in seen]
-                kept: dict[tuple, Target] = {}
-                for target in found:
-                    kept.setdefault((tuple(round(v / 4) for v in target.rect), target.kind), target)
-                out += kept.values()
+                asked.append((window, tuple(above), [t for t in finder.everything(window) if self._shows(t, window, above)]))
             above.append(window.rect)
+        out: list[Target] = []
+        for window, over, found in asked:
+            if eyes is not None and time.monotonic() - began < 7:
+                patch, corner = eyes.grab(tuple(int(v) for v in window.rect))
+                if patch.size:
+                    # What the app has told already, or keeps to itself, is not read again.
+                    told = [t.rect for t in found if t.private or t.kind not in ("panel", "window") and (t.label or t.text)]
+                    for t in [*(reader.read(patch, corner) if reader.kind else ()), *find_shapes(patch, corner, 40)]:
+                        plain = t.kind == "word" or t.kind == "shape" and (t.label == "shape" or any(distance(t.rect, r[0] + r[2] / 2, r[1] + r[3] / 2) == 0 for r in told))
+                        if not plain and self._shows(t, window, over) and not any(distance(r, *t.centre) == 0 for r in told):
+                            found.append(replace(t, label=redact(t.label), text=redact(t.text), app=window.app, window=window.title, pid=window.pid))
+            kept: dict[tuple, Target] = {}
+            for target in found:
+                kept.setdefault((tuple(round(v / 4) for v in target.rect), target.kind), target)
+            out += kept.values()
         return out
+
+    @staticmethod
+    def _shows(target: Target, window, above) -> bool:
+        return distance(window.rect, *target.centre) == 0 and not any(distance(box, *target.centre) == 0 for box in above)
 
     def _picture(self, finder, eyes, box, longest: int):
         from .process import Look

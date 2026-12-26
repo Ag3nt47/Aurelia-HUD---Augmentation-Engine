@@ -28,7 +28,8 @@ aurelia --voice natural
 [What she can do](#the-assistant) · [The full guide](aurelia/hud/README.md) · [Releases](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases)
 
 **Status: early.** [The assistant](aurelia/hud/README.md) and [storyline scenes](aurelia/spatial/README.md) run today. They
-were tried on a Linux desktop only: **not yet on Windows, on a GTX 1060 or with a real AI model.** This repository also holds
+were tried on a Linux desktop. Seeing, locking on and scanning also run on a Windows test computer. **Not yet tried: a person's own
+Windows computer, a GTX 1060, or a real AI model.** This repository also holds
 the blueprint, the public contracts and the migration tools; the [Roadmap](#roadmap) says what is still planned.
 
 ## Unified vision and JARVIS ingestion
@@ -53,6 +54,7 @@ with your approval.
 
 | | |
 |---|---|
+| **Sees any program** | Rest on a button, link, field, word or picture: the reticle locks on, and a box says what it is, what it holds and what can be done with it. *Scan the screen* marks everything at once |
 | **Live storyboard** | What you rest on is woven into threads, with a knot where two sources agree, change or contradict each other |
 | **Places** | Read about a city, an airport or coordinates, and a map comes up with the distance, the local time and what links it to your other places |
 | **Trips** | *Plan my Kyoto trip* gives the days, the route and what does not fit, with buttons for the flight, train and hotel pages. It never books or pays |

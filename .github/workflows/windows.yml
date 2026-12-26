@@ -37,7 +37,7 @@ jobs:
         run: python -m pytest tests/python -q
       - name: Pictures of her at work
         if: matrix.part == 'desktop' && !cancelled()
-        run: python tests/windows/shots.py shots --print
+        run: python tests/windows/shots.py shots
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'desktop' && !cancelled()
         with:

@@ -39,6 +39,8 @@ Things it understands by itself, with no model: *brief me*, *what is this*, *com
 
 ## What it sees
 
+![The reticle locked on to a number, and a box that says another document has a different one](../../media/assistant-lock.png)
+
 Rest on anything: a button, link, field, tab, menu, word, picture or plain shape, in any program. The reticle locks, a
 ring closes around it, and a line runs out to a box that says what it is, what it holds, what state it is in, what can
 be done with it, its keys, its window, and what else you read about it. *Hide details*, or the tray menu, leaves the box out.
@@ -46,6 +48,8 @@ It does not come up over the bare desktop, nor over a whole window.
 
 *Scan the screen* marks all of it at once, with a number on whatever can be used. Say a number, or *find the save
 button*, and the pointer goes there. It never presses anything by that.
+
+![Both windows after a scan, with a number on every button and field](../../media/assistant-scan.png)
 
 Apps are asked first, through UI Automation on Windows and AT-SPI on Linux. What they do not name, such as a game, a video or
 a drawing, is read off the picture: words, and shapes with a clear edge. A program run as administrator does not answer
@@ -249,8 +253,15 @@ folder yet**: it needs a small reader on its side.
 
 Run on a Linux desktop (X11) with a real editor: snapping, the storyboard, typing, clicking, approvals,
 stale screens, stop, and giving the pointer back. The models were stand-ins: **no real model has driven it
-yet**. The Windows paths (UI Automation, Windows OCR, hiding the pointer, noticing touch, hotkeys, SendInput) are
-written and **have not been run**. The microphone was tested with synthetic speech only. NOCA's browser
+yet**.
+
+Run on a real Windows desktop, a test computer at GitHub (`tests/windows`, on every push): finding buttons, fields, lists,
+links and the taskbar of other programs, a web page in Edge, words and shapes that no program names, the lock, the box,
+the scan and the hotkeys. A look at a web page took about 20 ms there, a scan of the whole screen 0.6 s. **Release 0.2.0 found no
+buttons on Windows at all**; that is mended since. Not tried on Windows: a person's own computer, more than one screen, enlarged
+display settings, touch, sound, clicking and typing for you, a GTX 1060.
+
+The microphone was tested with synthetic speech only. NOCA's browser
 controller needs `browser-use` and is not connected to the tools; browsers are operated like any other app.
 Updating was tried with a stand-in for GitHub, forwards and back. From the real release 0.2.0 an older copy found, fetched
 and checked the package; swapping a running copy for it was not tried. Address search was tried with a

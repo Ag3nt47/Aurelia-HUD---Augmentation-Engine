@@ -181,6 +181,11 @@ def test_the_whole_way_with_what_no_app_names(form):
         assert senses.words_from == "windows"
         assert rests_on(x + 385, y + 45, lambda f: f.target.kind == "shape" and abs(f.target.rect[2] - 113) < 12), seen[-1:]
         assert rests_on(x + 150, y + 38, lambda f: f.target.kind == "word" and f.target.label in ("Hidden", "treasure", "map")), seen[-1:]
+        whole = senses.everything()
+        assert any(t.label == "Hidden treasure map" for t in whole), whole       # painted, and read
+        assert any(t.kind == "shape" and abs(t.rect[2] - 113) < 12 for t in whole), whole
+        assert {"Save file", "Keep a copy", "Read the manual"} <= {t.label for t in whole}
+        assert "hunter2" not in repr(whole)
     finally:
         senses.stop()
 

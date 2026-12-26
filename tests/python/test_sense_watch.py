@@ -128,6 +128,13 @@ def test_everything_is_what_can_be_seen(scene):
     names = {t.label for t in got[0]}
     assert "Send" in names and "f3" in names and "b2" in names
     assert "Save" not in names and "secret" not in names      # behind the window in front, and private
+    assert not any(t.kind == "shape" for t in got[0])
+    # Painted, and named by nobody: found in the picture though the app names plenty of other things.
+    desk.picture[300:360, 400:520] = 255
+    watch.look(2, None, -1)
+    assert until(lambda: len(got) == 2)
+    shape = next(t for t in got[1] if t.kind == "shape")
+    assert shape.window == "Back" and abs(shape.rect[0] - 400) < 5 and abs(shape.rect[2] - 120) < 8
 
 
 def eyes_on(picture, own):
