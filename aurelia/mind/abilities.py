@@ -58,6 +58,8 @@ CATALOGUE: tuple[Ability, ...] = (
                    "tokenizer.json": (_SIGLIP + "tokenizer.json", 34363039, "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322")}),
     Ability("finder", "Finding details", "find each thing in a picture and lock on to it", "you keep looking at a picture", "D-FINE, trained on Objects365", "Apache-2.0", called=r"finder|details?|objects?", folder="abilities/finder",
             files={"finder.onnx": (HF + "onnx-community/dfine_s_obj365-ONNX/resolve/a61e4cdfe4f9d3188a305d91e37dbf38688ffbb8/onnx/model.onnx", 42123225, "372feaa33ac6ba67d7df8589628f6abc395b3c6981c4edc70dfcfe2949751120")}),
+    Ability("tracker", "Following in videos", "follow several things at once in a playing video", "a video plays under the pointer", "D-FINE nano, trained on COCO", "Apache-2.0", called=r"tracker|tracking|follow\w*|videos?", folder="abilities/tracker",
+            files={"tracker.onnx": (HF + "onnx-community/dfine_n_coco-ONNX/resolve/380d2839c327efaf65dd0fe0c2c10ab7fadd5473/onnx/model.onnx", 15258358, "0f684f409618ee8a822410e754a29caa817d1aa16283ce89cad936d0a48e2f35")}),
     Ability("seeker", "Finding by name", "look for a thing by its name: the tyres, the number plate, a fly", "you look at a picture for a long time, or ask where something is in it", "OWLv2, Google", "Apache-2.0", called=r"seeker|by name|search in pictures", folder="abilities/seeker",
             files={"seeker.onnx": (_OWL + "onnx/model_quantized.onnx", 163173645, "88efc8080e992f8a600c069f2cf5a33b5012dff048c1fe1991e94cdb4e3127c5"),
                    "words.json": (_OWL + "tokenizer.json", 3642208, "e277946093d72c7748281a6a344d6c79a5226c48954d6797dc36984aea23ac60")}),

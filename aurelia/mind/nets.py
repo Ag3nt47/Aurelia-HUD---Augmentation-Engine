@@ -77,9 +77,16 @@ class Nets:
     # -- each thing in a picture
     def things(self, picture: np.ndarray, least: float = 0.4) -> list[Seen]:
         """Where things are, the surest first. The names are rough: a lion may be called a bear."""
+        return self._find(self._net("finder", "finder.onnx"), _OBJECTS, picture, least)
+
+    def moving(self, picture: np.ndarray, least: float = 0.18) -> list[Seen]:
+        """The same, several times a second, for what plays: it knows 80 kinds of things and takes a third of the time."""
+        return self._find(self._net("tracker", "tracker.onnx"), _COMMON, picture, least)
+
+    @staticmethod
+    def _find(net: Any, called: tuple[str, ...], picture: np.ndarray, least: float) -> list[Seen]:
         import cv2
         height, width = picture.shape[:2]
-        net = self._net("finder", "finder.onnx")
         given = cv2.resize(picture, (640, 640))[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
         logits, boxes = net.run(["logits", "pred_boxes"], {net.get_inputs()[0].name: given})
         scores = 1 / (1 + np.exp(-logits[0]))
@@ -91,7 +98,7 @@ class Nets:
             cx, cy, w, h = boxes[0][n]
             box = _inside((cx - w / 2) * width, (cy - h / 2) * height, w * width, h * height, width, height)
             if box and not any(_shared(box, other.box) > 0.7 for other in out):
-                out.append(Seen(_OBJECTS[int(names[n])] if int(names[n]) < len(_OBJECTS) else "", float(best[n]), box))
+                out.append(Seen(called[int(names[n])] if int(names[n]) < len(called) else "", float(best[n]), box))
         return out
 
     # -- a thing by its name
@@ -227,6 +234,15 @@ def _shared(a: Box, b: Box) -> float:
 
 
 #: What the finder was taught to look for, in its order.
+#: What the quick finder knows, in its order.
+_COMMON = tuple(" ".join(name.split()).capitalize() for name in """person|bicycle|car|motorcycle|airplane|bus|train|truck|boat|traffic light|fire hydrant|stop sign|
+parking meter|bench|bird|cat|dog|horse|sheep|cow|elephant|bear|zebra|giraffe|backpack|umbrella|handbag|
+tie|suitcase|frisbee|skis|snowboard|sports ball|kite|baseball bat|baseball glove|skateboard|surfboard|
+tennis racket|bottle|wine glass|cup|fork|knife|spoon|bowl|banana|apple|sandwich|orange|broccoli|carrot|
+hot dog|pizza|donut|cake|chair|couch|potted plant|bed|dining table|toilet|television|laptop|mouse|remote|
+keyboard|cell phone|microwave|oven|toaster|sink|refrigerator|book|clock|vase|scissors|teddy bear|
+hair drier|toothbrush""".split("|"))
+
 _OBJECTS = tuple(" ".join(name.split()) for name in """None|Person|Sneakers|Chair|Other Shoes|Hat|Car|Lamp|Glasses|Bottle|Desk|Cup|Street Lights|Cabinet/shelf|Handbag/Satchel|Bracelet|Plate|Picture/Frame|Helmet|Book|Gloves|Storage
 box|Boat|Leather Shoes|Flower|Bench|Potted Plant|Bowl/Basin|Flag|Pillow|Boots|Vase|Microphone|Necklace|Ring|SUV|Wine Glass|Belt|Monitor/TV|Backpack|Umbrella|Traffic
 Light|Speaker|Watch|Tie|Trash bin Can|Slippers|Bicycle|Stool|Barrel/bucket|Van|Couch|Sandals|Basket|Drum|Pen/Pencil|Bus|Wild Bird|High Heels|Motorcycle|Guitar|Carpet|Cell

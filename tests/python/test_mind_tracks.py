@@ -1,0 +1,91 @@
+"""Following several things at once, on pictures made here: textured blocks that move over a textured ground."""
+
+import numpy as np
+import pytest
+
+cv2 = pytest.importorskip("cv2")
+
+from aurelia.mind.nets import Seen  # noqa: E402
+from aurelia.mind.tracks import Tracker, colour_of  # noqa: E402
+
+RATE = 12.0
+
+
+def cloth(width, height, colour, seed):
+    grain = np.random.default_rng(seed).integers(-45, 45, (height // 4 + 1, width // 4 + 1, 1)).repeat(4, 0).repeat(4, 1)[:height, :width]
+    return np.clip(np.array(colour)[None, None] + grain, 0, 255).astype(np.uint8)
+
+
+GROUND = cloth(640, 360, (90, 110, 100), 1)
+WHITE, BLACK = cloth(90, 60, (225, 225, 225), 2), cloth(150, 100, (28, 28, 28), 3)
+
+
+def scene(*things):
+    """Later ones lie in front. Returns the picture."""
+    picture = GROUND.copy()
+    for block, x, y in things:
+        h, w = block.shape[:2]
+        left, right = max(0, x), min(640, x + w)
+        if left < right:
+            picture[y:y + h, left:right] = block[:, left - x:right - x]
+    return picture
+
+
+def car(x, y, block, score=0.7):
+    return Seen("Car", score, (x, y, block.shape[1], block.shape[0]))
+
+
+def test_a_thing_is_carried_along_between_two_looks():
+    tracker = Tracker()
+    for n in range(10):
+        tracker.next(scene((WHITE, 100 + 8 * n, 150)), n / RATE)
+        if n == 0:
+            tracker.found([car(100, 150, WHITE)], 0.0)
+    [track] = tracker.shown
+    assert abs(track.box[0] - 172) < 4 and abs(track.box[1] - 150) < 4 and track.speed[0] == pytest.approx(96, abs=15)
+
+
+def test_what_the_finder_reports_late_is_brought_up_to_now():
+    tracker = Tracker()
+    for n in range(6):
+        tracker.next(scene((WHITE, 100 + 10 * n, 150)), n / RATE)
+    tracker.found([car(100, 150, WHITE)], 0.0)              # this was half a second ago
+    assert abs(tracker.shown[0].box[0] - 150) < 4
+
+
+def test_a_car_hidden_behind_another_keeps_its_number_and_the_other_does_not_take_it():
+    tracker = Tracker()
+    for n in range(48):
+        x = -150 + 16 * n                                   # the black one passes in front of the white one
+        tracker.next(scene((WHITE, 300, 160), (BLACK, x, 140)), n / RATE)
+        seen = [car(x, 140, BLACK)] if 0 <= x <= 490 else []
+        if not (x < 390 and x + 150 > 300):
+            seen.append(car(300, 160, WHITE))
+        if n % 3 == 0:
+            tracker.found(seen, n / RATE)
+        if n == 6:
+            white = next(t.number for t in tracker.shown if t.colour == "white")
+    now = next(t for t in tracker.shown if abs(t.box[0] - 300) < 6)
+    assert now.number == white and now.colour == "white"
+
+
+def test_two_names_for_one_thing_are_one_and_a_weak_sighting_starts_nothing():
+    tracker = Tracker()
+    tracker.next(scene((WHITE, 100, 150)), 0.0)
+    tracker.found([car(100, 150, WHITE), Seen("Truck", 0.5, (103, 152, 90, 60)), Seen("Dog", 0.3, (400, 200, 60, 60))], 0.0)
+    assert [t.name for t in tracker.tracks] == ["Car"]
+
+
+def test_another_scene_forgets_all():
+    tracker = Tracker()
+    tracker.next(scene((WHITE, 100, 150)), 0.0)
+    tracker.found([car(100, 150, WHITE)], 0.0)
+    assert not tracker.next(255 - scene((WHITE, 100, 150)) // 3, 0.1) and not tracker.tracks
+    assert tracker.found([car(100, 150, WHITE)], 0.0) == []     # and what is still said about the old one is not believed
+
+
+@pytest.mark.parametrize("bgr, name", [((230, 230, 230), "white"), ((25, 25, 25), "black"), ((130, 130, 130), "grey"), ((40, 40, 200), "red"),
+                                       ((190, 90, 30), "blue"), ((40, 210, 230), "yellow"), ((50, 160, 50), "green")])
+def test_colours_have_the_names_people_use(bgr, name):
+    picture = np.full((80, 120, 3), bgr, np.uint8)
+    assert colour_of(picture, (0, 0, 120, 80), 1.0) == name
