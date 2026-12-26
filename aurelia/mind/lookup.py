@@ -14,6 +14,7 @@ import base64
 import hashlib
 import html
 import json
+import logging
 import re
 import threading
 import time
@@ -34,6 +35,7 @@ HINT = {"car": "car", "dog": "dog breed", "cat": "cat breed", "bug": "insect", "
 NEWS = {"animal": "(wildlife OR zoo OR conservation OR species)", "bird": "(birds OR wildlife)", "bug": "(insect OR insects)", "plant": "(plant OR garden OR species)", "dog": "dog", "cat": "cat", "game": "game", "car": "car",
         "sky": "(astronomy OR space OR NASA)"}
 LIVING = {"animal", "bug", "plant", "bird"}
+log = logging.getLogger("aurelia.mind")
 TAIL = re.compile(r"\b(N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}|(?:G|D|F|I)-[A-Z]{4}|(?:C-[FG][A-Z]{3})|(?:VH|EC|EI|PH|OO|OE|HB|LN|SE|OY|OH|TC|SU|9V|HS|VT|JA|HL|A6|A7|HZ|ZK|ZS|XA|PP|PR|PT|LV|CC)(?:-[A-Z0-9]{3,5}|(?=[A-Z]*\d)[A-Z0-9]{3,5})|B-(?:[A-Z]{3}|\d{4}|\d{3}[A-Z]))\b")
 _PUBLIC = re.compile(r"\b(air ?lines?|airways|air force|air ambulance|cargo|university|college|police|sheriff|coast guard|coastguard|navy|army|marine corps|government|ministry|state of|county of|city of|department of|nasa|federal|hospital|red cross|fire service|forest service|museum|foundation|air methods|lufthansa|klm)\b", re.IGNORECASE)
 _COMPANY = re.compile(r"\b(llc|inc|ltd|limited|corp(?:oration)?|company|gmbh|ag|sa|plc|bank|trust(?:ee)?|leasing|holdings?|group|partners|lp|llp)\b", re.IGNORECASE)
@@ -397,11 +399,26 @@ class Lookup:
         """Everything Wikidata files under this class, what most languages write about first."""
         if not re.fullmatch(r"[\w '-]{2,60}", name):
             return []
-        ask = f"""SELECT ?label (MAX(?s) AS ?n) WHERE {{ {{ SELECT ?class WHERE {{ ?class rdfs:label "{name.lower()}"@en ; wikibase:sitelinks ?m . FILTER EXISTS {{ ?class wdt:P279 [] }} }} ORDER BY DESC(?m) LIMIT 1 }}
-                  {{ ?x wdt:P279+ ?class }} UNION {{ ?x wdt:P31 ?class }} UNION {{ ?x wdt:P31/wdt:P279 ?class }} ?x wikibase:sitelinks ?s . FILTER(?s > 4)
-                  ?x rdfs:label ?label . FILTER(LANG(?label) = "en") }} GROUP BY ?label ORDER BY DESC(?n) LIMIT {int(most)}"""
-        rows = self._web("https://query.wikidata.org/sparql", {"query": ask, "format": "json"}, pause=1.0, timeout=25.0)["results"]["bindings"]
-        return [row["label"]["value"] for row in rows]
+        def asked(query: str) -> list[dict]:
+            return self._web("https://query.wikidata.org/sparql", {"query": query, "format": "json"}, pause=1.0, timeout=20.0)["results"]["bindings"]
+        found = asked(f'''SELECT ?class WHERE {{ ?class rdfs:label "{name.lower()}"@en ; wikibase:sitelinks ?m . FILTER EXISTS {{ ?class wdt:P279 [] }} }} ORDER BY DESC(?m) LIMIT 1''')
+        if not found:
+            return []
+        of = "wd:" + found[0]["class"]["value"].rsplit("/", 1)[-1]
+        out: dict[str, int] = {}
+        # First what is filed under it as a kind, then single ones, such as each famous bridge. Together they take too long.
+        for path, least in (("wdt:P279|wdt:P279/wdt:P279|wdt:P279/wdt:P279/wdt:P279", 4), ("wdt:P31", 14)):
+            try:
+                rows = asked(f"""SELECT ?label (MAX(?s) AS ?n) WHERE {{ ?x {path} {of} ; wikibase:sitelinks ?s . FILTER(?s > {least}) MINUS {{ ?x wdt:P31 wd:Q5 }}
+                             ?x rdfs:label ?label . FILTER(LANG(?label) = "en") }} GROUP BY ?label ORDER BY DESC(?n) LIMIT {int(most)}""")
+            except (OSError, ValueError, KeyError) as error:
+                log.info("Wikidata on %s: %s", name, error)
+                continue
+            for row in rows:
+                out.setdefault(row["label"]["value"], int(float(row["n"]["value"])))
+            if len(out) >= 60:
+                break
+        return sorted(out, key=lambda label: -out[label])[:most]
 
     def _kinds_made(self, name: str, most: int) -> list[str]:
         """Pages of the encyclopedia whose short description says that they are one, the most linked to first."""
@@ -411,7 +428,7 @@ class Lookup:
         for _ in range(3):
             got = self._web(WIKI, {**ask, **more}, pause=0.3, timeout=20.0)
             pages = sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 9999))
-            out += [re.sub(r"\s*\(.*?\)$", "", p["title"]) for p in pages if is_one.search(p.get("description", "")) and re.search(r"[A-Z0-9]", p["title"][1:])]
+            out += [re.sub(r"\s*\(.*?\)$", "", p["title"]) for p in pages if is_one.search(p.get("description", "")) and not re.search(r"\b(racer|rider|driver|engineer|brand|born|\d{4}\s*[–-]\s*\d{4}\))", p.get("description", "")) and re.search(r"[A-Z0-9]", p["title"][1:])]
             more = got.get("continue") or {}
             if not more or len(out) >= most:
                 break
