@@ -363,15 +363,15 @@ class Scholar:
         look.sight = self.eyes.see(look.picture)
         if target.extra.get("around") and (wide := self._see(target.extra["around"])):
             other = self.eyes.see(wide[0])          # what was cut out may be only a piece of it: some fur is no fur coat
-            if other.best and (look.sight.best is None or other.best.score > look.sight.best.score):
-                look.picture, look.jpeg, look.sight, look.around = *wide, other, target.extra["around"]
+            look.around = target.extra["around"]    # and it is the whole that tells the place, the light and what is written
+            if look.sight.best is None or look.sight.chance < 75 or other.best and other.best.score > look.sight.best.score:
+                look.picture, look.jpeg, look.sight = *wide, other
         self.record.add("looked", picture=look.jpeg, of=look.record, ms=round(look.sight.ms))
         best = look.sight.best
         number = None
         if best and (FLIES.search(" ".join(g.name for g in look.sight.guesses[:3])) or best.sort in self.eyes.packs):
             number = TAIL.search(label.upper()) or self._painted(look.picture)
         if number:
-            look.around = target.extra.get("around")     # the number may be anywhere on it
             look.about, look.name, look.sort, look.sure = "aircraft", number.group(), "aircraft", "sure"
             return True
         if best is None or best.name.lower() in PLAIN or best.name.lower() in PEOPLE:

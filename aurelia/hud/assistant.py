@@ -142,7 +142,7 @@ class Assistant(QObject):
         self.microphone: Optional[Microphone] = None
         self.keys = Hotkeys() if hotkeys else None
         manager.overlay.marks_place = False
-        self.visor = Visor(tokens, self, self._readings, lambda: self._drawn(False))
+        self.visor = Visor(tokens, self, self._readings, self._instruments_drew)
         self.visor.card.also = lambda: [r.toAlignedRect() for r in self.research.closeups._insets] if self.research.closeups.isVisible() else []
         self._wants_visor = visor
         self.sweep = Sweep(tokens, self, self._redraw)
@@ -917,6 +917,12 @@ class Assistant(QObject):
             return
         self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
         if tell:
+            self.senses.drawn()
+
+    def _instruments_drew(self) -> None:
+        """The detail box grows as more is found. Told as it does, or she reads her own words off a picture."""
+        self._measure()
+        if self.visor.card.isVisible():
             self.senses.drawn()
 
     def _placed(self) -> None:

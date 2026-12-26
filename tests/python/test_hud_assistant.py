@@ -571,3 +571,13 @@ def test_a_window_replaced_while_it_opens_leaves_no_line_behind(app):
     assert until(app, lambda: sweeps)
     moves.cancel("a/b")
     assert not sweeps and not moves.busy("a/b")
+
+
+def test_the_detail_box_is_in_no_picture_she_takes(app, helper):
+    card = helper.visor.card
+    card._shown = "x"
+    card.show()
+    for left, top, wide, tall in ((400, 380, 320, 60), (400, 380, 320, 160)):         # and as it grows
+        card.setGeometry(left, top, wide, tall)
+        helper.visor._changed()
+        assert any(b[0] <= left and b[1] <= top and b[0] + b[2] >= left + wide and b[1] + b[3] >= top + tall for b in helper._boxes)
