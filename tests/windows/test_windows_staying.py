@@ -98,8 +98,9 @@ def watch(pid: int, seconds: float, label: str) -> list[int]:
 
 
 def turns(counts: list[int]) -> int:
-    """How often she went away or came back."""
-    here = [count > 3 for count in counts]
+    """How often she went away or came back. Away, none is left; the pointer alone is two, and the rest come one by one
+    as she wakes, or fade with the pointer's trail."""
+    here = [count > 1 for count in counts]
     return sum(a != b for a, b in zip(here, here[1:]))
 
 
