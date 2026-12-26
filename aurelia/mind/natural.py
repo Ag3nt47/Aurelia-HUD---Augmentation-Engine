@@ -1,28 +1,28 @@
-"""Aurelia's own voice: a warm English woman's, made on this computer's processor.
+"""Aurelia's own voice: a warm English woman's who talks rather than reads, made on this computer's processor.
 
-The model is Kokoro (82 million parameters, Apache-2.0), 92 MB, fetched once from Hugging Face when
-the person chooses this voice, from a fixed version and checked against a fixed digest. After that
-nothing about it touches the internet. Two processor cores make speech more than twice as fast as it
-is spoken, so a sentence starts while the next is still being made, and the graphics card is left to
-the model that thinks. When anything about it fails, the computer's own voice says the sentence.
+The first choice is **Pocket TTS** by Kyutai (MIT; its weights CC BY 4.0), about 100 million parameters, with
+the voice "Vera" from the VCTK corpus (CC BY 4.0). It speaks as it goes along: the first sound comes after about a
+third of a second. Where it is not installed, **Kokoro** (82 million parameters, Apache-2.0) speaks. Either is
+fetched once from Hugging Face, from a fixed version; after that nothing about it touches the internet. The
+graphics card is left to the model that thinks. When all of it fails, the computer's own voice says the sentence.
 """
 
 from __future__ import annotations
 
-import hashlib
 import logging
+import os
 import queue
 import re
 import threading
-import urllib.request
 from collections import deque
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QTimer, Signal
+from PySide6.QtCore import QIODevice, QObject, QTimer, Signal
 
-from ..spatial.paths import data_dir
+from ..spatial.paths import store_dir
+from . import fetch as web
 
 log = logging.getLogger("aurelia.voice")
 SOURCE = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/"
@@ -35,44 +35,37 @@ RATE, PACE, THREADS = 24000, 0.94, 2
 
 
 def folder() -> Path:
-    return data_dir() / "voice"
+    return store_dir() / "voice"
+
+
+def vera_installed() -> bool:
+    return find_spec("pocket_tts") is not None and find_spec("torch") is not None
+
+
+def vera_ready() -> bool:
+    return vera_installed() and (folder() / "vera.ready").is_file()
 
 
 def installed() -> bool:
-    return find_spec("kokoro_onnx") is not None
+    return vera_installed() or find_spec("kokoro_onnx") is not None
 
 
 def ready() -> bool:
-    return installed() and all((folder() / name).is_file() and (folder() / name).stat().st_size == size for name, (_, size, _) in FILES.items())
+    return vera_ready() or not vera_installed() and find_spec("kokoro_onnx") is not None and web.here(folder(), FILES)
+
+
+def megabytes() -> int:
+    """How much is fetched for it, about."""
+    return 240 if vera_installed() else 93
 
 
 def fetch(told: Callable[[int], None] = lambda percent: None, source: str = SOURCE) -> None:
     """Gets what is missing. A file is only put in its place once it is whole and the right one."""
-    folder().mkdir(parents=True, exist_ok=True)
-    whole, had, last = sum(size for _, size, _ in FILES.values()), 0, -1
-    for name, (path, size, digest) in FILES.items():
-        target = folder() / name
-        if target.is_file() and target.stat().st_size == size:
-            had += size
-            continue
-        part, seen, got = target.with_suffix(".part"), hashlib.sha256(), 0
-        try:
-            with urllib.request.urlopen(urllib.request.Request(source + path, headers={"User-Agent": "Aurelia"}), timeout=30) as reply, open(part, "wb") as out:
-                while block := reply.read(1 << 18):
-                    got += len(block)
-                    if got > size:
-                        break
-                    seen.update(block)
-                    out.write(block)
-                    if (percent := 100 * (had + got) // whole) != last:
-                        last = percent
-                        told(percent)
-            if got != size or seen.hexdigest() != digest:
-                raise ValueError(f"{name} is not the file that was expected")
-            part.replace(target)
-        finally:
-            part.unlink(missing_ok=True)
-        had += size
+    if vera_installed() and source == SOURCE:
+        load_vera()
+        (folder() / "vera.ready").touch()
+        return
+    web.fetch(folder(), FILES, source, told)
 
 
 # -- from what is written to what is said ------------------------------------------------------------------------
@@ -123,6 +116,7 @@ def pieces(text: str, most: int = 160) -> list[str]:
 class Synth:
     """Makes the sound, on one thread for everyone. The model is read when the first word is wanted."""
 
+    THREADS = 2
     _one: Optional["Synth"] = None
 
     @classmethod
@@ -147,14 +141,46 @@ class Synth:
             try:
                 parts = pieces(aloud(text))
                 for number, part in enumerate(parts, 1):
+                    held = None                 # one piece behind, to know which is the last
+                    for sound in self._stream(part):
+                        if not wanted():
+                            break
+                        if held is not None:
+                            got(held, False)
+                        held = sound
                     if not wanted():
                         break
-                    got(self._sound(part), number == len(parts))
+                    got(held or b"", number == len(parts))
                 if not parts:
                     failed()
             except Exception as error:
                 log.warning("The natural voice could not say it: %s", error)
                 failed()
+
+    def _stream(self, text: str) -> Iterator[bytes]:
+        """The sound of this, in as many parts as it comes."""
+        if not vera_ready():
+            yield self._sound(text)
+            return
+        known = next((sound for said, sound in self._made if said == text), None)
+        if known is not None:
+            yield known
+            return
+        import numpy as np
+        if self._engine is None:
+            self._engine = load_vera(self.THREADS)
+        model, voice = self._engine
+        whole, part, least = [], [], RATE // 4          # a quarter of a second first, then more at a time
+        for chunk in model.generate_audio_stream(voice, text):
+            part.append((np.clip(chunk.numpy(), -1, 1) * 32767).astype("<i2").tobytes())
+            if sum(map(len, part)) >= 2 * least:
+                whole.append(b"".join(part))
+                part, least = [], RATE // 2
+                yield whole[-1]
+        if part:
+            whole.append(b"".join(part))
+            yield whole[-1]
+        self._made.append((text, b"".join(whole)))
 
     def _sound(self, text: str) -> bytes:
         known = next((sound for said, sound in self._made if said == text), None)
@@ -180,6 +206,53 @@ class Synth:
         shelf = folder() / "voices.npz"         # the library wants one, and gets the only voice there is
         np.savez(shelf, emma=style)
         return Kokoro.from_session(onnxruntime.InferenceSession(str(folder() / "kokoro.onnx"), options, providers=["CPUExecutionProvider"]), str(shelf)), style
+
+
+def load_vera(threads: int = 2):
+    """The model and the voice. What is not here yet is fetched, into the folder for large things."""
+    where = folder() / "hub"
+    where.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("HF_HOME", str(where))
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")            # plain downloads, which more networks allow
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    if (folder() / "vera.ready").is_file():
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    import torch
+    from pocket_tts import TTSModel
+    torch.set_num_threads(threads)
+    model = TTSModel.load_model()
+    return model, model.get_state_for_audio_prompt("vera")
+
+
+class _Stream(QIODevice):
+    """Sound that is still being made while it is played. Silence stands in when the next part is late."""
+
+    def __init__(self, parent: QObject) -> None:
+        super().__init__(parent)
+        self._held, self.whole, self._guard = bytearray(), False, threading.Lock()
+        self.open(QIODevice.OpenModeFlag.ReadOnly)
+
+    def feed(self, sound: bytes, last: bool) -> None:
+        with self._guard:
+            self._held += sound
+            self.whole = last
+
+    def isSequential(self) -> bool:
+        return True
+
+    def bytesAvailable(self) -> int:
+        with self._guard:
+            return len(self._held) + super().bytesAvailable() if self.whole else max(len(self._held), RATE)
+
+    def readData(self, most: int) -> bytes:
+        with self._guard:
+            most -= most % 2
+            out = bytes(self._held[:most])
+            del self._held[:most]
+            return out if self.whole or out else bytes(min(most, 960))
+
+    def writeData(self, data) -> int:
+        return -1
 
 
 class NaturalVoice(QObject):
@@ -228,8 +301,11 @@ class NaturalVoice(QObject):
         if number != self._number:
             return
         self._late.stop()
-        self._waiting.append(sound)
         self._whole = last
+        if isinstance(self._buffer, _Stream):
+            self._buffer.feed(sound, last)
+            return
+        self._waiting.append(sound)
         if not self._playing:
             self._next()
 
@@ -255,7 +331,7 @@ class NaturalVoice(QObject):
 
     # -- the loudspeaker
     def play(self, sound: bytes) -> None:
-        """Plays this and then calls ``_next``."""
+        """Plays this, and what is still being made as it comes, and then calls ``_next``."""
         try:
             from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSink, QMediaDevices
         except ImportError as e:  # a Linux without libva, for one
@@ -270,14 +346,14 @@ class NaturalVoice(QObject):
         form.setSampleRate(RATE)
         form.setChannelCount(1)
         form.setSampleFormat(QAudioFormat.SampleFormat.Int16)
-        self._buffer = QBuffer(self)
-        self._buffer.setData(QByteArray(sound))
-        self._buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+        self._buffer = _Stream(self)
+        self._buffer.feed(b"".join([sound, *self._waiting]), self._whole)
+        self._waiting.clear()
         self._sink = QAudioSink(device, form, self)
         number = self._number
 
         def changed(state) -> None:
-            if number == self._number and state in (QAudio.State.IdleState, QAudio.State.StoppedState):
+            if number == self._number and state in (QAudio.State.IdleState, QAudio.State.StoppedState) and self._whole:
                 self.hush()
                 QTimer.singleShot(60, self, lambda: number == self._number and self._next())
         self._sink.stateChanged.connect(changed)

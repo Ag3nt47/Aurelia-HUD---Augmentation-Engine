@@ -77,10 +77,13 @@ class SceneManager(QObject):
                  pointer: Optional[Callable[[], QPoint]] = None, now: Callable[[], datetime] = datetime.now,
                  parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
+        self._followed = ""                     # the storyline that was last named as the one before
         #: Storylines whose scenes each stand alone, so none is told as following on from the last.
         self.afresh: set[str] = set()
         #: What new windows should stay off, the most wished for first: lists of rectangles, in the units windows are placed in.
         self.keep_clear: Callable[[], list[list[tuple[int, int, int, int]]]] = list
+        #: What must stay free though, and what should as far as it goes: (box, how much it matters). For when a picture is looked at.
+        self.keep_off: Callable[[], Optional[tuple[list, list]]] = lambda: None
         self.tokens = themes.resolve(theme)
         self.policy = policy or BriefingPolicy()
         self.journal = journal if journal is not None else Journal()
@@ -144,7 +147,7 @@ class SceneManager(QObject):
             return
         if story:
             self._forget(story)
-        earlier = None if scene.storyline_id in self.afresh else self.journal.earlier(scene.storyline_id, scene.title)
+        earlier = None if scene.storyline_id in self.afresh or scene.storyline_id.startswith("aurelia-found") else self.journal.earlier(scene.storyline_id, scene.title)
         story = _Story(scene)
         self.stories[scene.storyline_id] = story
         self.journal.opened(scene.storyline_id, story.title, scene.provider or "")
@@ -191,10 +194,14 @@ class SceneManager(QObject):
         rects: dict = {}
         # Beside what the person is reading where there is room for it, else at least off the line they are on.
         told = [self.caption.place(screen).getRect()] if scene.briefing else []   # the words come there
-        for clear in [*([*told, *clear] for clear in self.keep_clear()), told, []]:
+        levels = [([*told, *clear], None) for clear in self.keep_clear()]
+        off = self.keep_off()
+        if off:
+            levels.insert(max(0, len(levels) - 1), ([*told, *off[0]], off[1]))
+        for clear, soft in [*levels, (told, None), ([], None)]:
             used = taken + list(clear)
-            rects = place(screen.getRect(), (int(story.anchor.x()), int(story.anchor.y())), sizes, used)
-            if not any(QRect(*rect).intersects(QRect(*other)) for rect in rects.values() for other in used):
+            rects = place(screen.getRect(), (int(story.anchor.x()), int(story.anchor.y())), sizes, used, soft)
+            if soft or not any(QRect(*rect).intersects(QRect(*other)) for rect in rects.values() for other in used):       # soft is as good as it gets
                 break
         for spec in specs:
             frame = build(spec, self.tokens, scene.provider or "")
@@ -235,6 +242,10 @@ class SceneManager(QObject):
             self.caption.say(scene.hypothesis or story.title, "TRIAGE", self._footnote(scene), controls=False, linger_ms=6000)
             QTimer.singleShot(6000, lambda: self.overlay.set_reticle(None) if not self.director.active else None)
             return
+        if earlier and (earlier.summary or earlier.title) == self._followed:
+            earlier = None                      # said the last time already
+        elif earlier and narrate:
+            self._followed = earlier.summary or earlier.title
         beats = script_for(scene, earlier) if narrate else []
         if not beats or self.director.active:
             # Another storyline is being told: this one opens at once and is told after it.
@@ -375,8 +386,9 @@ class SceneManager(QObject):
     def brief_me(self) -> None:
         """The story so far, on request: what was resolved today and what is still open."""
         start = self._now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        open_titles = [story.title for story in self.stories.values() if story.state in ("open", "held")]
-        entries = [entry for entry in self.journal.since(start) if entry.resolved_at is not None]
+        # What Aurelia looked up by the way is no storyline of anybody's.
+        open_titles = [story.title for name, story in self.stories.items() if story.state in ("open", "held") and not name.startswith("aurelia-")]
+        entries = [entry for entry in self.journal.since(start) if entry.resolved_at is not None and not entry.storyline_id.startswith("aurelia-")]
         lines = recap(entries, open_titles)
         beats = [Beat(id=f"r{index}", say=line[:400]) for index, line in enumerate(lines)]
         self.director.brief(RECAP, beats, not self.policy.muted and self.director.speaks)

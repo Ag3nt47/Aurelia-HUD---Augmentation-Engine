@@ -1,0 +1,162 @@
+"""Everything she can add to herself, and when each is of use. Nothing of it has to be there from the start.
+
+An installation is small. What is below she knows about: what it is for, how large it is, where it comes from. She
+fetches it the first time she needs it, says so, and keeps it where large things are kept. It can also be asked for
+("what can you add", "get the sharpener"), and taken away again.
+
+Every file comes from a fixed version and is checked against a fixed digest before it is used. These are data that
+known code reads, never programs: something that would need new code is a request to the person, not a download.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Optional
+
+from ..spatial.paths import store_dir
+from . import fetch
+
+HF = "https://huggingface.co/"
+_SIGLIP = HF + "onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e350003/"
+_OWL = HF + "onnx-community/owlv2-base-patch16-ensemble-ONNX/resolve/7516a13d8548c538079085d51907b8921e490dc8/"
+_PADDLE = HF + "PaddlePaddle/PP-OCRv5_mobile_{}_onnx/resolve/{}/inference.{}"
+_DET, _REC = "e6f4fa85f00e168c862bc462aebca69eef9b3d3d", "ed152b8b495f84de93cda5709d768548a9127622"
+log = logging.getLogger("aurelia.mind")
+
+Files = dict[str, tuple[str, int, str]]         # name here -> address, size, SHA-256
+
+
+@dataclass(frozen=True)
+class Ability:
+    key: str
+    name: str
+    does: str                       # what she can do with it, after "I can"
+    when: str                       # when she reaches for it
+    source: str
+    licence: str
+    files: Files = field(default_factory=dict)
+    called: str = ""                # other words for it, a pattern
+    folder: str = ""                # under the folder for large things
+    by_herself: bool = True         # whether she may fetch it without being asked
+
+    @property
+    def size(self) -> int:
+        return sum(size for _, size, _ in self.files.values())
+
+
+CATALOGUE: tuple[Ability, ...] = (
+    Ability("eyes", "Recognising pictures", "say what is in a picture", "you rest on a picture", "SigLIP 2, Google", "Apache-2.0", called=r"eyes|recogni[sz]\w*|pictures?", folder="eyes",
+            files={"seeing.onnx": (_SIGLIP + "onnx/vision_model_fp16.onnx", 186039516, "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95")}),
+    Ability("naming", "Learning new names", "learn every kind of a thing, such as each helicopter", "I know what kind of thing it is, but not which one", "SigLIP 2, Google", "Apache-2.0", called=r"naming|names|kinds|words half", folder="eyes",
+            files={"naming.onnx": (_SIGLIP + "onnx/text_model_fp16.onnx", 564862230, "711da56ada0a4aa11c7dd3320df741081a3cae4f0ae1b5e5c6d5b294738d0eb0"),
+                   "tokenizer.json": (_SIGLIP + "tokenizer.json", 34363039, "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322")}),
+    Ability("finder", "Finding details", "find each thing in a picture and lock on to it", "you keep looking at a picture", "D-FINE, trained on Objects365", "Apache-2.0", called=r"finder|details?|objects?", folder="abilities/finder",
+            files={"finder.onnx": (HF + "onnx-community/dfine_s_obj365-ONNX/resolve/a61e4cdfe4f9d3188a305d91e37dbf38688ffbb8/onnx/model.onnx", 42123225, "372feaa33ac6ba67d7df8589628f6abc395b3c6981c4edc70dfcfe2949751120")}),
+    Ability("seeker", "Finding by name", "look for a thing by its name: the tyres, the number plate, a fly", "you look at a picture for a long time, or ask where something is in it", "OWLv2, Google", "Apache-2.0", called=r"seeker|by name|search in pictures", folder="abilities/seeker",
+            files={"seeker.onnx": (_OWL + "onnx/model_quantized.onnx", 163173645, "88efc8080e992f8a600c069f2cf5a33b5012dff048c1fe1991e94cdb4e3127c5"),
+                   "words.json": (_OWL + "tokenizer.json", 3642208, "e277946093d72c7748281a6a344d6c79a5226c48954d6797dc36984aea23ac60")}),
+    Ability("reader", "Reading lettering", "read lettering on things: number plates, tail numbers, brand names, signs", "there is lettering on what you look at", "PP-OCRv5, PaddlePaddle", "Apache-2.0", called=r"reader|reading|letter\w*|number plates?|ocr", folder="abilities/reader",
+            files={"where.onnx": (_PADDLE.format("det", _DET, "onnx"), 4826518, "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"),
+                   "what.onnx": (_PADDLE.format("rec", _REC, "onnx"), 16534782, "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"),
+                   "signs.yml": (_PADDLE.format("rec", _REC, "yml"), 148345, "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e")}),
+    Ability("sharpener", "Clearing pictures", "clear up a small or hazy picture", "a number or a detail is not clear", "Real-ESRGAN general x4 v3, Xintao Wang", "BSD-3-Clause", called=r"sharp\w*|enhanc\w*|clear\w*|upscal\w*|image tools?|video tools?|picture tools?", folder="abilities/sharpener",
+            files={"sharpener.onnx": (HF + "CoderViking/realesr-general-x4v3-onnx/resolve/c6a971706797c7502945a2b4c4274fce4900d4ab/realesr-general-x4v3.onnx", 4866417, "1940a93ee08283a0a7286183186357b1688fe9fa8ede74604b424586aaddf112")}),
+)
+BY_KEY = {a.key: a for a in CATALOGUE}
+
+
+def megabytes(size: int) -> str:
+    return f"{size / 1e6:,.0f} MB" if size >= 1e7 else f"{size / 1e6:.1f} MB"
+
+
+class Abilities:
+    """``tell`` gets a line for the person when something is fetched. ``allowed`` says whether the internet may be used now."""
+
+    AGAIN_S = 600.0                 # after a failure, this long before the next try
+
+    def __init__(self, tell: Callable[[str], None] = lambda line: None, allowed: Callable[[], bool] = lambda: True, folder: Optional[Path] = None,
+                 get: Callable[..., None] = fetch.fetch, done: Callable[[Ability, float, str], None] = lambda ability, ms, error: None) -> None:
+        self._tell, self._allowed, self._where, self._get, self._done = tell, allowed, folder, get, done
+        self._lock = threading.Lock()
+        self.getting: dict[str, int] = {}               # key -> percent
+        self._failed: dict[str, float] = {}
+        self.by_herself = True
+
+    def folder(self, key: str) -> Path:
+        return (self._where or store_dir()) / BY_KEY[key].folder
+
+    def has(self, key: str) -> bool:
+        return fetch.here(self.folder(key), BY_KEY[key].files)
+
+    def file(self, key: str, name: str) -> Path:
+        return self.folder(key) / name
+
+    def fetch(self, key: str, told: Callable[[int], None] = lambda percent: None) -> None:
+        """Now, on this thread. Raises OSError or ValueError."""
+        ability = BY_KEY[key]
+        with self._lock:
+            if key in self.getting:
+                raise OSError(f"{ability.name} is being fetched already")
+            self.getting[key] = 0
+        began, error = time.monotonic(), ""
+
+        def percent(value: int) -> None:
+            self.getting[key] = value
+            told(value)
+        try:
+            self._get(self.folder(key), ability.files, "", percent)
+            self._failed.pop(key, None)
+        except (OSError, ValueError) as wrong:
+            self._failed[key], error = time.monotonic(), str(wrong)
+            raise
+        finally:
+            self.getting.pop(key, None)
+            self._done(ability, (time.monotonic() - began) * 1000, error)
+
+    def want(self, key: str, why: str = "", wait: bool = False) -> bool:
+        """She needs this now. True when it is there. Else it is fetched, once and with a word about it, if she may."""
+        if self.has(key):
+            return True
+        ability = BY_KEY[key]
+        if not (self.by_herself and ability.by_herself and self._allowed()) or key in self.getting or time.monotonic() - self._failed.get(key, -1e9) < self.AGAIN_S:
+            return False
+        self._tell(f"To {ability.does.split(':')[0]}, I need one more thing. Getting it: {megabytes(ability.size)}.")
+        if wait:
+            return self._bring(key)
+        threading.Thread(target=self._bring, args=(key,), name=f"aurelia-get-{key}", daemon=True).start()
+        return False
+
+    def _bring(self, key: str) -> bool:
+        try:
+            self.fetch(key)
+        except (OSError, ValueError) as error:
+            log.warning("%s could not be fetched: %s", key, error)
+            self._tell(f"I could not get what I need to {BY_KEY[key].does.split(':')[0]}. I will try again later.")
+            return False
+        self._tell(f"I have it. I can {BY_KEY[key].does} now.")
+        return True
+
+    def remove(self, key: str) -> bool:
+        """Takes the files away. What was learned with them stays."""
+        there = [self.folder(key) / name for name in BY_KEY[key].files if (self.folder(key) / name).is_file()]
+        for path in there:
+            path.unlink()
+        if not any(self.folder(key).glob("*")) and self.folder(key).is_dir():
+            shutil.rmtree(self.folder(key), ignore_errors=True)
+        return bool(there)
+
+    def match(self, words: str) -> Optional[Ability]:
+        """The one that is meant."""
+        words = words.lower().strip(" .?!")
+        words = re.sub(r"^(the|your|a|an) | (ability|skill|tool|tools|model|download)$", "", words)
+        return next((a for a in CATALOGUE if words == a.key or words == a.name.lower()), None) or next((a for a in CATALOGUE if re.fullmatch(a.called, words)), None) or next((a for a in CATALOGUE if re.search(rf"\b(?:{a.called})\b", words)), None)
+
+    def rows(self) -> list[tuple[Ability, str]]:
+        """Each, with how it stands: here, 40 %, or its size."""
+        return [(a, "here" if self.has(a.key) else f"{self.getting[a.key]} %" if a.key in self.getting else megabytes(a.size)) for a in CATALOGUE]

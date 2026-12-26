@@ -1,0 +1,654 @@
+"""Seeing, looking up, researching, remembering and being checked, without the internet or a model."""
+
+import json
+import time
+import urllib.error
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from aurelia.mind import code, games, pages
+from aurelia.mind.braid import Braid
+from aurelia.mind.commands import understand
+from aurelia.mind.eyes import Eyes, Guess, Sight
+from aurelia.mind.knowledge import Knowledge
+from aurelia.mind.lookup import Found, Lookup, brief, sentences, spoken, spot_in_address
+from aurelia.mind.record import Record, read
+from aurelia.mind.scholar import Scholar, picture_like
+from aurelia.review.__main__ import learn, page, problems, requests, verify
+from aurelia.sense.snap import Target
+from aurelia.spatial import paths
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("AURELIA_STORE", str(tmp_path / "store"))
+    return tmp_path
+
+
+LION = {"title": "Lion", "index": 2, "extract": "The lion (Panthera leo) is a large cat native to Africa and India. It lives in prides. More follows.", "description": "Large cat", "fullurl": "https://en.wikipedia.org/wiki/Lion",
+        "thumbnail": {"source": "https://upload.wikimedia.org/lion.jpg"}, "pageprops": {"wikibase_item": "Q140"}}
+
+#: Stands for a picture: something is on it, unlike an empty page.
+STRIPES = np.repeat(np.arange(200, dtype=np.uint8)[None, :, None], 200, 0).repeat(3, 2)
+
+
+def web(url, params=None, **more):
+    params = params or {}
+    if "/page/summary/" in url:
+        if not url.endswith("/Lion"):
+            raise urllib.error.HTTPError(url, 404, "no such page", {}, None)
+        return {"type": "standard", "title": LION["title"], "description": LION.get("description", ""), "extract": LION["extract"], "content_urls": {"desktop": {"page": LION["fullurl"]}},
+                "thumbnail": LION.get("thumbnail"), "wikibase_item": (LION.get("pageprops") or {}).get("wikibase_item", "")}
+    if "duckduckgo" in url:
+        return {"AbstractText": ""}
+    if "wikipedia" in url and params.get("generator"):
+        return {"query": {"pages": [{"title": "Lion (disambiguation)", "index": 1, "pageprops": {"disambiguation": ""}}, LION]}} if "lion" in params["gsrsearch"].lower() else {}
+    if "wikipedia" in url:
+        return {"query": {"search": [{"title": "Tiger"}, {"title": "List of cats"}]}}
+    if "wikidata.org/w" in url and params["props"] == "claims":
+        return {"entities": {"Q140": {"claims": {"P225": [{"mainsnak": {"datavalue": {"value": "Panthera leo"}}}], "P141": [{"mainsnak": {"datavalue": {"value": {"id": "Q278113"}}}}]}}}}
+    if "wikidata.org/w" in url:
+        return {"entities": {"Q278113": {"labels": {"en": {"value": "Vulnerable"}}}}}
+    if "species/match" in url:
+        return {"usageKey": 5219404, "matchType": "EXACT"}
+    if "occurrence" in url:
+        seen = {"AFRICA": [(-2.3, 34.8, "Tanzania")] * 6, "ASIA": [(21.1, 70.8, "India")] * 5, "EUROPE": [(52.5, 13.4, "Germany")] * 9}.get(params["continent"], [])
+        return {"count": {"AFRICA": 30000, "ASIA": 900}.get(params["continent"], len(seen)), "results": [{"decimalLatitude": a + n / 100, "decimalLongitude": b, "country": c} for n, (a, b, c) in enumerate(seen)]}
+    if "adsbdb" in url and "N628TS" in url:
+        return {"response": {"aircraft": {"type": "G650", "manufacturer": "Gulfstream", "registered_owner": "Falcon Rest LLC", "mode_s": "A835AF"}}}
+    if "aircraft/G-EUUU" in url:
+        return {"response": {"aircraft": {"type": "A320 232", "manufacturer": "Airbus", "registered_owner": "British Airways", "registered_owner_operator_flag_code": "BAW", "mode_s": "400F01", "registered_owner_country_name": "United Kingdom"}}}
+    if "adsb.lol" in url:
+        return {"ac": [{"lat": 50.1, "lon": 3.2, "alt_baro": 35000, "gs": 440, "flight": "BAW123 "}]}
+    if "callsign/BAW123" in url:
+        return {"response": {"flightroute": {"origin": {"municipality": "London", "iata_code": "LHR", "latitude": 51.47, "longitude": -0.45}, "destination": {"municipality": "Rome", "iata_code": "FCO", "latitude": 41.8, "longitude": 12.25}}}}
+    raise OSError(url)
+
+
+RSS = b"""<?xml version="1.0"?><rss><channel><item><title>Lion cubs born in Gir - The Herald</title><link>https://example.com/a</link><pubDate>Fri, 25 Dec 2026 10:00:00 GMT</pubDate><source>The Herald</source></item></channel></rss>"""
+
+
+def raw(url, params=None, **more):
+    if "news.google" in url:
+        return RSS
+    if url.endswith(".jpg"):
+        return b"\xff\xd8\xff picture"
+    raise OSError(url)
+
+
+def test_an_animal_is_found_with_its_facts_places_news_and_picture():
+    found = Lookup(web, raw).about("lion", "animal")
+    assert (found.title, found.facts["Scientific name"], found.facts["Status"]) == ("Lion", "Panthera leo", "Vulnerable")
+    assert found.facts["Seen in"] == "Tanzania, India" and len(found.spots) == 2     # one spot for one part of the world, and none for the one that got out in Berlin
+    assert found.news[0] == {"title": "Lion cubs born in Gir", "link": "https://example.com/a", "source": "The Herald", "at": "25 Dec 2026"}
+    assert found.picture.startswith("data:image/jpeg;base64,") and found.related == ["Tiger"]
+
+
+def test_what_was_found_is_kept():
+    Lookup(web, raw).about("lion", "animal", news=False)
+
+    def none(*a, **k):
+        raise OSError("no internet")
+    assert Lookup(none, none).about("lion", "animal", news=False).title == "Lion"
+
+
+def test_an_airliner_is_shown_with_its_owner_and_flight():
+    found = Lookup(web, raw).aircraft("G-EUUU")
+    assert found.facts["Owner"] == "British Airways" and found.facts["Flight"] == "BAW123" and found.facts["To"] == "Rome (FCO)"
+    assert [s["label"] for s in found.spots] == ["G-EUUU", "LHR", "FCO"]
+
+
+def test_a_private_owner_is_neither_named_nor_followed():
+    found = Lookup(web, raw).aircraft("N628TS")
+    assert found.facts["Owner"] == "held by a company" and not found.spots and not found.links
+    assert "Falcon" not in json.dumps(found.__dict__) and "Falcon" not in "".join(p.read_text() for p in paths.store_dir().rglob("*.json"))
+
+
+def test_the_address_of_a_map_is_a_place():
+    assert spot_in_address("https://earth.google.com/web/@35.0116,135.7681,50a,3000d") == (35.0116, 135.7681)
+    assert spot_in_address("https://www.openstreetmap.org/#map=12/48.85/2.35") == (48.85, 2.35)
+    assert spot_in_address("https://example.com/@35.0116,135.7681,50a") is None
+
+
+def test_first_sentences_come_without_brackets():
+    assert sentences(LION["extract"], 1) == "The lion is a large cat native to Africa and India."
+
+
+class FakeEyes(Eyes):
+    """Sees what it is told."""
+
+    def __init__(self, folder, names, better=()):
+        super().__init__(where=folder)
+        self.given, self.better, self.asked = names, better, []
+
+    def numbers(self, picture):
+        return np.ones(768, np.float32) / np.sqrt(768)
+
+    def see(self, picture, most=5):
+        return Sight(tuple(Guess(*g) for g in self.given), self.numbers(None))
+
+    def judge(self, found, most=5, began=None):
+        return Sight(tuple(Guess(*g) for g in (self.better if self.packs else self.given)), found)
+
+    def parts(self, picture, whole, most=6):
+        return [(Guess("bicycle helmet", "thing", 0.14), (10, 10, 60, 60))]
+
+    def can_name(self):
+        return True
+
+    def add_pack(self, name, things):
+        self.packs[name] = (list(things), np.zeros((1, 768)))
+        return len(things)
+
+
+def scholar(tmp_path, eyes, monkeypatch, online=True, lookup=None):
+    monkeypatch.setattr("aurelia.mind.scholar.ready", lambda: True)
+    told, shown = [], []
+    braid = Braid()
+    made = Scholar(eyes=eyes, lookup=lookup or Lookup(web, raw), knowledge=Knowledge(), braid=braid, record=Record(), see=lambda rect: (STRIPES, b"\xff\xd8jpeg"),
+                   tell=lambda what, data: told.append((what, data if what == "notice" else data[1] if what == "speak" else data.state if hasattr(data, "state") else data)), show=shown.append, online=online, rest=(0.05, 0.1))
+    return made, told, shown
+
+
+def until(test, seconds=5.0):
+    end = time.monotonic() + seconds
+    while not test():
+        assert time.monotonic() < end, "it did not come"
+        time.sleep(0.01)
+
+
+PICTURE = Target("image", (0, 0, 300, 200), label="", window="Zoo - Chrome", app="chrome")
+
+
+def test_a_lion_is_analysed_named_researched_and_shown(tmp_path, monkeypatch):
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("lion", "animal", 0.15), ("tiger", "animal", 0.11)]), monkeypatch)
+    made.braid.add("Mail from Sam", "The lion exhibit opens on Friday.")
+    made.on(PICTURE)
+    until(lambda: len(shown) == 2)
+    states = [s for w, s in told if w == "state"]
+    assert states[:4] == ["analyzing", "named", "researching", "ready"]
+    first, last = shown
+    assert {w["id"] for w in first["windows"]} >= {"picture", "facts", "where", "do"}
+    assert {"news", "parts"} <= {w["id"] for w in last["windows"]}
+    until(lambda: any(w == "speak" for w, _ in told))
+    said = " ".join([*(b["say"] for b in first["briefing"]["beats"]), *(s for w, s in told if w == "speak")])     # nothing is told twice
+    assert "This is a lion" in said and "Tanzania and India" in said and "The Herald" in said and "Mail from Sam" in said
+    rows = dict((k, v) for k, v, _ in made.rows())
+    assert rows["This is"] == "lion  93%" and "Mail from Sam" in rows["Linked to"]
+    made.close()
+
+
+def test_leaving_early_looks_nothing_up(tmp_path, monkeypatch):
+    def never(*a, **k):
+        raise AssertionError("asked the internet")
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("lion", "animal", 0.15)]), monkeypatch, lookup=Lookup(never, never))
+    made.rest_s = 5
+    made.on(PICTURE)
+    until(lambda: ("state", "named") in told)
+    made.on(None)
+    time.sleep(0.1)
+    assert not shown
+    made.close()
+
+
+def test_what_is_only_a_kind_makes_her_get_every_kind(tmp_path, monkeypatch):
+    eyes = FakeEyes(tmp_path, [("helicopter", "vehicle", 0.14)], [("Bell UH-1 Iroquois", "helicopter", 0.15), ("helicopter", "vehicle", 0.14)])
+    lookup = Lookup(web, raw)
+    lookup.kinds = lambda name, sort="": [f"Helicopter {n}" for n in range(20)]
+    lookup.about = lambda name, sort="", news=True: Found(name, sort, name, text=f"{name} flies. It is known.", sources=["Wikipedia"])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch, lookup=lookup)
+    made.on(PICTURE)
+    until(lambda: len(shown) == 2)
+    notices = [d for w, d in told if w == "notice"]
+    assert any("not which" in n for n in notices) and any("20 kinds of helicopter" in n for n in notices)
+    assert shown[-1]["title"] == "Bell UH-1 Iroquois" and made.knowledge.get("Bell UH-1 Iroquois")
+    made.close()
+
+
+def test_people_are_not_named(tmp_path, monkeypatch):
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("woman", "thing", 0.16)]), monkeypatch)
+    made.on(PICTURE)
+    until(lambda: ("state", "nothing") in told)
+    assert not shown and made.rows() == ()
+    made.close()
+
+
+def test_private_things_are_not_looked_at(tmp_path, monkeypatch):
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch)
+    made.on(Target("image", (0, 0, 300, 200), private=True))
+    assert made.look is None and not told
+
+
+def test_a_picture_is_told_from_a_button():
+    assert picture_like(PICTURE) and not picture_like(Target("control", (0, 0, 100, 100), label="Save")) and not picture_like(Target("image", (0, 0, 16, 16)))
+
+
+def test_her_own_eyes_learn_a_name_and_keep_it(tmp_path):
+    eyes = Eyes(where=tmp_path)
+    one = np.random.default_rng(1).normal(size=768).astype(np.float32)
+    one /= np.linalg.norm(one)
+    eyes.learn("Rex", one)
+    assert Eyes(where=tmp_path).judge(one).best.name == "Rex"
+    assert eyes.unlearn("rex") and Eyes(where=tmp_path).judge(one).best.name != "Rex"
+
+
+def test_what_was_passed_by_is_dropped_and_what_matters_stays(tmp_path):
+    know = Knowledge()
+    for name in ("teapot", "lion", "Kyoto"):
+        know.met(name, where="Trip notes" if name == "Kyoto" else "")
+    know.get("lion").keep = "asked"
+    gone = know.tidy(["Trip notes"], now=time.time() + 30 * 86400)
+    assert gone == ["teapot"] and set(Knowledge().notes) == {"lion", "kyoto"}
+
+
+def test_a_need_is_counted_and_settled():
+    know = Knowledge()
+    assert know.need("fold laundry", "no hands", "build")[1] and not know.need("Fold laundry", "", "build")[1]
+    assert Knowledge().open("build")[0].times == 2
+    know.settle("fold laundry")
+    assert not know.open()
+
+
+def test_large_things_go_to_another_drive_and_take_what_is_there_along(tmp_path, monkeypatch):
+    monkeypatch.delenv("AURELIA_STORE")
+    monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "home")
+    (tmp_path / "home" / "voice").mkdir(parents=True)
+    (tmp_path / "home" / "voice" / "a.bin").write_text("x")
+    paths.set_store(str(tmp_path / "big"))
+    assert paths.store_dir() == tmp_path / "big" and (tmp_path / "big" / "voice" / "a.bin").exists() and not (tmp_path / "home" / "voice").exists()
+
+
+def test_the_record_is_read_back_without_what_is_secret():
+    record = Record()
+    step = record.add("saw", label="Card 4111 1111 1111 1111", rect=[1, 2, 3, 4], nothing="")
+    record.add("looked", picture=b"jpeg", of=step)
+    record.close()
+    steps = list(read())
+    assert [s["kind"] for s in steps] == ["saw", "looked"] and "4111 1111" not in steps[0]["label"] and "nothing" not in steps[0]
+    assert (Path(steps[1]["day"]) / steps[1]["picture"]).read_bytes() == b"jpeg"
+
+
+def test_the_review_finds_what_looks_wrong_and_puts_names_right(tmp_path):
+    import cv2
+    record = Record()
+    jpeg = cv2.imencode(".jpg", np.zeros((40, 40, 3), np.uint8))[1].tobytes()
+    step = record.add("saw", label="", window="Shop")
+    record.add("looked", picture=jpeg, of=step)
+    record.add("named", name="iPod", sure="likely", about="picture", guesses=[["iPod", 0.12], ["tablet computer", 0.119]], of=step)
+    record.add("looked_up", name="iPod", empty=True, of=step)
+    record.add("error", where="scholar", error="ValueError: x")
+    record.close()
+    steps = list(read())
+    found = problems(steps)
+    assert [p["what"] for p in found] == ["Something failed", "Found nothing about iPod", "Not sure: iPod"]
+    verdicts = verify(steps, lambda question, picture: 'Sure: {"right": false, "should_be": "iPad", "why": "It is a tablet.", "fix": "Add tablets."}')
+    assert verdicts[0]["should_be"] == "iPad"
+    eyes = FakeEyes(tmp_path, [])
+    assert learn(verdicts, eyes) == ["iPod → iPad"] and "iPad" in eyes.own
+    text = page(steps, found, verdicts, [])
+    assert "0 of 1 names checked were right" in text and "iPod → iPad" in text
+    assert "iPod should be iPad" in requests(found, verdicts, [])
+
+
+@pytest.mark.parametrize("said, name, text", [
+    ("ask Claude what this is", "ask", "paid|"), ("ask the council about lions", "ask", "council|lions"), ("ask everyone about this", "ask", "all|this"),
+    ("store large files on my F drive", "store", "F:\\Aurelia"), ("put the big databases on F:\\Models", "store", "F:\\Models"),
+    ("this is my dog Rex", "call_it", "my dog Rex"), ("no, that's a Ferrari F40", "call_it", "Ferrari F40"), ("look up lions", "look_up", "lions"),
+    ("what do you need?", "needs", "what do you need?"), ("what could this mark be?", "skin", "what could this mark be?")])
+def test_what_is_said_is_understood(said, name, text):
+    order = understand(said)
+    assert (order.name, order.text) == (name, text)
+
+
+def test_ordinary_talk_is_not_an_order():
+    assert understand("this is great") is None
+
+
+PAGE = b"""<!doctype html><html><head><title>Storm shuts Kyoto airport | The Herald</title><meta property="og:site_name" content="The Herald">
+<meta name="description" content="Flights to Osaka were cancelled on Friday."><script type="application/ld+json">{"@type": "NewsArticle", "headline": "Storm shuts Osaka airport",
+"datePublished": "2026-12-25T08:00:00Z", "author": [{"@type": "Person", "name": "A. Writer"}]}</script></head><body><nav><p>Subscribe to all of our newsletters today, please do.</p></nav>
+<h1>Storm shuts Osaka airport</h1><p>Osaka airport closed on Friday morning as a storm crossed Japan, and trains to Kyoto stopped.</p><script>var p = "<p>not text at all, this is code of the page</p>";</script></body></html>"""
+NEWS = "https://www.herald.example.com/news/storm-shuts-osaka-airport?session=abc"
+
+
+def test_a_page_is_read_from_its_source():
+    page = pages.read_page(NEWS, lambda url, **more: PAGE if "?" not in url else b"")
+    assert (page.title, page.kind, page.at, page.by, page.site) == ("Storm shuts Osaka airport", "article", "2026-12-25", "A. Writer", "The Herald")
+    assert "trains to Kyoto" in page.text and "Subscribe" not in page.text and "code of the page" not in page.text
+
+
+@pytest.mark.parametrize("address", ["https://mail.example.com/inbox", "http://192.168.1.4/", "https://localhost/", "https://user:pw@example.com/", "https://example.com:8443/", "https://www.mybank.com/",
+                                     "https://example.com/account/7", "file:///C:/notes.html", "https://www.google.com/search?q=x", "https://example.com/s/9f8Asd7f98a7sdf98a7sdf98a7sd9f87a9sd8f7a"])
+def test_private_pages_are_never_asked_for(address):
+    assert pages.public(address) == ""
+
+
+def test_an_article_is_tied_to_a_mail_and_to_what_others_wrote(tmp_path, monkeypatch):
+    lookup = Lookup(web, lambda url, *a, **k: PAGE if "herald" in url else RSS)
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
+    made.braid.add("Kyoto trip", "Fly from Boston to Osaka on 5 January. Dinner in Kyoto.")
+    line = Target("line", (0, 0, 300, 20), label="Osaka airport closed on Friday morning", window="Storm shuts Osaka airport - Chrome", app="chrome")
+    made.on(line, NEWS)
+    until(lambda: shown)
+    said = " ".join(b["say"] for b in shown[0]["briefing"]["beats"])
+    assert "I read the page. The Herald wrote this on 2026-12-25." in said and "Kyoto trip" in said and "Lion cubs" in said
+    made.on(None)
+    made.on(Target("line", (0, 40, 300, 20), label="Another line", window=line.window, app="chrome"), NEWS)
+    time.sleep(0.4)
+    assert len(shown) == 1          # once for each page
+    made.close()
+
+
+def draw_2048(board, side=430):
+    import cv2
+    picture, scale = np.full((side + 160, side + 260, 3), (239, 248, 250), np.uint8), side / 500
+    cv2.rectangle(picture, (90, 70), (90 + side, 70 + side), games._LOOKS[0][0][::-1], -1)
+    for r, c in np.ndindex(4, 4):
+        x, y = 90 + scale * (15 + c * 121.25), 70 + scale * (15 + r * 121.25)
+        cv2.rectangle(picture, (round(x), round(y)), (round(x + scale * 106.25), round(y + scale * 106.25)), games._TILES[board[r][c]][::-1], -1)
+    return cv2.imdecode(cv2.imencode(".jpg", picture, [1, 80])[1], 1)
+
+
+BOARD = ((2, 0, 0, 2), (4, 8, 16, 0), (128, 64, 32, 4), (1024, 512, 256, 2))
+
+
+def test_the_board_of_2048_is_read_from_its_picture_and_a_move_is_found():
+    assert games.read_2048(draw_2048(BOARD))[0] == BOARD
+    assert games.read_2048(np.zeros((300, 300, 3), np.uint8)) is None
+    assert games.best_move(((2, 4, 8, 16), (4, 8, 16, 32), (8, 16, 32, 64), (16, 32, 64, 64))) 
+    assert games.best_move(((2, 4, 2, 4), (4, 2, 4, 2), (2, 4, 2, 4), (4, 2, 4, 2))) == ""
+
+
+def test_she_plays_along(tmp_path, monkeypatch):
+    lookup = Lookup(web, raw)
+    lookup.about = lambda name, sort="", news=True: Found(name, sort, name, "2014 video game", "It is a puzzle. By Gabriele Cirulli.", sources=["Wikipedia"])
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
+    made._see = lambda rect: (draw_2048(BOARD), b"\xff\xd8jpeg")
+    made.on(Target("shape", (0, 0, 400, 400), window="2048 - Google Chrome", app="chrome"))
+    until(lambda: "Best move" in made.look.rows)
+    assert "How to win at 2048" in [w["title"] for w in shown[0]["windows"]] and dict((k, v) for k, v, _ in made.rows())["Largest"] == "1024"
+    made.close()
+
+
+def test_what_comes_by_in_a_video_is_noted(tmp_path, monkeypatch):
+    eyes = FakeEyes(tmp_path, [("lion", "animal", 0.15)])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch)
+    frames, names = iter(range(10 ** 6)), iter(["lion", "zebra", "elephant"])
+    made._see = lambda rect: (STRIPES + np.uint8(next(frames) * 40 % 256), b"\xff\xd8jpeg")
+    eyes.see = lambda picture, most=5: Sight((Guess(next(names, "elephant"), "animal", 0.15),), eyes.numbers(None))
+    made.on(PICTURE)
+    until(lambda: "In the video" in made.look.rows and "elephant" in made.look.rows["In the video"], 8)
+    assert made.look.rows["In the video"] == "lion → zebra → elephant"
+    made.close()
+
+
+def test_an_error_is_explained_and_nothing_private_goes_into_the_search():
+    name, rows, links = code.error_in('File "/home/ada/secret/main.py", line 12, in run\nKeyError: \'total\' in /home/ada/secret/data.json')
+    assert name == "KeyError" and rows["At"] == "main.py, line 12" and rows["Means"] and all("ada" not in address and "secret" not in address for _, address in links)
+
+
+def test_a_file_of_code_is_outlined():
+    name, rows = code.outline("main.py - Notepad", "import os\n\ndef one(:\n    pass\n\nclass Two:\n    pass\n")
+    assert name == "main.py" and rows["In it"] == "one, Two" and rows["Problem"].startswith("line 3")
+
+
+def test_a_thing_is_cut_out_of_a_photo():
+    import cv2
+    from aurelia.sense.shapes import like_a_photo, thing_at
+    dots = np.random.default_rng(3)
+    grass = np.clip(dots.normal((40, 120, 50), 22, (300, 420, 3)), 0, 255).astype(np.uint8)
+    lion = np.clip(dots.normal((60, 140, 205), 22, (300, 420, 3)), 0, 255).astype(np.uint8)
+    where = cv2.ellipse(np.zeros((300, 420), np.uint8), (210, 150), (90, 60), 0, 0, 360, 1, -1)
+    photo = np.where(where[..., None] > 0, lion, grass)
+    assert like_a_photo(photo) and not like_a_photo(np.full((300, 420, 3), 240, np.uint8))
+    left, top, wide, tall = thing_at(photo, (1000, 500), 1210, 650).rect
+    assert abs(left - 1120) < 12 and abs(top - 590) < 12 and abs(wide - 180) < 20 and abs(tall - 120) < 20
+
+
+def test_a_host_that_asks_for_quiet_gets_it(monkeypatch):
+    from aurelia.mind import fetch
+    asked = []
+
+    def busy(request, timeout):
+        asked.append(1)
+        raise urllib.error.HTTPError(request.full_url, 429, "slower", {"Retry-After": "60"}, None)
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", busy)
+    monkeypatch.setattr(fetch, "_shut", {})
+    for _ in range(3):
+        with pytest.raises(OSError):
+            fetch.get("https://example.com/x")
+    assert len(asked) == 1
+
+
+def test_a_second_source_stands_in_for_the_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("AURELIA_HOME", str(tmp_path))
+
+    def web(url, params=None, **more):
+        if "duckduckgo" in url:
+            return {"AbstractText": "The lion is a large cat.", "Heading": "Lion", "AbstractURL": "https://en.wikipedia.org/wiki/Lion", "AbstractSource": "Wikipedia", "Type": "A",
+                    "Infobox": {"content": [{"data_type": "string", "label": "Family", "value": "Felidae"}]}, "RelatedTopics": [{"Text": "Tiger - A cat"}]}
+        raise OSError("429")
+    found = Lookup(web, raw).about("lion", "animal", news=False)
+    assert found.title == "Lion" and found.facts["Family"] == "Felidae" and found.related == ["Tiger"] and "DuckDuckGo" in found.sources[0]
+
+
+def test_a_map_is_tied_to_the_mail_about_that_part_of_the_world(tmp_path, monkeypatch):
+    made, _, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch)
+    made.braid.add("Safari mail", "We fly from Boston to Arusha, Tanzania on 5 January.")
+    made.braid.add("Music", "A concert in Oslo, Norway.")
+    made.on(Target("image", (0, 0, 900, 700), window="Google Earth - Edge", app="msedge"), address="https://earth.google.com/web/@-2.3333,34.8333,1500a,90000d")
+    until(lambda: shown and made.standing)
+    ties = made.standing.ties
+    assert made.standing.name.endswith("Tanzania") and len([t for t in ties if "km" in t]) == 1
+    assert ties[0].startswith("Safari mail: Arusha is ") and "south" in ties[0]
+    made.close()
+
+
+def test_a_photo_nobody_named_is_found_by_the_plain_ground_around_it():
+    from aurelia.sense.shapes import photo_at
+    dots = np.random.default_rng(3)
+    page = np.full((700, 1100, 3), 18, np.uint8)
+    page[100:460, 200:760] = np.clip(np.linspace(30, 220, 560)[None, :, None] + dots.normal(0, 24, (360, 560, 3)), 0, 255).astype(np.uint8)
+    left, top, wide, tall = photo_at(page, (0, 0), 500, 300).rect
+    assert abs(left - 200) < 14 and abs(top - 100) < 14 and abs(wide - 560) < 24 and abs(tall - 360) < 24
+    assert photo_at(page, (0, 0), 900, 600) is None
+
+
+def test_the_box_calls_a_seen_thing_by_its_name_only():
+    from aurelia.hud.details import details
+    rows = details(Target("shape", (0, 0, 200, 170), "dark grey shape", source="vision", window="Desktop"), (("This is", "Moon", "agree"), ("In short", "Natural satellite", "")))
+    assert rows == (("This is", "Moon", "agree"), ("In short", "Natural satellite", ""), ("Window", "Desktop", ""))
+
+
+def test_a_photo_that_is_a_link_is_looked_at(tmp_path, monkeypatch):
+    from aurelia.mind import scholar as module
+    from aurelia.mind.eyes import Guess, Sight
+    dots = np.random.default_rng(5).integers(0, 255, (120, 200, 3), np.uint8)
+    look = module.Look(Target("link", (10, 10, 200, 120), "Image result for sports car", window="sports car - Search", app="chrome"), ("k",), 0.0)
+    monkeypatch.setattr(module, "ready", lambda: True)
+    scholar = module.Scholar.__new__(module.Scholar)
+    scholar.record = type("R", (), {"add": lambda self, *a, **k: "1"})()
+    scholar.eyes = type("E", (), {"packs": {}, "see": lambda self, p: Sight((Guess("Ferrari 488", "car", 0.15),)), "traits": lambda self, s: ""})()
+    scholar._see, scholar._state, scholar._app = lambda rect: (dots, b"jpeg"), lambda *a: None, lambda target: None
+    assert scholar._name(look, "") and look.name == "Ferrari 488" and look.about == "picture"
+    flat = np.full((120, 200, 3), 240, np.uint8)
+    scholar._see = lambda rect: (flat, b"jpeg")
+    look.target = Target("image", (10, 10, 200, 120), window="Untitled", app="chrome")
+    assert not scholar._name(look, "")          # an empty page is no snowy mountain
+
+
+def test_the_new_look_of_2048_is_read():
+    import cv2
+    from aurelia.mind import games
+    board, empty = games._LOOKS[1]
+    picture = np.full((620, 700, 3), 245, np.uint8)
+    cv2.rectangle(picture, (100, 60), (592, 552), board[::-1], -1)
+    for row in range(4):
+        for column in range(4):
+            tone = (237, 226, 216) if (row, column) in ((0, 1), (2, 2)) else empty
+            cv2.rectangle(picture, (112 + column * 120, 72 + row * 120), (220 + column * 120, 180 + row * 120), tone[::-1], -1)
+    assert games.read_2048(picture)[0] == ((0, 2, 0, 0), (0, 0, 0, 0), (0, 0, 2, 0), (0, 0, 0, 0))
+
+
+def test_the_sign_of_a_picture_in_a_text_is_a_picture():
+    from aurelia.sense.elements import in_text
+    owner = Target("field", (0, 0, 900, 900), window="Photos", app="chrome")
+    assert in_text((69, 87, 647, 369), owner, ())[0].kind == "image" and not in_text((5, 5, 12, 12), owner, ())
+
+
+def test_an_animal_is_not_cut_to_pieces():
+    """Scraps of a lion were called deer and weasel: a piece of fur looks like many animals."""
+    from aurelia.mind.eyes import Eyes, Guess, Sight
+    eyes = Eyes(1)
+    asked = []
+    eyes.numbers = lambda picture: asked.append(1)
+    whole = Sight((Guess("lion", "animal", 0.14),), np.ones(768, np.float32))
+    assert eyes.parts(np.random.default_rng(1).integers(0, 255, (400, 600, 3), np.uint8), whole) == [] and not asked
+
+
+def test_the_maker_is_read_off_a_part_and_the_shop_link_names_it():
+    from types import SimpleNamespace
+
+    from aurelia.mind.eyes import Guess
+    from aurelia.mind.scholar import Look, Scholar
+    from aurelia.sense.snap import Target
+    word = lambda label: SimpleNamespace(kind="word", label=label)
+    helmet = Guess("Bicycle helmet", "thing", 0.12)
+    reads = lambda *words: SimpleNamespace(reader=SimpleNamespace(kind="windows", read=lambda *_: [word(w) for w in words]))
+    assert Scholar._made_by(reads("226", "GIRO"), STRIPES, helmet, (0, 0, 90, 90)).name == "Giro Bicycle helmet"
+    assert Scholar._made_by(reads("bells", "226"), STRIPES, helmet, (0, 0, 90, 90)).name == "Bicycle helmet"
+    look = Look(Target("image", (0, 0, 9, 9)), (), 0.0)
+    look.name, look.sort, look.about = "cyclist", "scene", "picture"
+    look.links = [(f"Link {n}", f"https://example.com/{n}") for n in range(9)]
+    look.parts = [(Guess("Giro Bicycle helmet", "thing", 0.12), (0, 0, 9, 9)), (Guess("Bicycle wheel", "thing", 0.14), (0, 0, 9, 9))]
+    labels = [label for label, _ in Scholar.actions(look).values()]
+    assert len(labels) == 6 and "Where to buy: Giro Bicycle helmet" in labels and "Reviews: Giro Bicycle helmet" in labels
+
+
+def test_an_article_left_before_its_windows_came_brings_them_up_at_the_next_line(tmp_path, monkeypatch):
+    lookup = Lookup(web, lambda url, *a, **k: PAGE if "herald" in url else RSS.replace(b"Lion cubs born in Gir", b"Lion cubs " + b"born in Gir " * 20))
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
+    made.dig_s = 60
+    window = "Storm shuts Osaka airport - Chrome"
+    made.on(Target("line", (0, 0, 300, 20), label="Osaka airport closed", window=window, app="chrome"), NEWS)
+    until(lambda: made._read)
+    made.dig_s = 0.1
+    made.on(Target("line", (0, 40, 300, 20), label="Another line", window=window, app="chrome"), NEWS)
+    until(lambda: shown)
+    assert all(len(e["label"]) <= 160 for w in shown[0]["windows"] if w["id"] == "news" for e in w["payload"]["events"])      # a long headline is cut, and drops nothing
+    made.close()
+
+
+def test_the_next_picture_in_the_same_place_is_studied_anew(tmp_path, monkeypatch):
+    from dataclasses import replace
+    eyes = FakeEyes(tmp_path, [("lion", "animal", 0.15), ("tiger", "animal", 0.11)])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch)
+    made.on(PICTURE)
+    until(lambda: made.look and made.look.name == "lion")
+    eyes.given = [("tiger", "animal", 0.15), ("lion", "animal", 0.11)]
+    made.on(replace(PICTURE, extra={"turn": 1}))
+    until(lambda: made.look and made.look.name == "tiger")
+    made.close()
+
+
+def test_one_name_within_the_other_is_said_once():
+    see = lambda *names: Sight(tuple(Guess(n, "thing", 0.115 - i / 1000) for i, n in enumerate(names)), None)
+    assert see("Bicycle helmet", "helmet").words() == "Bicycle helmet" and see("Dalmatian", "Dalmatian dog").words() == "Dalmatian"
+    assert see("obelisk", "observatory").words() == "obelisk or observatory"
+
+
+def test_the_taskbar_and_a_page_still_loading_tell_no_story():
+    from aurelia.mind.understanding import Attention, tells_nothing
+    braid = Braid()
+    braid.look(Attention("Taskbar", "explorer", "Clock 7:13 PM 12/26/2026", "control", "", "Clock 7:13 PM 12/26/2026"), 1.0)
+    assert not braid.threads
+    assert tells_nothing("earth.google.com/static/versions/index.html?#@-2.3,34.8") and tells_nothing("https://a.example/b") and not tells_nothing("notes.txt") and not tells_nothing("Google Earth")
+
+
+def test_two_dates_beside_one_name_are_compared_only_when_they_are_of_one_thing():
+    braid = Braid()
+    braid.add("Safari.txt", "Dinner with Priya in Arusha, 5 January 2027 at 19:00.")
+    assert not [c for c in braid.add("Budget.txt", "Priya checks the numbers by 2 January 2027.") if c.kind == "conflict"]
+    assert [c for c in braid.add("Mail", "The dinner with Priya is on 6 January 2027.") if c.kind == "conflict"]
+
+
+def test_a_dalmatian_is_no_barcode_but_a_barcode_is(tmp_path):
+    eyes = Eyes(where=tmp_path)
+    eyes._load()
+    names = [("barcode", "screen"), ("Dalmatian", "dog"), ("zebra", "animal")]
+    for scores, first in (((0.15, 0.139, 0.088), "Dalmatian"), ((0.15, 0.03, 0.02), "barcode")):
+        eyes._names, eyes._table = names, np.array(scores, np.float32)[:, None]
+        assert eyes.judge(np.ones(1, np.float32)).best.name == first
+
+
+def test_what_is_spoken_is_short():
+    assert brief("BBC News - Breaking news, video and the latest top stories") == "BBC News"
+    long = "A sports car is a type of automobile that is designed with an emphasis on dynamic performance, such as handling, acceleration, top speed, the thrill of driving, and racing capability on closed tracks."
+    assert spoken(long) == "A sports car is a type of automobile that is designed with an emphasis on dynamic performance."
+    assert "\u200d" not in sentences("The Moon passes.\u200d\u200d It is dark.")
+
+
+def test_more_pictures_of_a_thing_with_a_full_name_need_no_hint_and_one_bad_one_costs_nothing():
+    import cv2
+    asked, good = [], cv2.imencode(".jpg", STRIPES)[1].tobytes()
+
+    def commons(url, params=None, **more):
+        asked.append(params["gsrsearch"])
+        return {"query": {"pages": {str(n): {"index": n, "imageinfo": [{"thumburl": f"https://x/{n}.jpg"}]} for n in range(4)}}}
+
+    def fetch(url, *a, **k):
+        if url.endswith("/1.jpg"):
+            raise OSError("429")
+        return good
+    look = Lookup(commons, fetch)
+    assert len(look.pictures("Aston Martin DB5", "vehicle")) == 3 and len(look.pictures("jaguar", "car")) == 3
+    assert asked == ['"Aston Martin DB5" filetype:bitmap', '"jaguar" car filetype:bitmap']
+
+
+def test_a_picture_of_a_web_page_gets_no_name_and_nothing_indecent_is_ever_shown(tmp_path, monkeypatch):
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("website", "thing", 0.13)]), monkeypatch)
+    made.on(PICTURE)
+    until(lambda: ("state", "nothing") in told)
+    assert not shown
+    made.close()
+
+    def shady(url, *a, **k):
+        return {"type": "standard", "title": "Webpage", "description": "Defunct pornographic website", "extract": "It was a site.", "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/X"}}} if "wikipedia" in url else {}
+    assert Lookup(shady, raw).about("webpage", "game", news=False).empty
+
+
+def test_when_she_is_unsure_the_caption_may_settle_it(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from aurelia.mind.scholar import Look
+    eyes = FakeEyes(tmp_path, [("Box", "thing", 0.105), ("test tube", "thing", 0.104), ("stag beetle", "bug", 0.09)])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch, online=False)
+    look = Look(replace(PICTURE, label="Image result for stag beetle"), ("k",), time.monotonic())
+    assert made._name(look, "") and look.name.startswith("stag beetle") and look.rows["The caption says"] == "stag beetle"
+    made.eyes_only = True
+    look = Look(replace(PICTURE, label="Image result for stag beetle"), ("k",), time.monotonic())
+    assert made._name(look, "") and look.name.startswith("Box")
+    made.close()
+
+
+def test_dates_and_plain_things_are_spoken_as_one_says_them():
+    from aurelia.mind.scholar import _an, _day
+    assert _day("2026-12-14") == "14 December 2026" and _day("Google LLC") == "Google LLC"
+    assert _an("Box", "thing") == "a box" and _an("Recycle Bin", "screen") == "the Recycle Bin" and _an("Aston Martin DB5", "car") == "an Aston Martin DB5"
+
+
+@pytest.mark.parametrize("name, sort, said", [("wool", "thing", "wool"), ("Giro bicycle helmet", "thing", "a Giro bicycle helmet"), ("Box", "thing", "a box"), ("Aston Martin DB5", "car", "an Aston Martin DB5")])
+def test_a_thing_has_its_article_and_stuff_none(name, sort, said):
+    from aurelia.mind.scholar import _an
+    assert _an(name, sort) == said
+
+
+def test_a_sure_closer_look_corrects_a_guess_about_the_whole(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from aurelia.mind.scholar import Look
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("Ford F-150", "car", 0.105)]), monkeypatch, online=False)
+    look = Look(PICTURE, ("k",), time.monotonic(), about="picture", name="Ford F-150", sort="car", sure="likely", rows={"Made by": "Ford"})
+    made._better_name(look, SimpleNamespace(name="Lamborghini Aventador", sort="car", chance=82))
+    assert look.name == "Lamborghini Aventador" and look.chance == 82 and look.sure == "sure" and not look.rows
+    made.close()

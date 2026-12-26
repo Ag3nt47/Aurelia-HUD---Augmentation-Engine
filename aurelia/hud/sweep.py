@@ -38,7 +38,7 @@ class _Sheet(QWidget):
     def __init__(self, tokens: dict[str, Any], place, things: list[tuple[int, str, QRectF]]) -> None:
         super().__init__()
         glass(self)
-        self.setGeometry(place)
+        self.setGeometry(place.adjusted(0, 0, 0, -2))       # never quite a whole screen: a HUD is no full-screen app
         self.tokens, self.things, self.down = tokens, things, 1.0
 
     def paintEvent(self, event) -> None:

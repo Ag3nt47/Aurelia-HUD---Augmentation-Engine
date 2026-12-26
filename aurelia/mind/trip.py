@@ -20,7 +20,9 @@ from .agenda import Agenda, Event
 from .places import Place, country_name, distance_km, far, find, look_up
 from .workspace import Item, Shelf
 
-KINDS = ("flights", "trains", "hotels")
+KINDS = ("flights", "trains", "roads", "hotels")
+#: Where trains join up the cities. Elsewhere the way by land is a road.
+RAIL = set("AT AU BE BG BY CA CH CN CZ DE DK EE EG ES FI FR GB GR HR HU ID IE IN IT JP KR KZ LT LU LV MA MY NL NO NZ PL PT RO RS RU SE SI SK TH TN TR TW UA US UZ VN ZA".split())
 _PAGE = {
     "hotels": re.compile(r"hotel|hostel|\binns?\b|booking\.com|airbnb|\bstay|ryokan|accommodation", re.IGNORECASE),
     "trains": re.compile(r"train|\brail|railway|eurostar|amtrak|shinkansen|bahn|sncf", re.IGNORECASE),
@@ -57,7 +59,7 @@ class Leg:
 
     @property
     def line(self) -> str:
-        return f"{'Fly' if self.mode == 'flight' else 'Train'} {self.start.short} to {self.end.short}"
+        return f"{ {'flight': 'Fly', 'drive': 'Drive'}.get(self.mode, 'Train')} {self.start.short} to {self.end.short}"
 
     @property
     def about(self) -> str:
@@ -113,12 +115,14 @@ def _hours(hours: float) -> str:
 
 
 def leg_between(a: Place, b: Place, fly: bool = False) -> Leg:
-    """By air when it is far, or over a border and not next door; else by rail."""
+    """By air when it is far, or over a border and not next door; else by rail where there is one, or by road."""
     km = distance_km(a, b)
     air = fly or km > FLY_FROM_KM or (a.country != b.country and km > 450)
     # An airliner at 850 km/h with half an hour to climb and come down; a train at 150 on a line a quarter longer than the way of the crow.
-    hours = km / 850 + 0.5 if air else km * 1.25 / 150
-    return Leg(a, b, km, "flight" if air else "train", max(1.0 if air else 0.5, round(hours * 2) / 2))
+    # Where there is no rail the roads are slow too, and into a park they are tracks: 40 for each kilometre of the crow's.
+    rail = a.country in RAIL and b.country in RAIL and not any(re.search(r"national park|game reserve|crater|safari", p.name, re.IGNORECASE) for p in (a, b))
+    hours = km / 850 + 0.5 if air else km * 1.25 / 150 if rail else km / 40
+    return Leg(a, b, km, "flight" if air else "train" if rail else "drive", max(1.0 if air else 0.5, round(hours * 2) / 2))
 
 
 def _plain(when: datetime) -> datetime:
@@ -169,6 +173,9 @@ def plan_trip(words: str, agenda: Agenda, shelf: Shelf, home: Optional[Place] = 
     anchor = next((e for e, p in placed if any(distance_km(p, a) < NEAR_KM for a in asked) or (country and p.country == country)), None)
     if anchor is None and not asked and not country and placed and not _FILLER.sub(" ", words).strip():
         anchor = placed[0][0]       # "plan my trip": the next one
+    if anchor is None and not asked and not country:      # "the safari trip": what she read under that name
+        words_left = re.findall(r"\w{4,}", _FILLER.sub(" ", words).lower())
+        anchor = next((e for e, _ in placed if any(re.search(rf"\b{re.escape(word)}", f"{e.origin} {e.title}".lower()) for word in words_left)), None)
     if anchor is None and not asked:
         return None
     stops: list[Stop] = []
@@ -199,9 +206,10 @@ def plan_trip(words: str, agenda: Agenda, shelf: Shelf, home: Optional[Place] = 
 
 def _ways(stops: list[Stop], home: Optional[Place]) -> tuple[list[Leg], list[Clash]]:
     legs, clashes, at = [], [], home
+    lands = re.compile(r"\b(?:lands?|landing|arriv\w+)\b", re.IGNORECASE)
     here: Optional[datetime] = None         # from when on one is where one is, in that place's time
     for number, stop in enumerate(stops):
-        riding = next((e for e in stop.events if _LEAVES.search(e.title) and not e.all_day), None)
+        riding = next((e for e in stop.events if _LEAVES.search(e.title) and not lands.search(e.title) and not e.all_day), None)
         if at is not None:
             leg = leg_between(at, stop.place, bool(riding and _FLIES.search(riding.title)))
             if riding:
@@ -237,7 +245,7 @@ def _ways(stops: list[Stop], home: Optional[Place]) -> tuple[list[Leg], list[Cla
             stop.leave = max(stop.arrive, after.arrive)
     if stops and stops[-1].arrive:          # when one goes home is not known: one night after the last thing
         last = max([_plain(e.start).date() for e in stops[-1].events] + [stops[-1].arrive])
-        stops[-1].leave = last + timedelta(days=1)
+        stops[-1].leave = max([last + timedelta(days=1), *(_plain(e.end).date() for e in stops[-1].events if e.end)])
     for leg in legs:
         if leg.event is None:
             leg.lands = None                # was only a check, not a plan
@@ -260,7 +268,7 @@ def search_page(kind: str, start: Optional[Place], end: Place, on: Optional[date
     if kind == "flights":
         words = f"Flights {f'from {start.short} ' if start else ''}to {end.short}" + (f" on {on.isoformat()}" if on else "")
         return f"https://www.google.com/travel/flights?q={quote(words)}"
-    query = {"api": "1", "destination": name, "travelmode": "transit"} | ({"origin": f"{start.name}, {country_name(start.country)}".rstrip(", ")} if start else {})
+    query = {"api": "1", "destination": name, "travelmode": "driving" if kind == "roads" else "transit"} | ({"origin": f"{start.name}, {country_name(start.country)}".rstrip(", ")} if start else {})
     return f"https://www.google.com/maps/dir/?{urlencode(query)}"
 
 
@@ -274,7 +282,7 @@ def _pages(trip: Trip, shelf: Shelf) -> dict[str, Item]:
                 if kind and kind not in out:
                     out[kind] = Item(what, origin)
     for leg in trip.legs:
-        kind = "flights" if leg.mode == "flight" else "trains"
+        kind = {"flight": "flights", "drive": "roads"}.get(leg.mode, "trains")
         if kind not in out:
             out[kind] = Item(search_page(kind, leg.start, leg.end, leg.departs.date() if leg.departs else next((s.arrive for s in trip.stops if s.place is leg.end), None)), "a search")
     if trip.stops and "hotels" not in out:

@@ -14,11 +14,38 @@ from __future__ import annotations
 
 import atexit
 import logging
+import math
 import os
+import struct
 import subprocess
 import sys
 
 log = logging.getLogger("aurelia.reticle")
+
+
+SIZE = 64
+
+
+def reticle_cursor() -> bytes:
+    """The reticle as a pointer picture (.cur): a ring in four parts and a dot, cyan with a dark edge."""
+    def part(x: int, y: int) -> tuple[float, float]:
+        """How much of the drawing, and of its dark edge, is at this point."""
+        dx, dy = x - SIZE / 2, y - SIZE / 2
+        far = math.hypot(dx, dy)
+        turn = math.degrees(math.atan2(dy, dx)) % 90
+        ring = abs(far - 22) if 14 < turn < 76 else 99.0
+        tick = max(abs(min(abs(dx), abs(dy))), 0.0) if 24 < far < 30 else 99.0
+        near = min(ring, tick, max(0.0, far - 1.5))
+        return max(0.0, min(1.0, 1.6 - near)), max(0.0, min(1.0, 3.0 - near))
+    rows = b""
+    for y in reversed(range(SIZE)):                 # a bitmap goes from the bottom up
+        for x in range(SIZE):
+            line, edge = part(x, y)
+            alpha = max(line, edge * 0.7)
+            rows += bytes((round(255 * line), round(229 * line), round(30 * line), round(255 * alpha)))     # blue, green, red
+    mask = bytes(SIZE * (SIZE // 8))
+    head = struct.pack("<IiiHHIIiiII", 40, SIZE, SIZE * 2, 1, 32, 0, len(rows) + len(mask), 0, 0, 0, 0)
+    return struct.pack("<HHH", 0, 2, 1) + struct.pack("<BBBBHHII", SIZE, SIZE, 0, 0, SIZE // 2, SIZE // 2, len(head) + len(rows) + len(mask), 22) + head + rows + mask
 
 
 class NoCursor:
@@ -33,6 +60,9 @@ class NoCursor:
     def show(self) -> None:
         pass
 
+    def stand_in(self, on: bool) -> None:
+        """The pointer itself looks like the reticle, where the reticle cannot be drawn."""
+
     def pressed(self) -> bool:
         return False
 
@@ -41,7 +71,7 @@ class NoCursor:
         return False
 
 
-class X11Cursor:
+class X11Cursor(NoCursor):
     can_hide = True
 
     def __init__(self) -> None:
@@ -74,7 +104,7 @@ class X11Cursor:
         return False  # X11 turns a finger into a mouse and does not say so: --touch on
 
 
-class WindowsCursor:
+class WindowsCursor(NoCursor):
     can_hide = True
     #: Every pointer picture Windows lets a program replace.
     IDS = (32512, 32513, 32514, 32515, 32516, 32640, 32641, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651)
@@ -104,13 +134,39 @@ class WindowsCursor:
             self._guard = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), str(os.getpid())], stdin=subprocess.DEVNULL,
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                            creationflags=0x08000000 | 0x00000008 | 0x00000200)  # no window, detached, own group
-        for cursor in self.IDS:
-            # Windows keeps and destroys each picture it is given, so every id needs its own.
-            blank = self._user.CreateCursor(None, 0, 0, 32, 32, b"\xff" * 128, b"\x00" * 128)
-            if blank:
-                self._user.SetSystemCursor(blank, cursor)
+        self._dress(lambda: self._user.CreateCursor(None, 0, 0, 32, 32, b"\xff" * 128, b"\x00" * 128))
         self.hidden = True
         return True
+
+    def _dress(self, picture) -> None:
+        for cursor in self.IDS:
+            # Windows keeps and destroys each picture it is given, so every id needs its own.
+            made = picture()
+            if made:
+                self._user.SetSystemCursor(made, cursor)
+
+    def stand_in(self, on: bool) -> None:
+        if not self.hidden:
+            return
+        if not on:
+            self.hidden = False
+            self.hide()
+            return
+        import tempfile
+        path = os.path.join(tempfile.gettempdir(), f"aurelia-{os.getpid()}.cur")
+        try:
+            with open(path, "wb") as out:
+                out.write(reticle_cursor())
+            load = self._user.LoadImageW
+            load.restype, load.argtypes = self._ctypes.c_void_p, [self._ctypes.c_void_p, self._ctypes.c_wchar_p, *[self._ctypes.c_uint] * 4]
+            self._dress(lambda: load(None, path, 2, SIZE, SIZE, 0x10))          # a cursor, as large as it is, from a file
+        except OSError as error:
+            log.warning("The pointer could not be dressed as the reticle: %s", error)
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
 
     def show(self) -> None:
         self._user.SystemParametersInfoW(self.SPI_SETCURSORS, 0, None, 0)

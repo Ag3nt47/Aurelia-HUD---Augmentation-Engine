@@ -105,9 +105,8 @@ def helper(app, tmp_path, monkeypatch):
     made.speaker.say = lambda text: (said.append(text), say(text))
     made.said = said
     yield made
-    made.talk.close()
     made.asker.dismiss()
-    made.operator.close()
+    made.close()                        # as the program ends it
     manager.shutdown()
 
 
@@ -376,3 +375,230 @@ def test_a_number_said_after_a_scan_takes_the_pointer_there(helper, app):
     assert went == [(140, 210)] and not helper.sweep.shown
     helper.scan("save button")
     assert until(app, lambda: len(went) == 2) and went[-1] == (140, 110)
+
+
+def test_what_the_scholar_tells_reaches_the_hud(app, helper):
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    assistant = helper[0] if isinstance(helper, tuple) else helper
+    look = Look(Target("image", (10, 10, 90, 90)), ("image",), 0.0)
+    for state in ("analyzing", "named", "researching", "ready"):
+        look.state = state
+        assistant.research._on_told("state", look)      # must not raise: Qt would only print it
+    assistant.research._on_told("notice", "New to me: lion.")
+
+
+def test_windows_that_came_by_themselves_go_by_themselves(app, helper, monkeypatch):
+    from aurelia.hud import research as module
+    from aurelia.mind.lookup import Found
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    assistant = helper[0] if isinstance(helper, tuple) else helper
+    monkeypatch.setattr(module, "LEAVE_S", 0.2)
+    here = [150, 150]
+    monkeypatch.setattr(module.QCursor, "pos", staticmethod(lambda: module.QPoint(*here)))
+    work = assistant.research
+    look = Look(Target("image", (100, 100, 90, 90)), ("image", "", 1), 0.0, about="picture", name="lion", sort="animal", sure="sure", found=Found("lion", "animal", title="Lion", text="The lion is a large cat."))
+    look.state = "ready"
+    work.scholar.standing = look
+    work._show(work.scholar.scene(look))
+    up = lambda: (story := assistant.manager.stories.get(look.story)) is not None and story.state == "open"
+    assert until(app, up)
+    assistant.manager.director.stop()
+    until(app, lambda: False, 1.2)
+    assert up()                         # the pointer is still on it
+    here[:] = [1500, 900]
+    assert until(app, lambda: not up(), 5)
+
+
+def test_what_is_up_about_a_page_goes_when_the_page_changes(app, helper, monkeypatch):
+    """Also when the pointer rests on one of her windows: a new page must not carry the last one's."""
+    from aurelia.hud import research as module
+    from aurelia.mind.lookup import Found
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    monkeypatch.setattr(module.QCursor, "pos", staticmethod(lambda: module.QPoint(150, 150)))
+    work = helper.research
+    page = lambda title: Target("window", (0, 0, 1000, 800), title, app="chrome", window=title, pid=7)
+    look = Look(Target("image", (100, 100, 90, 90), window="Photos - Google Chrome", app="chrome", pid=7), ("image", "", 1), 0.0, about="picture", name="lion", sort="animal", sure="sure", found=Found("lion", "animal", title="Lion", text="The lion is a large cat."))
+    look.state = "ready"
+    work.scholar.standing, helper.beneath = look, page("Photos - Google Chrome")
+    work._show(work.scholar.scene(look))
+    up = lambda: (story := helper.manager.stories.get(look.story)) is not None and story.state == "open"
+    assert until(app, up)
+    helper.manager.director.stop()
+    until(app, lambda: False, 1.2)
+    assert up()
+    helper.beneath = page("Google Earth - Google Chrome")
+    assert until(app, lambda: not up(), 4)
+
+
+def test_the_tray_menu_moves_large_files(app, helper, monkeypatch, tmp_path):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QFileDialog, QMenu
+    from aurelia.spatial.__main__ import _assistant_menu
+    assistant = helper[0] if isinstance(helper, tuple) else helper
+    asked = []
+    monkeypatch.setattr(assistant.research, "_store", asked.append)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a: str(tmp_path)))
+    menu = QMenu()
+    _assistant_menu(menu, assistant, QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
+    next(a for a in menu.actions() if a.text().startswith("Put large files")).trigger()
+    assert asked == [str(tmp_path)]
+
+
+def test_the_clock_says_what_is_next(app, helper):
+    from aurelia.mind.understanding import Attention
+    clock = Attention("Taskbar", "", "Clock 5:15 PM 12/26/2026", "control", "", "")
+    assert helper._known(clock) == (("Next", "nothing I know of", ""),)
+    helper.guide.agenda.note("Dentist tomorrow at 10am")
+    (what, value, _), = helper._known(clock)
+    assert what == "Next" and "Dentist" in value and "tomorrow" in value
+
+
+def test_ignoring_the_screen_is_silent_until_called_back(app, helper):
+    played = []
+    helper.sounds.played = played.append
+    helper.senses.pause = lambda on: setattr(helper.senses, "paused", on)
+    helper.key("ignore")
+    assert helper.ignoring and helper.senses.paused and not helper.reticle.on and not helper.visor.on
+    assert played == ["ignore"]
+    said = len(helper.said)
+    helper.say("The dentist is in ten minutes.")
+    helper.sounds.play("notice")
+    helper.key("scan")                                      # her other keys do nothing either
+    helper._mind_games()                                    # no full-screen app is in front: that does not bring her back
+    assert helper.ignoring and len(helper.said) == said and played == ["ignore"]
+    assert until(app, lambda: not helper.manager.caption.isVisible(), 4)
+    helper.key("ignore")
+    assert not helper.ignoring and not helper.senses.paused
+    assert until(app, lambda: "The dentist is in ten minutes." in helper.said)      # what came up is told then
+    assert played[-1] == "back"
+
+
+def test_talking_to_her_ends_the_ignoring_without_a_word(app, helper):
+    helper.hear("ignore the screen", typed=True)
+    assert helper.ignoring
+    said = len(helper.said)
+    helper.key("talk")
+    assert not helper.ignoring and helper.bar.isVisible() and len(helper.said) == said
+    helper.bar.dismiss()
+
+
+def test_sounds_can_be_turned_off_and_stay_apart(app, helper, tmp_path):
+    from aurelia.hud.sounds import NAMES, Sounds, make, write
+    played = []
+    sounds = Sounds(tmp_path, played=played.append)
+    sounds._broken = True                                   # no loudspeaker is needed here
+    assert sounds.play("lock") and not sounds.play("lock")  # not twice in a breath
+    sounds.on = False
+    assert not sounds.play("found") and played == ["lock"]
+    assert set(make()) == set(NAMES)
+    files = write(tmp_path / "made")
+    assert all(path.stat().st_size > 1000 for path in files.values())
+    helper.hear("turn off the sound effects", typed=True)
+    assert not helper.sounds.on
+    helper.hear("sounds on", typed=True)
+    assert helper.sounds.on
+
+
+def test_a_detail_gets_brackets_and_an_enlarged_picture(app, helper):
+    import numpy
+    from aurelia.mind.clearing import Cleared
+    from aurelia.mind.dive import Detail
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    look = Look(Target("image", (60, 60, 400, 300)), ("p",), 0.0, about="picture", name="cyclist", sort="scene", sure="sure", state="ready", story="aurelia-found-9")
+    helper.research.scholar.look = look
+    given = []
+    helper.senses.give = lambda inside, targets: given.append(targets)
+    hat = Detail("Giro bicycle helmet", "thing", 82, (10, 10, 80, 60), (70, 70, 80, 60), {"Made by": "Giro, read off it"}, crop=numpy.zeros((60, 80, 3), numpy.uint8))
+    look.details = [hat]
+    helper.research._on_told("detail", (look, hat))
+    closeups = helper.research.closeups
+    assert closeups.isVisible() and len(closeups._insets) == 1
+    assert given[-1][0].label == "Giro bicycle helmet" and given[-1][0].extra == {"detail": 0, "of": "aurelia-found-9"}
+    assert not closeups.grab().isNull()
+    number = Detail("Tail number PH-KZR", "number", 91, (10, 100, 60, 14), (70, 160, 60, 14), {"Read": "PH-KZR", "How sure": "91%, 7 of 8 ways agree"}, how="lettering", crop=hat.crop)
+    number.cleared = Cleared("PH-KZR", 0.91, hat.crop, hat.crop, [("Enlarged", "PH-KZR"), ("Sharpened", "PH-KZR")])
+    look.details.append(number)
+    helper.research._on_told("clearing", (look, number))
+    assert "aurelia-clearing" in helper.manager.stories
+    assert until(app, lambda: any("91 percent" in s for s in helper.said))
+    helper.research.scholar.look = None
+    closeups.about = closeups.about.translated(5000, 0)     # the pointer is elsewhere
+    helper.research._details_go()
+    assert not closeups.isVisible()
+
+
+def test_what_she_can_add_is_listed_and_got_when_asked(app, helper):
+    asked = []
+    helper.research.abilities._bring = lambda key: asked.append(key) or True
+    helper.hear("what can you add?", typed=True)
+    assert "aurelia-abilities" in helper.manager.stories
+    helper.hear("download the image tools", typed=True)
+    assert until(app, lambda: asked == ["sharpener"])
+
+
+def test_waking_up_checks_each_part_and_says_what_is_missing(app, helper):
+    from aurelia.hud.startup import Check, Startup
+    lit, ended, late = [], [], iter([None, None, (True, "watching")])
+    startup = Startup(helper, [Check("Sight", lambda: next(late)), Check("Voice", lambda: (False, "none"), "I have no voice"), Check("Broken", lambda: 1 / 0)], lit=lit.append, done=ended.append)
+    startup._timer.setInterval(5)
+    startup.start()
+    assert until(app, lambda: ended)
+    assert lit == [1, 2, 3] and ended == [["I have no voice"]]
+    assert [ok for _, ok, _ in startup.lines] == [True, False, False] and not startup.grab().isNull()
+    startup.close()
+
+
+def test_the_real_checks_answer(app, helper):
+    from aurelia.hud.startup import checks
+    helper.senses.names_from = "at-spi"
+    for check in checks(helper):
+        ok, words = check.ask()
+        assert isinstance(ok, bool) and words
+
+
+def test_warnings_come_once_and_again_after_it_was_well():
+    from aurelia.hud.startup import Watchman
+    free = [100.0]
+    man = Watchman(lambda: free[0])
+    assert man.look({"battery": 60}, 0) == []
+    assert man.look({"battery": 17}, 1) == ["The battery is down to 17 percent."] and man.look({"battery": 16}, 2) == []
+    assert man.look({"battery": 16, "charging": 1}, 3) == [] and man.look({"battery": 17}, 4) != []
+    assert man.look({"memory": 96}, 10) == [] and "Memory" in man.look({"memory": 96}, 31)[0]       # a moment is no warning
+    free[0] = 2.0
+    assert "2.0 gigabytes" in man.look({}, 40)[0]
+
+
+def test_short_questions_get_one_sentence(app, helper):
+    helper.vitals.read = lambda fresh=1.0: {"cpu": 12.0, "memory": 40.0, "battery": 81.0, "charging": 0.0}
+    for asked, part in (("what time is it?", "It is "), ("how is the battery?", "81 percent"), ("how's the computer doing?", "All is well"), ("how much memory is left", "40 percent")):
+        helper.hear(asked, typed=True)
+        assert part in helper.said[-1], asked
+
+
+def test_a_window_replaced_while_it_opens_leaves_no_line_behind(app):
+    from PySide6.QtCore import QPointF, QRect
+    from aurelia.spatial.animator import Animator, Sweep
+    sweeps = {}
+
+    class Overlay:
+        def set_sweep(self, key, sweep):
+            sweeps.update({key: sweep}) if sweep else sweeps.pop(key, None)
+    moves = Animator(Overlay())
+    moves._run("a/b", 5000, lambda amount: moves.overlay.set_sweep("a/b", Sweep(QPointF(0, 0), QRect(9, 9, 50, 50), amount)))
+    assert until(app, lambda: sweeps)
+    moves.cancel("a/b")
+    assert not sweeps and not moves.busy("a/b")
+
+
+def test_the_detail_box_is_in_no_picture_she_takes(app, helper):
+    card = helper.visor.card
+    card._shown = "x"
+    card.show()
+    for left, top, wide, tall in ((400, 380, 320, 60), (400, 380, 320, 160)):         # and as it grows
+        card.setGeometry(left, top, wide, tall)
+        helper.visor._changed()
+        assert any(b[0] <= left and b[1] <= top and b[0] + b[2] >= left + wide and b[1] + b[3] >= top + tall for b in helper._boxes)

@@ -379,3 +379,39 @@ def test_leader_lines_run_level_then_diagonal_then_level():
     assert len(route(QPointF(0, 0), QPointF(100, 0))) == 2
     tall = route(QPointF(0, 0), QPointF(20, 100))
     assert tall[1].x() == 0 and tall[2].x() == 20
+
+
+def test_an_animation_lets_go_of_what_it_moved_at_once(app):
+    """Held until Qt deletes it, the callback could be the last to hold the animation's own parent: a crash."""
+    import weakref
+    from aurelia.spatial.animator import Animator
+
+    class Moved:
+        def __call__(self, amount):
+            pass
+
+    class Overlay:
+        def set_sweep(self, key, sweep):
+            pass
+    moves = Animator(Overlay())
+    for stop in (lambda: moves.cancel("k"), lambda: settle(120)):       # broken off, and come to its end
+        moved = Moved()
+        gone = weakref.ref(moved)
+        moves._run("k", 60, lambda amount, moved=moved: moved(amount))
+        settle(15)
+        del moved
+        stop()
+        assert gone() is None and not moves.busy("k")
+
+
+def test_windows_stand_beside_the_picture_that_is_looked_at():
+    from aurelia.spatial.layout import place
+    photo, pointer = (180, 107, 928, 875), (480, 380, 300, 220)
+    covered = lambda r, o: max(0, min(r[0] + r[2], o[0] + o[2]) - max(r[0], o[0])) * max(0, min(r[1] + r[3], o[1] + o[3]) - max(r[1], o[1]))
+    windows = [("picture", "primary_left", (400, 330)), ("facts", "secondary_right", (380, 420)), ("do", "bottom_strip", (560, 120)), ("news", "secondary_right", (380, 260))]
+    at = place((0, 0, 1920, 1080), (630, 490), windows, [(1690, 0, 230, 1080)], [(photo, 1.0), (pointer, 6.0)])
+    assert all(covered(r, pointer) == 0 for r in at.values())
+    assert sum(covered(r, photo) for r in at.values()) < 0.3 * photo[2] * photo[3]
+    assert covered(at["picture"], photo) == 0 and covered(at["facts"], photo) == 0
+    rects = list(at.values())
+    assert not any(covered(a, b) for n, a in enumerate(rects) for b in rects[n + 1:])

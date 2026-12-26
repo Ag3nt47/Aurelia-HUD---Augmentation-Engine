@@ -32,7 +32,7 @@ class Animator(QObject):
 
     def _run(self, key: str, duration: int, step: Callable[[float], None], done: Optional[Callable[[], None]] = None,
              easing=QEasingCurve.Type.OutCubic) -> None:
-        self.cancel(key)
+        self._halt(key)
         if not self.motion or duration <= 0:
             step(1.0)
             if done:
@@ -48,6 +48,7 @@ class Animator(QObject):
         def finished() -> None:
             if self._running.get(key) is animation:
                 del self._running[key]
+            animation.valueChanged.disconnect()         # see _halt
             animation.deleteLater()
             if done:
                 done()
@@ -57,9 +58,17 @@ class Animator(QObject):
         animation.start()
 
     def cancel(self, key: str) -> None:
+        """Breaks it off for good. The line that was running out goes too: nothing else would take it away."""
+        self._halt(key)
+        self.overlay.set_sweep(key, None)
+
+    def _halt(self, key: str) -> None:
         animation = self._running.pop(key, None)
         if animation:
             animation.finished.disconnect()
+            # Let go of here and now. Held until Qt deletes the animation, it could be the last to hold this object, the
+            # animation's own parent, which would then be deleted in the middle of that.
+            animation.valueChanged.disconnect()
             animation.stop()
             animation.deleteLater()
 

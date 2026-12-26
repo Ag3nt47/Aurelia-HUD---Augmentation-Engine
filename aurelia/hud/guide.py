@@ -92,6 +92,9 @@ class Guide(QObject):
         self.foresight.on = self.level != "off" and self.quiet_enough()
         self._later = (attention, title) if self.level != "off" and not self.foresight.ready() else None
         showing = self.foresight.read(attention, title)
+        study = self.host.research.scholar.look if getattr(self.host, "research", None) else None
+        if showing is not None and showing.kind.startswith("map") and study is not None and study.about == "map":
+            return                              # they are on a map already, and what it shows is being told
         if showing is not None:
             self.show(showing)
         elif self.level == "think":

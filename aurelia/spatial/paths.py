@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Optional
 
 BUS_FILE = "scene-bus.json"
+#: The folders that may grow large.
+STORED = ("voice", "eyes", "record", "knowledge", "abilities")
 
 
 def data_dir() -> Path:
@@ -21,6 +23,41 @@ def data_dir() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Aurelia"
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "aurelia"
+
+
+def store_dir() -> Path:
+    """Where large things go: models, picture databases, the flight record. The person can put it on another
+    drive. While that drive is missing, Aurelia's own folder serves."""
+    told = os.environ.get("AURELIA_STORE")
+    if not told:
+        try:
+            told = json.loads((data_dir() / "store.json").read_text(encoding="utf-8")).get("folder")
+        except (OSError, ValueError, AttributeError):
+            told = None
+    if told:
+        try:
+            Path(told).mkdir(parents=True, exist_ok=True)
+            return Path(told)
+        except OSError:
+            pass
+    return data_dir()
+
+
+def set_store(folder: str) -> Path:
+    """Large things go here from now on, and what is already there is moved along. Raises OSError when it cannot be written."""
+    import shutil
+    before, target = store_dir(), Path(folder).expanduser()
+    target.mkdir(parents=True, exist_ok=True)
+    probe = target / ".aurelia"
+    probe.write_text("", encoding="utf-8")
+    probe.unlink()
+    if before.resolve() != target.resolve():
+        for name in STORED:
+            if (before / name).exists() and not (target / name).exists():
+                shutil.move(str(before / name), str(target / name))
+    data_dir().mkdir(parents=True, exist_ok=True)
+    (data_dir() / "store.json").write_text(json.dumps({"folder": str(target)}), encoding="utf-8")
+    return target
 
 
 def write_bus_file(url: str, token: str) -> Path:

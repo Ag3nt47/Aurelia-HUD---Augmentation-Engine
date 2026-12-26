@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from .abilities import CATALOGUE
+
 CALLED = re.compile(r"^\s*(?:hey |ok(?:ay)? |hi )?(?:aurelia|orelia|aurellia|aurelia's)\b[\s,.!:?-]*", re.IGNORECASE)
 
 #: Each is the whole of what was said, not a word inside it: "stop" is an order, "stop the server
@@ -16,10 +18,23 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("brief", r"(brief me|give me (a |the )?(brief|briefing|rundown|summary)|catch me up|what('s| is) (the story|going on|happening)( so far)?|where (are|were) we|status( report)?|sitrep)"),
     ("what", r"(what('s| is) (this|that|here)|what am i (looking at|pointing at|on))"),
     ("compare", r"(compare( (this|these|them|both))?|what('s| is) (different|the difference)|what (changed|has changed)|do (they|these) (agree|match))"),
+    ("which", r"which (of (my|the|these|those|them|both)\b.{0,60}|one|note|number|date|mail|document|version|price|budget|cost|total|amount|time|figure) (is|are) (right|correct|true|wrong|the right one)"),
     ("pin", r"(lock( on)?( to)?( (this|that|it|here))?|pin (this|that|it)|hold (this|that|it))"),
     ("unpin", r"(unlock|unpin|let go|release( (this|that|it))?)( (this|that|it))?"),
     ("widen", r"(wider|widen|zoom out|bigger|expand|the whole (thing|line|paragraph|window))"),
     ("narrow", r"(narrower|narrow|zoom in|smaller|just the word)"),
+    ("abilities", r"(what (else )?can you (add|download|install|get)( to yourself)?|(show me |what are |list )?(your |the )?(abilities|skills|downloads|add-?ons|catalog(ue)?)( can you (add|get))?)"),
+    ("clear_up", r"((clear|clean|sharpen|enhance|deblur|unblur|focus|improve)( (this|that|it|the (picture|image|photo|number|text)))( up)?|(read|make out) (this|that|the) (hazy |blurry )?(number|plate|text)( for me)?|enhance)"),
+    ("eyes_only", r"(eyes only|(do not|don'?t|no) (peek(ing)?|cheat(ing)?|(read(ing)? (the |any )?)?(files?|meta ?data|file details)))"),
+    ("all_tools", r"(use (everything|all (of )?(your |the )?tools)( you( have|'?ve)( got)?| you got)?|pull out all (of )?(the |your )?(tools|stops))"),
+    ("file_facts", r"((read|show|get|check|open|give|what('s| is)( in)?)( me)? (the |its |this |that )?((file|picture|photo|image|video)'?s? )?(meta ?data|exif( data)?|properties|(file )?(details|information|info) (of|on|about) (the|this) (file|picture|photo|image|video))( (of|for|from|on) (this|that|it|the (file|picture|photo|image|video)|this (file|picture|photo|image|video)))?|read (the|this) file|(when|where|how) was (this|that|the)( (picture|photo|image|video|file))? (taken|made|recorded|shot|created)|(who|what camera) (made|took|shot|wrote) (this|that|it)( (picture|photo|image|video|file))?|what does the file say)"),
+    ("how_sure", r"(how (sure|certain|confident) are you( (about|of) (this|that|it))?|are you (sure|certain)( (about|of) (this|that|it))?|what('s| is) the (chance|probability|likelihood))"),
+    ("time", r"(what('s| is) the (time|date)|what time is it|what('s| is) today'?s? date|what day is it)"),
+    ("vitals", r"(how('s| is) (the |my |this )?(computer|pc|machine|laptop|battery|memory|system)( doing| holding up)?|(what('s| is) )?(the |my )?(battery|power|memory|gpu|cpu|system)( level| usage| status| temperature)|how (much|many) (battery|power|memory|ram|disk space|space|storage)( (is|are|do i have))?( left| free)?|how hot is (the |my )?(gpu|computer|pc|graphics card)|(run )?(a )?(system|status) check)"),
+    ("ignore", r"((ignore|leave) (the |my |this )?screen( alone)?|ignore (screen|everything|me)( mode)?|do not disturb( me)?|don'?t (disturb|interrupt|bother)( me)?|(leave|let) me (alone|be|work|play|watch|focus)|i('m| am) (watching (a|the) (movie|film|show|video)|playing( a game)?|doing (my )?homework)|(focus|quiet|movie|film|game|homework) mode( on)?)"),
+    ("unignore", r"(come back|stop ignoring( (the |my )?screen| me)?|(focus|quiet|movie|film|game|homework|ignore) mode off|i('m| am) back)"),
+    ("sounds_on", r"(turn on|enable|play|use) (the |your )?(sounds?|sound effects?)|(sounds?|sound effects?) on"),
+    ("sounds_off", r"(turn off|disable|no|stop( the)?|mute( the)?) (the |your )?(sounds|sound effects?)|(sounds?|sound effects?) off"),
     ("away", r"(look away|stop (looking|watching)|close your eyes|privacy( mode)?|don'?t look|pause (watching|looking))"),
     ("back", r"(look (back|again)|open your eyes|start (looking|watching)|resume (watching|looking)|you can look)"),
     ("board", r"(show|open|hide|close)( me)? the (story ?board|story|braid|board)"),
@@ -38,11 +53,22 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("agenda", r"(what('s| is) (next|on( today| tomorrow)?|coming up|on my (schedule|calendar|agenda)( today| tomorrow)?|today|tomorrow)|(show me |what('s| is) |open )?my (schedule|calendar|agenda|day)( today| tomorrow)?( look like)?|what do i have (today|tomorrow|this week|next|on))"),
     ("streets_on", r"(show|turn on|load|use)( me)?( the)? (streets|street maps?)"),
     ("streets_off", r"(hide|turn off|no|stop)( the)? (streets|street maps?)"),
+    ("needs", r"(what (do you (need|lack)|are you missing|don'?t you know)|(show me |what are )?your (needs|requests))"),
+    ("learned", r"what (have|did) you (learn(ed|t)?|look(ed)? up)( today| lately)?"),
+    ("research_on", r"(turn on|start|resume) (your )?(research(ing)?|looking things up)"),
+    ("research_off", r"(turn off|stop|no) (your )?(research(ing)?|looking things up)"),
+    ("record_on", r"(turn on|start|keep) (the |a |your )?(flight )?record(ing)?"),
+    ("record_off", r"(turn off|stop|no) (the |your )?(flight )?record(ing)?"),
+    ("check", r"(check|review|verify) (your|her) (work|record|answers)"),
+    ("skin", r"(what (could|might|can|is) (this|that) (mark|mole|spot|rash|bump|patch)( be| mean| on (my|the) skin)?|check this (mark|mole|spot|rash)|is (this|that) (mark|mole|spot|rash) (bad|dangerous|serious|normal))"),
     ("yes", r"(yes|yeah|yep|approve(d)?|go ahead|do it|allow( it)?|confirm(ed)?|proceed)"),
     ("no", r"(no|nope|reject(ed)?|deny|denied|don'?t( do (it|that))?|refuse)"),
 )
 _COMPILED = tuple((name, re.compile(rf"(?:please |can you |could you |now |just )*{pattern}(?: please| now| for me| aurelia)*[.!?\s]*", re.IGNORECASE)) for name, pattern in _PATTERNS)
 _WITH = (
+    ("get_ability", re.compile(r"(?:get|download|install|fetch|add) (?:the |your |a |yourself )*(.{3,40}?)(?: (?:ability|skill|model|pack))?[.!\s]*", re.IGNORECASE)),
+    ("drop_ability", re.compile(r"(?:remove|uninstall|delete|drop) (?:the |your )*(.{3,40}?) (?:ability|skill|tools?|model|download|pack)[.!\s]*", re.IGNORECASE)),
+    ("seek", re.compile(r"(?:find|show me|where (?:is|are)|look for|point out) (?:the |a |an |any |all the )?(.{2,40}?) in (?:this|the|that) (?:picture|image|photo|video)[?.!\s]*", re.IGNORECASE)),
     ("go", re.compile(r"(?:(?:lock|snap|jump|go|point|move)(?: on)?(?: ?to)? |select |pick |take )?(?:the )?(?:number |no\.? ?|#)?(\d{1,3})[.!\s]*", re.IGNORECASE)),
     ("find", re.compile(r"(?:where(?:'s| is)|find|locate|lock on ?to|snap to|point (?:at|to|me to)|show me|go to) (?:the |a |an |my )?(.{2,60}? (?:button|link|field|box|icon|menu|tab|checkbox|setting))(?: on (?:the|my|this) screen)?[?.!\s]*|(?:where(?:'s| is)|find|locate|show me) (?:the |a |an |my )?(.{2,60}?) on (?:the|my|this) screen[?.!\s]*", re.IGNORECASE)),
     ("remind", re.compile(r"(?:remind me (?:to |about |of |that )?|i have (?:an? |my )?|put on my (?:schedule|calendar|agenda)[:,]?\s*|(?:add|schedule) (?=.{3,200} (?:on|at|for|by|tomorrow|today)\b))(.{3,300})", re.IGNORECASE)),
@@ -50,9 +76,13 @@ _WITH = (
     ("route", re.compile(r"(?:(?:show|give|plot|map|bring up|pull up|find)(?: me)? )?(?:the |a |my )?(?:flight|route|way|trip|journey|path|distance)(?: path| route)?\s+((?:from|between)\s+.{2,140}?)[?.!\s]*|how far is(?: it)?\s+((?:from\s+)?.{2,60}?\s(?:from|to)\s.{2,80}?)[?.!\s]*", re.IGNORECASE)),
     ("trip", re.compile(r"(?:plan|build|make|create|put together|draw up|work out|organi[sz]e|book)(?: me| us)? ((?:the |my |our |an? )?(?:(?:(?:[\w'-]+ ){0,3}(?:itinerary|trip|journey|holiday|vacation|travels?|visit|weekend))\b.{0,120}?))[?.!\s]*", re.IGNORECASE)),
     ("pages", re.compile(r"((?:open|show|pull up|bring up|find|get|book)(?: me| us)? (?:(?:the|a|my|some|our) )*(?:hotels?|trains?|flights?)(?:(?:,| and|,? and) (?:the |my |a )?(?:hotels?|trains?|flights?))*(?: (?:web ?)?(?:pages?|sites?|tickets?|bookings?))?(?: (?:in|to|for|from) .{2,80}?)?)[?.!\s]*", re.IGNORECASE)),
-    ("map", re.compile(r"(?:where(?:'s| is)|show me|show|open|pull up|bring up)\s+(?:a |the )?(?:map of|on (?:a|the) map)\s+(.{2,120}?)[?.!\s]*|(?:where(?:'s| is)|(?:what(?:'s| is)|show me) (?:at )?(?=-?\d{1,2}\.\d))\s*(.{2,80}?)(?: on (?:a|the) map)?[?.!\s]*|(?:map|(?:show|put|pull up) (?=(?:this|that|it)\b))\s*(.{2,80}?)(?: on (?:a|the) map)[?.!\s]*", re.IGNORECASE)),
+    ("map", re.compile(r"(?:where(?:'s| is)|show me|show|open|pull up|bring up)\s+(?:a |the )?(?:map of|on (?:a|the) map)\s+(.{2,120}?)[?.!\s]*|(?:where(?:'s| is)|(?:what(?:'s| is)|show me) (?:at )?(?=-?\d{1,2}\.\d))\s*(.{2,80}?)(?: on (?:a|the) map)?[?.!\s]*|(?:map|show me|(?:show|find|put|pull up) (?=.{2,80} on (?:a|the) map))\s*(.{2,80}?)(?: on (?:a|the) map)[?.!\s]*", re.IGNORECASE)),
     ("save_workspace", re.compile(r"(?:save|remember|keep) (?:this|these|these windows|this setup|what is open)(?: windows)? as (?:my |the )?(.{2,40}?)(?: work ?space| set ?up)?[.!\s]*", re.IGNORECASE)),
     ("prepare", re.compile(r"(?:prepare|set up|get (?:me )?ready|open what i need|get (?:my )?things ready|set me up)(?: for| my| me for)?(?: (?:the|my|some))?\s+(.{3,120}?)[.!\s]*", re.IGNORECASE)),
+    ("store", re.compile(r"(?:store|keep|put|save|move) (?:your |the |all )*(?:(?:large|big|huge)(?:st|r)? )?(?:files|databases?|data|models|downloads) (?:on|in|to|at) (?:my |the )?([A-Za-z]:[^\n]{0,200}|[/~][^\n]{1,200}|[A-Za-z](?= drive))(?: drive)?[.\s]*", re.IGNORECASE)),
+    ("call_it", re.compile(r"(?:(?:no,? |actually,? )(?:this|that|it)(?:'s| is)(?: actually)?(?: an?| the)? |(?:this|that|it)(?:'s| is) (?:called |named |actually (?:an? )?)|call (?:this|that|it) |(?:learn|remember|save) (?:this|that|it) as )(.{2,60}?)|(?:this|that|it)(?:'s| is) (my .{2,60}?)[.!\s]*", re.IGNORECASE)),
+    ("look_up", re.compile(r"(?:look up|research|find out (?:all |everything )?about|dig into|tell me (?:all|everything) about|what do you know about|pull up (?:info|information|everything) (?:on|about))\s+(.{2,100}?)[?.!\s]*", re.IGNORECASE)),
+    ("ask", re.compile(r"(?:ask|check with|consult) (?:the |a |an |your )?(claude|paid ai|smart(?:er)? ai|free ai|local ai|ollama|council|everyone|all of them|both)\b(?: (?:about|whether|if|for|what this is))?[:,]?\s*(.{0,1200})", re.IGNORECASE | re.DOTALL)),
     ("finished", re.compile(r"(?:i(?:'ve| have)? (?:finished|completed)|i am done with|i'm done with|mark)\s+(?:my |the )?(.{3,120}?)(?: as done| is done)?[.!\s]*", re.IGNORECASE)),
     ("note", re.compile(r"(?:note|write down|add to the (?:story ?board|story|board))(?: that)?[:,]?\s+(.{3,300})", re.IGNORECASE)),
     ("remember", re.compile(r"remember(?: that)?[:,]?\s+(.{3,300})", re.IGNORECASE)),
@@ -65,6 +95,12 @@ _WITH = (
 class Command:
     name: str
     text: str = ""
+
+
+def ability_called(words: str) -> Optional[str]:
+    """Which of the things she can add to herself is meant, if one."""
+    words = words.lower().strip()
+    return next((a.key for a in CATALOGUE if words in (a.key, a.name.lower()) or re.fullmatch(a.called, words)), None)
 
 
 def called(text: str) -> tuple[bool, str]:
@@ -81,6 +117,16 @@ def understand(text: str) -> Optional[Command]:
             return Command(name, text)
     for name, pattern in _WITH:
         found = pattern.fullmatch(text)
+        if found and name in ("get_ability", "drop_ability"):
+            if (meant := ability_called(found[1])) is None:
+                continue
+            return Command(name, meant)
+        if found and name == "ask":
+            who = {"claude": "paid", "paid ai": "paid", "council": "council", "everyone": "all", "all of them": "all", "both": "all"}.get(re.sub("smart(er)? ai", "paid ai", found[1].lower()), "free")
+            return Command(name, f"{who}|{found[2].strip()}")
+        if found and name == "store":
+            where = found[1].strip()
+            return Command(name, f"{where.upper()}:\\Aurelia" if len(where) == 1 else f"{where.rstrip(chr(92))}\\Aurelia" if re.fullmatch(r"[A-Za-z]:\\?", where) else where)
         if found:
             return Command(name, next((part for part in found.groups() if part), "").strip())
     return None

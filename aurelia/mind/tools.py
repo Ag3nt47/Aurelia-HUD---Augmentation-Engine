@@ -163,6 +163,18 @@ class AskConsilium(_Args):
     context: str = Field("", max_length=12000, description="Only what they need to know.")
 
 
+class LookUp(_Args):
+    """Look something up on the internet and show it: an animal, a product, a place, an aircraft by its tail number. Only the name is sent."""
+    name: str = Field(min_length=2, max_length=100)
+
+
+class SayWhatIsMissing(_Args):
+    """Write down something you could not do or did not know, so that it can be added. For kind build, say what the new ability should do."""
+    what: str = Field(min_length=3, max_length=200)
+    why: str = Field("", max_length=400)
+    kind: Literal["know", "build"] = "build"
+
+
 class Wait(_Args):
     """Wait for something to load."""
     seconds: float = Field(ge=0.1, le=30)
@@ -178,9 +190,9 @@ class TaskDone(_Args):
 TOOLS: dict[str, type[_Args]] = {
     "look": Look, "click": Click, "type_text": TypeText, "press_keys": PressKeys, "scroll": Scroll, "drag": Drag, "bring_forward": BringForward,
     "open": OpenThing, "run_command": RunCommand, "read_file": ReadFile, "write_file": WriteFile, "point_out": PointOut, "show": Show, "show_map": ShowMap, "schedule": Schedule, "prepare": Prepare, "weave": Weave,
-    "remember": Remember, "recall": Recall, "ask_consilium": AskConsilium, "wait": Wait, "task_done": TaskDone}
+    "remember": Remember, "recall": Recall, "ask_consilium": AskConsilium, "look_up": LookUp, "say_what_is_missing": SayWhatIsMissing, "wait": Wait, "task_done": TaskDone}
 #: What a small model on a modest computer is given: every kind of ability, in fewer words.
-ESSENTIAL = ("look", "click", "type_text", "press_keys", "scroll", "open", "bring_forward", "run_command", "point_out", "show", "show_map", "schedule", "prepare", "weave", "ask_consilium", "task_done")
+ESSENTIAL = ("look", "click", "type_text", "press_keys", "scroll", "open", "bring_forward", "run_command", "point_out", "show", "show_map", "schedule", "prepare", "weave", "look_up", "ask_consilium", "task_done")
 #: What a model may use when nobody asked it anything: it can show and note, and touch nothing.
 UNASKED = frozenset({"show", "show_map", "schedule", "weave", "point_out", "recall"})
 
@@ -227,6 +239,7 @@ class Hands:
                  consult: Callable[[str, str], tuple[bool, str]], sees: Callable[[], bool] = lambda: True, guide: Any = None) -> None:
         self.operator, self.braid, self.memory, self._mark, self._open_card, self._consult, self._sees = operator, braid, memory, mark, show, consult, sees
         self.guide = guide
+        self.research: Any = None                   # what looks things up, once the HUD has it
         self.done: Optional[TaskDone] = None
         self._call = ""
 
@@ -335,6 +348,15 @@ class Hands:
 
     def _ask_consilium(self, a: AskConsilium):
         return self._consult(a.question, a.context)
+
+    def _look_up(self, a: LookUp):
+        return self.research.tell_model(a.name) if self.research else (False, "Looking things up is not possible here.")
+
+    def _say_what_is_missing(self, a: SayWhatIsMissing):
+        if self.research is None:
+            return False, "Nothing is kept for that here."
+        self.research.knowledge.need(a.what, a.why, a.kind)
+        return "It is on the list of what is missing. The person decides about new abilities."
 
     def _wait(self, a: Wait):
         until = time.monotonic() + a.seconds

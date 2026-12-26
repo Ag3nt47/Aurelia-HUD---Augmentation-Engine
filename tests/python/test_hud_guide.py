@@ -182,12 +182,12 @@ def test_a_map_after_a_map_is_not_told_as_a_follow_up(app):
     scene = json.loads((Path(__file__).parents[2] / "wire/scene/v1/fixtures/scene-spawn-route.json").read_text())
     for alone, first in ((False, "follows"), (True, None)):
         manager.afresh = {"trip-3"} if alone else set()
-        manager.handle(scene)
-        manager.take_back("trip-3")
-        manager.handle(scene)
-        told = manager.director.beats[0].id if manager.director.beats else None
-        assert (told == "follows") == (first == "follows")
-        manager.take_back("trip-3")
+        told = []
+        for _ in range(3):
+            manager.handle(scene)
+            told += [beat.id for beat in manager.director.beats if beat.id == "follows"]
+            manager.take_back("trip-3")
+        assert told == ([first] if first else [])           # said once, and not at each showing
     manager.shutdown()
 
 

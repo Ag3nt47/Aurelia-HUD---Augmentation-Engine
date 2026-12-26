@@ -12,7 +12,7 @@ import logging
 import shutil
 import subprocess
 import sys
-from typing import Optional
+from typing import Iterable, Optional
 
 import numpy as np
 
@@ -55,23 +55,170 @@ def find_shapes(patch: np.ndarray, origin: tuple[int, int], most: int = 60) -> l
         if key in seen:
             continue
         seen.add(key)
-        corners = len(cv2.approxPolyDP(contour, 0.03 * cv2.arcLength(contour, True), True))
-        area = abs(cv2.contourArea(contour))
-        fill = area / float(w * h)
-        if fill > 0.85 and corners <= 6:
-            name = "rectangle"
-        elif corners == 3 and fill > 0.3:
-            name = "triangle"
-        elif corners >= 6 and 0.68 < fill < 0.86 and 0.8 < w / h < 1.25:
-            name = "circle"
-        elif corners >= 6 and 0.68 < fill < 0.86:
-            name = "ellipse"
-        else:
-            name = "shape"
+        name = _form(contour, w, h, cv2)
         out.append(Target("shape", (origin[0] + x, origin[1] + y, w, h), label=name, role=name, source="vision"))
         if len(out) >= most:
             break
     return out
+
+
+#: Hue in degrees, and what people call it.
+_HUES = ((14, "red"), (42, "orange"), (68, "yellow"), (160, "green"), (195, "cyan"), (255, "blue"), (290, "purple"), (338, "pink"), (361, "red"))
+
+
+def colour_name(rgb: tuple[int, int, int]) -> str:
+    """What a person would call it: "red", "dark blue", "pale yellow"."""
+    import colorsys
+    hue, light, full = colorsys.rgb_to_hls(*(value / 255 for value in rgb))
+    chroma = (max(rgb) - min(rgb)) / 255
+    if light > 0.93:
+        return "white"
+    if light < 0.07:
+        return "black"
+    if chroma < 0.09:
+        return "light grey" if light > 0.7 else "dark grey" if light < 0.3 else "grey"
+    name = next(word for most, word in _HUES if hue * 360 < most)
+    if name == "orange" and light < 0.36:
+        return "brown"
+    return f"pale {name}" if light > 0.78 else f"dark {name}" if light < 0.27 else name
+
+
+def region_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float, scale: float = 1.0) -> Optional[Target]:
+    """The one thing of one colour the point is on: a moon, a gate, a logo, a bar of a chart. Its edges need
+    not be sharp nor its outline simple. ``scale`` is how many screen pixels one of the patch stands for."""
+    try:
+        import cv2
+    except ImportError:
+        return None
+    height, width = patch.shape[:2]
+    px, py = int((x - origin[0]) / scale), int((y - origin[1]) / scale)
+    if not (2 <= px < width - 2 and 2 <= py < height - 2):
+        return None
+    soft = cv2.GaussianBlur(patch, (3, 3), 0)
+    mask = np.zeros((height + 2, width + 2), np.uint8)
+    _, _, _, (left, top, wide, tall) = cv2.floodFill(np.ascontiguousarray(soft), mask, (px, py), 0, (16,) * 3, (16,) * 3,
+                                                     8 | (255 << 8) | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE)
+    if min(wide, tall) * scale < 14 or left <= 1 or top <= 1 or left + wide >= width - 1 or top + tall >= height - 1:
+        return None                     # a speck, or it goes on past what was looked at, as a background does
+    inside = mask[1:-1, 1:-1]
+    contours, _ = cv2.findContours(inside, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    outline = max(contours, key=cv2.contourArea)
+    name = _form(outline, wide, tall, cv2)
+    tone = tuple(int(v) for v in np.median(patch[inside > 0], axis=0))
+    word = f"{colour_name(tone)} {name}"
+    return Target("shape", (origin[0] + left * scale, origin[1] + top * scale, wide * scale, tall * scale), label=word, role=name, source="vision",
+                  extra={"colour": "#%02x%02x%02x" % tone, "colour_name": colour_name(tone), "full": round(float((inside > 0).sum()) / max(1, wide * tall), 2)})
+
+
+def like_a_photo(patch: np.ndarray) -> bool:
+    """Whether this piece of screen has as many tones as a photo has, or few that flow into each other, as on a moon in
+    a black sky. Text, buttons and flat drawings have neither."""
+    import cv2
+    few = cv2.resize(patch, (64, 64), interpolation=cv2.INTER_NEAREST).astype(np.int32) >> 4
+    return len(np.unique(few[..., 0] * 256 + few[..., 1] * 16 + few[..., 2])) >= 130 or _flowing(patch)
+
+
+def _flowing(patch: np.ndarray) -> bool:
+    """Of what stands out from the ground, how much differs a little from its neighbours. Measured: 0.65 to 0.96 on
+    photos of the night sky, at most 0.2 on windows with text, forms, tables, code, drawings and gradients."""
+    step = max(1, max(patch.shape[:2]) // 500)
+    tone = patch[::step, ::step].max(2).astype(np.int16)
+    if min(tone.shape) < 24:
+        return False
+    out = np.abs(tone - np.bincount(tone.ravel(), minlength=256).argmax()) > 12
+    across, down = np.abs(np.diff(tone, axis=1))[:-1], np.abs(np.diff(tone, axis=0))[:, :-1]
+    out = out[:-1, :-1]
+    many = int(out.sum())
+    return many > 0.01 * out.size and bool((((across + down) > 0) & (across <= 14) & (down <= 14) & out).sum() > 0.55 * many)
+
+
+def thing_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float) -> Optional[Target]:
+    """The thing of many colours the point is on, cut out of the photo around it: a lion, a car, a helmet.
+    About a tenth of a second, so only once the pointer rests."""
+    try:
+        import cv2
+    except ImportError:
+        return None
+    height, width = patch.shape[:2]
+    scale = max(height, width) / 200
+    if min(height, width) < 60 or not (0 <= x - origin[0] < width and 0 <= y - origin[1] < height):
+        return None
+    small = cv2.GaussianBlur(cv2.resize(patch, (max(8, round(width / scale)), max(8, round(height / scale))), interpolation=cv2.INTER_AREA), (3, 3), 0)
+    tall, wide = small.shape[:2]
+    px, py, short = min(wide - 1, int((x - origin[0]) / scale)), min(tall - 1, int((y - origin[1]) / scale)), min(wide, tall)
+    edge = max(2, round(0.03 * short))
+    mask = np.full((tall, wide), cv2.GC_PR_BGD, np.uint8)
+    cv2.circle(mask, (px, py), round(0.3 * short), cv2.GC_PR_FGD, -1)
+    mask[:edge] = mask[-edge:] = cv2.GC_BGD
+    mask[:, :edge] = mask[:, -edge:] = cv2.GC_BGD
+    cv2.circle(mask, (px, py), max(2, round(0.035 * short)), cv2.GC_FGD, -1)
+    cv2.setRNGSeed(1)
+    try:
+        cv2.grabCut(small, mask, None, np.zeros((1, 65)), np.zeros((1, 65)), 3, cv2.GC_INIT_WITH_MASK)
+    except cv2.error:
+        return None
+    inside = cv2.morphologyEx(((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    _, parts, sizes, _ = cv2.connectedComponentsWithStats(inside)
+    part = parts[py, px]
+    if not part:
+        return None
+    left, top, w, h, area = (int(v) for v in sizes[part])
+    if area < 0.02 * wide * tall or area > 0.85 * wide * tall:
+        return None                     # a scrap of it, or all there is
+    return Target("shape", (origin[0] + left * scale, origin[1] + top * scale, w * scale, h * scale), label="Something in the picture", role="thing", source="vision",
+                  extra={"cut_out": True})
+
+
+def photo_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float, but: Iterable[Rect] = ()) -> Optional[Target]:
+    """The whole photo the point is in: as far as the plain ground around it, on each side. ``but`` is drawn over it, and
+    tells nothing about where it ends."""
+    import cv2
+    scale = max(1.0, max(patch.shape[:2]) / 480)
+    small = cv2.resize(patch, (max(8, round(patch.shape[1] / scale)), max(8, round(patch.shape[0] / scale))), interpolation=cv2.INTER_AREA).astype(np.int16)
+    tall, wide = small.shape[:2]
+    px, py = int((x - origin[0]) / scale), int((y - origin[1]) / scale)
+    if not (0 <= px < wide and 0 <= py < tall):
+        return None
+    free = np.ones((tall, wide), bool)
+    for a, b, c, d in but:
+        free[max(0, int((b - origin[1]) / scale) - 1):max(0, int((b + d - origin[1]) / scale) + 2), max(0, int((a - origin[0]) / scale) - 1):max(0, int((a + c - origin[0]) / scale) + 2)] = False
+    left, right, top, bottom = max(0, px - 12), min(wide, px + 13), max(0, py - 12), min(tall, py + 13)
+
+    def plain(a: int, b: int, c: int, d: int) -> bool:
+        strip = small[a:b, c:d][free[a:b, c:d]]
+        if not strip.size and small[a:b, c:d].size:
+            return False                    # all of it is under something: what comes after that tells
+        return strip.size == 0 or int((strip.max(axis=0) - strip.min(axis=0)).max()) <= 6
+    STEP, moved = 3, True
+    while moved:                        # each side goes out until a strip along all of it has one colour
+        moved = False
+        if left > 0 and not plain(top, bottom, max(0, left - STEP), left):
+            left, moved = max(0, left - STEP), True
+        if right < wide and not plain(top, bottom, right, right + STEP):
+            right, moved = min(wide, right + STEP), True
+        if top > 0 and not plain(max(0, top - STEP), top, left, right):
+            top, moved = max(0, top - STEP), True
+        if bottom < tall and not plain(bottom, bottom + STEP, left, right):
+            bottom, moved = min(tall, bottom + STEP), True
+    rect = origin[0] + left * scale, origin[1] + top * scale, (right - left) * scale, (bottom - top) * scale
+    if min(rect[2:]) < 70 or not like_a_photo(patch[int(top * scale):int(bottom * scale), int(left * scale):int(right * scale)]):
+        return None
+    return Target("image", rect, label="", role="photo", source="vision")
+
+
+def _form(contour, w: int, h: int, cv2) -> str:
+    """What its outline is called."""
+    corners = len(cv2.approxPolyDP(contour, 0.03 * cv2.arcLength(contour, True), True))
+    fill = abs(cv2.contourArea(contour)) / float(w * h)
+    if fill > 0.85 and corners <= 6:
+        return "rectangle"
+    if corners == 3 and fill > 0.3:
+        return "triangle"
+    if corners >= 6 and 0.68 < fill < 0.86:
+        return "circle" if 0.8 < w / h < 1.25 else "ellipse"
+    return "shape"
 
 
 def lines_of(words: list[tuple[str, Rect, tuple]]) -> list[Target]:

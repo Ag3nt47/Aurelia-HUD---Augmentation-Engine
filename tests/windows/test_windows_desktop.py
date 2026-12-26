@@ -135,7 +135,8 @@ def test_it_looks_through_aurelias_own_windows(form, glass):
 def test_a_web_page(finder, tmp_path):
     page = tmp_path / "page.html"
     page.write_text("<title>Aurelia test page</title><body style='font:24px sans-serif;margin:0'><button style='position:fixed;left:40px;top:16px;width:260px;height:60px;font-size:24px'>Buy the ticket</button>"
-                    "<p style='position:fixed;left:360px;top:16px'>The train to Kyoto leaves at <a href='#'>nine</a></p>", encoding="utf-8")
+                    "<p style='position:fixed;left:360px;top:16px'>The train to Kyoto leaves at <a href='#'>nine</a></p>"
+                    "<p style='position:fixed;left:40px;top:92px'>Our flight lands in <span id=a>Arusha</span>, Tanzania on 5 January.</p>", encoding="utf-8")
     edge = next(p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.exists())
     app = subprocess.Popen([str(edge), f"--app={page.as_uri()}", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run", "--window-position=60,525", "--window-size=900,190"])
     try:
@@ -152,6 +153,12 @@ def test_a_web_page(finder, tmp_path):
             time.sleep(0.3)
         else:
             pytest.fail(repr(here))
+        # A word that stands in its own tag comes with the line it stands in, or it means nothing.
+        words, ends = [], time.monotonic() + 15
+        while not words and time.monotonic() < ends:
+            words = [t for y in range(round(found[0].rect[1]) + 80, round(found[0].rect[1]) + 120, 8) for x in range(round(found[0].rect[0]) + 200, round(found[0].rect[0]) + 420, 16)
+                     for t in finder.at(x, y) if t.kind == "word" and t.label.strip(" ,.") == "Arusha"]
+        assert words and "Tanzania" in words[0].text, [(w.label, w.text) for w in words[:3]]
         times = []
         for step in range(20):
             began = time.perf_counter()

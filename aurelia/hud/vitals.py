@@ -26,7 +26,7 @@ class Vitals:
             self._system = None
 
     def read(self, fresh_s: float = 1.0) -> dict[str, float]:
-        """In percent: ``cpu``, ``memory``, ``gpu``, ``vram``, ``battery``; ``charging`` is 1 or 0."""
+        """In percent: ``cpu``, ``memory``, ``gpu``, ``vram``, ``battery``; ``charging`` is 1 or 0, ``heat`` the graphics card's degrees."""
         with self._lock:
             if time.monotonic() - self._at < fresh_s:
                 return dict(self._last)
@@ -56,7 +56,11 @@ class Vitals:
                 pynvml.nvmlInit()
                 self._card = pynvml.nvmlDeviceGetHandleByIndex(0)
             memory = pynvml.nvmlDeviceGetMemoryInfo(self._card)
-            return {"gpu": float(pynvml.nvmlDeviceGetUtilizationRates(self._card).gpu), "vram": 100.0 * memory.used / max(1, memory.total)}
+            try:
+                heat = {"heat": float(pynvml.nvmlDeviceGetTemperature(self._card, pynvml.NVML_TEMPERATURE_GPU))}
+            except Exception:
+                heat = {}
+            return {**heat, "gpu": float(pynvml.nvmlDeviceGetUtilizationRates(self._card).gpu), "vram": 100.0 * memory.used / max(1, memory.total)}
         except Exception as error:  # no NVIDIA card, or no driver for it
             log.debug("The graphics card is not read: %s", error)
             self._no_card = True

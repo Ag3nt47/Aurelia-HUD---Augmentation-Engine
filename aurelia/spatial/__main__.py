@@ -47,6 +47,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
     from PySide6.QtGui import QAction, QActionGroup
 
     from ..control.policy import AUTONOMY
+    from ..mind.commands import Command
 
     menu.addSeparator()
     keyed = {menu.addAction(words, lambda name=name: assistant.key(name)): (words, name) for name, words in
@@ -58,14 +59,20 @@ def _assistant_menu(menu, assistant, settings) -> None:
 
     assistant.changed.connect(name_keys)
     menu.addAction("Keys and commands", assistant.help)
-    aside = QAction("Step aside for games and full-screen apps", menu, checkable=True, checked=assistant.step_aside)
+    aside = QAction("Hide while another app is full screen", menu, checkable=True, checked=assistant.step_aside)
 
     def step_aside(on: bool) -> None:
         assistant.set_step_aside(on)
-        settings.setValue("step_aside", on)
+        settings.setValue("hide_for_full_screen", on)
 
     aside.toggled.connect(step_aside)
     menu.addAction(aside)
+    ignore = QAction("Ignore the screen: no windows, no voice, no sounds", menu, checkable=True)
+    ignore.triggered.connect(assistant.ignore_screen)
+    menu.addAction(ignore)
+    noises = QAction("Sound effects", menu, checkable=True, checked=assistant.sounds.on)
+    noises.triggered.connect(assistant.set_sounds)
+    menu.addAction(noises)
     away = QAction("Look away", menu, checkable=True)
     away.triggered.connect(assistant.look_away)
     menu.addAction(away)
@@ -84,6 +91,8 @@ def _assistant_menu(menu, assistant, settings) -> None:
             for action in group.actions():
                 action.setChecked(action.data() == current())
             away.setChecked(assistant.looks_away)
+            ignore.setChecked(assistant.ignoring)
+            noises.setChecked(assistant.sounds.on)
 
         assistant.changed.connect(show)
         show()
@@ -116,6 +125,22 @@ def _assistant_menu(menu, assistant, settings) -> None:
     street_maps = QAction("Street maps (OpenStreetMap then sees the area you look at)", menu, checkable=True, checked=assistant.guide.foresight.streets)
     street_maps.triggered.connect(lambda on: assistant.guide.set_streets(on))
     menu.addAction(street_maps)
+    for words, on, order in (("Look things up by herself while I rest on them", assistant.research.scholar.online, "research"), ("Keep a record of what she saw and did, on this computer", assistant.research.record.on, "record")):
+        choice = QAction(words, menu, checkable=True, checked=on)
+        choice.triggered.connect(lambda on, order=order: assistant.research.obey(Command(f"{order}_{'on' if on else 'off'}", "")))
+        menu.addAction(choice)
+    menu.addAction("What she can add to herself", lambda: assistant.research.obey(Command("abilities", "")))
+    menu.addAction("Check her work", assistant.research.check)
+
+    def elsewhere() -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        from .paths import store_dir
+        where = QFileDialog.getExistingDirectory(None, "Where her large files go: models, picture databases, the record", str(store_dir()))
+        if where:
+            assistant.research.obey(Command("store", where))
+
+    menu.addAction("Put large files on another drive…", elsewhere)
     first = QAction("Before other programs when the computer is busy", menu, checkable=True, checked=assistant.priority.on)
 
     def go_first(on: bool) -> None:
@@ -158,7 +183,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
     choices("Think with", {"auto": "A model on this computer, if there is one", "claude": "Claude (sends what you ask about to Anthropic)", "ollama": "Ollama on this computer",
                            "none": "No model"}, lambda: assistant.brain_choice, think)
     choices("Do without asking", {name: f"{name.capitalize()}: {words}" for name, words in AUTONOMY.items()}, lambda: assistant.operator.autonomy, free)
-    choices("Voice", {"natural": "Aurelia's own (fetches 93 MB once)", "system": "The computer's"}, lambda: assistant.voice_choice, assistant.set_voice)
+    choices("Voice", {"natural": "Aurelia's own (fetched once)", "system": "The computer's"}, lambda: assistant.voice_choice, assistant.set_voice)
     choices("Microphone", {"off": "Off", "hold": "While the command bar is open", "open": "Always, when called by name"}, lambda: assistant.listen, listen)
 
 
@@ -192,11 +217,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     helper.add_argument("--calendar", action="append", default=[], metavar="FILE_OR_ADDRESS", help="an iCalendar file or private address to read your schedule from; kept for next time")
     helper.add_argument("--foresight", choices=["auto", "off", "show", "think"], help="what it brings up by itself: nothing; maps, dates and what a task needs; or also a remark of the model's (auto: that with a model on this computer)")
     helper.add_argument("--streets", action="store_true", help="street maps from OpenStreetMap, which then sees the area you look at")
-    helper.add_argument("--voice", choices=["natural", "system"], help="natural: Aurelia's own voice, fetched once (93 MB); system: the computer's")
+    helper.add_argument("--no-research", action="store_true", help="look nothing up on the internet by herself")
+    helper.add_argument("--no-record", action="store_true", help="keep no record of what she saw and did for a later check")
+    helper.add_argument("--voice", choices=["natural", "system"], help="natural: Aurelia's own voice, fetched once; this is the default; system: the computer's")
+    helper.add_argument("--no-sounds", action="store_true", help="no sound effects; also in the tray menu")
     helper.add_argument("--no-visor", action="store_true", help="no instruments around the edge of the screen")
     helper.add_argument("--priority", choices=["first", "normal"], default="first", help="first: before other programs when the computer is busy")
     helper.add_argument("--no-updates", action="store_true", help="do not ask GitHub whether there is a newer version")
-    helper.add_argument("--stay", action="store_true", help="do not step aside for games and other full-screen apps")
+    helper.add_argument("--stay", action="store_true", help="stay over full-screen apps, whatever was chosen in the menu (the usual way)")
+    helper.add_argument("--step-aside", action="store_true", help="hide while another app fills the screen, and give it the graphics card")
     helper.add_argument("--keep-pointer", action="store_true", help="show the system's pointer together with the reticle")
     options = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(name)s: %(message)s")
@@ -230,11 +259,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     if options.quiet:
         policy.quiet_from, policy.quiet_to = options.quiet
     # Aurelia's own voice, when it was chosen and is on this computer; chosen anew, it is fetched below.
-    wanted_voice = options.voice or settings.value("voice", "system")
+    wanted_voice = options.voice or settings.value("voice", "natural")
     own_voice = False
     if options.assistant and wanted_voice == "natural":
-        from ..mind.natural import ready
+        from ..mind.natural import installed, ready
         own_voice = ready()
+        if not options.voice and not installed():
+            wanted_voice = "system"     # nobody chose it, so nobody is told that it is missing
     manager = SceneManager(theme, policy=policy, voice=default_voice(own_voice), journal=Journal(enabled=not options.no_journal), motion=not (options.no_motion or less_motion()))
     client = WireClient(host_bus=not options.join, port=options.port)
     assistant = None
@@ -244,11 +275,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             manager, profile=options.profile, brain=options.brain or settings.value("brain", "auto"), brain_model=options.brain_model, brain_url=options.brain_url,
             effort=options.effort, autonomy=options.autonomy or settings.value("autonomy", "assistant"), pace=options.pace,
             listen=options.listen or settings.value("listen", "hold"), private=tuple(options.private), replace_cursor=not options.keep_pointer, touch=options.touch,
-            step_aside=not options.stay and settings.value("step_aside", True, type=bool),
+            step_aside=options.step_aside or not options.stay and settings.value("hide_for_full_screen", False, type=bool),
             keep_story=not options.no_journal, visor=not options.no_visor and settings.value("visor", True, type=bool),
             foresight=options.foresight or settings.value("foresight", "auto"), street_maps=options.streets or settings.value("streets", False, type=bool),
             calendars=tuple(options.calendar), first=options.priority != "normal" and settings.value("first", True, type=bool),
-            updates="off" if options.no_updates else "auto" if settings.value("auto_update", True, type=bool) else "ask", natural_voice=own_voice, quit=app.quit)
+            updates="off" if options.no_updates else "auto" if settings.value("auto_update", True, type=bool) else "ask", natural_voice=own_voice, research=settings.value("research", True, type=bool) and not options.no_research, record=settings.value("record", True, type=bool) and not options.no_record, sounds=settings.value("sounds", True, type=bool) and not options.no_sounds, wakes=True, quit=app.quit)
         if wanted_voice == "natural" and not own_voice:
             QTimer.singleShot(3000, lambda: assistant.set_voice("natural"))
         client.message.connect(lambda message: outside_only(message) and manager.handle(message))

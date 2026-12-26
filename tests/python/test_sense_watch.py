@@ -40,6 +40,9 @@ class Desktop:
         x, y, w, h = box
         return self.picture[max(0, y):y + h, max(0, x):x + w], (max(0, x), max(0, y))
 
+    def desktop(self):
+        return (0, 0, 600, 400)
+
     def idle(self):
         return time.monotonic() - self.pressed
 
@@ -216,3 +219,40 @@ def test_what_appears_under_a_resting_pointer_is_locked_as_soon(scene):
     desk.at = lambda x, y: [*shown(x, y), late]
     desk.picture[280:320, 180:270] = 200
     assert until(lambda: seen[-1].target == late and seen[-1].locked, 0.8)
+
+
+def a_photo(seed):
+    """Many tones that flow into each other, and scraps that would pass for things."""
+    import cv2
+    picture = cv2.resize(np.random.default_rng(seed).integers(0, 255, (13, 20, 3), np.uint8), (600, 400), interpolation=cv2.INTER_CUBIC)
+    picture[190:220, 280:330] = (90, 60, 40)
+    return picture
+
+
+def test_another_picture_in_the_same_place_is_another_picture(scene):
+    """A slide show, or a page that scrolled under a pointer at rest: what was found in the last one is over."""
+    desk, watch, seen = scene
+    frame = Target("image", (20, 20, 560, 360), app="demo", source="access")
+    desk.picture, desk.at = a_photo(1), lambda x, y: [WINDOW, frame]
+    watch.point(300, 205)
+    assert until(lambda: seen and seen[-1].locked)
+    wheel = Target("image", (250, 150, 120, 120), "wheel", source="vision", extra={"detail": 0, "of": "one"})
+    watch.give((20, 20, 560, 360), [wheel])
+    assert until(lambda: seen[-1].target and seen[-1].target.label == "wheel")
+    time.sleep(0.7)
+    assert seen[-1].target.label == "wheel" and not seen[-1].target.extra.get("turn")
+    desk.picture = a_photo(2)
+    assert until(lambda: seen[-1].target and seen[-1].target.label != "wheel" and seen[-1].locked)
+    time.sleep(0.4)
+    first = seen[-1].target.extra.get("turn", 0)
+    desk.picture = a_photo(3)
+    assert until(lambda: seen[-1].target.extra.get("turn", 0) > first)
+
+
+def test_a_photo_that_an_app_names_is_not_taken_apart_into_scraps(scene):
+    desk, watch, seen = scene
+    desk.picture, desk.at = a_photo(4), lambda x, y: [WINDOW, Target("image", (20, 20, 560, 360), "A garden", app="demo", source="access")]
+    watch.point(300, 205)
+    assert until(lambda: seen and seen[-1].locked)
+    time.sleep(0.5)
+    assert not any(t.label.endswith(("shape", "rectangle", "circle")) for focus in seen for t in (focus.target, *focus.rungs) if t)

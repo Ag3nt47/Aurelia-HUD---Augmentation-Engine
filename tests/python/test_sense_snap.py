@@ -108,3 +108,41 @@ def test_a_shape_seen_in_the_picture_gives_no_name_to_a_field():
     field = Target("field", (10, 10, 200, 24), "", role="edit", source="access", exact=True)
     kept = merge([field, Target("shape", (10, 10, 200, 24), "circle", role="circle", source="vision")])
     assert [t.label for t in kept] == [""]
+
+
+def test_a_photo_that_fills_its_window_is_a_photo():
+    from aurelia.sense.snap import Snapper, Target
+    window = Target("window", (300, 80, 1024, 683), label="photo.jpg", source="access")
+    photo = Target("image", (300, 80, 1024, 683), source="vision")
+    snapper = Snapper()
+    snapper.see([window], 800, 420, 0)
+    snapper.see([window], 800, 420, 500)
+    assert snapper.locked and snapper.current.kind == "window"
+    snapper.see([window, photo], 800, 420, 600)
+    assert snapper.current.kind == "image" and [r.kind for r in snapper.rungs] == ["window", "image"]
+
+
+def test_a_moon_in_a_black_sky_is_a_photo_and_a_drawing_is_not():
+    import numpy as np
+    from aurelia.sense.shapes import like_a_photo
+    y, x = np.mgrid[0:600, 0:800]
+    away = np.hypot(x - 420, y - 300)
+    rough = np.random.default_rng(3).normal(0, 2, (600, 800))
+    moon = np.clip(np.where(away < 180, 150 + 40 * np.sin(x / 37) * np.cos(y / 29) + rough, 4), 0, 255).astype(np.uint8)
+    assert like_a_photo(np.dstack([moon] * 3))
+    flat = np.where(away < 180, 190, 4).astype(np.uint8)
+    assert not like_a_photo(np.dstack([flat] * 3))
+    text = np.full((600, 800), 255, np.uint8)
+    text[::14, 20:700:3] = 40
+    assert not like_a_photo(np.dstack([text] * 3))
+
+
+def test_what_she_draws_beside_a_photo_does_not_widen_it():
+    import numpy as np
+    from aurelia.sense.shapes import photo_at
+    screen = np.full((900, 1600, 3), 20, np.uint8)
+    screen[100:780, 300:1300] = np.random.default_rng(1).integers(0, 255, (680, 1000, 3), np.uint8)
+    screen[300:500, 110:300] = 90                   # one of hers, as it was seen there before
+    assert photo_at(screen, (0, 0), 800, 400).rect[0] < 200
+    x, y, w, h = photo_at(screen, (0, 0), 800, 400, [(110, 300, 190, 200), (720, 320, 160, 160)]).rect    # and the reticle itself
+    assert abs(x - 300) < 14 and abs(w - 1000) < 24 and abs(y - 100) < 14

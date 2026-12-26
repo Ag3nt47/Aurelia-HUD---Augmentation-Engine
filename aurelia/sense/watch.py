@@ -21,8 +21,8 @@ from typing import Callable, Iterable, Optional
 from .person import open_person
 from .privacy import Privacy, redact
 from .profile import Profile
-from .shapes import WordReader, find_shapes, set_threads
-from .snap import Snapper, Target, distance
+from .shapes import WordReader, find_shapes, like_a_photo, region_at, set_threads, thing_at, photo_at
+from .snap import Snapper, Target, distance, overlap
 
 log = logging.getLogger("aurelia.sense")
 REST_MS = 180
@@ -31,6 +31,8 @@ BLIND_AGAIN_MS = 700     # the same where the screen cannot be captured, so no c
 KEYS_MS = 160            # how often the keyboard's place is asked for while keys are being used
 AWAY_S = 60.0            # nobody has touched anything for this long
 SMALL_KINDS = {"word", "link", "control", "image", "shape", "line"}
+NOTHING_GIVEN: tuple = ((0, 0, 0, 0), [])
+CELLS = (24, 16)         # the small copy by which one picture is told from the next
 LARGE = 90_000           # square pixels: something this big may hold more than its app says (a video, a game, a drawing)
 
 
@@ -45,6 +47,7 @@ class Focus:
     point: tuple[int, int] = (0, 0)
     at: float = 0.0
     keyboard: bool = False      # the keyboard led here, and the pointer is somewhere else
+    gone: int = 0               # how often what was found in a picture went with it: another one is there now
 
 
 class Watch:
@@ -73,6 +76,14 @@ class Watch:
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._words: tuple[int, list[Target]] = (0, [])
+        self._whole: tuple = (None, 0.0, False)     # a window, when it was looked at, and whether it is all photo
+        self._cut: Optional[tuple] = None       # the last thing cut out of a photo, and the frame of that photo
+        self._given: tuple[tuple, list[Target]] = NOTHING_GIVEN
+        self._given_as: Optional[tuple] = None  # how the picture looked that those were found in
+        self._framed: tuple = (None, 0.0, False)    # a picture an app names, when it was looked at, and whether it is a photo
+        self._pictured: tuple = (None, None)    # the picture the reticle is on, and how it looked when it came there
+        self._turn, self._turned = 0, []        # how often another picture took the place of one, and when it last did
+        self._stale, self._ask_anew, self._gone = True, False, 0
         self.pass_ms = 0.0
         self.words_from = "none"
 
@@ -95,6 +106,12 @@ class Watch:
     def clicked(self) -> None:
         """A mouse button went down or up. What a click brings forward is not the keyboard's doing."""
         self._moved_at, self._lead, self._keys_on = time.monotonic(), None, None
+        self._wake.set()
+
+    def give(self, inside: tuple, targets: list) -> None:
+        if tuple(inside) != self._given[0]:
+            self._given_as = None
+        self._given, self._ask_anew = (tuple(inside), list(targets)), True
         self._wake.set()
 
     def pause(self, on: bool) -> None:
@@ -161,9 +178,11 @@ class Watch:
             away = min(idle, now - self._moved_at) > AWAY_S
             rested = (now - self._moved_at) * 1000 >= REST_MS
             settling = not self.snapper.locked and (now - self._moved_at < 1.0 or self.snapper.held_ms(now * 1000) < 1000)
-            due = bool(seen_point != (x, y) or self._ask or stale or settling or (rested and (now - last_seen) * 1000 >= again * (4 if away else 1)))
+            due = bool(seen_point != (x, y) or self._ask or stale or self._ask_anew or settling or (rested and (now - last_seen) * 1000 >= again * (4 if away else 1)))
             if not self.paused and due:
-                began, stale = time.perf_counter(), False
+                if stale:
+                    self._cut = None        # that picture has changed
+                began, self._stale, stale, self._ask_anew = time.perf_counter(), stale, False, False
                 try:
                     focus = self._look(finder, eyes, reader, x, y, rested, lead)
                 except Exception:
@@ -171,7 +190,7 @@ class Watch:
                     focus = Focus(None, point=(x, y))
                 self.pass_ms = (time.perf_counter() - began) * 1000
                 last_seen, seen_point = time.monotonic(), (x, y)
-                told = (focus.target.key() if focus.target else None, focus.target and focus.target.rect, focus.locked, focus.pinned, focus.keyboard)
+                told = (focus.target.key() if focus.target else None, focus.target and focus.target.rect, focus.target and focus.target.extra.get("turn"), focus.gone, focus.locked, focus.pinned, focus.keyboard)
                 if told != last_told:
                     last_told = told
                     self._on_focus(focus)
@@ -222,15 +241,35 @@ class Watch:
         now_ms = time.monotonic() * 1000
         found = finder.at(x, y)
         private = any(t.private and t.kind == "window" for t in found)
+        if self._given[1]:
+            over = self._given_is_over(eyes)
+            if over or distance(self._given[0], x, y) > 40:
+                self._given = NOTHING_GIVEN             # on to something else, or another picture is there now
+                self._gone += over
+            else:
+                here = [t for t in self._given[1] if distance(t.rect, x, y) == 0]
+                app = next((t for t in found if t.kind == "window"), None)
+                found = [*(replace(t, app=app.app, window=app.window, pid=app.pid) if app else t for t in here), *found]
         near = [t for t in found if t.kind in SMALL_KINDS and t.area < LARGE and distance(t.rect, x, y) == 0]
         if eyes is not None and not near and not private:
             wide, tall = self.profile.patch
             patch, corner = eyes.grab((x - wide // 2, y - tall // 2, wide, tall))
+            framed = patch.size and self._is_a_photo(eyes, found, x, y)
             if patch.size:
                 inside = next((t for t in found if t.kind == "window"), None)
-                extra = find_shapes(patch, corner)
-                # An app that gives its text has been asked already; reading its pixels adds nothing.
-                spoken = any(t.kind == "field" and t.text for t in found)
+                extra = [] if framed else find_shapes(patch, corner)
+                spare = any(distance(t.rect, x, y) == 0 and t.label != "shape" for t in extra)
+                one = None if framed else region_at(patch, corner, x, y)
+                if one is None and rested and not framed and not any(distance(t.rect, x, y) == 0 for t in extra):
+                    one = self._large(eyes, inside.rect if inside else eyes.desktop(), x, y)
+                photo = rested and framed or rested and (one is None or one.area < LARGE / 4 or one.extra.get("full", 1) < 0.5) and (like_a_photo(patch) or not spare and self._photo_all_over(eyes, found))      # a dark patch between trees is no thing
+                if photo and (seen := self._in_photo(eyes, found, x, y)):
+                    one, extra = None, seen     # the outlines in a photo are scraps of light and shade
+                if one is not None:             # its edge is exact, those found by their outline are a little off
+                    extra = [one, *(t for t in extra if overlap(t.rect, one.rect) < 0.55)]
+                # An app that gave the word or line here has been asked already; reading its pixels adds nothing. A document
+                # that gives only the whole of its text has not said what is here.
+                spoken = any(t.kind == "field" and t.text and t.area < LARGE or t.kind in ("word", "line", "text") and t.source == "access" and distance(t.rect, x, y) == 0 for t in found)
                 if rested and reader.kind and not spoken:
                     mark = zlib.crc32(patch.tobytes()) ^ hash(corner)
                     if mark != self._words[0]:
@@ -258,7 +297,114 @@ class Watch:
                 self.snapper.pin(True)
             elif what == "unpin":
                 self.snapper.pin(False)
-        return Focus(self.snapper.current, self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time(), lead is not None)
+        return Focus(self._with_turn(eyes, self.snapper.current), self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time(), lead is not None, self._gone)
+
+    # -- the next picture in the place of the last one: a slide show, a page that scrolled under a pointer at rest
+    def _looks_like(self, eyes, box) -> Optional[tuple]:
+        """A very small copy of a place, and which of its cells she draws over herself."""
+        import cv2
+        import numpy
+        picture, (left, top) = eyes.grab(tuple(int(v) for v in box))
+        if not picture.size or min(picture.shape[:2]) < CELLS[1]:
+            return None
+        small = cv2.resize(cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), CELLS, interpolation=cv2.INTER_AREA).astype("float32")
+        free = numpy.ones(small.shape, bool)
+        across, down = picture.shape[1] / CELLS[0], picture.shape[0] / CELLS[1]
+        for a, b, c, d in self._own():
+            free[max(0, int((b - top) / down)):max(0, int((b + d - top) / down) + 1), max(0, int((a - left) / across)):max(0, int((a + c - left) / across) + 1)] = False
+        return small, free
+
+    @staticmethod
+    def _another(before: Optional[tuple], now: Optional[tuple]) -> bool:
+        if before is None or now is None:
+            return False
+        both = before[1] & now[1]
+        if both.mean() < 0.25:
+            return False                        # too little of it is to be seen
+        apart = abs(before[0] - now[0])[both]
+        return bool(apart.mean() > 14 or (apart > 18).mean() > 0.5)
+
+    def _given_is_over(self, eyes) -> bool:
+        if eyes is None or not self._stale and self._given_as is not None:
+            return False
+        now = self._looks_like(eyes, self._given[0])
+        if self._given_as is None:              # they were found a moment ago, in what was there when the reticle came
+            self._given_as = self._pictured[1] if self._pictured[0] == self._given[0] and self._pictured[1] else now
+        return self._another(self._given_as, now)
+
+    def _with_turn(self, eyes, target: Optional[Target]) -> Optional[Target]:
+        """A picture with a number that changes when another one is shown in its place. A video changes all the time, and
+        is one picture for all that."""
+        if eyes is None or target is None or target.private or target.kind not in ("image", "shape") or min(target.rect[2:]) < 60:
+            return target
+        box = self._given[0] if "detail" in target.extra else target.extra.get("around") or target.rect
+        if self._pictured[0] is not None and overlap(box, self._pictured[0]) > 0.85:
+            box = self._pictured[0]             # its edge is found a little differently each time
+        if box != self._pictured[0]:
+            self._pictured = (box, self._looks_like(eyes, box))
+        elif self._stale and self._another(self._pictured[1], now := self._looks_like(eyes, box)):
+            at = time.monotonic()
+            self._pictured, self._turned = (box, now), [*(t for t in self._turned if at - t < 6), at]
+            if len(self._turned) < 3:
+                self._turn, self._gone = self._turn + 1, self._gone + 1
+        return replace(target, extra={**target.extra, "turn": self._turn}) if self._turn else target
+
+    def _is_a_photo(self, eyes, found, x: int, y: int) -> bool:
+        """The app says there is a picture here, and it is a photo: spots of light and shade in it are no things."""
+        frame = min((t for t in found if t.kind == "image" and t.source == "access" and distance(t.rect, x, y) == 0), key=lambda t: t.area, default=None)
+        if frame is None or frame.area < LARGE / 4:
+            return False
+        if self._framed[0] != frame.rect or time.monotonic() - self._framed[1] > 3:
+            whole, _ = eyes.grab(tuple(int(v) for v in frame.rect))
+            self._framed = (frame.rect, time.monotonic(), bool(whole.size) and like_a_photo(whole))
+        return self._framed[2]
+
+    def _large(self, eyes, window, x: int, y: int) -> Optional[Target]:
+        """A thing too big for the piece of screen that is read each time, from a small copy of a wider one."""
+        wide, tall = (4 * v for v in self.profile.patch)
+        left, top = max(window[0], x - wide // 2), max(window[1], y - tall // 2)
+        box = (int(left), int(top), int(min(window[0] + window[2], x + wide // 2) - left), int(min(window[1] + window[3], y + tall // 2) - top))
+        if min(box[2:]) < 60:
+            return None
+        whole, corner = eyes.grab(box)
+        if not whole.size:
+            return None
+        import cv2
+        scale = 3.0
+        small = cv2.resize(whole, (max(1, round(whole.shape[1] / scale)), max(1, round(whole.shape[0] / scale))), interpolation=cv2.INTER_AREA)
+        return region_at(small, corner, x, y, scale)
+
+    def _photo_all_over(self, eyes, found) -> bool:
+        """A dark or plain corner of a photo looks like none by itself. Then the whole window is asked, now and then."""
+        window = next((t for t in found if t.kind == "window"), None)
+        if window is None or any(t.kind not in ("window", "image", "panel") for t in found):
+            return False                    # the app has told what is here
+        if self._whole[0] != window.rect or time.monotonic() - self._whole[1] > 3:
+            whole, _ = eyes.grab(tuple(int(v) for v in window.rect))
+            self._whole = (window.rect, time.monotonic(), bool(whole.size) and like_a_photo(whole))
+        return self._whole[2]
+
+    def _in_photo(self, eyes, found, x: int, y: int) -> list[Target]:
+        """What the pointer is on in a photo, and the photo: the one the app names, or as far as plain ground goes."""
+        frame = min((t for t in found if t.kind == "image" and distance(t.rect, x, y) == 0), key=lambda t: t.area, default=None)
+        if self._cut is not None and self._cut[0] == (frame and frame.rect) and distance(self._cut[1][0].rect, x, y) == 0:
+            return self._cut[1]             # still on the same thing: it does not wobble as the hand does
+        window = next((t.rect for t in found if t.kind == "window"), eyes.desktop())
+        box = frame.rect if frame else window
+        whole, corner = eyes.grab(tuple(int(v) for v in box))
+        if not whole.size:
+            return []
+        photo = frame or photo_at(whole, corner, x, y, self._own())
+        if photo is None:
+            return []
+        left, top = max(0, int(photo.rect[0]) - corner[0]), max(0, int(photo.rect[1]) - corner[1])
+        inside = whole[top:top + int(photo.rect[3]), left:left + int(photo.rect[2])]
+        thing = thing_at(inside, (corner[0] + left, corner[1] + top), x, y) if inside.size else None
+        if thing:
+            thing.extra["around"] = photo.rect
+        seen = [t for t in (thing, None if frame else photo) if t]
+        self._cut = (frame and frame.rect, seen) if seen else None
+        return seen
 
     def _named(self, finder, eyes, reader, x: int, y: int) -> list[Target]:
         """Everything known to be at a point, smallest first, for an action aimed there."""

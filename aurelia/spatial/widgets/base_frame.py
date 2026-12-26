@@ -155,6 +155,7 @@ class BaseFrame(QWidget):
         self.expand = 1.0          # 0: a line, 1: the whole box
         self.whole_mark: Optional[str] = None
         self._drag: Optional[QPoint] = None
+        self.by_hand = False            # somebody put it where it is
         self._close_hot = False
         self._ack_hot = False
         self.content = content
@@ -244,6 +245,7 @@ class BaseFrame(QWidget):
     def mouseMoveEvent(self, event) -> None:
         if self._drag is not None and event.buttons() & Qt.MouseButton.LeftButton:
             self.move(event.globalPosition().toPoint() - self._drag)
+            self.by_hand = True
             self.moved.emit(self.window_id)
             return
         hot, ack = self._close_rect().contains(event.position()), self._ack_rect().contains(event.position())

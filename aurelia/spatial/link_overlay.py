@@ -1,5 +1,6 @@
-"""The leader lines: one transparent canvas over the whole desktop that only ever draws.
+"""The leader lines: one transparent canvas, no larger than what is drawn on it.
 
+A window over the whole screen is a full-screen app to Windows, to games and to other programs, and a HUD is none.
 It sits above everything, lets every click and key through to whatever is underneath, and draws
 three things: the sweep line that leads each new window out from the anchor, the hairline
 vectors from a focused element to its matches in sibling windows, and the reticle at the anchor.
@@ -103,10 +104,24 @@ class LinkOverlay(QWidget):
         self.cover_desktop()
 
     def cover_desktop(self) -> None:
-        """One canvas across every monitor, so a line can run from a window on one to another."""
+        """The canvas may lie across monitors, so a line can run from a window on one to another."""
+        self._fit()
+
+    def _fit(self) -> None:
         screen = QGuiApplication.primaryScreen()
-        if screen:
-            self.setGeometry(screen.virtualGeometry())
+        if screen is None:
+            return
+        points = [self.reticle] if self.reticle is not None else []
+        rects = [QRectF(leader.source) for leader in self.leaders] + [QRectF(leader.target) for leader in self.leaders] + [QRectF(sweep.target) for sweep in self.sweeps.values()]
+        points += [sweep.origin for sweep in self.sweeps.values()]
+        whole = QRectF()
+        for rect in [*rects, *(QRectF(p.x() - 1, p.y() - 1, 2, 2) for p in points)]:
+            whole = whole.united(rect)
+        place = whole.adjusted(-60, -60, 60, 60).toAlignedRect().intersected(screen.virtualGeometry())
+        if any(place.contains(each.geometry()) for each in QGuiApplication.screens()):
+            place.setHeight(place.height() - 2)         # never quite a whole screen
+        if not place.isEmpty() and place != self.geometry():
+            self.setGeometry(place)
 
     # -- what to draw -------------------------------------------------------------------------
     def set_tokens(self, tokens: dict[str, Any]) -> None:
@@ -132,6 +147,7 @@ class LinkOverlay(QWidget):
         self._refresh()
 
     def _refresh(self) -> None:
+        self._fit()
         busy = bool(self.leaders or self.sweeps or self.reticle is not None)
         # The canvas is only on screen, and only animating, while there is something on it.
         if busy and not self.isVisible():

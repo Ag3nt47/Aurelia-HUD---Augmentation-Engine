@@ -1,0 +1,55 @@
+# Films Aurelia on a real Windows desktop. Runs only when the film itself changes.
+name: film
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["tests/windows/film/**", .github/workflows/film.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: film
+  cancel-in-progress: true
+
+jobs:
+  lookups:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q numpy PySide6-Essentials pydantic opencv-python-headless
+      - run: PYTHONPATH=. python tests/windows/film/lookups.py
+  reads:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -q -e ".[assistant]"
+      - run: python -u tests/windows/film/reads.py
+        env: {PYTHONUTF8: "1"}
+  film:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [a, b, c]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -q -e ".[assistant,test]" imageio-ffmpeg
+      - run: python -u tests/windows/film/take.py ${{ runner.temp }}/film ${{ matrix.part }}
+        env: {PYTHONUTF8: "1", FILM_WITHOUT: "${{ matrix.part == 'c' && 'sharpener' || '' }}"}

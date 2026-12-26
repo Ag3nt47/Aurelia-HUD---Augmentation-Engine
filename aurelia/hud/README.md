@@ -4,9 +4,9 @@ A reticle takes the place of the mouse pointer and locks onto whatever is under 
 on is woven into a live storyboard. You talk or type to Aurelia, it answers, draws on the screen,
 and does things on the computer with your approval.
 
-![Two documents that disagree, found by resting the reticle on each](../../media/assistant-storyboard.png)
+![Two documents that disagree, found by resting the reticle on each](../../media/assistant-storyboard.jpg)
 
-*The real program on a Linux desktop, with no model running. It read both windows through the
+*The real program on a Windows desktop, with no model running. It read a mail and two notes through the
 reticle and said so when they disagreed.*
 
 ## Start it
@@ -28,6 +28,7 @@ and `libpulse0` for sound.
 | Ctrl+Alt+B | Live storyboard |
 | Ctrl+Alt+R | Reticle off (the system's pointer comes back) and on |
 | Ctrl+Alt+V | Instruments around the edge |
+| **Ctrl+Alt+I** | **Ignore the screen**, for homework, a film or a game: no looking, windows, speech or sounds, and the normal pointer. Once more, and she is back |
 | **Ctrl+Alt+Shift+F12** | **Stop everything** |
 
 When another program has one of these, a spare is used; the tray menu and *help* show the keys that work.
@@ -35,11 +36,11 @@ When another program has one of these, a spare is used; the tray menu and *help*
 Things it understands by itself, with no model: *brief me*, *what is this*, *compare these*, *lock*,
 *wider*, *scan the screen*, *lock on to 14*, *find the save button*, *hide details*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *where is Lisbon*,
 *show me the flight from JFK to Heathrow*, *what is at 48.8584, 2.2945*, *what's next*, *remind me to …*,
-*get me ready for …*, *plan my Kyoto trip*, *open the hotel and train pages*, *use your own voice*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
+*get me ready for …*, *plan my Kyoto trip*, *open the hotel and train pages*, *use your own voice*, *ignore the screen*, *how sure are you*, *clear this up*, *find the tyres in this picture*, *read the metadata*, *eyes only*, *what can you add*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
 
 ## What it sees
 
-![The reticle locked on to a number, and a box that says another document has a different one](../../media/assistant-lock.png)
+![The reticle locked on to a number, and a box that says another document has a different one](../../media/assistant-lock.jpg)
 
 Rest on anything: a button, link, field, tab, menu, word, picture or plain shape, in any program. The reticle locks, a
 ring closes around it, and a line runs out to a box that says what it is, what it holds, what state it is in, what can
@@ -49,11 +50,99 @@ It does not come up over the bare desktop, nor over a whole window.
 *Scan the screen* marks all of it at once, with a number on whatever can be used. Say a number, or *find the save
 button*, and the pointer goes there. It never presses anything by that.
 
-![Both windows after a scan, with a number on every button and field](../../media/assistant-scan.png)
+![The desktop after a scan, with a number on every icon and button](../../media/assistant-scan.jpg)
 
 Apps are asked first, through UI Automation on Windows and AT-SPI on Linux. What they do not name, such as a game, a video or
 a drawing, is read off the picture: words, and shapes with a clear edge. A program run as administrator does not answer
 others on Windows, so there it is the picture only, unless Aurelia is run as administrator too.
+
+## What it finds out
+
+![A car: make and model, then its parts, each found and named by itself](../../media/assistant-car.jpg)
+
+Rest on a picture, a video or anything a program does not name, and the box says ANALYZING, then what it is. Stay, and it
+looks further; move on, and it stops.
+
+| You rest | It |
+|---|---|
+| A moment | Names it, and for an animal its likely sex and age |
+| 1.6 seconds | Looks it up: an info window, pictures, for an animal a map of where it lives, and what links it to your mails and documents |
+| 4.5 seconds | Digs: the news about it, then each thing in the picture by itself, enlarged at the edge and tied to its place by a line: the helmet of a cyclist with where to buy one like it and reviews, the tyres of a car, its recalls and prices. Where the maker's name can be read on it, that very make |
+| 9 seconds and more | Looks for what belongs to such a thing by name, reads what is written on it, and tells the setting, weather, light and plants. On the Moon and Mars she names the seas and craters in sight |
+
+![The Moon, laid against her map: its seas and craters named](../../media/assistant-moon.jpg)
+
+**What exactly is under the pointer** counts too. Rest on the cyclist's helmet, and the box is about the helmet, while the
+cyclist stays known. **Percentages** say how sure she is, from how often she was right on 665 photos at the same score.
+
+**What a file says about itself is the last resort.** She looks first. The file's own details (when, where and with what a photo or
+video was made, who wrote a document, how long, how many pages, what is in an archive) are read only when looking did not tell her,
+when she was unsure, or when you ask: *read the metadata*, *when was this taken*, *use everything you've got*. She always says that it
+came from the file, shows it in a window of its own, and never raises a percentage for it. *Eyes only* turns it off altogether.
+Pictures on public web pages are fetched for this only when you ask. Files that look like they hold keys or passwords, files on other computers
+and files that are still in the cloud are not opened, and none of it goes to another AI.
+
+![A hazy tail number, cleared up in a window of its own](../../media/assistant-haze.jpg)
+
+**Too hazy to read?** A number that is not clear comes up in a window of its own. She clears it up in several ways and
+says what it reads only as far as they agree; else she says that it is too hazy. It can bring back no detail that is not in
+the picture.
+
+| | |
+|---|---|
+| **An aircraft** | By the number painted on it: type, airline, route, and where it is now. One that belongs to a private person or a company of one is not followed or named, and pilots never are |
+| **A page in the browser** | Read from its source, which is quicker and more exact than the screen: who wrote it and when, what else you read is about the same, and what others wrote. Mail, banks, shops' accounts and anything signed in are never asked for |
+| **A place in Google Earth or Maps** | From the address of the page: what is there, and which of your mails and notes are about it |
+| **A game** | Its guides and tips. For 2048 it reads the board and names the best move |
+| **An app** | On the desktop, taskbar or Start menu: its maker, version, when it was installed, and whether its signature is valid |
+| **An error, a file of code** | What the error means and where to look; what is in the file |
+
+- **It learns.** What it met before it knows without asking. Say *this is my bike*, *call it …* or *no, that is a …*, and it knows
+  that picture from then on. Meeting its first helicopter or beetle, it says so, fetches the names of a few hundred kinds, and tells them
+  apart from then on. Passing things are forgotten after a while; what belongs to something you work on is kept.
+- **It asks.** *Ask the free AI*, *ask Claude* or *ask the council what this is*. You see what would be sent first. The answer is kept.
+- **It says what it lacks.** *What do you need* lists what it could not name or do. It never changes its own program: such a list
+  is for you, a developer or the council.
+- **Skin.** *What could this mark be*, over a close picture, shows the warning signs doctors look for and where to read more. It is no
+  diagnosis, and nothing is ever said about somebody's looks or health unasked. People are never identified.
+- **Large files** go where you say: *keep your files on F:*, or pick a folder in the tray menu.
+- *Stop looking things up*, `--no-research` or the tray menu keeps it off the internet. Else what a thing is called, never the
+  picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or adsb.lol.
+
+The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor. Learning a new kind also
+needs the half that reads names, 599 MB, fetched the first time and kept with the other large files, on another drive if you like.
+With 2,367 names to choose from, one word of its first guess fitted the label of 76% of 665 test photos, and one of its first five for 92%. It says
+*looks like* when it is not sure.
+
+## What she can add to herself
+
+Little is fetched at the start. She knows what else there is and what each is for, and fetches it the first time it is of use,
+saying so. *What can you add* shows the list; *get clearing pictures* fetches one now.
+
+| | | Size |
+|---|---|---|
+| Recognising pictures | SigLIP 2, Google, Apache-2.0 | 186 MB |
+| Learning new names | The other half of SigLIP 2 | 599 MB |
+| Finding details | D-FINE, Apache-2.0 | 42 MB |
+| Finding by name | OWLv2, Google, Apache-2.0 | 167 MB |
+| Reading lettering | PP-OCRv5, PaddlePaddle, Apache-2.0 | 22 MB |
+| Clearing pictures | Real-ESRGAN, BSD-3-Clause | 5 MB |
+
+Each comes from a fixed version and is checked before use. They run on the processor and leave the memory again when they are not needed.
+
+## Checking her work
+
+What she saw, named, looked up, said and did is written to `record` in Aurelia's folder, with the pictures she named, on this computer
+only. Another program goes over it:
+
+```
+python -m aurelia.review                  what looks wrong, as a page to read
+python -m aurelia.review --with claude    a stronger AI checks the doubtful names; the pictures go to it
+python -m aurelia.review --learn          her names are put right
+python -m aurelia.review --requests       what to fix or build, for a developer
+```
+
+*Check your work* or the tray menu does the first. *Stop recording* or `--no-record` keeps no record.
 
 ## What it brings up by itself
 
@@ -67,11 +156,11 @@ at a time, and one you close does not come back by itself.
 | **A task** | *Get me ready for …* lists the files and links you read about it. Nothing opens until you say so. *Save this as my coding workspace* keeps what is open now |
 | **A trip** | *Plan my Kyoto trip* sets out the days, the way there on a map, and what cannot be, such as a dinner that begins before you land. Buttons open the pages to book flights, trains and hotels |
 
-![A trip she planned, with the dinner that begins before the landing](../../media/assistant-trip.png)
+![A safari planned from a mail and two notes](../../media/assistant-trip.jpg)
 
 Places are found on this computer, from 34,000 cities and 1,147 large airports. A name counts when the words around it
 say so, so Austin the colleague brings up nothing; towns under 100,000 people need their country or a street beside them,
-and landmarks are not known. The time in the air is worked out from the distance: it is no timetable.
+and some sixty parks, mountains and sights are known besides. The time in the air is worked out from the distance: it is no timetable.
 
 - **Trips** are made of what is on the schedule and in what you read; nothing is invented to fill a day. A page is the
   one your own documents link to, else a search on Google Flights, Google Maps or Booking.com with the places and dates
@@ -85,7 +174,7 @@ and landmarks are not known. The time in the air is worked out from the distance
 
 ## The instruments
 
-![Aurelia with a map she brought up for a mail about Tokyo](../../media/assistant-map.png)
+![Aurelia with a map she brought up for a mail about a safari](../../media/assistant-map.jpg)
 
 | | |
 |---|---|
@@ -107,15 +196,17 @@ schedule and your attention stay up to date.
 
 ## Her voice
 
-She speaks with the computer's own voice until you choose hers, a warm English one, in the tray menu under *Voice*, with
-*use your own voice* or `--voice natural`. It needs one more package and fetches 93 MB from Hugging Face, once:
+She has a voice of her own, a conversational English one, and begins to speak while the rest of the sentence is still being made: about
+0.7 seconds after she decides to, on a test computer. About 240 MB are fetched for it from Hugging Face, once; until then the computer's
+voice speaks. The tray menu under *Voice*, or `--voice system`, goes back to that one. On Linux it needs
+`python -m pip install -e ".[assistant,natural-voice]"`.
 
-```
-python -m pip install -e ".[assistant,natural-voice]"
-```
+It is [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai (program MIT, model CC BY 4.0) with the voice *Vera*, from the
+[VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0). It runs on two processor cores, so the graphics card stays free for
+the model that thinks.
 
-It is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), run on two processor cores, so the graphics card stays free for the
-model that thinks. The package is apart because the part that turns letters into sounds is GPL-3.0.
+**Sounds.** Each kind of action has its own: a lock clicks shut, something found rings, a window breathes open, a warning
+falls. She makes them herself, they are quieter while she speaks, and *Sound effects* in the tray menu, *sounds off* or `--no-sounds` ends them.
 
 ## The reticle
 
@@ -186,8 +277,9 @@ model. Measured with `balanced` and the instruments on, on a virtual Linux deskt
 to work out; one frame in ten came late by a few milliseconds during constant motion. **Not yet measured on a GTX 1060.** Get the
 model first with `ollama pull qwen3:4b`.
 
-**Priority.** Aurelia goes before other programs when the computer is busy, and steps behind them for a game or
-another full-screen app, when it also hides and lets the model go (`--stay` keeps it there). On Linux going first needs
+**Priority.** Aurelia goes before other programs when the computer is busy, and steps behind a game or another full-screen
+app, so that it does not slow them. It stays on top of them all the same: it is many small windows, never one over the whole screen.
+*Hide while another app is full screen* in the tray menu, or `--step-aside`, hides it instead. On Linux going first needs
 rights most accounts lack; it then runs like any other program. `--priority normal` turns it off.
 
 ## Updates
@@ -251,23 +343,21 @@ folder yet**: it needs a small reader on its side.
 
 ## What is proven, and what is not
 
-Run on a Linux desktop (X11) with a real editor: snapping, the storyboard, typing, clicking, approvals,
-stale screens, stop, and giving the pointer back. The models were stand-ins: **no real model has driven it
-yet**.
+**On a real Windows desktop**, a test computer at GitHub, on every push (`tests/windows`): finding buttons, fields, lists, links and the
+taskbar of other programs, a web page in Edge, words and shapes that no program names, the lock, the box, the scan and the
+hotkeys; clicking and typing in other programs; and staying on the screen without flicker, over full-screen apps too. The
+demo film was made there as well, with a script moving the pointer.
 
-**Release 0.2.1 could come and go once a second on Windows**: it took its own lines, drawn over the whole screen, for a
-full-screen app and stepped aside for them. Now only another program's window that fills the screen counts, and she never
-steps aside more than twice in 20 seconds. With 0.2.1, `aurelia --stay` avoids it.
+**What she recognises.** On 48 random photos without any text to help, 34 answers matched the key, 7 named something else that is
+really in the photo, and 7 were wrong or doubtful. The percentages come from 665 photos with known answers. She can be wrong
+while sounding sure, so check what matters.
 
-Run on a real Windows desktop, a test computer at GitHub (`tests/windows`, on every push): finding buttons, fields, lists,
-links and the taskbar of other programs, a web page in Edge, words and shapes that no program names, the lock, the box,
-the scan and the hotkeys. A look at a web page took about 20 ms there, a scan of the whole screen 0.6 s. **Release 0.2.0 found no
-buttons on Windows at all**; that is mended since. Not tried on Windows: a person's own computer, more than one screen, enlarged
-display settings, touch, sound, clicking and typing for you, a GTX 1060.
+**On a Linux desktop** (X11): snapping, the storyboard, typing, clicking, approvals, stale screens, stop, and giving the pointer back.
 
-The microphone was tested with synthetic speech only. NOCA's browser
-controller needs `browser-use` and is not connected to the tools; browsers are operated like any other app.
-Updating was tried with a stand-in for GitHub, forwards and back. From the real release 0.2.0 an older copy found, fetched
-and checked the package; swapping a running copy for it was not tried. Address search was tried with a
-stand-in for its server. The searches a trip opens at Google and Booking.com were not opened from the test computer. Her own
-voice was fetched and made there, but that computer has no loudspeaker. macOS and Wayland are not supported.
+**Not tried yet:** a GTX 1060; more than one screen, enlarged display settings and touch on Windows; a real AI model driving her through
+a task (the models in the tests are stand-ins); a real microphone (listening was tested with synthetic speech); address search with the real server.
+The test computer has no loudspeaker, so nobody has judged her voice there. A running copy replacing itself with a real release was not
+tried either; finding, fetching and checking one was. NOCA's browser controller is not connected: browsers are operated
+like any other app. macOS and Wayland are not supported.
+
+Known from older releases: 0.2.0 found no buttons on Windows, and 0.2.1 could come and go once a second. Both are mended since 0.2.2.

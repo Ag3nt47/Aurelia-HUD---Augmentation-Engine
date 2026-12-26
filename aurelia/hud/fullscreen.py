@@ -10,6 +10,10 @@ log = logging.getLogger("aurelia.hud")
 
 
 class Unknown:
+    def front(self) -> int:
+        """Whatever window is in front, or 0."""
+        return 0
+
     def window(self) -> int:
         """The full-screen window in front, or 0."""
         return 0
@@ -45,6 +49,9 @@ class WindowsFullScreen:
         user.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MonitorInfo)]
         self._last = 0
 
+    def front(self) -> int:
+        return int(self._user.GetForegroundWindow() or 0)
+
     def window(self) -> int:
         front = self._user.GetForegroundWindow()
         if front:                       # none for a moment, while one gives way to the next: as it was
@@ -68,7 +75,7 @@ class WindowsFullScreen:
         return rect.left <= screen.left and rect.top <= screen.top and rect.right >= screen.right and rect.bottom >= screen.bottom
 
 
-class X11FullScreen:
+class X11FullScreen(Unknown):
     def __init__(self) -> None:
         from Xlib import X, display
         self._any, self._display = X.AnyPropertyType, display.Display()

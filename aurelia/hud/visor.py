@@ -1,7 +1,7 @@
 """The instruments around the edge of the screen, as in a helmet. Each shows something real:
 
 - the tape at the top is the time, with what is coming up on it;
-- the ladder on the left is what the person has given their attention to, and for how long;
+- the ladder on the right is what the person has given their attention to, and for how long;
 - the block at the top right is the target: what it is, where, and, for a place, how far;
 - the dials at the bottom left are the computer: processor, memory, graphics card, battery;
 - the globe at the bottom right is the storyboard: a blip for each subject, joined where two meet,
@@ -404,7 +404,10 @@ class LockCard(_Unfolds):
 
     def __init__(self, tokens) -> None:
         super().__init__(tokens)
-        self.sides, self._from, self._area = (1, 1), QPointF(), QRect(0, 0, 1920, 1080)
+        self.sides, self._area = (1, 1), QRect(0, 0, 1920, 1080)
+        self.over: Optional[QRectF] = None      # a window that no other can be above: the box goes beside it
+        self.others: list[QRect] = []           # what it had better not cover
+        self.also: Callable[[], list[QRect]] = list     # and what may have come since
 
     def says(self, r: Readings) -> Any:
         if not (r.held or r.locked) or not r.known or self.rect_of is None:
@@ -428,11 +431,22 @@ class LockCard(_Unfolds):
     def _fit(self, box: int) -> None:
         rect, area = self.rect_of, self._area
         wide, tall = self.WIDE + self.RUN + 8, box + self.RUN + 2
-        out = (_reach(rect) - 12) * math.sqrt(0.5)      # where the ring is at 45 degrees
         x, y = rect.center().x(), rect.center().y()
-        right, down = x + out + wide <= area.right() - 60, y + out + tall <= area.bottom() - 100
-        self.sides = (1 if right else -1, 1 if down else -1)
-        self.setGeometry(round(x + out if right else x - out - wide), round(y + out if down else y - out - tall), wide, tall)
+        if self.over is not None:
+            right = self.over.right() + wide <= area.right()
+            self.sides = (1 if right else -1, 1)
+            self.setGeometry(round(self.over.right() if right else self.over.left() - wide), round(max(area.top(), min(y, area.bottom() - tall))), wide, tall)
+            return
+        out = (_reach(rect) - 12) * math.sqrt(0.5)      # where the ring is at 45 degrees
+        inner, best, also = area.adjusted(0, 0, -60, -100), None, self.also()
+        for right, down in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+            place = QRect(round(x + out if right > 0 else x - out - wide), round(y + out if down > 0 else y - out - tall), wide, tall)
+            size = lambda r: r.width() * r.height() if r.isValid() else 0
+            cost = 4 * (size(place) - size(place.intersected(inner))) + sum(size(place.intersected(other)) for other in (*self.others, *also))
+            if best is None or cost < best[0] - 200:
+                best = cost, place, (right, down)
+        self.sides = best[2]
+        self.setGeometry(best[1])
 
     def draw(self, painter, tone, soft, words) -> None:
         title, rows, held, (right, down) = self._shown
@@ -528,6 +542,7 @@ class Visor(QObject):
         self.pieces: tuple[Piece, ...] = (self.tape, self.ladder, self.block, self.dials, self.globe, self.day, self.ring, self.card)
         self.area = QRect(0, 0, 1920, 1080)
         self.on = False
+        self.lit = 99                           # how many are awake: at the start they come one after another
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self.sync)
@@ -539,14 +554,14 @@ class Visor(QObject):
         self.area = area = screen.availableGeometry()
         wide = min(540, area.width() // 3)
         self.tape.setGeometry(area.left() + (area.width() - wide) // 2, area.top() + 6, wide, 48)
-        self.ladder.setGeometry(area.left() + 14, area.top() + area.height() // 6, 176, 24 + 30 * Ladder.ROOM + 6)
+        self.ladder.setGeometry(area.right() - 246, area.top() + 14 + 125 + 24, 176, 24 + 30 * Ladder.ROOM + 6)     # the left edge is where the desktop has its icons
         self.block.setGeometry(area.right() - 244, area.top() + 14, 230, 18 + 15 * 7 + 2)
         self.dials.setGeometry(area.left() + 14, area.bottom() - 74, 64 * len(Dials.NAMES), 62)
         self.globe.setGeometry(area.right() - 172, area.bottom() - 176, 160, 166)
         top = self.block.geometry().bottom() + 24
         self.day.setGeometry(area.right() - 58, top, 48, max(160, self.globe.geometry().top() - 24 - top))
 
-    def hold(self, rect: Optional[QRectF], point: Optional[QPointF] = None, anew: bool = False) -> None:
+    def hold(self, rect: Optional[QRectF], point: Optional[QPointF] = None, anew: bool = False, over: Optional[QRectF] = None, others: tuple = ()) -> None:
         """What is locked on to, or nothing. Shown at once. ``anew``: it is another thing than before."""
         if rect is None and self.ring.rect_of is None and self.card.rect_of is None:
             return
@@ -555,6 +570,7 @@ class Visor(QObject):
                 piece.hide()
                 piece._shown = None
         self.ring.around(rect)
+        self.card.over, self.card.others = over, list(others)
         self.card.around(rect, self.area, point)
         self.sync()
 
@@ -581,7 +597,7 @@ class Visor(QObject):
         self._place()
         readings = self._readings()
         # Every one is asked, also after the first that changed.
-        if any([piece.sync(readings) for piece in self.pieces]):
+        if any([piece.sync(readings) for number, piece in enumerate(self.pieces) if number < self.lit or not piece.stays]):
             self._changed()
 
     def pointer(self, x: float, y: float) -> None:

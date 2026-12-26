@@ -23,7 +23,7 @@ from .snap import Rect, Target
 
 log = logging.getLogger("aurelia.sense")
 MAX_DEPTH = 40
-MAX_TEXT = 2000
+MAX_TEXT = 4000
 _URL = re.compile(r"^(https?://|www\.)\S+$", re.IGNORECASE)
 
 
@@ -35,6 +35,7 @@ class Window:
     rect: Rect
     handle: int = 0
     private: bool = False
+    over: bool = False          # it lies above everything an app can draw, as the Start menu does
 
 
 _KINDS = {
@@ -326,7 +327,10 @@ class AtspiElements:
                 box = api.get_range_extents(text, start, end, screen)
                 if box.width < 2 or box.height < 2:
                     continue
-                label = redact(content.strip())
+                label = redact(content.replace("\ufffc", "").strip())
+                if not label:
+                    out += in_text((box.x, box.y, box.width, box.height), owner, path) if kind == "word" else []
+                    continue
                 if kind == "word":
                     label = label.strip(".,;:!?()[]{}\"'") or label
                     if len(label) > 60 and " " in label:
@@ -359,6 +363,10 @@ class _Desktop:
             call = getattr(user, name)
             call.argtypes, call.restype = takes, gives
         dwm.DwmGetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+        user.WindowFromPoint.argtypes, user.WindowFromPoint.restype = (wintypes.POINT,), wintypes.HWND
+        self._layer = getattr(user, "GetWindowBand", None)      # not in the books, but there since Windows 8
+        if self._layer:
+            self._layer.argtypes, self._layer.restype = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD)), wintypes.BOOL
         self.user, self._dwm = user, dwm
         self.root = int(user.GetDesktopWindow() or 0)
 
@@ -370,6 +378,16 @@ class _Desktop:
             return True
         self.user.EnumWindows(self._visit(visit), 0)
         return found
+
+    def at(self, x: int, y: int) -> int:
+        """The window that would get a click there. The list of windows leaves out those above all apps."""
+        return self.top(int(self.user.WindowFromPoint(self._w.POINT(int(x), int(y))) or 0))
+
+    def above(self, handle: int) -> bool:
+        """Whether it lies in a layer above all apps, as the Start menu and the search do. Nothing an app
+        draws can be on top of it."""
+        layer = self._w.DWORD()
+        return bool(self._layer and self._layer(handle, self._c.byref(layer)) and layer.value > 1)
 
     def shown(self, handle: int) -> bool:
         """Whether a person can see it and click on it: not another overlay that lets clicks through."""
@@ -460,6 +478,7 @@ class UiaElements:
         self.privacy = privacy or Privacy()
         self.own = own_pids or {os.getpid()}
         self._names: dict[int, str] = {}
+        self._paged: tuple = (None, 0.0, "")        # the text of the page the pointer is on
 
     # -- windows
     def _app(self, pid: int) -> str:
@@ -495,10 +514,20 @@ class UiaElements:
 
     def windows(self) -> list[Window]:
         """Every visible app window, topmost first."""
-        return list(self._each())
+        front = self._above(self._screen.top(int(self._screen.user.GetForegroundWindow() or 0)))
+        return [*([front] if front else []), *self._each()]
+
+    def _above(self, handle: int) -> Optional[Window]:
+        """This window, if it is one of those above all apps."""
+        pid = self._screen.pid(handle) if handle else 0
+        if not handle or not self._screen.above(handle) or pid in self.own:
+            return None
+        app, title = self._app(pid), self._screen.title(handle)
+        return Window(app, title[:300] or "Start", pid, self._screen.rect(handle), handle, self.privacy.private(app, title), over=True)
 
     def window_at(self, x: int, y: int) -> Optional[Window]:
-        return next((w for w in self._each() if w.rect[0] <= x < w.rect[0] + w.rect[2] and w.rect[1] <= y < w.rect[1] + w.rect[3]), None)
+        above = self._above(self._screen.at(x, y))
+        return above or next((w for w in self._each() if w.rect[0] <= x < w.rect[0] + w.rect[2] and w.rect[1] <= y < w.rect[1] + w.rect[3]), None)
 
     # -- elements
     def _read(self, node) -> dict:
@@ -571,21 +600,31 @@ class UiaElements:
         except Exception as error:
             log.debug("UI Automation did not answer: %s", error)
             return [shell]
-        out, path, texts = [shell], [window.app or window.title], None
+        out, path, texts, page_node = [shell], [window.app or window.title], None, None
         for node, facts in chain[1:]:
             target = self._target(facts, window, tuple(path))
             if target is None:
                 continue
             out.append(target)
+            if facts["type"] == 50030 and facts["texts"] and page_node is None and not target.private:
+                page_node = (node, target)
             if target.label:
                 path.append(target.label[:60])
             texts = None if target.private else (node, target, tuple(path)) if facts["texts"] else texts
         if texts:                       # the innermost that has text, and only that one: each costs several questions
             try:
-                out += self._words(*texts, x, y)
+                node, owner, _ = texts
+                if page_node:           # on a web page each bold word and link is a text of its own: the page has them all
+                    node, owner = page_node
+                whole = self._all_of(node, owner) if page_node or owner.kind in ("field", "text", "panel") else ""
+                out += [replace(t, text=line_with(t.label, whole) or t.text) if t.kind in ("word", "link") and len(t.text) <= len(t.label) + 2 else t for t in self._words(*texts, x, y)]
+                if whole and not owner.text and owner in out:
+                    out[out.index(owner)] = replace(owner, text=whole)
             except Exception as error:  # it went away while being read
                 log.debug("No words at the point: %s", error)
-        return out
+        page = next((str(facts["value"]) for _, facts in reversed(chain) if facts["type"] == 50030 and str(facts["value"] or "").startswith("http")), "")
+        more = {**({"over": window.rect} if window.over else {}), **({"address": page[:600]} if page else {})}
+        return [replace(t, extra={**t.extra, **more}) for t in out] if more else out
 
     def _target(self, facts: dict, window: Window, path: tuple[str, ...]) -> Optional[Target]:
         role, box = self.ROLES.get(facts["type"], "custom"), facts["box"]
@@ -593,6 +632,8 @@ class UiaElements:
             return None
         secret = bool(facts["secret"])
         label = "Password field" if secret else redact(facts["name"] or facts["help"] or "")
+        if role == "image" and label.startswith("To get missing image descriptions"):
+            label = ""                  # what Chrome says of a picture without a name
         value = "" if secret or not facts["valued"] else str(facts["value"] or "")[:MAX_TEXT]
         if facts["ranged"] and not value and facts["amount"] is not None:
             value = f"{facts['amount']:g}"
@@ -645,6 +686,15 @@ class UiaElements:
                     break
         return out
 
+    def _all_of(self, node, owner: Target) -> str:
+        """The page as text, as far as she reads one. Asked for once in a while: it is the same at the next word."""
+        now, key = time.monotonic(), (owner.pid, owner.window, owner.rect)
+        if self._paged[0] != key or now - self._paged[1] > 4:
+            pattern = node.GetCurrentPattern(self.TEXT_PATTERN)
+            text = pattern.QueryInterface(self._uia.IUIAutomationTextPattern).DocumentRange.GetText(MAX_TEXT) if pattern else ""
+            self._paged = (key, now, redact((text or "").replace("\r", "\n").replace("\ufffc", " ").strip()))
+        return self._paged[2]
+
     def _words(self, node, owner: Target, path: tuple[str, ...], x: int, y: int) -> list[Target]:
         from ctypes import wintypes
         pattern = node.GetCurrentPattern(self.TEXT_PATTERN)
@@ -662,12 +712,31 @@ class UiaElements:
             rect = tuple(boxes[:4])
             if not (rect[0] - 2 <= x <= rect[0] + rect[2] + 2 and rect[1] - 2 <= y <= rect[1] + rect[3] + 2):
                 continue  # the nearest text to the point, not text at it
+            if "\ufffc" in label:
+                if not (label := label.replace("\ufffc", "").strip()):
+                    out += in_text(rect, owner, path) if kind == "word" else []
+                    continue
             sentence = sentence or label
             if kind == "word":
                 label = label.strip(".,;:!?()[]{}\"'") or label
             out.append(Target("link" if _URL.match(label) else kind, rect, label=label, role=kind, text=sentence, app=owner.app,
                               window=owner.window, path=path, pid=owner.pid))
         return out
+
+
+def line_with(word: str, whole: str) -> str:
+    """The one line of a page that has this word in it; nothing when several do, for then it is not known which."""
+    lines = {" ".join(line.split()) for line in whole.splitlines() if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", line)} if word else set()
+    line = lines.pop() if len(lines) == 1 else ""
+    if len(line) <= 300:
+        return line
+    at = line.find(word)
+    return line[max(0, at - 140):at + 140].strip()
+
+
+def in_text(rect: tuple, owner: Target, path: tuple[str, ...]) -> list[Target]:
+    """A text has one sign, which nobody sees, in the place of each picture in it. That is a picture and no word."""
+    return [Target("image", rect, role="image", app=owner.app, window=owner.window, path=path, pid=owner.pid)] if min(rect[2:]) >= 36 else []
 
 
 def open_finder(privacy: Optional[Privacy] = None, own_pids: Optional[set[int]] = None):

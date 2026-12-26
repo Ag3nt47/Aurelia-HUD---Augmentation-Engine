@@ -1,0 +1,964 @@
+"""From "what is that?" to knowing it: analysing, naming, researching, linking, and learning what was missing.
+
+The longer the pointer rests on a thing, the further she goes:
+
+1. **a glance** names it: what a picture shows, which app it is, whose aircraft, where a map is looking;
+2. **a rest** looks it up: a picture, the facts, the best page, and what of it was met before;
+3. **a longer rest** digs: where it lives on a map, the news, the parts of the picture, every kind of it.
+
+When a name is only a kind ("a helicopter") she gets the list of all of them, makes a database of it, and looks
+again. Each step says so on the screen. Everything here runs on a thread of its own; ``tell`` and ``show`` carry
+results to the HUD. A step that is no longer wanted, because the person went on, is not begun.
+"""
+
+from __future__ import annotations
+
+import base64
+import logging
+import re
+import threading
+import time
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Optional
+
+from ..sense import apps, files
+from ..sense.shapes import WordReader, like_a_photo
+from ..sense.snap import Target
+from ..spatial.storyteller import Story
+from .braid import Braid
+from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sight, ready
+from . import code, games, pages
+from .knowledge import Knowledge
+from .lookup import TAIL, Found, Lookup, brief, sentences, shop_links, spoken, spot_in_address
+from .places import Place, distance_km, find, heading, nearest
+from .record import Record
+from .understanding import subject_of, tells_nothing
+
+log = logging.getLogger("aurelia.mind")
+STORY = "aurelia-found"
+ASKED = "you asked"
+ICON = "it is a file on the desktop or in a folder"
+MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+REST_S, DIG_S = 1.6, 4.5
+#: A name that is only a kind. More is learned about which one it is.
+KINDS = {"helicopter", "airplane", "airliner", "aircraft", "fighter jet", "beetle", "butterfly", "moth", "spider", "bird", "fish", "snake", "lizard", "frog", "mushroom", "tree", "flower",
+         "motorcycle", "truck", "tank", "ship", "boat", "sailboat", "steam locomotive", "locomotive", "train", "tractor", "submarine", "rocket", "satellite", "telescope", "castle", "bridge", "guitar", "camera", "smartphone",
+         "shark", "whale", "owl", "duck", "parrot", "monkey", "turtle", "crab", "bee", "ant", "fly", "wasp", "dragonfly", "cheese", "bread", "wine", "cactus", "rifle", "sword", "dinosaur"}
+#: Things one buys: the page that sells and the page that judges it are worth having.
+#: Makers whose names stand on what riders, runners and photographers carry.
+MAKER_NAMES = ("Giro", "Uvex", "Bell", "POC", "Kask", "MET", "Specialized", "S-Works", "Lazer", "Smith", "Oakley", "Fox", "Abus", "Scott", "Limar", "Bontrager", "Trek", "Cannondale", "Bianchi", "Pinarello", "Colnago",
+               "Giant", "Merida", "Cervelo", "Canyon", "Shimano", "Campagnolo", "Mavic", "Zipp", "Nike", "Adidas", "Puma", "Asics", "Reebok", "Brooks", "Garmin", "Canon", "Nikon", "Sony", "Fujifilm", "Leica", "Michelin", "Pirelli", "Bridgestone")
+_MAKER_WORDS = {m.lower() for m in MAKER_NAMES} | set(MAKER_NAMES)
+_STUFF = {"grass", "snow", "wool", "fur", "leather", "wood", "metal", "glass", "sand", "gravel", "ice", "rice", "bread", "cheese", "water", "coffee", "tea", "pasta", "sushi", "guacamole"}
+MAKERS = re.compile(r"(?<![A-Za-z])(" + "|".join(re.escape(m) for m in MAKER_NAMES) + r")(?![A-Za-z])", re.IGNORECASE)
+WARES = {"thing", "vehicle", "car"}
+SHOWN = {"car": "Car", "dog": "Dog", "cat": "Cat", "bug": "Insect or spider", "animal": "Animal", "sky": "Sky", "place": "Place", "vehicle": "Vehicle", "food": "Food", "plant": "Plant", "thing": "Object", "screen": "Icon or screen", "own": "Yours"}
+
+
+@dataclass
+class Look:
+    """One thing being looked at, and what has come of it."""
+
+    target: Target
+    key: tuple
+    began: float
+    about: str = ""                         # picture, app, aircraft, map, words
+    state: str = "analyzing"                # analyzing, named, researching, ready, nothing
+    name: str = ""
+    sort: str = ""
+    sure: str = ""
+    trait: str = ""
+    sight: Optional[Sight] = None
+    picture: Any = None
+    jpeg: bytes = b""
+    found: Optional[Found] = None
+    rows: dict[str, str] = field(default_factory=dict)
+    links: list[tuple[str, str]] = field(default_factory=list)
+    ties: list[str] = field(default_factory=list)
+    spot: tuple[float, float] = (0.0, 0.0)  # where the map in the browser is
+    parts: list[tuple[Guess, tuple[int, int, int, int]]] = field(default_factory=list)
+    record: str = ""
+    depth: int = 0
+    address: str = ""
+    page: Optional[pages.Page] = None
+    frame: Optional[tuple] = None           # the whole window it is in
+    around: Optional[tuple] = None           # the whole picture, where what was cut out is only a piece of it
+    story: str = STORY
+    # -- the deep dive (aurelia.mind.dive)
+    details: list = field(default_factory=list)                 # what she locked on to in the picture
+    deeper: dict[str, str] = field(default_factory=dict)        # what the layers found
+    doing: str = ""                                             # the layer she is at
+    settled: bool = False                                       # there is no deeper to go
+    sharp: Any = None                                           # the first good look at all of it, before any window of hers was over it
+    moving: bool = False                                        # it is a video
+    spots: list = field(default_factory=list)                   # where in it the pointer rested, already looked at
+    told: list[str] = field(default_factory=list)               # sentences that were said about it
+    unsaid: list[str] = field(default_factory=list)
+    whole: Optional["Look"] = None                              # what this is a detail of
+    detail: Any = None
+    better: int = 0                                             # how sure she is since a closer look, in percent
+    slow: bool = False                                          # only a word: it takes a long rest to mean it
+    file: dict[str, str] = field(default_factory=dict)          # what the file says about itself, which she did not see
+    why_file: str = ""
+
+    @property
+    def chance(self) -> int:
+        """In percent, how likely the name is right. 0 where it is not a matter of guessing."""
+        if self.detail is not None:
+            return self.detail.chance
+        if self.better:
+            return self.better
+        return self.sight.chance if self.sight and self.about == "picture" and self.sort != "own" and self.sure in ("sure", "likely") else 0
+
+    @property
+    def area(self) -> tuple:
+        """Where on the screen the picture is that she studies."""
+        return self.around or self.target.rect
+
+
+FURTHER = ("article", "product", "video", "event", "recipe")        # pages that others have more on
+BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium"}
+
+
+def picture_like(target: Target) -> bool:
+    """Whether what it shows matters more than what it is called."""
+    x, y, w, h = target.rect
+    return min(w, h) >= 36 and max(w, h) <= 2600 and (target.kind == "image" or target.kind == "shape" and min(w, h) >= 60 or target.source == "vision")
+
+
+def holds_a_picture(target: Target) -> bool:
+    x, y, w, h = target.rect
+    return target.kind in ("link", "control") and target.source == "access" and min(w, h) >= 80 and max(w, h) <= 1400
+
+
+class Scholar:
+    """``see(rect)`` gives (blue-green-red pixels, JPEG) of a place on the screen, or None.
+    ``tell(what, look)`` with what one of state, say, notice; ``show(scene)`` puts windows up."""
+
+    def __init__(self, *, eyes: Eyes, lookup: Lookup, knowledge: Knowledge, braid: Braid, record: Record, see: Callable[[tuple], Optional[tuple[Any, bytes]]],
+                 tell: Callable[[str, Any], None], show: Callable[[dict], None], online: bool = True, rest: tuple[float, float] = (REST_S, DIG_S), projects: Callable[[], list[str]] = list) -> None:
+        self.eyes, self.lookup, self.knowledge, self.braid, self.record = eyes, lookup, knowledge, braid, record
+        self._see, self._tell, self._show, self.online, self._projects = see, tell, show, online, projects
+        self.rest_s, self.dig_s = rest
+        self.look: Optional[Look] = None
+        self.standing: Optional[Look] = None            # what the windows on the screen are about
+        self._wake, self._lock = threading.Condition(), threading.Lock()
+        self._next: Optional[tuple[Target, str]] = None
+        self._thread: Optional[threading.Thread] = None
+        self._open, self._read = True, {}               # pages that were read: address -> page
+        self._dug: set[str] = set()                     # those whose windows came up: once is enough
+        self._count = 0
+        self.point: tuple[float, float, float] = (-1, -1, 0.0)      # where the pointer is, and since when
+        self.diver: Any = None                          # goes on from where the digging ends
+        self._dived: list[Look] = []                    # the last few, so that coming back to one starts nothing anew
+        self.reader: Optional[WordReader] = None
+        self.fetching = ""
+        self.eyes_only = False                          # no file is read, whatever happens
+        self._lately: dict[tuple[str, str], float] = {} # what was said of which window, so as not to say it twice
+
+    def close(self) -> None:
+        with self._wake:
+            self._open = False
+            self._wake.notify_all()
+
+    # -- asked from outside
+    def on(self, target: Optional[Target], address: str = "", frame: Optional[tuple] = None) -> None:
+        """The reticle locked on to this, or left."""
+        with self._wake:
+            key = (*target.key(), target.extra.get("turn", 0)) if target else None
+            if self.look and self.look.key == key:
+                return
+            if self.look and key and self.look.moving and self.look.key[:-1] == key[:-1]:
+                self.look.key = key             # the same video, further on
+                return
+            self._next = (target, address) if target and not target.private else None
+            self._count += 1
+            whole = self.look.whole or self.look if self.look else None
+            before = next((l for l in self._dived if l.key == key and time.monotonic() - l.began < 300), None)
+            self.look = None
+            if self._next:
+                self.look = before or Look(target, key, time.monotonic(), address=address, frame=frame, story=f"{STORY}-{self._count}")
+                self.look.target = target
+                number = target.extra.get("detail")
+                if number is not None and before is None:           # the pointer went to one of the things she had found in it
+                    owner = next((l for l in ([whole] if whole else []) + self._dived[::-1] if l.story == target.extra.get("of")), None)
+                    if owner and number < len(owner.details):
+                        self.look.whole, self.look.detail = owner, owner.details[number]
+            if self._thread is None and self._next:
+                self._thread = threading.Thread(target=self._run, name="aurelia-scholar", daemon=True)
+                self._thread.start()
+            self._wake.notify_all()
+
+    def rows(self) -> tuple[tuple[str, str, str], ...]:
+        """What the box beside the reticle says of it now."""
+        look = self.look
+        if look is None:
+            return ()
+        if look.state == "nothing" and look.sure == "no":
+            return (("Looks", "I cannot name this yet. Say “this is …” and I will know it.", "change"),)
+        if not look.about:
+            return ()
+        if look.about == "page" and not look.rows:
+            return ()
+        if look.detail is not None:
+            rows = [("This is", look.name[:110], "agree"), *([("How sure", f"{look.chance}%", "")] if look.chance else []), *((k, str(v)[:160], "") for k, v in list(look.rows.items())[:5])]
+            return tuple([*rows, *([("Status", "RESEARCHING…", "change")] if look.state == "researching" else []), ("Part of", re.split(r" or |, ", look.whole.name)[0][:110], "agree")])
+        if look.state == "analyzing":
+            return (("Looks", "ANALYZING…", "change"),)
+        if not look.name:
+            return ()
+        head = look.name + (f"  {look.chance}%" if look.chance else f"  ({look.sure})" if look.sure == "likely" else "")
+        if look.about in ("page", "error", "code", "game"):
+            rows = [({"page": "Page", "error": "Error", "code": "Code", "game": "Game"}[look.about], look.name[:120], "conflict" if look.about == "error" else "")]
+            rows += [(k, v[:160], "agree" if k == "Best move" else "") for k, v in list(look.rows.items())[:5]]
+            return tuple(rows + ([("Linked to", look.ties[0][:160], "agree")] if look.ties else []))
+        rows = [("This is" if look.sure != "likely" else "Looks like", head[:120], "agree" if look.sure != "likely" else "")]
+        if look.trait:
+            rows.append(("It is", look.trait, ""))
+        rows += [(k, v[:160], "") for k, v in list(look.rows.items())[:3 if look.deeper else 5]]
+        rows += [(k, v[:160], "") for k, v in list(look.deeper.items())[-3:]]
+        if look.state == "researching" or look.doing:
+            rows.append(("Status", f"{look.doing.upper()}…" if look.doing else "RESEARCHING…", "change"))
+        if look.ties:
+            rows.append(("Linked to", look.ties[0][:160], "agree"))
+        return tuple(rows)
+
+    def pointer(self, x: float, y: float) -> None:
+        """The pointer went here. Within a thing that is locked on to this tells which part of it is meant."""
+        a, b, _ = self.point
+        if abs(x - a) > 3 or abs(y - b) > 3:
+            self.point = (x, y, time.monotonic())
+
+    # -- the work
+    def _nap(self, seconds: float) -> None:
+        with self._wake:
+            self._wake.wait(seconds)
+
+    def _still(self, look: Look) -> bool:
+        return self._open and self.look is look
+
+    def _wait(self, look: Look, seconds: float) -> bool:
+        """Until the pointer has rested so long. False when it went on."""
+        with self._wake:
+            while self._still(look) and (left := look.began + seconds - time.monotonic()) > 0:
+                self._wake.wait(left)
+        return self._still(look)
+
+    def _run(self) -> None:
+        while self._open:
+            with self._wake:
+                while self._open and self._next is None:
+                    self._wake.wait(30)
+                    self.eyes.rest()
+                    if self.diver is not None:
+                        self.diver.nets.rest()
+                if not self._open:
+                    return
+                (target, address), self._next = self._next, None
+                look = self.look
+            if look is None or look.target is not target:
+                continue
+            if look.settled:                    # back on it: all is there still
+                self._state(look, "ready")
+                if self.diver is not None and look.picture is not None:
+                    self.diver.stay(look)
+                continue
+            try:
+                self._study(look, address)
+            except Exception as error:      # a study that fails must not end the thread
+                log.exception("A study failed")
+                self.record.add("error", where="scholar", error=f"{type(error).__name__}: {error}", of=look.record)
+
+    def _state(self, look: Look, state: str) -> None:
+        look.state = state
+        if self._still(look):
+            self._tell("state", look)
+
+    def _of_detail(self, look: Look) -> None:
+        """One of the things in a picture, looked at by itself: what is known of it, then an article on it."""
+        detail, whole = look.detail, look.whole
+        look.about, look.name, look.sort, look.sure = "detail", detail.name, detail.sort, "sure" if detail.chance >= 75 or not detail.chance else "likely"
+        look.rows, look.links, look.record = dict(detail.rows), list(detail.links), self.record.add("saw_detail", name=detail.name, of=whole.record)
+        self._state(look, "named")
+        if not self._wait(look, self.rest_s) or not self.online or detail.sort == "number":
+            return
+        self._state(look, "researching")
+        ask = f"{detail.name} (crater)" if detail.rows.get("What") == "crater" else detail.name
+        found = self.lookup.about(ask, "sky" if detail.how == "atlas" else detail.sort, news=False)
+        if found.empty and ask != detail.name:
+            found = self.lookup.about(detail.name, "sky", news=False)
+        look.found, look.settled = found, True
+        look.rows |= {**({"In short": found.line} if found.line else {}), **found.facts}
+        look.links = list(dict.fromkeys([*look.links, *found.links]))
+        look.ties = self._ties(look)
+        self.knowledge.met(look.name, look.sort, sentences(found.text), look.target.window)
+        self.record.add("looked_up", name=look.name, sources=found.sources, title=found.title, empty=found.empty, of=look.record)
+        self._state(look, "ready")
+        if self._still(look) and not found.empty:
+            self.standing = look
+            self._put(look)
+
+    def _study(self, look: Look, address: str) -> None:
+        if look not in self._dived:
+            self._dived = [*self._dived, look][-6:]
+        if look.detail is not None:
+            self._of_detail(look)
+            return
+        if not self._name(look, address):
+            look.about, look.state = "", "nothing"
+            if self._still(look):
+                self._tell("state", look)
+            # Looking did not tell. Only now the file itself is asked, where there is one.
+            if self._stands_for_a_file(look) and self._wait(look, self.rest_s):
+                self.read_file(look, ICON if look.target.kind == "control" else "looking did not tell me")
+            return
+        if look.slow and not self._wait(look, self.dig_s):
+            return
+        look.ties = self._ties(look)
+        self._state(look, "named")
+        self.record.add("named", name=look.name, sort=look.sort, sure=look.sure, trait=look.trait, about=look.about, of=look.record,
+                        guesses=[[g.name, round(g.score, 3)] for g in look.sight.guesses] if look.sight else None, ms=round((time.monotonic() - look.began) * 1000))
+        if look.sort == "screen" and look.about == "picture" or not self._wait(look, self.rest_s):
+            return
+        if look.about == "game":
+            self._play_along(look)
+            return
+        if look.about == "page" and not self._read_page(look):
+            return
+        if self.diver is not None and look.picture is not None and look.about == "picture":
+            found = self.diver.pointed(look, fetch=False)   # the hat, before all there is to know of its wearer
+            if found and look.sure == "likely" and look.sort in ("car", "vehicle", "thing") and found.sort == look.sort and found.chance >= max(75, look.chance + 25):
+                self._better_name(look, found)
+        self._research(look)
+        if self._wait(look, self.dig_s):
+            self._dig(look)
+            if self.diver is not None and look.picture is not None and self._still(look):
+                self.diver.dive(look)
+            if look.picture is not None and self._still(look):
+                self._watch_it(look)
+                if look.sure == "likely" and self._still(look) and not look.moving:
+                    self.read_file(look, "I was not sure of what I saw")
+                if self.diver is not None:
+                    self.diver.stay(look)
+
+    def _better_name(self, look: Look, found: Any) -> None:
+        """The whole was a guess, and what the pointer rests on in it is all but certain: that is what it is."""
+        self.record.add("named", name=found.name, sort=found.sort, sure="sure", trait="", about=look.about, of=look.record, instead_of=look.name)
+        look.name, look.sort, look.sure, look.trait, look.rows, look.links = found.name, found.sort, "sure", "", {}, []
+        look.better = found.chance
+        look.details = [d for d in look.details if d is not found]
+        self._tell("state", look)
+
+    # -- 1: naming
+    def _name(self, look: Look, address: str) -> bool:
+        target, spot = look.target, spot_in_address(address)
+        label = " ".join(f"{target.label} {target.text}".split())[:400]
+        look.record = self.record.add("saw", label=target.label, sort=target.kind, app=target.app, window=target.window, source=target.source, rect=[round(v) for v in target.rect])
+        if spot and target.kind in ("image", "shape", "window", "panel"):
+            near = nearest(*spot)
+            look.about, look.name, look.sort, look.sure = "map", near.full if near else f"{spot[0]:.3f}, {spot[1]:.3f}", "place", "sure"
+            look.spot, look.rows = spot, {"At": f"{spot[0]:.4f}, {spot[1]:.4f}"}
+            return True
+        if app := self._app(target):
+            look.about, look.name, look.sort, look.sure, look.rows = "app", app.pop("App"), "screen", "sure", app
+            return True
+        if (game := games.known(target.window)) and target.kind != "window":
+            look.about, look.name, look.sort, look.sure = "game", game, "game", "sure"
+            look.rows = {"Tip": games.TIPS[game][0]}
+            return True
+        if holds_a_picture(target) and ready() and (got := self._see(target.rect)) is not None and like_a_photo(got[0]):
+            if self._picture(look, label, got):         # a link or a button that is a photo: what is on it, and not what it does
+                return True
+            look.about, look.name, look.sure = "", "", "sure"
+        if picture_like(target) and ready():
+            return self._picture(look, label)
+        number = TAIL.search(label) if len(label) < 80 else None
+        if number and re.search(r"\d", number.group()) and target.kind in ("word", "line", "link"):
+            look.about, look.name, look.sort, look.sure = "aircraft", number.group(), "aircraft", "likely"
+            return True
+        if wrong := code.error_in(label):
+            look.about, look.name, look.sort, look.sure, look.rows, look.links = "error", wrong[0], "error", "sure", wrong[1], wrong[2]
+            return True
+        if not address and target.app.lower().removesuffix(".exe") not in BROWSERS and (file := code.outline(target.window, target.text or target.label)):
+            look.about, look.name, look.sort, look.sure, look.rows = "code", file[0], "code", "sure", file[1]
+            return True
+        note = self.knowledge.get(target.label.strip(" .,:;")) if target.kind in ("word", "link") else None
+        if note:
+            look.about, look.name, look.sort, look.sure = "words", note.name, note.sort, "sure"
+            return True
+        if target.kind == "word" and ready() and (thing := self.eyes.kind_called(target.label)):
+            look.about, look.name, look.sort, look.sure, look.slow = "words", *thing, "sure", True
+            return True
+        if address and target.kind != "control" and pages.public(address):
+            look.about, look.name, look.sort, look.sure = "page", target.window, "page", "sure"
+            return True
+        return False
+
+    def _picture(self, look: Look, label: str, got: Optional[tuple] = None) -> bool:
+        target, look.about = look.target, "picture"
+        self._state(look, "analyzing")
+        got = got or self._see(target.rect)
+        if got is None or float(got[0].std()) < 6:      # nothing is on it
+            return False
+        look.picture, look.jpeg = got
+        look.sight = self.eyes.see(look.picture)
+        if target.extra.get("around") and (wide := self._see(target.extra["around"])):
+            other = self.eyes.see(wide[0])          # what was cut out may be only a piece of it: some fur is no fur coat
+            look.around = target.extra["around"]    # and it is the whole that tells the place, the light and what is written
+            if look.sight.best is None or look.sight.chance < 75 or other.best and other.best.score > look.sight.best.score:
+                look.picture, look.jpeg, look.sight = *wide, other
+        if (diver := getattr(self, "diver", None)) is not None:
+            diver.keep(look)
+        self.record.add("looked", picture=look.jpeg, of=look.record, ms=round(look.sight.ms))
+        best = look.sight.best
+        number = None
+        if best and (FLIES.search(" ".join(g.name for g in look.sight.guesses[:3])) or best.sort in self.eyes.packs):
+            number = TAIL.search(label.upper()) or self._painted(look.picture)
+        if number:
+            look.about, look.name, look.sort, look.sure = "aircraft", number.group(), "aircraft", "sure"
+            return True
+        if best is None or best.name.lower() in PLAIN or best.name.lower() in PEOPLE or best.name.lower() in OF_SCREENS:
+            return False
+        if look.sight.chance < 75 and (told := self._caption(look, label)):
+            look.sight, best = told, told.best
+        if look.sight.sure == "no":
+            self.knowledge.need(f"what is in {target.window or target.app or 'this picture'}", "I looked and could not name it", "know")
+            look.name, look.sure = "", "no"
+            return False
+        look.name, look.sort, look.sure = best.name if look.sight.sure == "sure" else look.sight.words(), best.sort, look.sight.sure
+        look.trait = self.eyes.traits(look.sight)
+        return True
+
+    def _caption(self, look: Look, label: str) -> Optional[Sight]:
+        """She is not sure by looking alone, but the words on the picture name something that it does look like."""
+        if self.eyes_only or not label or look.sight.numbers is None:
+            return None
+        words = f" {re.sub(r'[^a-z0-9]+', ' ', label.lower())} "
+        more = self.eyes.judge(look.sight.numbers, 40).guesses
+        named = next((g for g in more if g.sort not in ("screen", "scene") and g.name.lower() not in KINDS_ONLY and len(g.name) > 2 and f" {re.sub(r'[^a-z0-9]+', ' ', g.name.lower())} " in words and g.score > look.sight.guesses[0].score - 0.03), None)
+        if named is None or named is look.sight.guesses[0]:
+            return None
+        look.rows["The caption says"] = named.name
+        first = Guess(named.name, named.sort, max(look.sight.guesses[0].score, named.score))
+        return replace(look.sight, guesses=(first, *(g for g in look.sight.guesses if g.name != named.name)))
+
+    @property
+    def nets(self) -> Any:
+        return self.diver.nets if self.diver is not None and self.diver.abilities.has("reader") else None
+
+    def _painted(self, picture: Any) -> Any:
+        """The registration on an aircraft, read off the picture of it."""
+        try:
+            if self.nets:
+                for one in self.nets.writing(picture, 0.6):
+                    if hit := TAIL.fullmatch(re.sub(r"[^A-Z0-9-]", "", one.text.upper())):
+                        return hit
+            self.reader = self.reader or WordReader()       # made on the thread that uses it
+            words = [t.label.upper() for t in self.reader.read(picture[..., ::-1].copy(), (0, 0)) if t.kind == "word"]
+        except Exception as error:
+            log.info("The picture could not be read: %s", error)
+            return None
+        return next((hit for word in words if (hit := TAIL.fullmatch(word.strip(" .,:;|'\"")))), None)
+
+    def _made_by(self, picture: Any, guess: Any, box: tuple[int, int, int, int]) -> Any:
+        """The maker's name, where it can be read on the thing: "Giro Bicycle helmet" finds the very one in a shop."""
+        import cv2
+        if guess.sort not in WARES:
+            return guess
+        x, y, width, height = box
+        piece = picture[y:y + height, x:x + width]
+        try:
+            self.reader = self.reader or WordReader()
+            for scale, tilt in ((3, 0), (2, 0), (3, 15), (3, -15), (3, 30), (3, -30)) if self.reader.kind == "windows" else ((3, 0), (2, 0)):
+                turn = cv2.getRotationMatrix2D((width / 2, height / 2), tilt, scale)
+                turn[:, 2] += ((scale - 1) * width / 2, (scale - 1) * height / 2)
+                large = cv2.warpAffine(piece, turn, (width * scale, height * scale), flags=cv2.INTER_CUBIC)[..., ::-1].copy()
+                said = " ".join(t.label for t in self.reader.read(large, (0, 0)) if t.kind == "word")
+                brand = MAKERS.search(said)
+                if brand:
+                    name = next(m for m in MAKER_NAMES if m.lower() == brand[1].lower())
+                    return replace(guess, name=f"{name} {guess.name}")
+        except Exception as error:
+            log.info("The part could not be read: %s", error)
+        return guess
+
+    # -- the page in the browser
+    def _read_page(self, look: Look) -> bool:
+        """From its source. Once for each page: the next word on it brings nothing up again."""
+        address = pages.public(look.address)
+        if not self.online or address in self._read:
+            look.page = self._read.get(address)
+            if look.page:
+                look.name, look.rows = look.page.title, self._of_page(look.page)
+                look.ties = self._ties_of_page(look)
+                self._state(look, "ready")
+            return bool(self.online and look.page and look.page.kind in FURTHER and address not in self._dug)
+        began = time.monotonic()
+        try:
+            look.page = pages.read_page(address, self.lookup.raw)
+        except (OSError, ValueError) as error:
+            log.info("The page could not be read: %s", error)
+        self._read[address] = look.page
+        self.record.add("read", address=address.split("?")[0], title=look.page.title if look.page else "", kind_of=look.page.kind if look.page else "", ms=round((time.monotonic() - began) * 1000), of=look.record)
+        if look.page is None:
+            return False
+        page = look.page
+        look.name, look.rows = page.title, self._of_page(page)
+        self.braid.add(page.title[:80], ". ".join(filter(None, (page.about, *page.headings[:3])))[:600] or page.title, kind="read", app=look.target.app)
+        if page.kind == "game":
+            look.about, look.name, look.sort = "game", games.known(page.title) or re.split(r" [|–—:-] ", page.title)[0], "game"
+            self._play_along(look)
+            return False
+        look.ties = self._ties_of_page(look)
+        self._state(look, "ready")
+        return page.kind in FURTHER
+
+    @staticmethod
+    def _of_page(page: pages.Page) -> dict[str, str]:
+        return {k: v for k, v in {"From": page.site, "By": page.by, "Published": page.at, **page.facts, "In short": page.about}.items() if v}
+
+    def _ties_of_page(self, look: Look) -> list[str]:
+        """What else on the storyboard is about the same: at least two names in common, or one rare one."""
+        text, out = f"{look.page.title} {look.page.about} {look.page.text[:3000]}", []
+        with self.braid._lock:
+            for thread in self.braid.threads.values():
+                if thread.name in look.target.window or thread.name == look.page.title[:80]:
+                    continue
+                both = [n for n in thread.names if len(n) > 3 and re.search(rf"\b{re.escape(n)}\b", text)]
+                if len(both) > 1 or both and both[0] in look.page.title:
+                    out.append(f"{brief(thread.name)}: {_and(both[:3])}")
+        return out[:4]
+
+    # -- a game
+    def _play_along(self, look: Look) -> None:
+        """What is known of the game, its guides, and for 2048 the best move for as long as one looks."""
+        look.links = games.guides(look.name)
+        tips = games.TIPS.get(look.name, ())
+        if self.online and look.name not in self._read:
+            self._read[look.name] = None
+            look.found = self.lookup.about(look.name, "game", news=False)
+            look.rows = {**({"Tip": tips[0]} if tips else {}), **({"In short": look.found.line} if look.found.line else {})}
+            look.links = games.guides(look.name) + look.found.links[:1]
+            self.knowledge.met(look.name, "game", sentences(look.found.text), look.target.window)
+            look.ties = self._ties(look)
+            self._state(look, "ready")
+            if self._still(look):
+                self.standing = look
+                self._put(look)
+        last = None
+        while self._still(look) and look.name == "2048":
+            got = self._see(look.frame or look.target.rect)
+            read = games.read_2048(got[0]) if got else None
+            if read and read[0] != last:
+                last = read[0]
+                way = games.best_move(last)
+                look.rows = {"Best move": f"{way.upper()}: {games.why(last, way)}" if way else "none is left", "Largest": str(max(map(max, last))), **({"Tip": tips[0]} if tips else {})}
+                self.record.add("advised", game="2048", board=[list(row) for row in last], move=way, of=look.record)
+                self._state(look, "ready")
+            with self._wake:
+                self._wake.wait(0.6)
+
+    def _app(self, target: Target) -> Optional[dict[str, str]]:
+        """An icon on the desktop, in the Start menu or on the taskbar stands for an app."""
+        if target.kind not in ("control", "link", "image") or not target.label or not (target.extra.get("over") or target.window in ("Desktop", "Taskbar", "Start", "Search")):
+            return None
+        return apps.about(target.label)
+
+    # -- the last resort: the file itself
+    def _stands_for_a_file(self, look: Look) -> bool:
+        """An icon in a folder or on the desktop, or a picture in a window that is named after its file."""
+        target = look.target
+        if target.kind == "control":
+            return target.window in ("Desktop", "Program Manager") or target.app.lower().removesuffix(".exe") == "explorer" and target.window not in ("Taskbar", "Start", "Search")
+        return target.kind in ("image", "shape", "panel") and bool(look.address.lower().startswith("file:") or files.NAME.search(target.window) and target.app.lower().removesuffix(".exe") not in BROWSERS)
+
+    def read_file(self, look: Look, why: str, full: bool = False) -> bool:
+        """What the file says about itself, beside what she saw and never instead of it. ``why`` is told with it."""
+        if self.eyes_only or look.file:
+            return bool(look.file)
+        target = look.target
+        try:
+            path = files.find(target.label if target.kind in ("control", "link") else "", target.window, look.address)
+            look.file = files.read(path, full) if path else {}
+            if not look.file and why == ASKED:
+                look.file = self._file_of_page(look)
+        except Exception as error:              # a file is written by anybody
+            log.info("The file could not be read: %s", type(error).__name__)
+        self.record.add("read_file", why=why, found=sorted(look.file), of=look.record)       # which things it told, not what they were
+        if not look.file:
+            return False
+        look.why_file = why
+        if not look.name:
+            look.about, look.name, look.sort, look.sure = "file", look.file["File"], "file", "sure"
+            look.rows = {k: v for k, v in look.file.items() if k != "File"}
+        if spot := files.spot_of(look.file):
+            near = nearest(*spot)
+            look.file = {**look.file, "Where": near.full if near and distance_km(near, Place("here", lat=spot[0], lon=spot[1])) < 60 else "far from any town"}
+        self._state(look, "ready")
+        if self._still(look) or why == ASKED:
+            self.standing = look
+            self._put(look)
+        return True
+
+    def _file_of_page(self, look: Look) -> dict[str, str]:
+        """A picture on a public page, when she is asked for it: the picture itself is fetched and read."""
+        import tempfile
+        from html import unescape
+        from pathlib import Path
+        from urllib.parse import urljoin, urlsplit
+        address = pages.public(look.address)
+        if not address or not self.online:
+            return {}
+        if not re.search(r"\.(?:jpe?g|png|webp|gif|tiff?|avif|heic)$", urlsplit(address).path, re.IGNORECASE):
+            label, hits = " ".join(look.target.label.split()).lower(), []
+            for tag in re.findall(r"<img\b[^>]{1,4000}>", self.lookup.raw(address).decode("utf-8", "replace"), re.IGNORECASE):
+                said = {k.lower(): unescape(a or b) for k, a, b in re.findall(r"([\w-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", tag)}
+                if label and " ".join(said.get("alt", "").split()).lower() == label and said.get("src"):
+                    hits.append(urljoin(address, said["src"]))
+            address = pages.public(hits[0]) if len(set(hits)) == 1 else ""
+        body = self.lookup.raw(address) if address else b""
+        if not body:
+            return {}
+        with tempfile.TemporaryDirectory(prefix="aurelia-") as folder:
+            path = Path(folder) / re.sub(r"[^\w.-]", "_", address.rsplit("/", 1)[-1])[-80:]
+            path.write_bytes(body)
+            said = files.read(path)
+        return {k: v for k, v in said.items() if k not in ("Changed", "Made", "Downloaded from")} | {"From": urlsplit(address).hostname or ""}
+
+    def _ties(self, look: Look) -> list[str]:
+        """Where this was met before: on the storyboard, on another page, in what was learned."""
+        out, here = [], look.target.window
+        first = re.split(r" or |, ", look.name)[0]
+        note = self.knowledge.get(first)
+        with self.braid._lock:
+            for thread in self.braid.threads.values():
+                if thread.name in here or tells_nothing(thread.name):
+                    continue
+                said = next((b.text for b in reversed(thread.beads) if re.search(rf"\b{re.escape(first)}s?\b", b.text, re.IGNORECASE)), "")
+                if said or first.casefold() in (n.casefold() for n in thread.names):
+                    out.append(f"{brief(thread.name)}: “{said[:110]}”" if said else brief(thread.name))
+        if note and not out:
+            out += [w for w in note.where if w not in here][:2]
+        return out[:4]
+
+    def _ties_of_spot(self, look: Look) -> list[str]:
+        """What was read before is about this part of the world: which of it, and how far from here."""
+        here, out = Place("here", lat=look.spot[0], lon=look.spot[1]), []
+        with self.braid._lock:
+            said = [(thread.name, " ".join(b.text for b in thread.beads)[:8000]) for thread in self.braid.threads.values() if thread.name not in look.target.window and not tells_nothing(thread.name)]
+        for name, text in said:
+            near = sorted((distance_km(here, place), place) for place in find(text))[:1] if text else []
+            if near and near[0][0] < 800:
+                km, place = near[0]
+                out.append((km, f"{name}: {place.name} is {'right here' if km < 15 else f'{km:,.0f} km {heading(here, place)} of here'}"))
+        return [words for _, words in sorted(out)][:3]
+
+    # -- 2: looking it up
+    def _research(self, look: Look) -> None:
+        known = self.knowledge.get(look.name)
+        if look.about in ("page", "error", "code"):
+            pass
+        elif look.about == "app":
+            look.links = [("Its page", f"https://www.google.com/search?q={look.name.replace(' ', '+')}+official+site"), ("What is new", f"https://www.google.com/search?q={look.name.replace(' ', '+')}+release+notes")]
+        elif self.online:
+            self._state(look, "researching")
+            if known is None and look.about == "picture":
+                self._tell("notice", f"New to me: {look.name}. Researching it.")
+            began = time.monotonic()
+            look.found = self.lookup.aircraft(look.name) if look.about == "aircraft" else self.lookup.about(re.split(r" or |, ", look.name)[0], look.sort, news=False)
+            self.record.add("looked_up", name=look.name, sources=look.found.sources, title=look.found.title, empty=look.found.empty, ms=round((time.monotonic() - began) * 1000), of=look.record)
+            if look.about == "map" and (around := self.lookup.around(*look.spot)):
+                look.rows["Around here"] = ", ".join(around)
+            if look.found.empty:
+                self.knowledge.need(look.name, "I found nothing about it", "know")
+            else:
+                look.rows = {**look.rows, **({"In short": look.found.line} if look.found.line else {}), **look.found.facts}
+                look.links += look.found.links
+                self.knowledge.settle(look.name)
+        else:
+            self.knowledge.need(look.name, "Looking things up is turned off", "know")
+        self.knowledge.met(look.name, look.sort, sentences(look.found.text) if look.found else "", look.target.window)
+        if look.about not in ("page", "code") and look.sure != "likely":        # a guess is nothing to build on
+            self.braid.add(subject_of(look.target.window, look.target.app) or look.target.app or "The desktop", f"{look.name}{f', {look.trait}' if look.trait else ''}", kind="seen", app=look.target.app)
+        look.ties, look.depth = look.ties if look.about == "page" else (self._ties_of_spot(look) if look.about == "map" else []) + self._ties(look), 1
+        self._state(look, "ready")
+        if look.about == "page" and look.page.kind == "article":
+            return                          # its windows come with what others wrote, after a longer rest
+        if not self._still(look) or not (look.found and not look.found.empty or look.rows):
+            return
+        self.standing = look
+        self._put(look)
+
+    # -- 3: digging
+    def _dig(self, look: Look) -> None:
+        kind = next((k for k in KINDS if look.about == "picture" and re.fullmatch(rf"(.* )?{k}", look.name.lower())), "")
+        if kind and self.online:
+            self._learn_kinds(look, kind)
+        if look.picture is not None and self._still(look) and (self.diver is None or not self.diver.abilities.has("finder")):
+            look.parts = [(self._made_by(look.picture, guess, box), box) for guess, box in self.eyes.parts(look.picture, look.sight)]
+        name = re.split(r" or |, ", look.name)[0]
+        if look.found and look.about == "picture" and self.online and self._still(look) and not (look.sort in ("thing", "food") and name[1:].islower()):
+            look.found.news = self.lookup.news_of(name, look.sort)    # a box or a hat is in no news worth telling
+        if look.about == "page" and self.online:
+            self._dug.add(pages.public(look.address))
+            look.found = Found(look.name, "page", look.name, look.page.about, text=look.page.text or look.page.about, page=look.page.address, sources=[look.page.site])
+            look.found.news = [n for n in self.lookup.news(look.page.topic) if n["title"][:30].lower() != look.page.title[:30].lower()] if look.page.topic else []
+            if self._still(look):
+                self.standing = look
+        look.depth = 2
+        if self.standing is look and self._still(look):
+            self.record.add("dug", name=look.name, parts=[g.name for g, _ in look.parts], news=len(look.found.news) if look.found else 0, spots=len(look.found.spots) if look.found else 0, of=look.record)
+            self._put(look)
+            self._tell("state", look)
+
+    def _watch_it(self, look: Look) -> None:
+        """A picture that moves is a video. What comes by in it is noted, for as long as one watches."""
+        import cv2
+        small = lambda picture: cv2.resize(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), (32, 32), interpolation=cv2.INTER_AREA).astype("float32")
+        last, seen, still, moves = small(look.picture), [look.name], 0, 0
+        while still < 4 and len(seen) < 12:
+            with self._wake:
+                self._wake.wait(1.3)
+            got = self._see(look.area) if self._still(look) else None
+            if got is None or not self._still(look):
+                return
+            now = small(got[0])
+            moved, last = float(abs(now - last).mean()), now
+            still = 0 if moved > 3 else still + 1
+            moves = moves + 1 if moved > 3 else 0
+            if moves < 2:                   # once is the next picture of a slide show
+                continue
+            look.moving = True
+            sight = self.eyes.see(got[0])
+            name = sight.best.name if sight.sure == "sure" else ""
+            if name and name.lower() not in PLAIN | PEOPLE and name not in seen:
+                seen.append(name)
+                look.rows = {"In the video": " → ".join(seen[-6:]), **{k: v for k, v in look.rows.items() if k != "In the video"}}
+                self.record.add("watched", name=name, picture=got[1], of=look.record)
+                self.braid.add(subject_of(look.target.window, look.target.app) or "A video", f"In the video: {name}", kind="seen", app=look.target.app)
+                self._tell("state", look)
+
+    def _learn_kinds(self, look: Look, kind: str) -> None:
+        """A database for this one kind of thing, got by herself, and a second look with it."""
+        if kind.replace(" ", "-") not in self.eyes.packs:
+            self._tell("notice", f"I know this is a {kind}, but not which. Getting every {kind} there is.")
+            self.fetching = kind
+            began = time.monotonic()
+            try:
+                names = self.lookup.kinds(kind, look.sort)
+                if len(names) >= 8 and not self.eyes.can_name():
+                    self.eyes.fetch_naming()
+                added = self.eyes.add_pack(kind, names) if len(names) >= 8 else 0
+            except (OSError, ValueError) as error:
+                log.info("No names for %s: %s", kind, error)
+                added = 0
+            finally:
+                self.fetching = ""
+            self.record.add("learned", kind_of=kind, names=added, ms=round((time.monotonic() - began) * 1000), of=look.record)
+            if not added:
+                self.knowledge.need(f"kinds of {kind}", "I could not get a list of them", "names")
+                return
+            self._tell("notice", f"I can tell {added} kinds of {kind} apart now.")
+        again = self.eyes.judge(look.sight.numbers)
+        better = next((g for g in again.guesses if g.name.lower() != kind), None)
+        if better and better.score > look.sight.guesses[0].score - 0.01:
+            look.sight, look.name, look.sort, look.sure = again, better.name, "vehicle" if look.sort == "vehicle" else look.sort, "likely"
+            self.record.add("named", name=look.name, sort=look.sort, sure="likely", after="learning", guesses=[[g.name, round(g.score, 3)] for g in again.guesses], of=look.record)
+            look.found, look.rows = self.lookup.about(better.name, "", news=False), {}
+            look.rows = {**({"In short": look.found.line} if look.found.line else {}), **look.found.facts}
+            look.links = look.found.links
+            self.knowledge.met(look.name, look.sort, sentences(look.found.text), look.target.window)
+            self._state(look, "ready")
+
+    # -- the windows
+    def _put(self, look: Look) -> None:
+        """Puts up what is known. The first time it is told window by window; what comes later is said when she is free."""
+        self._show(self.scene(look))
+        for sentence in look.unsaid:
+            self._tell("speak", (look, sentence))
+        look.unsaid = []
+
+    def scene(self, look: Look) -> dict:
+        """Everything found so far, as windows. Sent again as more is found; those already there stay where they are."""
+        found, name = look.found, look.name
+        story = Story(look.story, name[:100], ttl_seconds=240)
+        again = bool(look.told)
+
+        def tell(sentence: str, window: str, beat: str = "") -> None:
+            if sentence in look.told:
+                return
+            look.told.append(sentence)
+            if again:
+                look.unsaid.append(sentence)
+            else:
+                story.say(sentence, window, beat) if beat else story.say(sentence, window)
+        picture = found.picture if found and found.picture else ""
+        guess = 0 < look.chance < 60                    # then nothing is built on it: no lecture, and no news
+        said = f"{'This is' if look.sure != 'likely' else 'This looks like'} {_an(name, look.sort)}" + (f", {look.trait}" if look.trait else "") + "."
+        if look.chance and look.detail is None:
+            said += f" I am {look.chance} percent sure."
+        if look.sort == "words" and look.detail is not None:
+            said = f"It says {name.strip('“”')}."
+        elif look.about == "words":
+            said = f"Here is what I have on {_an(name, look.sort)}."
+        elif "Now" in look.rows:
+            said = f"It is {look.rows['Now']}."
+        elif look.about == "file":
+            kind = look.file.get("Kind", "file")
+            said = f"This is {name}, {'a text file' if kind == 'TXT file' else _an(kind)}."
+            if look.why_file == ICON:           # an icon says no more than this by itself: it is no answer that was looked up
+                said = f"{said[:-1]}, {_size_of(look.file)}."
+        seen, now = (brief(look.target.window), name), time.monotonic()
+        if not again and look.detail is None and now - self._lately.get(seen, -1e9) < 60:
+            look.told.append(said[:300])                # said a moment ago, of the same thing
+        self._lately = {**{k: t for k, t in self._lately.items() if now - t < 60}, seen: now}
+        if picture:
+            story.card("picture", "image_canvas", (found.title or name)[:110], {"alt": (found.title or name)[:110], "image": picture, "caption": found.line[:200], "regions": []}, slot="primary_left")
+        rows = {**({"How sure": f"{look.chance}%" + (f", or {look.sight.guesses[1].name}" if look.sight and look.chance < 75 and len(look.sight.guesses) > 1 else "")} if look.chance else {}), **{k[:60]: _clip(v) for k, v in list(look.rows.items())[:9]}}
+        if look.whole:
+            rows["Part of"] = _clip(look.whole.name)
+        if look.trait:
+            rows = {"It is": look.trait, **rows}
+        if look.about == "game" and name in games.TIPS:
+            story.card("tips", "steps", f"How to win at {name}"[:110], {"steps": [{"id": f"t{n}", "title": tip[:110]} for n, tip in enumerate(games.TIPS[name])]}, slot="primary_left")
+            rows.pop("Tip", None)
+        if look.ties:
+            rows["Linked to"] = _clip("; ".join(look.ties))
+        text = sentences(found.text, 2) if found and look.about != "page" else ""
+        story.entity("facts", name[:110], "generic", name[:110], {**({"About": _clip(text)} if text else {}), **rows}, subtitle=SHOWN.get(look.sort, look.sort.title())[:100], slot="secondary_right", severity="info")
+        focus = "picture" if picture else "facts"
+        if look.about == "map":
+            place = Place("here", lat=look.spot[0], lon=look.spot[1])
+            near = nearest(*look.spot)
+            km = distance_km(place, near) if near else 0
+            said = f"This is {name}." if km < 12 else f"This is {km:,.0f} kilometres {heading(near, place)} of {name}."
+            if look.rows.get("Around here"):
+                said += f" Around it: {_and(look.rows['Around here'].split(', ')[:2])}."
+        if look.about == "page":
+            said = f"I read the page. {look.page.site} wrote this{f' on {look.page.at}' if look.page.at else ''}." if look.page.kind == "article" else f"I read the page: {name}."[:300]
+        elif look.about == "error":
+            said = f"That is a {name}. {look.rows.get('Means', '')}".strip()
+        elif look.about == "code":
+            said = f"This is {rows.get('Language', '')} code. " + (f"There is a problem in {rows['Problem']}." if "Problem" in rows else f"In it: {rows['In it']}." if "In it" in rows else "")
+        elif look.about == "game":
+            said = f"This is the game {name}. " + (games.TIPS[name][0] if name in games.TIPS else "I have its guides ready.")
+        tell(said[:300], focus)
+        if text and not guess:
+            tell(spoken(found.text), "facts")
+        elif look.about == "app":
+            tell(" ".join(f"{label} {_day(rows[key])}." for key, label in (("Made by", "Made by"), ("Installed", "Installed on"), ("Updated", "Last updated on"), ("Verified", "Signature:")) if key in rows)[:300] or said, "facts")
+        if look.file:
+            self._file_window(look, story, tell)
+        if found and found.spots:
+            pins = [{"id": f"p{n}", "label": str(s["label"])[:60], "lat": s["lat"], "lon": s["lon"], "severity": "warning"} for n, s in enumerate(found.spots[:36])]
+            routes = [{"from_pin": "p1", "to_pin": "p2", "label": ""}] if look.about == "aircraft" and len(pins) == 3 else []
+            title = "Where it is" if look.about == "aircraft" else "Where it lives" if len(pins) > 1 else "Where it is"
+            story.card("where", "map_pin", title, {"pins": pins, "region": found.facts.get("Seen in", "")[:200], **({"routes": routes} if routes else {})}, slot="primary_left")
+            if found.facts.get("Seen in"):
+                tell(f"It has been seen in {_and(found.facts['Seen in'].split(', ')[:3])}.", "where")
+        if look.ties:
+            tell(f"{'This touches something you read' if look.about in ('page', 'map') else 'You met this before'}: {look.ties[0].replace('“', '').replace('”', '')}."[:300], "facts")
+        if found and found.news:
+            story.timeline("news", ("Others on this" if look.about == "page" else f"In the news: {name}")[:110], [{"id": f"n{n}", "ts": (row["at"] or "lately")[:40], "label": f"{row['title']}  ·  {row['source']}"[:160], "severity": "info"} for n, row in enumerate(found.news[:5])], slot="secondary_right")
+            if not guess:
+                tell(f"{'Others on this' if look.about == 'page' else 'In the news'}: {found.news[0]['title'].rstrip('.')}, says {found.news[0]['source']}."[:300], "news", "n0")
+        if look.deeper:
+            story.entity("deeper", "Going deeper", "generic", "Going deeper", {k[:60]: _clip(str(v)) for k, v in list(look.deeper.items())[:12]}, subtitle="the longer you look", slot="secondary_right", severity="info")
+        if look.parts and look.jpeg and not look.details:
+            height, width = look.picture.shape[:2]
+            regions = [{"id": f"r{n}", "label": g.name[:60], "x": x / width, "y": y / height, "w": min(w / width, 1 - x / width), "h": min(h / height, 1 - y / height)} for n, (g, (x, y, w, h)) in enumerate(look.parts)]
+            story.card("parts", "image_canvas", "What is in it", {"alt": "What is in it", "image": "data:image/jpeg;base64," + base64.b64encode(look.jpeg).decode(), "caption": ", ".join(g.name for g, _ in look.parts)[:200], "regions": regions}, slot="float_anchor")
+            tell(f"In the picture I also see {_and([_an(g.name) for g, _ in look.parts[:4]])}.", "parts")
+        actions = self.actions(look)
+        if actions:
+            story.actions("do", "Go further", {key: label for key, (label, _) in list(actions.items())[:6]}, primary=next(iter(actions)))
+        for source in (found.sources if found else ["This computer"]):
+            story.source(source[:100])
+        return story.build()
+
+    def _file_window(self, look: Look, story: Story, tell: Callable) -> None:
+        """Kept apart from what she saw, and marked as what it is."""
+        rows = {k: v for k, v in look.file.items() if k not in ("File",)}
+        if look.about != "file":
+            story.entity("file", look.file["File"][:110], "generic", "What the file says", {k[:60]: _clip(v) for k, v in [*list(rows.items())[:11], ("Read because", look.why_file)]}, subtitle="from the file, not from looking", slot="secondary_right", severity="info")
+        where, when = look.file.get("Where"), look.file.get("Taken") or look.file.get("Recorded")
+        parts = [*([f"on {when[:10]}"] if when and re.match(r"\d{4}-\d\d-\d\d", when) else []), *([f"near {where}"] if where and not where.startswith("far") else []), *([f"with a {look.file['Camera']}"] if look.file.get("Camera") else [])]
+        if look.why_file == ICON and not where and not when:
+            return
+        lead = {ICON: "It says", ASKED: "The file says", "looking did not tell me": "Looking did not tell me, so I read the file. It says"}.get(look.why_file, "I was not sure, so I read the file as well. It says")
+        window = "facts" if look.about == "file" else "file"
+        if parts:
+            tell(f"{lead} this was made {' '.join(parts)}."[:300], window)
+        elif title := look.file.get("Title") or look.file.get("Description"):
+            agrees = look.sight is not None and any(g.name.lower() in title.lower() for g in look.sight.guesses[:3])
+            tell(f"{lead} {title[:120]}." + (" That fits what I saw." if agrees else ""), window)
+        else:
+            tell(f"{lead}: {look.file.get('Kind', 'file')}, {look.file.get('Measures') or look.file.get('Length') or look.file.get('Pages', '') and look.file['Pages'] + ' pages' or look.file.get('Lines', '') and look.file['Lines'] + ' lines' or look.file['Size']}, changed {look.file.get('Changed', 'at an unknown time')[:10]}."[:300], window)
+        if look.file.get("Made by AI", "").startswith("yes"):
+            tell("The file says that an AI made this picture.", window)
+        if look.file.get("Careful"):
+            tell(look.file["Careful"], window)
+        if (spot := files.spot_of(look.file)) and not (look.found and look.found.spots):
+            story.card("where", "map_pin", "Where the file says it was made", {"pins": [{"id": "p0", "label": look.file.get("Where", "")[:60] or "here", "lat": spot[0], "lon": spot[1], "severity": "warning"}], "region": ""}, slot="primary_left")
+
+    @staticmethod
+    def actions(look: Look) -> dict[str, tuple[str, str]]:
+        """What can be opened: an id, its label and the address."""
+        news = [("Read the news", look.found.news[0]["link"])] if look.found and look.found.news else []
+        wares = [g.name for g, _ in look.parts if g.sort in WARES][:1] or ([look.name] if look.sort in WARES and look.about == "picture" else [])
+        links = list({label: (label, address) for label, address in look.links[::-1]}.values())[::-1]       # each once, though two sources gave it
+        links = [*links[:6 - len(news) - 2 * len(wares)], *news]
+        for ware in wares:
+            links += [(f"{label}: {ware}"[:46], address) for label, address in shop_links(ware)]
+        return {f"go{n}": (label, address) for n, (label, address) in enumerate(links[:6]) if address.startswith("https://")}
+
+    # -- learning from the person
+    def call_it(self, name: str) -> bool:
+        """The person says what this is. It is known by that name from now on."""
+        look = self.look if self.look and self.look.sight else self.standing
+        if look is None or look.sight is None or look.sight.numbers is None:
+            return False
+        self.eyes.learn(name, look.sight.numbers)
+        self.knowledge.met(name, "own", f"You told me this is {name}.", look.target.window).keep = "asked"
+        self.record.add("taught", name=name, before=look.name, of=look.record)
+        look.name, look.sort, look.sure = name, "own", "sure"
+        self._state(look, "named")
+        return True
+
+
+def _clip(text: str, most: int = 158) -> str:
+    """As much of it as a card's row takes, ending with a word."""
+    return text if len(text) <= most else text[:most].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
+def _an(name: str, sort: str = "") -> str:
+    """With its article, where a name wants one."""
+    low = name.strip()
+    if low.lower() in _STUFF:
+        return low.lower()
+    if low[1:].islower() and low.split()[0] in _MAKER_WORDS:
+        return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
+    if sort == "thing" and low[1:].islower() and low.replace(" ", "").isalpha():
+        low = low.lower()                       # "Box" is how a list wrote it
+    if low[:1].isupper() and sort in ("vehicle", "car", "dog", "cat", "bug", "bird", "thing") and not re.search(r"[^s]s$", low):
+        return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
+    if low in ("Moon", "Sun", "Earth", "Recycle Bin", "Start menu"):
+        return f"the {low}"
+    if not low or low[0].isupper() or low.lower().startswith(("the ", "a ", "an ")) or re.search(r"[^s]s$", low):
+        return low
+    return f"{'an' if low[0].lower() in 'aeiou' else 'a'} {low}"
+
+
+def _day(text: str) -> str:
+    """"2026-12-14" as one says it."""
+    found = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)(?:[ T].*)?", text)
+    return f"{int(found[3])} {MONTH_NAMES[int(found[2]) - 1]} {found[1]}" if found and 1 <= int(found[2]) <= 12 else text
+
+
+def _size_of(file: dict[str, str]) -> str:
+    held = next((f"{file[key]}{more}" for key, more in (("Measures", ""), ("Length", ""), ("Pages", " pages"), ("Lines", " lines"), ("Size", "")) if file.get(key)), "")
+    return ", ".join(filter(None, [held, f"changed on {_day(file['Changed'])}" if file.get("Changed") else ""]))
+
+
+def _and(words: list[str]) -> str:
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)

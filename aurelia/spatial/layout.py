@@ -8,6 +8,7 @@ from __future__ import annotations
 Rect = tuple[int, int, int, int]
 GAP = 28
 MARGIN = 16
+ROOM = 200           # beside a picture, for what she enlarges out of it
 #: Kept clear around the anchor so the windows frame what the person is looking at.
 CLEAR = 90
 
@@ -40,6 +41,11 @@ def card_size(component: str, data) -> tuple[int, int] | None:
     A card that holds more than fits keeps this size and scrolls, so none is taller than 520.
     """
     tall = lambda height: min(520, int(height))
+    if component == "entity_card":
+        values = [str(item.value or "") for item in data.fields]
+        if not any(len(value) > 18 for value in values):
+            return None
+        return 360, tall(108 + 16 * bool(data.subtitle) + sum(24 if len(value) <= 22 else 24 + 16 * min(4, _lines(value, 40)) for value in values))
     if component == "chart":
         return 470, 310
     if component == "table":
@@ -128,6 +134,20 @@ def _free_spot(size: tuple[int, int], wanted: Rect, screen: Rect, used: list[Rec
     return best[1] if best else None
 
 
+def _least_bad(size: tuple[int, int], wanted: Rect, screen: Rect, used: list[Rect], soft: list[tuple[Rect, float]], step: int = 24) -> Rect | None:
+    """A place that touches nothing in ``used`` and covers as little as can be of ``soft``: (box, how much it matters)."""
+    best: tuple[float, Rect] | None = None
+    for y in range(screen[1] + MARGIN, screen[1] + screen[3] - size[1] - MARGIN + 1, step):
+        for x in range(screen[0] + MARGIN, screen[0] + screen[2] - size[0] - MARGIN + 1, step):
+            rect = (x, y, size[0], size[1])
+            cost = 0.05 * (abs(x - wanted[0]) + abs(y - wanted[1])) * 100
+            for (a, b, c, d), matters in soft:
+                cost += matters * max(0, min(x + size[0], a + c) - max(x, a)) * max(0, min(y + size[1], b + d) - max(y, b))
+            if (best is None or cost < best[0]) and not any(_overlaps(rect, other) for other in used):
+                best = (cost, rect)
+    return best[1] if best else None
+
+
 def _columns(screen: Rect, anchor: tuple[int, int], windows: list[tuple[str, str, tuple[int, int]]], taken: list[Rect]) -> dict[str, Rect] | None:
     """Every window in one of two columns, left and right of the anchor, each column stacked and
     centred on it. None when that does not fit the screen or would cover something already open.
@@ -166,8 +186,8 @@ def _columns(screen: Rect, anchor: tuple[int, int], windows: list[tuple[str, str
 
 
 def place(screen: Rect, anchor: tuple[int, int], windows: list[tuple[str, str, tuple[int, int]]],
-          taken: list[Rect] | None = None) -> dict[str, Rect]:
-    """Puts each ``(id, slot, size)`` on ``screen`` around ``anchor``, clear of ``taken``.
+          taken: list[Rect] | None = None, soft: list[tuple[Rect, float]] | None = None) -> dict[str, Rect]:
+    """Puts each ``(id, slot, size)`` on ``screen`` around ``anchor``, clear of ``taken``, and off ``soft`` as far as it goes.
 
     A window that cannot be kept clear of the others (a small screen, many windows) is still
     placed, cascaded, so nothing is ever left off the screen.
@@ -180,14 +200,22 @@ def place(screen: Rect, anchor: tuple[int, int], windows: list[tuple[str, str, t
     for index, (window_id, slot, size) in enumerate(windows):
         size = (min(size[0], screen[2] - 2 * MARGIN), min(size[1], screen[3] - 2 * MARGIN))
         chosen = None
-        for candidate in _candidates(slot, size, (ax, ay), screen):
+        for candidate in _candidates(slot, size, (ax, ay), screen) if not soft else ():
             rect = _clamp(candidate, screen)
             if not any(_overlaps(rect, other) for other in used):
                 chosen = rect
                 break
         if chosen is None:
             # None of the usual places is clear (cards are large): anywhere that is, nearest to where it was wanted.
-            chosen = _free_spot(size, _clamp(_candidates(slot, size, (ax, ay), screen)[0], screen), screen, used)
+            wanted = _clamp(_candidates(slot, size, (ax, ay), screen)[0], screen)
+            if soft:            # one below the other, from the top of the broader side of what is to stay free
+                x, y, w, h = soft[0][0]
+                right = screen[0] + screen[2] - (x + w) >= x - screen[0]
+                beside = x + w + ROOM if right else x - ROOM - size[0]
+                wanted = _clamp((beside, screen[1], *size), screen)
+                chosen = _least_bad(size, wanted, screen, used, soft) or _least_bad(size, wanted, screen, [], [*soft, *((box, 3.0) for box in used)])     # full: over what matters least
+            else:
+                chosen = _free_spot(size, wanted, screen, used)
         if chosen is None:
             crowded = True
             chosen = _clamp((screen[0] + MARGIN + 28 * index, screen[1] + MARGIN + 28 * index, *size), screen)

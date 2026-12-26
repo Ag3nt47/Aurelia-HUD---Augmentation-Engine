@@ -86,16 +86,27 @@ class Child:
         self.start()
         self._on_restart()
 
-    def close(self) -> None:
+    def close(self, at_once: bool = False) -> None:
         self._closing = True
         process = self._process
         if process is None:
+            return
+        if at_once:
+            end_tree(process)
             return
         try:
             process.stdin.close()  # the helper ends when its pipe does
             process.wait(timeout=3)
         except (OSError, subprocess.TimeoutExpired):
-            process.kill()
+            end_tree(process)
+
+
+def end_tree(process: subprocess.Popen) -> None:
+    """Ends a helper and all it started. Windows leaves the children of a killed process running."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, creationflags=0x08000000, timeout=10)
+    if process.poll() is None:
+        process.kill()
 
 
 class Pipe:

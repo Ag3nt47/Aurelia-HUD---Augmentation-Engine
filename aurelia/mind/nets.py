@@ -1,0 +1,250 @@
+"""The small networks she can add: finding things in a picture, reading what is written on them, clearing them up.
+
+All of them run on the processor, so the graphics card stays free, and on few threads. A network is read when it is
+first wanted and let go after a while without it.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import threading
+import time
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+import numpy as np
+
+from .abilities import Abilities
+
+Box = tuple[int, int, int, int]                 # left, top, width, height
+
+
+@dataclass(frozen=True)
+class Seen:
+    """One thing in a picture."""
+
+    name: str
+    score: float
+    box: Box
+
+
+@dataclass(frozen=True)
+class Written:
+    """One piece of lettering in a picture, at whatever angle it stands."""
+
+    text: str
+    score: float
+    middle: tuple[float, float]
+    size: tuple[float, float]
+    tilt: float
+
+    @property
+    def box(self) -> Box:
+        a, b, t = *self.size, math.radians(self.tilt)
+        w, h = abs(a * math.cos(t)) + abs(b * math.sin(t)), abs(a * math.sin(t)) + abs(b * math.cos(t))
+        return round(self.middle[0] - w / 2), round(self.middle[1] - h / 2), round(w), round(h)
+
+
+class Nets:
+    REST_S = 180.0
+
+    def __init__(self, abilities: Abilities, threads: int = 2) -> None:
+        self.abilities, self.threads = abilities, threads
+        self._held: dict[tuple[str, str], Any] = {}
+        self._lock, self._used = threading.RLock(), 0.0
+
+    def _net(self, key: str, name: str) -> Any:
+        import onnxruntime
+        with self._lock:
+            self._used = time.monotonic()
+            if (key, name) not in self._held:
+                options = onnxruntime.SessionOptions()
+                options.intra_op_num_threads = self.threads
+                options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+                options.log_severity_level = 3
+                self._held[key, name] = onnxruntime.InferenceSession(str(self.abilities.file(key, name)), options, providers=["CPUExecutionProvider"])
+            return self._held[key, name]
+
+    def rest(self, after_s: Optional[float] = None) -> None:
+        """Gives the memory back when nothing was asked for a while."""
+        with self._lock:
+            if self._held and time.monotonic() - self._used >= (self.REST_S if after_s is None else after_s):
+                self._held.clear()
+
+    # -- each thing in a picture
+    def things(self, picture: np.ndarray, least: float = 0.4) -> list[Seen]:
+        """Where things are, the surest first. The names are rough: a lion may be called a bear."""
+        import cv2
+        height, width = picture.shape[:2]
+        net = self._net("finder", "finder.onnx")
+        given = cv2.resize(picture, (640, 640))[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
+        logits, boxes = net.run(["logits", "pred_boxes"], {net.get_inputs()[0].name: given})
+        scores = 1 / (1 + np.exp(-logits[0]))
+        names, best = scores.argmax(1), scores.max(1)
+        out: list[Seen] = []
+        for n in np.argsort(-best):
+            if best[n] < least:
+                break
+            cx, cy, w, h = boxes[0][n]
+            box = _inside((cx - w / 2) * width, (cy - h / 2) * height, w * width, h * height, width, height)
+            if box and not any(_shared(box, other.box) > 0.7 for other in out):
+                out.append(Seen(_OBJECTS[int(names[n])] if int(names[n]) < len(_OBJECTS) else "", float(best[n]), box))
+        return out
+
+    # -- a thing by its name
+    def seek(self, picture: np.ndarray, names: Iterable[str], least: float = 0.27, each: int = 3) -> list[Seen]:
+        """Takes some seconds, whatever the number of names."""
+        import cv2
+        from tokenizers import Tokenizer
+        names = list(names)
+        height, width = picture.shape[:2]
+        side = max(height, width)
+        square = np.full((side, side, 3), 127, np.uint8)
+        square[:height, :width] = picture[..., :3]
+        given = cv2.resize(square, (960, 960), interpolation=cv2.INTER_AREA if side > 960 else cv2.INTER_LINEAR)[..., ::-1].astype(np.float32) / 255
+        given = ((given - np.array([0.48145466, 0.4578275, 0.40821073], np.float32)) / np.array([0.26862954, 0.26130258, 0.27577711], np.float32)).transpose(2, 0, 1)[None]
+        words = Tokenizer.from_file(str(self.abilities.file("seeker", "words.json")))
+        ids = np.zeros((len(names), 16), np.int64)
+        mask = ids.copy()
+        for row, name in enumerate(names):
+            found = [i for i in words.encode(f"a photo of a {name}").ids if i][:16]
+            ids[row, :len(found)], mask[row, :len(found)] = found, 1
+        logits, boxes = self._net("seeker", "seeker.onnx").run(["logits", "pred_boxes"], {"input_ids": ids, "attention_mask": mask, "pixel_values": given})
+        scores, out = 1 / (1 + np.exp(-logits[0].astype(np.float32))), []
+        for column, name in enumerate(names):
+            kept: list[Seen] = []
+            for n in np.argsort(-scores[:, column])[:40]:
+                if scores[n, column] < least or len(kept) >= each:
+                    break
+                if scores[n].argmax() != column:                # it looks more like another of the names
+                    continue
+                cx, cy, w, h = boxes[0][n] * side
+                box = _inside(cx - w / 2, cy - h / 2, w, h, width, height)
+                if box and not any(_shared(box, other.box) > 0.4 for other in kept):
+                    kept.append(Seen(name, float(scores[n, column]), box))
+            out += kept
+        return sorted(out, key=lambda s: -s.score)
+
+    # -- what is written on things
+    def writing(self, picture: np.ndarray, least: float = 0.6, longest: int = 1280) -> list[Written]:
+        import cv2
+        height, width = picture.shape[:2]
+        scale = min(longest / max(height, width), 4.0)
+        tall, wide = (max(32, round(v * scale / 32) * 32) for v in (height, width))
+        given = (cv2.resize(picture[..., :3], (wide, tall), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC).astype(np.float32) / 255 - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
+        chart = self._net("reader", "where.onnx").run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
+        out = []
+        for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
+            if len(outline) < 4:
+                continue
+            (cx, cy), (a, b), tilt = cv2.minAreaRect(outline)
+            if a < b:
+                a, b, tilt = b, a, tilt + 90
+            tilt = tilt - 180 if tilt > 90 else tilt
+            if b < 4:
+                continue
+            x, y, w, h = cv2.boundingRect(outline)
+            mask = np.zeros((h, w), np.uint8)
+            cv2.fillPoly(mask, [outline - (x, y)], 1)
+            if float(chart[y:y + h, x:x + w][mask > 0].mean()) < 0.5:
+                continue
+            more = 1.5 * a * b / (a + b)
+            middle, size = (cx * width / wide, cy * height / tall), ((a + more) * width / wide, (b + more) * height / tall)
+            text, score = self.line(_cut(picture, middle, size, tilt))
+            if score >= least and text:
+                out.append(Written(text, score, middle, size, tilt))
+        return sorted(out, key=lambda w: (round(w.middle[1] / 12), w.middle[0]))
+
+    def line(self, strip: np.ndarray, turned: bool = True) -> tuple[str, float]:
+        """One line of lettering, already cut out and level. Either way up."""
+        import cv2
+        best = ("", 0.0)
+        for piece in (strip, cv2.rotate(strip, cv2.ROTATE_180)) if turned else (strip,):
+            wide = max(48, min(1200, round(48 * piece.shape[1] / piece.shape[0])))
+            given = (cv2.resize(piece[..., :3], (wide, 48), interpolation=cv2.INTER_AREA if piece.shape[0] > 48 else cv2.INTER_CUBIC).astype(np.float32) / 255 - 0.5) / 0.5
+            said = self._net("reader", "what.onnx").run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0]
+            signs, sure = said.argmax(1), said.max(1)
+            at = [n for n in range(len(signs)) if signs[n] and (n == 0 or signs[n] != signs[n - 1])]
+            letters = _signs(self.abilities.file("reader", "signs.yml"))
+            text = "".join(letters[signs[n]] if signs[n] < len(letters) else "" for n in at)
+            score = float(np.mean([sure[n] for n in at])) if at else 0.0
+            if score > best[1]:
+                best = (" ".join(text.split()), score)
+        return best
+
+    # -- clearer
+    def sharpen(self, picture: np.ndarray, largest: int = 420) -> np.ndarray:
+        """Four times the size. What it adds is a likely guess, not something that was seen."""
+        import cv2
+        height, width = picture.shape[:2]
+        if max(height, width) > largest:
+            scale = largest / max(height, width)
+            picture = cv2.resize(picture, (max(8, round(width * scale)), max(8, round(height * scale))), interpolation=cv2.INTER_AREA)
+        given = picture[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
+        out = self._net("sharpener", "sharpener.onnx").run(None, {"input": given})[0][0]
+        return (np.clip(out, 0, 1) * 255).round().astype(np.uint8).transpose(1, 2, 0)[..., ::-1].copy()
+
+
+@lru_cache(2)
+def _signs(path: Path) -> list[str]:
+    """The letters the reader knows, in its order."""
+    out, on = [""], False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not on:
+            on = line.strip() == "character_dict:"
+            continue
+        found = re.match(r"\s*- (.*)$", line)
+        if not found:
+            break
+        sign = found[1]
+        if len(sign) > 2 and sign[0] == sign[-1] and sign[0] in "'\"":
+            sign = sign[1:-1].replace("''", "'") if sign[0] == "'" else sign[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+        out.append(sign)
+    return [*out, " "]
+
+
+def _cut(picture: np.ndarray, middle: tuple[float, float], size: tuple[float, float], tilt: float) -> np.ndarray:
+    import cv2
+    wide, tall = max(4, round(size[0])), max(4, round(size[1]))
+    turn = cv2.getRotationMatrix2D(middle, tilt, 1.0)
+    turn[:, 2] += (wide / 2 - middle[0], tall / 2 - middle[1])
+    return cv2.warpAffine(picture, turn, (wide, tall), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
+def _inside(x: float, y: float, w: float, h: float, width: int, height: int) -> Optional[Box]:
+    left, top = max(0, round(x)), max(0, round(y))
+    right, bottom = min(width, round(x + w)), min(height, round(y + h))
+    return (left, top, right - left, bottom - top) if right - left > 3 and bottom - top > 3 else None
+
+
+def _shared(a: Box, b: Box) -> float:
+    wide, tall = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]), min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    both = max(0, wide) * max(0, tall)
+    return both / (a[2] * a[3] + b[2] * b[3] - both)
+
+
+#: What the finder was taught to look for, in its order.
+_OBJECTS = tuple(" ".join(name.split()) for name in """None|Person|Sneakers|Chair|Other Shoes|Hat|Car|Lamp|Glasses|Bottle|Desk|Cup|Street Lights|Cabinet/shelf|Handbag/Satchel|Bracelet|Plate|Picture/Frame|Helmet|Book|Gloves|Storage
+box|Boat|Leather Shoes|Flower|Bench|Potted Plant|Bowl/Basin|Flag|Pillow|Boots|Vase|Microphone|Necklace|Ring|SUV|Wine Glass|Belt|Monitor/TV|Backpack|Umbrella|Traffic
+Light|Speaker|Watch|Tie|Trash bin Can|Slippers|Bicycle|Stool|Barrel/bucket|Van|Couch|Sandals|Basket|Drum|Pen/Pencil|Bus|Wild Bird|High Heels|Motorcycle|Guitar|Carpet|Cell
+Phone|Bread|Camera|Canned|Truck|Traffic cone|Cymbal|Lifesaver|Towel|Stuffed Toy|Candle|Sailboat|Laptop|Awning|Bed|Faucet|Tent|Horse|Mirror|Power outlet|Sink|Apple|Air
+Conditioner|Knife|Hockey Stick|Paddle|Pickup Truck|Fork|Traffic Sign|Balloon|Tripod|Dog|Spoon|Clock|Pot|Cow|Cake|Dinning Table|Sheep|Hanger|Blackboard/Whiteboard|Napkin|Other
+Fish|Orange/Tangerine|Toiletry|Keyboard|Tomato|Lantern|Machinery Vehicle|Fan|Green Vegetables|Banana|Baseball
+Glove|Airplane|Mouse|Train|Pumpkin|Soccer|Skiboard|Luggage|Nightstand|Tea pot|Telephone|Trolley|Head Phone|Sports Car|Stop
+Sign|Dessert|Scooter|Stroller|Crane|Remote|Refrigerator|Oven|Lemon|Duck|Baseball Bat|Surveillance Camera|Cat|Jug|Broccoli|Piano|Pizza|Elephant|Skateboard|Surfboard|Gun|Skating and
+Skiing shoes|Gas stove|Donut|Bow Tie|Carrot|Toilet|Kite|Strawberry|Other Balls|Shovel|Pepper|Computer Box|Toilet Paper|Cleaning
+Products|Chopsticks|Microwave|Pigeon|Baseball|Cutting/chopping Board|Coffee Table|Side Table|Scissors|Marker|Pie|Ladder|Snowboard|Cookies|Radiator|Fire
+Hydrant|Basketball|Zebra|Grape|Giraffe|Potato|Sausage|Tricycle|Violin|Egg|Fire Extinguisher|Candy|Fire Truck|Billiards|Converter|Bathtub|Wheelchair|Golf
+Club|Briefcase|Cucumber|Cigar/Cigarette|Paint Brush|Pear|Heavy Truck|Hamburger|Extractor|Extension Cord|Tong|Tennis Racket|Folder|American
+Football|earphone|Mask|Kettle|Tennis|Ship|Swing|Coffee Machine|Slide|Carriage|Onion|Green beans|Projector|Frisbee|Washing Machine/Drying
+Machine|Chicken|Printer|Watermelon|Saxophone|Tissue|Toothbrush|Ice cream|Hot-air balloon|Cello|French Fries|Scale|Trophy|Cabbage|Hot
+dog|Blender|Peach|Rice|Wallet/Purse|Volleyball|Deer|Goose|Tape|Tablet|Cosmetics|Trumpet|Pineapple|Golf Ball|Ambulance|Parking meter|Mango|Key|Hurdle|Fishing
+Rod|Medal|Flute|Brush|Penguin|Megaphone|Corn|Lettuce|Garlic|Swan|Helicopter|Green Onion|Sandwich|Nuts|Speed Limit Sign|Induction Cooker|Broom|Trombone|Plum|Rickshaw|Goldfish|Kiwi
+fruit|Router/modem|Poker Card|Toaster|Shrimp|Sushi|Cheese|Notepaper|Cherry|Pliers|CD|Pasta|Hammer|Cue|Avocado|Hamimelon|Flask|Mushroom|Screwdriver|Soap|Recorder|Bear|Eggplant|Board
+Eraser|Coconut|Tape Measure/Ruler|Pig|Showerhead|Globe|Chips|Steak|Crosswalk Sign|Stapler|Camel|Formula 1|Pomegranate|Dishwasher|Crab|Hoverboard|Meat ball|Rice
+Cooker|Tuba|Calculator|Papaya|Antelope|Parrot|Seal|Butterfly|Dumbbell|Donkey|Lion|Urinal|Dolphin|Electric Drill|Hair Dryer|Egg tart|Jellyfish|Treadmill|Lighter|Grapefruit|Game
+board|Mop|Radish|Baozi|Target|French|Spring Rolls|Monkey|Rabbit|Pencil Case|Yak|Red Cabbage|Binoculars|Asparagus|Barbell|Scallop|Noddles|Comb|Dumpling|Oyster|Table Tennis
+paddle|Cosmetics Brush/Eyeliner Pencil|Chainsaw|Eraser|Lobster|Durian|Okra|Lipstick|Cosmetics Mirror|Curling|Table Tennis""".split("|"))

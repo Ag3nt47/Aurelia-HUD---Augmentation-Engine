@@ -11,14 +11,14 @@
 
 ## See it work
 
-[![Aurelia reading a mail, finding a contradiction, planning a trip to Kyoto and opening the booking pages](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+[![Aurelia on a Windows desktop: naming the Moon and its seas, a lion, a car, a tail number, and two notes that disagree](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
 
-**[Watch it with sound](media/aurelia-demo.mp4)** (82 seconds). Claude asks, and Aurelia answers in her own voice. She notices
-by herself that two notes disagree, brings up a map, plans a trip, warns that the dinner begins before the flight lands, and
-opens the pages to book it.
+**[Watch it with sound](media/aurelia-demo.mp4)** (92 seconds). Point at anything, and Aurelia says what it is, looks up the rest and links
+it to what you read before. The longer you look, the deeper she goes.
 
-*The real program on a Linux desktop, with no AI model connected. The questions are scripted, the two booking pages are
-stand-ins, waits were cut, and the voices were mixed in from saved clips.*
+*The real program on a real Windows desktop, a test computer at GitHub, with no AI model connected. A script moves the pointer and
+asks the questions, the mail and notes are made up, waits were cut, and her voice was mixed in from her own clips because
+that computer has no loudspeaker. Photos: [credits](media/CREDITS.md).*
 
 ```
 python -m pip install -e ".[assistant,natural-voice]"
@@ -28,8 +28,8 @@ aurelia --voice natural
 [What she can do](#the-assistant) · [The full guide](aurelia/hud/README.md) · [Releases](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases)
 
 **Status: early.** [The assistant](aurelia/hud/README.md) and [storyline scenes](aurelia/spatial/README.md) run today. They
-were tried on a Linux desktop. Seeing, locking on and scanning also run on a Windows test computer. **Not yet tried: a person's own
-Windows computer, a GTX 1060, or a real AI model.** This repository also holds
+are tested on a Windows desktop at GitHub with every change, and on Linux. **Not yet measured: a GTX 1060, more than one screen, or a
+real AI model driving her.** She can be wrong while sounding sure, so check what matters. This repository also holds
 the blueprint, the public contracts and the migration tools; the [Roadmap](#roadmap) says what is still planned.
 
 ## Unified vision and JARVIS ingestion
@@ -54,6 +54,14 @@ with your approval.
 
 | | |
 |---|---|
+| **Knows what it sees** | Rest on a photo, a video or a drawing: ANALYZING, then its name. Stay, and she looks up facts, pictures, where it lives, the news, the parts of the picture with where to buy them, and what links it to your own mails. Meeting something new, she fetches what she lacks and tells you |
+| **Goes deeper the longer you look** | Each thing in a picture is locked on to by itself, enlarged and looked up: tyres, helmet, plants, weather, the seas and craters of the Moon, with how sure she is in percent. Hazy numbers are cleared up first |
+| **Fetches what she lacks** | A small start. She knows what else there is, and gets it when it is of use or when you ask |
+| **Steps aside** | Ctrl+Alt+I and she ignores the screen, for homework, a film or a game, until you press it again |
+| **Reads pages, games and code** | Who wrote an article and what others say, the best move in 2048, what an error means, where a map is and how far from the places in your mail |
+| **Learns, and asks** | Say *this is my bike* and she knows it from then on. She can ask a free AI, a paid one or the council, after showing you what would be sent |
+| **Looks first** | What a file says about itself, such as when and where a photo was taken, is read only when looking did not tell her or when you ask, and she says so. *Eyes only* turns it off |
+| **Can be checked** | What she saw and did is on record, on your computer, and [a second program](aurelia/hud/README.md#checking-her-work) goes over it |
 | **Sees any program** | Rest on a button, link, field, word or picture: the reticle locks on, and a box says what it is, what it holds and what can be done with it. *Scan the screen* marks everything at once |
 | **Live storyboard** | What you rest on is woven into threads, with a knot where two sources agree, change or contradict each other |
 | **Places** | Read about a city, an airport or coordinates, and a map comes up with the distance, the local time and what links it to your other places |
@@ -61,10 +69,14 @@ with your approval.
 | **Schedule and tasks** | It speaks up before what you kept begins, and gets the files and links for a task ready |
 | **Windows it makes** | Cards, tables, charts and forms, drawn while it talks |
 | **Instruments** | What you lock onto and what is known about it, your day on a scale, and where your attention went |
-| **Her voice** | A natural voice made on the processor, so the graphics card stays free. Optional, 93 MB once |
+| **Her voice** | Her own conversational voice, made on the processor, so the graphics card stays free. 240 MB, once |
 | **Updates** | Checks, downloads, installs and restarts by itself, and goes back when the new version does not start |
 
-![A trip she planned, with the dinner that begins before the landing](media/assistant-trip.png)
+![The Moon, laid against her map: its seas and craters named, each tied to its place](media/assistant-moon.jpg)
+
+![A car: make and model, then its lamps, tyre, door handle and windshield, each found and named by itself](media/assistant-car.jpg)
+
+![A safari planned from a mail and two notes](media/assistant-trip.jpg)
 
 - **Run it:** see the commands [above](#see-it-work). [The guide](aurelia/hud/README.md) also says what has
   not been tested yet. For free conversation, get a local model first: `ollama pull qwen3:4b`.
