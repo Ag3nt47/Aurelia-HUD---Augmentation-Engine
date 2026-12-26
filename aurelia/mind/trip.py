@@ -93,19 +93,19 @@ class Trip:
         bad = {c.event.id for c in self.clashes}
         for leg in self.legs:
             if leg.departs:
-                rows.append((leg.departs, 1, f"{leg.departs:%a %d %b %H:%M}", f"{leg.line}  ·  {far(leg.km)}, {leg.about}", "leg"))
+                rows.append((leg.departs, 1, f"{leg.departs:%d %b %H:%M}", f"{leg.line}  ·  {far(leg.km)}, {leg.about}", "leg"))
             if leg.lands and leg.departs and (leg.lands.date() != leg.departs.date() or leg.mode == "flight"):
-                rows.append((leg.lands, 0, f"{leg.lands:%a %d %b %H:%M}", f"Land in {leg.end.short}, about then", "leg"))
+                rows.append((leg.lands, 0, f"{leg.lands:%d %b %H:%M}", f"Land in {leg.end.short}, about then", "leg"))
         riding = {leg.event.id for leg in self.legs if leg.event}
         for stop in self.stops:
             for event in stop.events:
                 if event.id in riding:
                     continue
                 at = event.start.replace(tzinfo=None)
-                rows.append((at, 2, f"{at:%a %d %b}" if event.all_day else f"{at:%a %d %b %H:%M}", event.title if stop.place.short in event.title else f"{event.title}  ·  {stop.place.short}", "clash" if event.id in bad else "event"))
+                rows.append((at, 2, f"{at:%d %b}" if event.all_day else f"{at:%d %b %H:%M}", event.title if stop.place.short in event.title else f"{event.title}  ·  {stop.place.short}", "clash" if event.id in bad else "event"))
             if stop.nights:
-                rows.append((datetime.combine(stop.arrive, datetime.max.time()), 3, f"{stop.arrive:%a %d %b}", f"{stop.nights} night{'s' if stop.nights > 1 else ''} in {stop.place.short}", "night"))
-        return [(when, what, kind) for _, _, when, what, kind in sorted(rows, key=lambda row: row[:2])]
+                rows.append((datetime.combine(stop.arrive, datetime.max.time()), 3, f"{stop.arrive:%d %b}", f"{stop.nights} night{'s' if stop.nights > 1 else ''} in {stop.place.short}", "night"))
+        return [(when.lstrip("0"), what, kind) for _, _, when, what, kind in sorted(rows, key=lambda row: row[:2])]
 
 
 def _hours(hours: float) -> str:

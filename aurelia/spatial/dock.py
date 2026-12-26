@@ -162,6 +162,7 @@ class CaptionBar(QWidget):
         self.tag, self.sentence, self.footnote = "AURELIA", "", ""
         self.paused = self.muted = False
         self.controls = True
+        self._top = 26
         self.away = False  # nothing is shown for now
         self._typed = 0
         self._room = 34.0
@@ -185,7 +186,8 @@ class CaptionBar(QWidget):
         width = min(BAR_W, screen.width() - 40)
         room = QFontMetricsF(paint.font(self.tokens, 1)).boundingRect(QRectF(0, 0, width - 33, 2000), _WRAP, sentence).height()
         self._room = min(room + 2, screen.height() * 0.4)  # as tall as the sentence needs, and no taller than is sensible
-        height = max(BAR_H, round(26 + self._room + (20 if footnote else 10)))
+        self._top = 36 if controls else 26           # under the buttons, which a long line would run into
+        height = max(BAR_H, round(self._top + self._room + (20 if footnote else 10)))
         self.setGeometry(screen.left() + (screen.width() - width) // 2, screen.bottom() - height - 18, width, height)
         if not self.away:
             self.show()
@@ -197,7 +199,7 @@ class CaptionBar(QWidget):
     @staticmethod
     def place(screen: QRect) -> QRect:
         """Where a sentence of two lines goes, for windows to stay clear of."""
-        width, height = min(BAR_W, screen.width() - 40), BAR_H + 22
+        width, height = min(BAR_W, screen.width() - 40), BAR_H + 32
         return QRect(screen.left() + (screen.width() - width) // 2, screen.bottom() - height - 18, width, height)
 
     def set_state(self, *, paused: bool, muted: bool) -> None:
@@ -251,7 +253,7 @@ class CaptionBar(QWidget):
         paint.text(painter, QRectF(16, 8, right - 16, 18), f"{self.tag}  ▸")
         painter.setFont(paint.font(tokens, 1))
         painter.setPen(paint.color(tokens["text"]))
-        painter.drawText(QRectF(16, 26, rect.width() - 32, self._room), _WRAP, self.sentence[:self._typed])
+        painter.drawText(QRectF(16, self._top, rect.width() - 32, self._room), _WRAP, self.sentence[:self._typed])
         if self.footnote:
             painter.setFont(paint.font(tokens, -3))
             painter.setPen(paint.color(tokens["text_dim"]))

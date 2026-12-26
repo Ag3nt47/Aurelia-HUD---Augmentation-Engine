@@ -123,8 +123,11 @@ class LinkOverlay(QWidget):
             self.sweeps[key] = sweep
         self._refresh()
 
+    #: Off with the assistant, whose own reticle is the only one there should be.
+    marks_place = True
+
     def set_reticle(self, point: Optional[QPointF]) -> None:
-        self.reticle = point
+        self.reticle = point if self.marks_place else None
         self._refresh()
 
     def _refresh(self) -> None:

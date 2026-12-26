@@ -15,7 +15,7 @@ from typing import Any
 # acted on, crimson for threats, chamfered corners and light scanlines.
 AURELIA: dict[str, Any] = {
     "name": "aurelia",
-    "panel": "#0a0e14db",
+    "panel": "#0a0e14f2",
     "panel_header": "#0f1620f0",
     "backing": "#0f1620",
     "border": "#00f0ff8c",

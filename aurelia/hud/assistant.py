@@ -124,6 +124,7 @@ class Assistant(QObject):
         self.listen = listen
         self.microphone: Optional[Microphone] = None
         self.keys = Hotkeys() if hotkeys else None
+        manager.overlay.marks_place = False
         self.visor = Visor(tokens, self, self._readings, lambda: self._drawn(False))
         self._wants_visor = visor
         self.priority = Priority(lambda: self.senses.pid or 0, first)

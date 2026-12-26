@@ -31,6 +31,9 @@ class TimelineView(SceneContent):
             return
         last = min(area.bottom(), self.regions[events[-1].id].center().y())
         painter.setPen(QPen(paint.color(tokens["grid"]), 1.4))
+        painter.setFont(paint.font(tokens, -2, bold=True))
+        # As wide as the longest time, so that none is cut; the words get the rest.
+        ts = min(max(78.0, *(painter.fontMetrics().horizontalAdvance(event.ts) + 2.0 for event in data.events)), area.width() * 0.45)
         painter.drawLine(QPointF(area.left() + RAIL, self.regions[events[0].id].center().y()), QPointF(area.left() + RAIL, last))
         for event in events:
             rect = self.regions[event.id]
@@ -50,11 +53,11 @@ class TimelineView(SceneContent):
             left = area.left() + RAIL + 18
             painter.setFont(paint.font(tokens, -2, bold=True))
             painter.setPen(tone)
-            paint.text(painter, QRectF(left, rect.top() + 3, 78, 17), event.ts)
+            paint.text(painter, QRectF(left, rect.top() + 3, ts, 17), event.ts)
             painter.setFont(paint.font(tokens, -1, bold=True))
             painter.setPen(bright)
-            paint.text(painter, QRectF(left + 80, rect.top() + 3, area.right() - left - 80, 17), event.label)
+            paint.text(painter, QRectF(left + ts + 6, rect.top() + 3, area.right() - left - ts - 6, 17), event.label)
             if event.entity_ref:
                 painter.setFont(paint.font(tokens, -3))
                 painter.setPen(dim)
-                paint.text(painter, QRectF(left + 80, rect.top() + 19, area.right() - left - 80, 15), event.entity_ref)
+                paint.text(painter, QRectF(left + ts + 6, rect.top() + 19, area.right() - left - ts - 6, 15), event.entity_ref)

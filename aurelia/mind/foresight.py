@@ -246,7 +246,8 @@ class Foresight:
         days = trip.days()[:14]
         tone = {"clash": "critical", "leg": "warning"}
         if days:
-            story.timeline("plan", "Itinerary", [{"id": f"d{n}", "ts": when, "label": what[:200], "severity": tone.get(kind, "info")} for n, (when, what, kind) in enumerate(days)],
+            story.timeline("plan", "Itinerary", [{"id": f"d{n}", "ts": when, "label": what.partition("  ·  ")[0][:150], "severity": tone.get(kind, "info"),
+                                                  **({"entity_ref": more[:90]} if (more := what.partition("  ·  ")[2]) else {})} for n, (when, what, kind) in enumerate(days)],
                            slot="primary_left", severity="critical" if trip.clashes else "info")
         pins, routes = [], []
         if trip.home:
@@ -262,13 +263,13 @@ class Foresight:
         if len(actions) > 1:
             actions = {"pages": f"Open all {len(actions)}", **actions}
         if any(event.source == "seen" for stop in trip.stops for event in stop.events):
-            actions["schedule"] = "Put on my schedule"
+            actions["schedule"] = "Keep dates"
         searched = any(page.why == "a search" for page in trip.pages.values())
         story.actions("do", "Book it", actions, primary=next(iter(actions)), prompt="A page you open sees the places and dates. Booking stays with you." if searched else "Booking stays with you.")
         said: list[tuple[str, str, str]] = []
         window = "plan" if days else "map"
-        stays = [f"{stop.place.short}, {stop.nights} night{'s' if stop.nights > 1 else ''}" if stop.nights else stop.place.short for stop in trip.stops]
-        lead = f"{trip.title}: " + "; then ".join(stays) + "." if trip.first else f"{trip.title}. Tell me the dates and I will fill in the days."
+        stays = [f"{stop.place.short} for {stop.nights} night{'s' if stop.nights > 1 else ''}" if stop.nights else stop.place.short for stop in trip.stops]
+        lead = (f"Your {trip.title[0].lower()}{trip.title[1:]}: {', then '.join(stays)}." if len(stays) > 1 else f"{trip.title}: {stays[0]}.") if trip.first else f"{trip.title}. Tell me the dates and I will fill in the days."
         said.append((lead, window, "d0" if days else "p0"))
         for leg in trip.legs[:2]:
             said.append((f"{'The flight' if leg.mode == 'flight' else 'The train'} from {leg.start.short} to {leg.end.short} takes {leg.about}.", "map", spot.get(leg.end.key, "")))

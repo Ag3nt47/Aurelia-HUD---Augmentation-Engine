@@ -45,6 +45,8 @@ class Thread:
     facts: dict[str, Fact] = field(default_factory=dict)
     looked: float = 0.0           # seconds of attention
     last: float = 0.0
+    #: Words with a capital that may only be there because a sentence starts: "Aiko books the rooms."
+    maybe: list[str] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -117,7 +119,8 @@ class Braid:
                 thread.beads.append(Bead(f"b{self._number}", now, text, kind if kind in KINDS else "seen"))
                 del thread.beads[:-MAX_BEADS]
                 self.version += 1
-            return self._read(thread, f"{more}\n{text}" if text not in more else more, now)
+            # The same words with their line breaks lost add nothing, and would run two lines into one.
+            return self._read(thread, more if " ".join(text.split()) in " ".join(more.split()) else f"{more}\n{text}", now)
 
     def look(self, attention: Attention, seconds: float, at: Optional[float] = None) -> list[Crossing]:
         """The person rested on something for this long."""
@@ -134,6 +137,7 @@ class Braid:
         for name in [*names(text), *(match.group() for match in FILE.finditer(text))]:
             if name.casefold() != thread.key:
                 thread.names[name] = thread.names.get(name, 0) + 1
+        thread.maybe = list(dict.fromkeys([*re.findall(r"\b[A-Z][a-z]{2,}\b", text), *thread.maybe]))[:80]
         if len(thread.names) > 80:
             thread.names = dict(sorted(thread.names.items(), key=lambda item: -item[1])[:60])
         for fact in facts(text):
@@ -162,9 +166,11 @@ class Braid:
         out = []
         theirs = {name.casefold(): name for name in other.names}
         common = [name for name in thread.names if name.casefold() in theirs]
+        # What one of them surely names, the other names too when it only begins a sentence with it.
+        common += [name for one, two in ((thread, other), (other, thread)) for name in one.names if name in two.maybe and name not in two.names]
         # One shared name can be chance; it is drawn, but only a stated fact is compared.
         if common:
-            about = max(common, key=lambda name: thread.names[name] + other.names[theirs[name.casefold()]])
+            about = max(common, key=lambda name: thread.names.get(name, 0) + other.names.get(theirs.get(name.casefold(), name), 0))
             if not any(c.kind == "shared" and {c.a, c.b} == {thread.id, other.id} for c in self.crossings):
                 out.append(Crossing("shared", other.id, thread.id, about, at=now))
         for key, fact in thread.facts.items():
@@ -265,7 +271,7 @@ class Braid:
         """Plain data for drawing."""
         with self._lock:
             return {"version": self.version, "focus": self.focus, "crossings": list(self.crossings),
-                    "threads": [Thread(t.id, t.name, t.app, list(t.beads), dict(t.names), dict(t.facts), t.looked, t.last) for t in self.threads.values()]}
+                    "threads": [Thread(t.id, t.name, t.app, list(t.beads), dict(t.names), dict(t.facts), t.looked, t.last, list(t.maybe)) for t in self.threads.values()]}
 
     def clear(self) -> None:
         with self._lock:
