@@ -180,6 +180,9 @@ def test_windows_takes_a_sheet_of_glass_for_a_full_screen_app_unless_told():
     said = {}
     for how in ("bare", "marked"):
         app = subprocess.Popen([sys.executable, "-c", SHEET, how])
+        ends = time.monotonic() + 60         # the first Qt program on a fresh computer is slow to come up
+        while time.monotonic() < ends and not any(owner(window) == app.pid for window in order()):
+            time.sleep(0.2)
         time.sleep(2.5)
         said[how] = state()
         app.kill()
