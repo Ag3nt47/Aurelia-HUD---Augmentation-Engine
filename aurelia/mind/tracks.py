@@ -11,6 +11,7 @@ People are followed as "person" like everything else, and never told apart by wh
 
 from __future__ import annotations
 
+import re
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from typing import Iterable, Optional, Sequence
@@ -340,3 +341,51 @@ def _another_scene(before: np.ndarray, after: np.ndarray) -> bool:
             a, b = (cv2.calcHist([p[top:top + height // 2, left:left + width // 2]], [0], None, [32], [0, 256]) for p in (before, after))
             same.append(cv2.compareHist(a, b, cv2.HISTCMP_CORREL))
     return float(np.mean(same)) < 0.35
+
+
+# -- which one is meant ------------------------------------------------------------------------------------------------
+KINDS = {"car": {"car", "auto", "automobile", "vehicle", "sedan", "suv", "taxi", "cab", "coupe", "hatchback"}, "truck": {"truck", "lorry", "vehicle", "van", "pickup"},
+         "bus": {"bus", "coach", "vehicle"}, "person": {"person", "man", "woman", "guy", "lady", "pedestrian", "runner", "player", "rider", "someone", "somebody", "kid", "child", "boy", "girl"},
+         "motorcycle": {"motorcycle", "motorbike", "bike"}, "bicycle": {"bicycle", "bike", "cycle"}, "airplane": {"airplane", "aeroplane", "plane", "jet", "aircraft"},
+         "television": {"television", "tv", "screen"}, "cell phone": {"phone", "cell phone", "mobile"}, "couch": {"couch", "sofa"}}
+COLOURS = {"white": "white", "black": "black", "dark": "black", "grey": "grey", "gray": "grey", "silver": "grey", "red": "red", "blue": "blue", "green": "green", "yellow": "yellow",
+           "orange": "orange", "brown": "brown", "purple": "purple", "pink": "pink"}
+NEAR = {"white": {"grey"}, "grey": {"white", "black"}, "black": {"grey", "blue"}, "orange": {"red", "yellow", "brown"}, "red": {"orange", "pink"}, "brown": {"orange", "red"}}
+
+
+def is_one(words: str) -> bool:
+    """Whether the words can be about a thing in a video at all: "follow up on the mail" is not."""
+    from .nets import _COMMON
+    said = words.lower().replace("-", " ")
+    names = {name.lower() for name in _COMMON}.union(*KINDS.values()) | set(COLOURS) | {"one", "it", "that", "this", "thing", "object"}
+    return bool(re.search(r"\d", said)) or any(re.search(rf"\b{re.escape(name)}s?\b", said) for name in names)
+
+
+def meant(words: str, tracks: Sequence[Track], width: float, at: Optional[tuple[float, float]] = None) -> Optional[Track]:
+    """Which of these "the white car on the left" is. ``at`` is where the pointer is, for "that one"."""
+    said = words.lower().replace("-", " ").split()
+    plain = " ".join(said)
+    if (number := next((int(word.strip("#")) for word in said if word.strip("#").isdigit()), None)) is not None:
+        return next((track for track in tracks if track.number == number), None)
+    colour = next((COLOURS[word] for word in said if word in COLOURS), "")
+    singular = {word[:-1] if word.endswith("s") and not word.endswith("ss") else word for word in said} | set(said)
+    fits = [track for track in tracks if any(name in singular or " " in name and name in plain for name in KINDS.get(track.name.lower(), {track.name.lower()}))]
+    if not fits:
+        if singular - {"that", "this", "it", "one", "thing", "the", "object", "left", "right", "on", "in", "middle", "nearest", "closest", "biggest", "largest", "front", "of", "us"} - set(COLOURS):
+            return None                                     # something else was named, and it is not there
+        fits = list(tracks)
+    if colour:
+        fits = [track for track in fits if track.colour == colour] or [track for track in fits if track.colour in NEAR.get(colour, set())]
+    if not fits:
+        return None
+    if at is not None and singular & {"that", "this", "it"} and not colour:
+        under = [track for track in fits if track.box[0] <= at[0] <= track.box[0] + track.box[2] and track.box[1] <= at[1] <= track.box[1] + track.box[3]]
+        if under:
+            return min(under, key=lambda track: track.box[2] * track.box[3])
+    if "left" in singular:
+        return min(fits, key=lambda track: track.middle[0])
+    if "right" in singular:
+        return max(fits, key=lambda track: track.middle[0])
+    if "middle" in singular:
+        return min(fits, key=lambda track: abs(track.middle[0] - width / 2))
+    return max(fits, key=lambda track: track.box[2] * track.box[3])

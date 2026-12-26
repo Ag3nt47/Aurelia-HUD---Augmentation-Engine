@@ -304,7 +304,13 @@ class Scholar:
         if look.detail is not None:
             self._of_detail(look)
             return
+        if look.target.extra.get("video") and not look.moving:
+            look.moving = True
+            self._tell("moving", look)
         if not self._name(look, address):
+            if look.moving and look.picture is not None and self._still(look):
+                self._watch_it(look)
+                return
             look.about, look.state = "", "nothing"
             if self._still(look):
                 self._tell("state", look)
@@ -324,6 +330,12 @@ class Scholar:
             self._play_along(look)
             return
         if look.about == "page" and not self._read_page(look):
+            return
+        if look.moving and look.about == "picture":     # its picture is another one by now: what it shows is watched, not dived into
+            if look.sure == "sure" and look.sort not in ("place", "scene", "screen", "sky"):
+                self._research(look)
+            if self._still(look):
+                self._watch_it(look)
             return
         if self.diver is not None and look.picture is not None and look.about == "picture":
             found = self.diver.pointed(look, fetch=False)   # the hat, before all there is to know of its wearer
@@ -728,7 +740,9 @@ class Scholar:
             moves = moves + 1 if moved > 3 else 0
             if moves < 2:                   # once is the next picture of a slide show
                 continue
-            look.moving = True
+            if not look.moving:
+                look.moving = True
+                self._tell("moving", look)
             sight = self.eyes.see(got[0])
             name = sight.best.name if sight.sure == "sure" else ""
             if name and name.lower() not in PLAIN | PEOPLE and name not in seen:

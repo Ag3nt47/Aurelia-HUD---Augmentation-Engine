@@ -18,6 +18,7 @@ import zlib
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Optional
 
+from .motion import EACH_S, STILL_S, Motion, frame_of
 from .person import open_person
 from .privacy import Privacy, redact
 from .profile import Profile
@@ -84,6 +85,9 @@ class Watch:
         self._pictured: tuple = (None, None)    # the picture the reticle is on, and how it looked when it came there
         self._turn, self._turned = 0, []        # how often another picture took the place of one, and when it last did
         self._stale, self._ask_anew, self._gone = True, False, 0
+        self._motion = Motion()
+        self._video: Optional[tuple] = None     # the frame of a video that plays, and the window it is in
+        self._soon = False                      # something moves: whether it is a video is known after a few more looks
         self.pass_ms = 0.0
         self.words_from = "none"
 
@@ -194,12 +198,14 @@ class Watch:
                 if told != last_told:
                     last_told = told
                     self._on_focus(focus)
-            if eyes is not None and not self.paused and now - last_glance >= (4 if away else 1) / self.profile.glance_hz:
+            if eyes is not None and not self.paused and now - last_glance >= (EACH_S if self._soon and rested else (4 if away and not self._video else 1) / self.profile.glance_hz):
                 last_glance = now
                 try:
                     # On the move everything is looked at, so that what the reticle comes to cover has just been seen.
                     here = self._region(x, y) if rested else eyes.desktop()
-                    share, box = glance.look(eyes.grab(here)[0])
+                    seen = eyes.grab(here)[0]
+                    share, box = glance.look(seen)
+                    stale = self._films(eyes, seen, here, x, y, rested) or stale
                     stale = stale or (here == region and box is not None and share >= 0.001)
                     region = here
                 except Exception:
@@ -229,9 +235,39 @@ class Watch:
         self._lead = found if found and distance(found.rect, *self._point) > 0 else None
         return True
 
+    def _films(self, eyes, seen, here: tuple, x: int, y: int, rested: bool) -> bool:
+        """Watches for a video. True when one was found, or is over."""
+        at = time.monotonic()
+        if not rested or not seen.size:
+            self._soon = False
+            return False
+        again = self._motion.feed(seen, here, at)
+        if self._video is not None:
+            self._soon = False
+            if distance(self._video[0], x, y) > 0 or self._video[1] != here or at - self._motion.changed > STILL_S:
+                self._video = None
+                self._motion.forget()
+                return True
+            return False
+        self._soon = again
+        moving = self._motion.found(x, y)
+        if moving is None:
+            return False
+        frames = [t.rect for t in self.snapper.rungs if t.kind in ("image", "panel", "window") or t.source == "access" and t.area >= LARGE]
+        corner = (max(eyes.origin[0], here[0]), max(eyes.origin[1], here[1])) if hasattr(eyes, "origin") else here[:2]
+        photo = photo_at(seen, corner, x, y, self._own())
+        frame = frame_of(moving, [*frames, *([photo.rect] if photo else [])], x, y)
+        if frame is None:
+            return False
+        self._video, self._soon = (frame, here), False
+        return True
+
     def _region(self, x: int, y: int) -> tuple[int, int, int, int]:
         """The piece of screen whose changing matters: the window the reticle is in."""
         window = next((t.rect for t in self.snapper.rungs if t.kind == "window"), None)
+        if window is None:                  # a player without a window of its own: the picture that is held will do
+            held = self._video[1] if self._video else self._motion.where if self._soon and self._motion.where else None
+            window = held if held and distance(held, x, y) == 0 else max((t.rect for t in self.snapper.rungs if t.kind == "image" and distance(t.rect, x, y) == 0), key=lambda r: r[2] * r[3], default=None)
         if window:
             return tuple(int(v) for v in window)
         wide, tall = self.profile.patch
@@ -251,6 +287,13 @@ class Watch:
                 app = next((t for t in found if t.kind == "window"), None)
                 found = [*(replace(t, app=app.app, window=app.window, pid=app.pid) if app else t for t in here), *found]
         near = [t for t in found if t.kind in SMALL_KINDS and t.area < LARGE and distance(t.rect, x, y) == 0]
+        if self._video is not None and not near and not private and distance(self._video[0], x, y) == 0 and not self._given[1]:
+            # A video is held as one: what passes under the pointer in it is gone the next moment.
+            inside = next((t for t in found if t.kind == "window"), None)
+            named = next((t.label for t in found if t.source == "access" and t.label and t.kind != "window" and overlap(t.rect, self._video[0]) > 0.7), "Video")
+            found = [Target("image", self._video[0], label=named, source="vision", app=inside.app if inside else "", window=inside.window if inside else "", pid=inside.pid if inside else 0,
+                            path=(inside.app,) if inside else (), extra={"video": True}), *([inside] if inside else [])]
+            near = found
         if eyes is not None and not near and not private:
             wide, tall = self.profile.patch
             patch, corner = eyes.grab((x - wide // 2, y - tall // 2, wide, tall))
@@ -335,7 +378,7 @@ class Watch:
     def _with_turn(self, eyes, target: Optional[Target]) -> Optional[Target]:
         """A picture with a number that changes when another one is shown in its place. A video changes all the time, and
         is one picture for all that."""
-        if eyes is None or target is None or target.private or target.kind not in ("image", "shape") or min(target.rect[2:]) < 60:
+        if eyes is None or target is None or target.private or target.extra.get("video") or target.kind not in ("image", "shape") or min(target.rect[2:]) < 60:
             return target
         box = self._given[0] if "detail" in target.extra else target.extra.get("around") or target.rect
         if self._pictured[0] is not None and overlap(box, self._pictured[0]) > 0.85:

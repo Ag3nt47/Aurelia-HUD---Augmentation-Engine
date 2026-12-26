@@ -1,0 +1,88 @@
+"""Tells a playing video from a page that scrolled or a window that opened: it keeps moving inside a frame that stays.
+
+It lives on the tiny copies of a window that the senses take anyway. Six of them, a fifth of a second apart, decide.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from typing import Iterable, Optional
+
+import numpy as np
+
+Box = tuple[int, int, int, int]
+WIDE = 96
+#: So many of the last looks must have changed a place for it to be on the move.
+LOOKS, OFTEN, EACH_S = 6, 4, 0.2
+THRESHOLD = 5.0
+SMALLEST = (200, 110)
+#: Without a change for so long it stands still. A paused film goes on being a film while the pointer is on it.
+STILL_S = 8.0
+
+
+class Motion:
+    def __init__(self) -> None:
+        self._before: Optional[np.ndarray] = None
+        self._maps: deque = deque(maxlen=LOOKS)
+        self.where: Optional[Box] = None
+        self.changed = 0.0                      # when something last moved here
+        self.last = 0.0
+
+    def forget(self) -> None:
+        self._before, self.where = None, None
+        self._maps.clear()
+
+    def feed(self, picture: np.ndarray, where: Box, at: float) -> bool:
+        """One more look at this window. True when it is worth looking again soon."""
+        import cv2
+        if where != self.where or at - self.last > 1.5:
+            self.forget()
+            self.where = where
+        height, width = picture.shape[:2]
+        small = cv2.resize(picture, (WIDE, max(1, round(WIDE * height / width))), interpolation=cv2.INTER_AREA).astype(np.int16)
+        before, self._before, self.last = self._before, small, at
+        if before is None or before.shape != small.shape:
+            return False
+        moved = np.abs(small - before).max(axis=2) > THRESHOLD
+        self._maps.append(moved)
+        if moved.mean() > 0.01:
+            self.changed = at
+            return True
+        return at - self.changed < 2 * EACH_S
+
+    def found(self, x: int, y: int) -> Optional[Box]:
+        """What keeps moving around this point, on the screen."""
+        import cv2
+        if len(self._maps) < LOOKS or self.where is None:
+            return None
+        busy = (np.sum(self._maps, axis=0) >= OFTEN).astype(np.uint8)
+        tall, wide = busy.shape
+        joined = cv2.morphologyEx(busy, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        count, _, boxes, _ = cv2.connectedComponentsWithStats(joined)
+        left, top, width, height = self.where
+        across, down = width / wide, height / tall
+        best = None
+        for number in range(1, count):
+            a, b, w, h, cells = (int(v) for v in boxes[number])
+            box = (round(left + a * across), round(top + b * down), round(w * across), round(h * down))
+            if box[2] < SMALLEST[0] or box[3] < SMALLEST[1] or cells < 0.3 * w * h:
+                continue
+            if best is None or box[2] * box[3] > best[2] * best[3]:
+                best = box
+        return best
+
+
+def frame_of(moving: Box, frames: Iterable[Box], x: int, y: int) -> Optional[Box]:
+    """The frame the moving part belongs to: the smallest that holds it, for a still sky moves nothing. Without
+    one the moving part itself. None when the point is not in it."""
+    a, b, w, h = moving
+    fits = []
+    for frame in frames:
+        p, q, r, s = frame
+        across = min(a + w, p + r) - max(a, p)
+        down = min(b + h, q + s) - max(b, q)
+        if across > 0 and down > 0 and across * down >= 0.9 * w * h and w * h >= 0.15 * r * s:
+            fits.append(frame)
+    chosen = min(fits, key=lambda frame: frame[2] * frame[3], default=moving)
+    p, q, r, s = chosen
+    return tuple(int(v) for v in chosen) if p <= x <= p + r and q <= y <= q + s else None

@@ -14,6 +14,7 @@ import threading
 import time
 from dataclasses import replace
 from typing import Any, Optional
+from urllib.parse import quote_plus
 
 from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
@@ -25,21 +26,26 @@ from ..mind.nets import Nets
 from ..mind.advisers import Advisers
 from ..mind.brain import BrainError
 from ..mind.commands import Command
-from ..mind.eyes import Eyes, crop
+from ..mind.eyes import BODIES, PEOPLE as PERSONS, Eyes, crop, fitting
 from ..mind.knowledge import Knowledge
-from ..mind.lookup import Lookup
+from ..mind.lookup import Lookup, brief
 from ..mind.record import Record
-from ..mind.scholar import STORY, Look, Scholar
+from ..mind.scholar import STORY, Look, Scholar, _an
+from ..mind.tracks import COLOURS, KINDS, is_one
 from ..mind.understanding import subject_of
 from ..reticle import space
 from ..sense.snap import Target
 from ..sense.watch import Focus
-from ..spatial.paths import set_store, store_dir
+from ..spatial.paths import set_store
 from ..spatial.storyteller import Story
 
 from .closeup import Closeups
+from .follow import Follower
 
 log = logging.getLogger("aurelia.hud")
+PEOPLE = {"person"}            # what the finder calls them
+#: So common that a word for it somewhere else means nothing.
+EVERYWHERE = {"chair", "bottle", "cup", "book", "television", "laptop", "cell phone", "clock", "keyboard", "mouse", "handbag", "backpack", "tie", "traffic light", "bowl", "potted plant"}
 TIDY_EVERY_S = 1800.0
 LEAVE_S = 3.0                   # after the pointer has left a thing, the windows about it go
 #: Published warning signs for a mark on the skin (the ABCDE rule). What a picture cannot show is asked.
@@ -51,6 +57,7 @@ class Research(QObject):
     _told = Signal(str, object)
     _say = Signal(str)
     _shown = Signal()
+    _named = Signal(str)
 
     def __init__(self, host: Any, *, online: bool = True, recording: bool = True, advisers: Optional[Advisers] = None, eyes: Optional[Eyes] = None, lookup: Optional[Lookup] = None,
                  rest: Optional[tuple[float, float]] = None) -> None:
@@ -65,6 +72,13 @@ class Research(QObject):
         self.nets = Nets(self.abilities, host.profile.threads)
         self.scholar.diver = Diver(self.scholar, self.abilities, self.nets, self._view)
         self.closeups = Closeups(host.manager.tokens, host._redraw)
+        self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
+                                 name=self._name_moving, pointer=lambda: self.scholar.point)
+        self._video: Any = None                 # the window it plays in
+        self._gone_since = 0.0
+        self._named.connect(self.follower.called)
+        self.follower.met.connect(self._came_by)
+        self._pointed_out: set[str] = set()
         self._vain_of: Any = None
         self.closeups.avoid = lambda: [*([host.visor.card.geometry()] if host.visor.card.isVisible() else []), *(QRect(*box) for box in self._windows()),
                                        *([host.manager.caption.geometry()] if host.manager.caption.isVisible() else [])]
@@ -97,6 +111,7 @@ class Research(QObject):
 
     def close(self) -> None:
         self._patient.stop()
+        self.follower.close()
         self.closeups.clear()
         self.closeups.close()
         self.scholar.close()
@@ -309,6 +324,8 @@ class Research(QObject):
         host = self.host
         if what == "detail":
             self._on_detail(*data)
+        elif what == "moving":
+            self._follow(data.area, data.target)
         elif what == "clearing":
             self._on_clearing(*data)
         elif what == "deeper":
@@ -407,6 +424,8 @@ class Research(QObject):
             return self._read_file(name == "all_tools")
         elif name == "seek":
             return self._seek(text)
+        elif name in ("follow", "follow_off", "passed", "for_sale", "follow_one"):
+            return self._follow_order(name, text)
         elif name == "learned":
             notes = sorted(self.knowledge.notes.values(), key=lambda n: -n.last)[:8]
             self.host.say(f"Lately: {', '.join(n.name for n in notes)}." if notes else "Nothing yet. Rest on something for a moment.")
@@ -575,6 +594,169 @@ class Research(QObject):
             self._say.emit(f"I see {len(found)} of them." if len(found) > 1 else f"Here is the {name}. I am {found[0].chance} percent sure." if found else f"I see no {name} in it." if self.abilities.has("seeker") else "I cannot look for things by name yet.")
         self._on_scholar(work)
         return True
+
+    # -- several things at once, in a video
+    def _follow(self, area: tuple, target: Any) -> None:
+        if self.host.ignoring or self.host._away or target.private:
+            return
+        self._video, self._gone_since, self._pointed_out = target, 0.0, set()
+        self.follower.start(tuple(round(v) for v in area))
+        self.host.sounds.play("scan")
+        self.record.add("following", area=list(self.follower.area or ()), of=self.scholar.look.record if self.scholar.look else "")
+
+    def _find_moving(self, picture: Any) -> list:
+        """On the finder's thread. The small model for this if she has it, else the thorough one meanwhile."""
+        if self.abilities.want("tracker", "to follow things in a video"):
+            return self.nets.moving(picture)
+        return self.nets.things(picture, 0.3) if self.abilities.has("finder") else []
+
+    def _name_moving(self, picture: Any, kind: str) -> tuple[str, int]:
+        """Which car, which dog. On the finder's thread."""
+        if not sight.ready():
+            return "", 0
+        seen = fitting(self.eyes.judge(self.eyes.numbers(crop(picture, (0, 0, picture.shape[1], picture.shape[0]), 0.0)), 24), kind)
+        return (seen.best.name, seen.chance) if seen.best and seen.sure != "no" and seen.best.name.lower() not in PERSONS else ("", 0)
+
+    def _still_there(self) -> bool:
+        """Whether the video is still what is seen there. On the follower's thread."""
+        host, area = self.host, self.follower.area
+        if area is None or host.ignoring or host._away or host.aside:
+            return False
+        x, y, _ = self.scholar.point
+        inside = area[0] <= x <= area[0] + area[2] and area[1] <= y <= area[1] + area[3]
+        under = host.beneath
+        if inside and under is not None and self._video is not None and self._video.pid and under.pid and under.pid != self._video.pid:
+            return False                        # another program's window lies over it
+        if inside or self.follower.tracker.locked is not None:
+            self._gone_since = 0.0
+            return True
+        self._gone_since = self._gone_since or time.monotonic()
+        return time.monotonic() - self._gone_since < 6.0
+
+    def _came_by(self, track: Any) -> None:
+        """Her own reasons: what came by was spoken of somewhere else. A car alone is no coincidence, a white car is."""
+        kind = track.name.lower()
+        if kind in PEOPLE or self.follower.tracker.locked is not None or kind in self._pointed_out or not self.follower.on:
+            return
+        called = "|".join(re.escape(word) for word in sorted({kind, *KINDS.get(kind, ())} - {"vehicle", "bike", "screen"}))
+        if kind in ("car", "truck", "bus", "motorcycle", "bicycle") or kind in EVERYWHERE:
+            shades = [word for word, colour in COLOURS.items() if colour == track.colour]
+            if not shades:
+                return
+            wanted = rf"\b(?:{'|'.join(shades)})\s+(?:[\w-]+\s+){{0,3}}?(?:{called})\b"
+        else:
+            wanted = rf"\b(?:{called})s?\b"
+        here = self._video.window if self._video else ""
+        with self.host.braid._lock:
+            for thread in self.host.braid.threads.values():
+                if thread.name in here or thread.name == subject_of(here, ""):
+                    continue
+                said = next((found.group() for bead in reversed(thread.beads) if (found := re.search(wanted, bead.text, re.IGNORECASE))), "")
+                if said:
+                    break
+            else:
+                return
+        self._pointed_out.add(kind)
+        if self.follower.lock(str(track.number)) is None:
+            return
+        self.record.add("noticed", text=f"{track.colour} {kind} in the video, {said} in {thread.name}")
+        self.host.sounds.play("found")
+        self.host.say(f"There is a {track.colour + ' ' if kind in ('car', 'truck', 'bus', 'motorcycle', 'bicycle') else ''}{kind} in this video. {brief(thread.name)} speaks of one, so I am locking on to it.")
+
+    def follow_one(self, words: str) -> bool:
+        """"Lock on to the white car". """
+        point = self.scholar.point
+        track = self.follower.lock(words, (int(point[0]), int(point[1])))
+        if track is None:
+            if words.strip().isdigit():
+                self.host.say(f"There is no number {words.strip()} now.")
+                self.follower.unlock()
+                return True
+            self.host.say("I do not see it now. I will take it when it comes by.")
+            return True
+        self.host.sounds.play("found")
+        what = " ".join(filter(None, (track.colour if track.name.lower() != "person" else "", track.name.lower())))
+        self.host.say(f"Locked on to the {what}." if what != "person" else "I am following them. Who somebody is, I do not work out.")
+        return True
+
+    def _follow_order(self, name: str, text: str) -> bool:
+        look = self.scholar.look
+        if name == "follow_one":
+            if self.follower.on:
+                return is_one(text) and self.follow_one(text)
+            return self._seek(re.sub(r"^(that|this) ", "", text)) if look is not None and (look.whole or look).picture is not None else False
+        if name == "follow":
+            if not self.follower.on:
+                if look is None or look.picture is None:
+                    self.host.say("Rest on the video, and I follow what is in it.")
+                    return True
+                self._follow(look.area, look.target)
+            self.follower.unlock()
+            self.host.say("Following everything I know in it.")
+        elif name == "follow_off":
+            if not self.follower.on:
+                return False
+            self.follower.stop()
+            self.host.say("I have stopped following.")
+        elif name == "passed":
+            came = self.follower.summary()
+            if not came:
+                return False
+            self.host.say(f"So far I have seen about {came}.")
+        else:
+            about = self.scholar.standing
+            links = dict(about.links) if about else {}
+            if about is None or not about.name or about.sort in ("animal", "bird", "insect", "fish", "dog", "cat"):
+                return False
+            wanted = re.split(r" or |, ", about.name)[0]
+            if wanted.lower() in BODIES and about.rows.get("Colour"):
+                wanted = f"{about.rows['Colour']} {wanted}"
+            on_wheels = "&_sacat=6001" if about.sort in ("car", "vehicle") else ""
+            address = links.get("For sale") or links.get("Where to buy") or f"https://www.ebay.com/sch/i.html?_nkw={quote_plus(wanted)}{on_wheels}"
+            self.record.add("opened", what="For sale", address=address, of=about.record)
+            self.host.say(f"Looking for {_an(wanted, about.sort)} for sale." + (f" I am only {about.chance} percent sure that is what it is." if 0 < about.chance < 70 else ""))
+            self.host.guide._open([address])
+        return True
+
+    def _study_one(self, track: Any, pictures: list) -> None:
+        """The one that was asked for, from its best views: what it is, and all about it. On a thread of its own."""
+        import cv2
+        import numpy as np
+        if track.name.lower() in PEOPLE:        # followed like anything else, but never told who they are
+            self._named.emit("")
+            return
+        if not sight.ready():
+            self._named.emit("")
+            return
+        numbers = np.mean([self.eyes.numbers(crop(p, (0, 0, p.shape[1], p.shape[0]), 0.0)) for p in pictures], axis=0)
+        seen = fitting(self.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), track.name)
+        best, x, y, w, h = seen.best, *(self.follower.area or (0, 0, 1, 1))
+        name = best.name if best and seen.sure != "no" and best.name.lower() not in PERSONS else track.name.lower()
+        named = best is not None and name == best.name
+        jpeg = cv2.imencode(".jpg", pictures[0], [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
+        step = self.record.add("saw", picture=jpeg, sort="video", asked=f"{track.colour} {track.name}".strip())
+        look = Look(Target("image", (x, y, w, h), label=name, window=self._video.window if self._video else "", app=self._video.app if self._video else ""), ("asked", "track", track.number, time.monotonic()),
+                    time.monotonic(), about="picture", state="researching", name=name, sort=best.sort if named else "vehicle" if track.name.lower() in ("car", "truck", "bus") else "thing",
+                    sure=seen.sure if named else "likely", sight=seen if named else None, picture=pictures[0], jpeg=jpeg, record=step, story=f"{STORY}-track-{time.monotonic_ns()}")
+        self.record.add("named", name=name, sort=look.sort, sure=look.sure, about="track", of=step, guesses=[[g.name, round(g.score, 3)] for g in seen.guesses])
+        self._named.emit(f"{name} {look.chance}%" if look.chance else name)
+        look.rows = {"Colour": track.colour} if track.colour else {}
+        if name.lower() in BODIES:              # the shape is plain, which one it is not
+            maybe = [g.name for g in seen.guesses if g.sort == "car" and g.name.lower() not in BODIES and best.score - g.score < 0.012][:2]
+            look.rows |= {"Could be a": " or ".join(maybe)} if maybe else {}
+        look.trait = ""
+        if self.scholar.online:
+            look.found = self.scholar.lookup.about(re.split(r" or |, ", name)[0], look.sort)
+            look.rows |= {**({"In short": look.found.line} if look.found.line else {}), **look.found.facts}
+            look.links = list(look.found.links)
+            if look.sort == "car":
+                self.scholar.diver._car(look)
+            self.record.add("looked_up", name=name, sources=look.found.sources, empty=look.found.empty, of=step)
+        look.ties = [tie for tie in self.scholar._ties(look) if "In the video:" not in tie]        # her own note is no connection
+        self.host.braid.add(subject_of(look.target.window, look.target.app) or "A video", f"In the video: {name}", kind="seen", app=look.target.app)
+        look.state = "ready"
+        self.scholar.standing = look
+        self.scholar._put(look)
 
     # -- advisers
     def _allow(self, who: str, whole: str) -> bool:

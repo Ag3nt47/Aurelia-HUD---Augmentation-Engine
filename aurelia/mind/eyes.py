@@ -121,6 +121,27 @@ class Sight:
         return first if self.sure == "sure" or not close else f"{first} or {close[0]}"
 
 
+#: What may be the name of something that is known to be this already: a mirror seen on a car is not the car.
+_FITS = {"car": r"car|taxi|SUV|limousine|van|pickup|convertible|ambulance", "truck": r"truck|pickup|van|engine|bulldozer|excavator|crane|tank", "bus": r"bus\b|camper|recreational",
+         "motorcycle": r"motorcycle|scooter|Vespa|Harley", "bicycle": r"bicycle|bike", "train": r"train|locomotive|tram|TGV|Shinkansen|monorail", "boat": r"boat|ship|ferry|canoe|kayak|yacht|gondola|submarine",
+         "airplane": r"Airbus|Boeing|Concorde|Raptor|Lightning|SR-71|B-2|Spitfire|air|plane|jet|glider|helicopter|bomber"}
+_ALIVE = {"dog": {"dog"}, "cat": {"cat"}, **dict.fromkeys(("bird", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"), {"animal"})}
+#: The shape of a car, and not which one it is.
+BODIES = {"sedan", "hatchback", "suv", "minivan", "station wagon", "convertible", "sports car", "coupe", "coupé", "passenger car", "van", "pickup truck", "race car", "limousine"}
+
+
+def fitting(seen: Sight, known: str) -> Sight:
+    """The guesses that can be true of something already known to be a car, a dog, a bus."""
+    known = known.lower()
+    if known in _FITS:
+        fits = lambda g: g.sort == "own" or known == "car" and g.sort == "car" or g.sort == "vehicle" and re.search(_FITS[known], g.name) is not None
+    elif known in _ALIVE:
+        fits = lambda g: g.sort == "own" or g.sort in _ALIVE[known]
+    else:
+        fits = lambda g: g.sort not in ("screen", "scene", "place", "sky") and g.name.lower() not in PLAIN
+    return Sight(tuple(g for g in seen.guesses if fits(g)), seen.numbers, seen.ms)
+
+
 def crop(picture: np.ndarray, box: tuple[float, float, float, float], room: float = 0.08) -> np.ndarray:
     """The thing with a little of what is around it, as near to a square as the picture allows."""
     x, y, w, h = box

@@ -1,0 +1,173 @@
+"""Following things in a video: over a made-up one, with a made-up finder."""
+
+import re
+import time
+
+import cv2
+import numpy as np
+import pytest
+
+from aurelia.hud.follow import Follower
+from aurelia.mind.eyes import Guess, Sight, fitting
+from aurelia.mind.nets import Seen
+from aurelia.mind.tracks import Track
+from aurelia.sense.snap import Target
+from aurelia.spatial import themes
+from test_hud_assistant import app, helper, until  # noqa: F401 - fixtures
+
+BACK = cv2.GaussianBlur(np.random.default_rng(3).integers(40, 160, (360, 640, 3), np.uint8), (0, 0), 3)
+
+
+class Film:
+    """A white car goes to the right and a red one to the left. Pictures are red-green-blue, as a screen gives them."""
+
+    def __init__(self):
+        self.began = time.monotonic()
+
+    def places(self):
+        gone = (time.monotonic() - self.began) * 40
+        return [("Car", (60 + gone, 120, 90, 50), (240, 240, 240)), ("Car", (480 - gone, 230, 90, 50), (200, 20, 20)), ("Person", (300, 60, 24, 60), (20, 40, 200))]
+
+    def grab(self, box):
+        picture = BACK.copy()
+        for _, (x, y, w, h), colour in self.places():
+            cv2.rectangle(picture, (int(x), int(y)), (int(x + w), int(y + h)), colour, -1)
+            cv2.rectangle(picture, (int(x) + 12, int(y) + 8), (int(x) + 40, int(y) + 22), (30, 30, 30), -1)
+        return picture, (box[0], box[1])
+
+    def find(self, picture):
+        time.sleep(0.02)
+        return [Seen(name, 0.9, box) for name, box, _ in self.places()]
+
+
+@pytest.fixture
+def film(app):
+    made, studied = Film(), []
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda track, pictures: studied.append((track, pictures)), profile="lite", screen=lambda: made)
+    follower.studied = studied
+    follower.start((0, 0, 640, 360))
+    yield follower
+    follower.close()
+
+
+def test_each_thing_gets_its_number_and_its_name(app, film):
+    assert until(app, lambda: film.sheet and len(film.sheet.things) == 3)
+    assert {text for _, text, _ in film.sheet.things} == {"white car", "red car", "person"}      # of a person no colour is told
+    assert until(app, lambda: film.summary() == "2 cars and 1 person")
+    film.stop()
+    assert film.sheet is None and not film.on
+
+
+def test_it_stays_on_the_white_car_and_studies_its_best_views(app, film):
+    assert until(app, lambda: film.lock("that white car") is not None)
+    number = film.locked.number
+    assert until(app, lambda: film.studied)
+    track, pictures = film.studied[0]
+    assert track.number == number and track.colour == "white" and pictures and pictures[0].shape[0] >= 50
+    began = film.locked.middle[0]
+    time.sleep(0.6)
+    assert film.locked.number == number and film.locked.middle[0] > began + 10
+    assert film.lock("the red one").colour == "red"
+    assert until(app, lambda: len(film.studied) == 2) and film.studied[1][1][0][..., 2].max() > 180       # blue-green-red, as her eyes want it
+
+
+def test_what_is_not_there_yet_is_taken_when_it_comes(app):
+    made = Film()
+    places, came = made.places, []
+    made.places = lambda: places() if came else places()[1:]
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda *_: None, profile="lite", screen=lambda: made)
+    follower.start((0, 0, 640, 360))
+    assert until(app, lambda: follower.looks > 2) and follower.lock("the white car") is None
+    came.append(1)
+    assert until(app, lambda: follower.locked is not None and follower.locked.colour == "white")
+    follower.close()
+
+
+def test_it_ends_when_something_else_is_there(app):
+    made, there = Film(), [True]
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda *_: None, profile="lite", screen=lambda: made, valid=lambda: there[0])
+    follower.start((0, 0, 640, 360))
+    assert until(app, lambda: follower.frames > 1)
+    there.clear(), there.append(False)
+    assert until(app, lambda: not follower.on)
+    follower.close()
+
+
+def test_a_part_is_not_the_thing():
+    seen = Sight((Guess("car mirror", "thing", 0.13), Guess("barcode", "screen", 0.12), Guess("Jaguar F-Type", "car", 0.11), Guess("bicycle", "vehicle", 0.1), Guess("SUV", "vehicle", 0.1)))
+    assert [g.name for g in fitting(seen, "Car").guesses] == ["Jaguar F-Type", "SUV"]
+    assert [g.name for g in fitting(seen, "Bicycle").guesses] == ["bicycle"]
+    assert fitting(seen, "Cup").guesses[0].name == "car mirror"
+
+
+def track(name="Car", colour="white", number=4):
+    from collections import Counter
+    return Track(number, (10, 10, 90, 50), 0.0, 0.9, 8, names=Counter({name: 1.0}), colours=Counter([colour]))
+
+
+class StillEyes:
+    def __init__(self, *guesses):
+        self.guesses = guesses
+
+    def numbers(self, picture):
+        return np.ones(4, np.float32) / 2
+
+    def judge(self, numbers, most=5, began=None):
+        return Sight(tuple(self.guesses), numbers)
+
+
+def test_the_locked_one_is_named_and_can_be_looked_for(app, helper, monkeypatch):
+    work, opened = helper.research, []
+    work.scholar.online = False
+    work.eyes = StillEyes(Guess("car mirror", "thing", 0.12), Guess("sedan", "car", 0.111), Guess("Toyota Camry", "car", 0.109))
+    monkeypatch.setattr("aurelia.mind.eyes.ready", lambda: True)
+    monkeypatch.setattr(helper.guide, "_open", opened.extend)
+    work._study_one(track(), [np.full((60, 100, 3), 200, np.uint8)])
+    look = work.scholar.standing
+    assert look.name == "sedan" and look.rows["Colour"] == "white" and look.rows["Could be a"] == "Toyota Camry"
+    helper.hear("find one for sale", typed=True)
+    assert opened and "white+sedan" in opened[0] and "6001" in opened[0]
+    assert any("white sedan for sale" in line for line in helper.said)
+
+
+def test_nobody_is_told_who_they_are(app, helper, monkeypatch):
+    monkeypatch.setattr("aurelia.mind.eyes.ready", lambda: True)
+    monkeypatch.setattr(helper.research.eyes, "numbers", lambda picture: pytest.fail("a person was studied"))
+    helper.research._study_one(track("Person"), [np.zeros((90, 40, 3), np.uint8)])
+    assert helper.research.scholar.standing is None
+
+
+def test_what_was_spoken_of_is_locked_on_to_by_herself(app, helper, monkeypatch):
+    work, locked = helper.research, []
+    helper.braid.add("Mail from Dana", "The buyer drives a white Honda car and arrives at noon.", kind="seen", app="Mail")
+    monkeypatch.setattr(type(work.follower), "on", property(lambda self: True))
+    monkeypatch.setattr(work.follower, "lock", lambda words, pointer=None: locked.append(words) or track())
+    work._video = Target("image", (0, 0, 640, 360), window="Road film - Player")
+    work._came_by(track(colour="red"))
+    work._came_by(track("Person"))
+    assert not locked
+    work._came_by(track())
+    assert locked == ["4"] and any(re.search("Mail from Dana speaks of one", line) for line in helper.said)
+    work._came_by(track(number=5))
+    assert locked == ["4"]                      # once is enough
+
+
+def test_words_about_a_video_without_one(app, helper):
+    from aurelia.mind.commands import understand
+    assert helper.research.obey(understand("stop following")) is False
+    assert helper.research.obey(understand("follow up on the mail to Priya")) is False
+
+
+def test_the_pointer_alone_locks_on_and_each_gets_a_closer_name(app):
+    made, at = Film(), [0.0, 0.0, 0.0]
+
+    def pointer():
+        return made.places()[1][1][0] + 40, 250, at[2]
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda *_: None, profile="full", screen=lambda: made, pointer=pointer, name=lambda picture, kind: ("Honda Civic", 88))
+    follower.start((0, 0, 640, 360))
+    assert until(app, lambda: follower.locked is not None and follower.locked.colour == "red")
+    assert until(app, lambda: {text for _, text, _ in follower.sheet.things} == {"white Honda Civic", "red Honda Civic", "person"})
+    follower.unlock()
+    time.sleep(0.4)
+    assert follower.locked is None              # let go of on purpose
+    follower.close()

@@ -89,3 +89,25 @@ def test_another_scene_forgets_all():
 def test_colours_have_the_names_people_use(bgr, name):
     picture = np.full((80, 120, 3), bgr, np.uint8)
     assert colour_of(picture, (0, 0, 120, 80), 1.0) == name
+
+
+def test_which_one_is_meant():
+    from collections import Counter
+
+    from aurelia.mind.tracks import Track, is_one, meant
+    make = lambda number, name, colour, x, w=60: Track(number, (x, 100, w, 40), 0.0, 0.9, 3, names=Counter({name: 1.0}), colours=Counter([colour]))
+    white, grey, black, man = make(1, "Car", "white", 400), make(2, "Car", "grey", 100), make(3, "Car", "black", 200, 120), make(4, "Person", "red", 20)
+    among = [white, grey, black, man]
+    for words, one in [("the white car", white), ("that white car", white), ("silver car", grey), ("car on the left", grey), ("the car on the right", white), ("3", black), ("number 4", man),
+                       ("the car", black), ("the man", man), ("the biggest one", black), ("the red car", None), ("the dog", None)]:
+        assert meant(words, among, 640) is one, words
+    assert meant("that one", among, 640, (110, 120)) is grey
+    assert is_one("the white car") and is_one("number 3") and not is_one("up on the mail to Priya")
+
+
+@pytest.mark.parametrize("text, name", [("lock onto that white car", "follow_one"), ("track the bus on the left", "follow_one"), ("stop following", "follow_off"), ("track everything", "follow"),
+                                        ("find me one for sale", "for_sale"), ("is it for sale?", "for_sale"), ("find this car for sale", "for_sale"), ("what have you seen in this video", "passed"),
+                                        ("how many cars went by", "passed"), ("lock on to the save button", "find"), ("lock on to 14", "go"), ("lock on to this", "pin"), ("unlock", "unpin")])
+def test_orders_for_a_video(text, name):
+    from aurelia.mind.commands import understand
+    assert understand(text).name == name

@@ -613,6 +613,8 @@ class Assistant(QObject):
         elif name == "scan":
             self.scan()
         elif name == "go":
+            if not self.sweep.shown and self.research.follower.on:
+                return self.research.follow_one(order.text)
             target = self.sweep.numbered.get(int(order.text)) if self.sweep.shown else None
             if target is None:
                 return False
@@ -621,7 +623,8 @@ class Assistant(QObject):
             self.scan(order.text)
         elif name in ("agenda", "remind", "home", "map", "route", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
-        elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek", "eyes_only", "all_tools", "file_facts"):
+        elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek", "eyes_only", "all_tools", "file_facts",
+                      "follow", "follow_off", "follow_one", "passed", "for_sale"):
             return self.research.obey(order)
         elif name == "forget":
             self.braid.clear()
@@ -772,6 +775,7 @@ class Assistant(QObject):
         self.visor.stop()
         self.marks.clear()
         self.sweep.clear()
+        self.research.follower.stop()
         self.manager.tuck(True)
         self.priority.set(self.priority.on, True)
         self._on_focus(Focus(None))
@@ -874,6 +878,7 @@ class Assistant(QObject):
         self.senses.pause(away or bool(self.aside))
         self.attention = self._on = None
         if away:
+            self.research.follower.stop()
             self.reticle.show_focus(Focus(None))
         self.say("I am not looking." if away else "I am looking again.")
         self.changed.emit()
