@@ -387,3 +387,26 @@ def test_what_the_scholar_tells_reaches_the_hud(app, helper):
         look.state = state
         assistant.research._on_told("state", look)      # must not raise: Qt would only print it
     assistant.research._on_told("notice", "New to me: lion.")
+
+
+def test_windows_that_came_by_themselves_go_by_themselves(app, helper, monkeypatch):
+    from aurelia.hud import research as module
+    from aurelia.mind.lookup import Found
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    assistant = helper[0] if isinstance(helper, tuple) else helper
+    monkeypatch.setattr(module, "LEAVE_S", 0.2)
+    here = [150, 150]
+    monkeypatch.setattr(module.QCursor, "pos", staticmethod(lambda: module.QPoint(*here)))
+    work = assistant.research
+    look = Look(Target("image", (100, 100, 90, 90)), ("image", "", 1), 0.0, about="picture", name="lion", sort="animal", sure="sure", found=Found("lion", "animal", title="Lion", text="The lion is a large cat."))
+    look.state = "ready"
+    work.scholar.standing = look
+    work._show(work.scholar.scene(look))
+    up = lambda: (story := assistant.manager.stories.get(look.story)) is not None and story.state == "open"
+    assert until(app, up)
+    assistant.manager.director.stop()
+    until(app, lambda: False, 1.2)
+    assert up()                         # the pointer is still on it
+    here[:] = [1500, 900]
+    assert until(app, lambda: not up(), 5)

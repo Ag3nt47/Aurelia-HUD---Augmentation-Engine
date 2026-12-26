@@ -40,6 +40,11 @@ def card_size(component: str, data) -> tuple[int, int] | None:
     A card that holds more than fits keeps this size and scrolls, so none is taller than 520.
     """
     tall = lambda height: min(520, int(height))
+    if component == "entity_card":
+        values = [str(item.value or "") for item in data.fields]
+        if not any(len(value) > 18 for value in values):
+            return None
+        return 360, tall(108 + 16 * bool(data.subtitle) + sum(24 if len(value) <= 22 else 24 + 16 * min(4, _lines(value, 40)) for value in values))
     if component == "chart":
         return 470, 310
     if component == "table":

@@ -21,7 +21,7 @@ from typing import Callable, Iterable, Optional
 from .person import open_person
 from .privacy import Privacy, redact
 from .profile import Profile
-from .shapes import WordReader, find_shapes, like_a_photo, region_at, set_threads, thing_at
+from .shapes import WordReader, find_shapes, like_a_photo, region_at, set_threads, thing_at, photo_at
 from .snap import Snapper, Target, distance, overlap
 
 log = logging.getLogger("aurelia.sense")
@@ -235,12 +235,14 @@ class Watch:
                 one = region_at(patch, corner, x, y)
                 if one is None and rested and not any(distance(t.rect, x, y) == 0 for t in extra):
                     one = self._large(eyes, inside.rect if inside else eyes.desktop(), x, y)
-                if rested and (one is None or one.area < LARGE / 4) and like_a_photo(patch):
-                    one = self._thing(eyes, found, x, y) or one
+                photo = rested and (one is None or one.area < LARGE / 4) and like_a_photo(patch)
+                if photo and (seen := self._in_photo(eyes, found, x, y)):
+                    one, extra = None, seen     # the outlines in a photo are scraps of light and shade
                 if one is not None:             # its edge is exact, those found by their outline are a little off
                     extra = [one, *(t for t in extra if overlap(t.rect, one.rect) < 0.55)]
-                # An app that gives its text has been asked already; reading its pixels adds nothing.
-                spoken = any(t.kind == "field" and t.text for t in found)
+                # An app that gave the word or line here has been asked already; reading its pixels adds nothing. A document
+                # that gives only the whole of its text has not said what is here.
+                spoken = any(t.kind == "field" and t.text and t.area < LARGE or t.kind in ("word", "line", "text") and t.source == "access" and distance(t.rect, x, y) == 0 for t in found)
                 if rested and reader.kind and not spoken:
                     mark = zlib.crc32(patch.tobytes()) ^ hash(corner)
                     if mark != self._words[0]:
@@ -285,21 +287,27 @@ class Watch:
         small = cv2.resize(whole, (max(1, round(whole.shape[1] / scale)), max(1, round(whole.shape[0] / scale))), interpolation=cv2.INTER_AREA)
         return region_at(small, corner, x, y, scale)
 
-    def _thing(self, eyes, found, x: int, y: int) -> Optional[Target]:
-        """What the pointer is on in a photo, looked for in that picture alone, or in what is around the pointer."""
+    def _in_photo(self, eyes, found, x: int, y: int) -> list[Target]:
+        """What the pointer is on in a photo, and the photo: the one the app names, or as far as plain ground goes."""
         frame = min((t for t in found if t.kind == "image" and distance(t.rect, x, y) == 0), key=lambda t: t.area, default=None)
-        spot = (x, y)
-        if self._cut is not None and self._cut[0] == (frame and frame.rect) and distance(self._cut[1].rect, *spot) == 0:
+        if self._cut is not None and self._cut[0] == (frame and frame.rect) and distance(self._cut[1][0].rect, x, y) == 0:
             return self._cut[1]             # still on the same thing: it does not wobble as the hand does
-        wide, tall = (2 * v for v in self.profile.patch)
-        box = frame.rect if frame else next((t.rect for t in found if t.kind == "window"), eyes.desktop())
-        left, top = max(box[0], x - wide // 2), max(box[1], y - tall // 2)
-        whole, corner = eyes.grab((int(left), int(top), int(min(box[0] + box[2], x + wide // 2) - left), int(min(box[1] + box[3], y + tall // 2) - top)))
-        thing = thing_at(whole, corner, x, y) if whole.size else None
+        window = next((t.rect for t in found if t.kind == "window"), eyes.desktop())
+        box = frame.rect if frame else window
+        whole, corner = eyes.grab(tuple(int(v) for v in box))
+        if not whole.size:
+            return []
+        photo = frame or photo_at(whole, corner, x, y)
+        if photo is None:
+            return []
+        left, top = max(0, int(photo.rect[0]) - corner[0]), max(0, int(photo.rect[1]) - corner[1])
+        inside = whole[top:top + int(photo.rect[3]), left:left + int(photo.rect[2])]
+        thing = thing_at(inside, (corner[0] + left, corner[1] + top), x, y) if inside.size else None
         if thing:
-            thing.extra["around"] = (*corner, whole.shape[1], whole.shape[0])
-        self._cut = (frame and frame.rect, thing) if thing else None
-        return thing
+            thing.extra["around"] = photo.rect
+        seen = [t for t in (thing, None if frame else photo) if t]
+        self._cut = (frame and frame.rect, seen) if seen else None
+        return seen
 
     def _named(self, finder, eyes, reader, x: int, y: int) -> list[Target]:
         """Everything known to be at a point, smallest first, for an action aimed there."""

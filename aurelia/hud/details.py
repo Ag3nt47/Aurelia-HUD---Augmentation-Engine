@@ -26,6 +26,9 @@ def details(target: Target, known: tuple[Row, ...] = ()) -> tuple[Row, ...]:
         return (("Private", "I do not read this", ""),)
     rows: list[Row] = []
     name = " ".join(target.label.split())
+    named = target.source == "vision" and any(what in ("This is", "Looks like", "Looks", "Game", "Page") for what, _, _ in known)
+    if named:                           # "dark grey shape" is no name for the Moon
+        name = ""
     if name:
         rows.append(("Says" if target.kind in ("word", "line", "link") else "Name", name[:240], ""))
     text = " ".join(target.text.split())
@@ -41,7 +44,7 @@ def details(target: Target, known: tuple[Row, ...] = ()) -> tuple[Row, ...]:
         rows.append(("Keys", str(target.extra["keys"]), ""))
     if target.extra.get("help") and target.extra["help"] != name:
         rows.append(("Help", str(target.extra["help"]), ""))
-    if target.kind == "shape":
+    if target.kind == "shape" and not named:
         rows.append(("Size", f"{round(target.rect[2])} × {round(target.rect[3])}", ""))
     rows += [row for row in known if not row[2] and row[0] != "Seen in"]
     where = target.window or target.app
@@ -49,6 +52,6 @@ def details(target: Target, known: tuple[Row, ...] = ()) -> tuple[Row, ...]:
         rows.append(("Window", where[:120], ""))
     if target.app and target.app.lower() not in where.lower():
         rows.append(("App", target.app, ""))
-    if target.source in FROM:
+    if target.source in FROM and not named:
         rows.append(("Source", FROM[target.source], ""))
     return tuple(rows[:7])

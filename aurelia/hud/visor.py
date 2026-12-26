@@ -1,7 +1,7 @@
 """The instruments around the edge of the screen, as in a helmet. Each shows something real:
 
 - the tape at the top is the time, with what is coming up on it;
-- the ladder on the left is what the person has given their attention to, and for how long;
+- the ladder on the right is what the person has given their attention to, and for how long;
 - the block at the top right is the target: what it is, where, and, for a place, how far;
 - the dials at the bottom left are the computer: processor, memory, graphics card, battery;
 - the globe at the bottom right is the storyboard: a blip for each subject, joined where two meet,
@@ -552,7 +552,7 @@ class Visor(QObject):
         self.area = area = screen.availableGeometry()
         wide = min(540, area.width() // 3)
         self.tape.setGeometry(area.left() + (area.width() - wide) // 2, area.top() + 6, wide, 48)
-        self.ladder.setGeometry(area.left() + 14, area.top() + area.height() // 6, 176, 24 + 30 * Ladder.ROOM + 6)
+        self.ladder.setGeometry(area.right() - 246, area.top() + 14 + 125 + 24, 176, 24 + 30 * Ladder.ROOM + 6)     # the left edge is where the desktop has its icons
         self.block.setGeometry(area.right() - 244, area.top() + 14, 230, 18 + 15 * 7 + 2)
         self.dials.setGeometry(area.left() + 14, area.bottom() - 74, 64 * len(Dials.NAMES), 62)
         self.globe.setGeometry(area.right() - 172, area.bottom() - 176, 160, 166)

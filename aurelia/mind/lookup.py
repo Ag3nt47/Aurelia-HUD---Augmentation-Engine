@@ -163,6 +163,14 @@ class Lookup:
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ET.ParseError):
             pass
 
+    def around(self, lat: float, lon: float, most: int = 4) -> list[str]:
+        """What the encyclopedia knows within ten kilometres of a point, nearest first."""
+        try:
+            said = self._web(WIKI, {"action": "query", "list": "geosearch", "gscoord": f"{lat:.4f}|{lon:.4f}", "gsradius": 10000, "gslimit": most, "format": "json"}, pause=0.2)
+            return [_short(str(row["title"])) for row in (said.get("query") or {}).get("geosearch") or []]
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+
     def _second_into(self, found: Found) -> None:
         """What the encyclopedia says, by way of DuckDuckGo, for when the encyclopedia itself is not to be had."""
         said = self._web("https://api.duckduckgo.com/", {"q": f"{found.name} {HINT.get(found.sort, '') if found.sort in ('car', 'game') else ''}".strip(), "format": "json", "skip_disambig": 1, "no_html": 1})
@@ -416,6 +424,10 @@ def shop_links(thing: str) -> list[tuple[str, str]]:
 
 
 _ADDRESS = re.compile(r"[@/](-?\d{1,2}\.\d{2,}),(-?\d{1,3}\.\d{2,})(?:,([\d.]+)([azm]))?|#map=(\d+)/(-?\d{1,2}\.\d+)/(-?\d{1,3}\.\d+)")
+
+
+def _short(title: str) -> str:
+    return title.split(" (")[0][:40]
 
 
 def spot_in_address(address: str) -> Optional[tuple[float, float]]:

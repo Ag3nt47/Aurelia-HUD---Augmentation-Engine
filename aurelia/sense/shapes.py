@@ -156,6 +156,34 @@ def thing_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float) -> 
                   extra={"cut_out": True})
 
 
+def photo_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float) -> Optional[Target]:
+    """The whole photo the point is in: as far as the plain ground around it, on each side."""
+    import cv2
+    scale = max(1.0, max(patch.shape[:2]) / 480)
+    small = cv2.resize(patch, (max(8, round(patch.shape[1] / scale)), max(8, round(patch.shape[0] / scale))), interpolation=cv2.INTER_AREA).astype(np.int16)
+    tall, wide = small.shape[:2]
+    px, py = int((x - origin[0]) / scale), int((y - origin[1]) / scale)
+    if not (0 <= px < wide and 0 <= py < tall):
+        return None
+    left, right, top, bottom = max(0, px - 12), min(wide, px + 13), max(0, py - 12), min(tall, py + 13)
+    plain = lambda strip: strip.size == 0 or int((strip.max(axis=(0, 1)) - strip.min(axis=(0, 1))).max()) <= 6
+    STEP, moved = 3, True
+    while moved:                        # each side goes out until a strip along all of it has one colour
+        moved = False
+        if left > 0 and not plain(small[top:bottom, max(0, left - STEP):left]):
+            left, moved = max(0, left - STEP), True
+        if right < wide and not plain(small[top:bottom, right:right + STEP]):
+            right, moved = min(wide, right + STEP), True
+        if top > 0 and not plain(small[max(0, top - STEP):top, left:right]):
+            top, moved = max(0, top - STEP), True
+        if bottom < tall and not plain(small[bottom:bottom + STEP, left:right]):
+            bottom, moved = min(tall, bottom + STEP), True
+    rect = origin[0] + left * scale, origin[1] + top * scale, (right - left) * scale, (bottom - top) * scale
+    if min(rect[2:]) < 70 or not like_a_photo(patch[int(top * scale):int(bottom * scale), int(left * scale):int(right * scale)]):
+        return None
+    return Target("image", rect, label="", role="photo", source="vision")
+
+
 def _form(contour, w: int, h: int, cv2) -> str:
     """What its outline is called."""
     corners = len(cv2.approxPolyDP(contour, 0.03 * cv2.arcLength(contour, True), True))

@@ -29,7 +29,7 @@ from .eyes import PEOPLE, PLAIN, Eyes, Guess, Sight, crop, ready
 from . import code, games, pages
 from .knowledge import Knowledge
 from .lookup import TAIL, Found, Lookup, sentences, shop_links, spot_in_address
-from .places import nearest
+from .places import Place, distance_km, find, heading, nearest
 from .record import Record
 
 log = logging.getLogger("aurelia.mind")
@@ -64,6 +64,7 @@ class Look:
     rows: dict[str, str] = field(default_factory=dict)
     links: list[tuple[str, str]] = field(default_factory=list)
     ties: list[str] = field(default_factory=list)
+    spot: tuple[float, float] = (0.0, 0.0)  # where the map in the browser is
     parts: list[tuple[Guess, tuple[int, int, int, int]]] = field(default_factory=list)
     record: str = ""
     depth: int = 0
@@ -71,6 +72,9 @@ class Look:
     page: Optional[pages.Page] = None
     frame: Optional[tuple] = None           # the whole window it is in
     story: str = STORY
+
+
+BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium"}
 
 
 def picture_like(target: Target) -> bool:
@@ -120,7 +124,11 @@ class Scholar:
     def rows(self) -> tuple[tuple[str, str, str], ...]:
         """What the box beside the reticle says of it now."""
         look = self.look
-        if look is None or not look.about:
+        if look is None:
+            return ()
+        if look.state == "nothing" and look.sure == "no":
+            return (("Looks", "I cannot name this yet. Say “this is …” and I will know it.", "change"),)
+        if not look.about:
             return ()
         if look.about == "page" and not look.rows:
             return ()
@@ -206,7 +214,7 @@ class Scholar:
         if spot and target.kind in ("image", "shape", "window", "panel"):
             near = nearest(*spot)
             look.about, look.name, look.sort, look.sure = "map", near.full if near else f"{spot[0]:.3f}, {spot[1]:.3f}", "place", "sure"
-            look.rows = {"At": f"{spot[0]:.4f}, {spot[1]:.4f}"}
+            look.spot, look.rows = spot, {"At": f"{spot[0]:.4f}, {spot[1]:.4f}"}
             return True
         if app := self._app(target):
             look.about, look.name, look.sort, look.sure, look.rows = "app", app.pop("App"), "screen", "sure", app
@@ -249,7 +257,7 @@ class Scholar:
         if wrong := code.error_in(label):
             look.about, look.name, look.sort, look.sure, look.rows, look.links = "error", wrong[0], "error", "sure", wrong[1], wrong[2]
             return True
-        if file := code.outline(target.window, target.text or target.label):
+        if not address and target.app.lower().removesuffix(".exe") not in BROWSERS and (file := code.outline(target.window, target.text or target.label)):
             look.about, look.name, look.sort, look.sure, look.rows = "code", file[0], "code", "sure", file[1]
             return True
         note = self.knowledge.get(target.label.strip(" .,:;")) if target.kind in ("word", "link") else None
@@ -358,6 +366,18 @@ class Scholar:
             out += [w for w in note.where if w not in here][:2]
         return out[:4]
 
+    def _ties_of_spot(self, look: Look) -> list[str]:
+        """What was read before is about this part of the world: which of it, and how far from here."""
+        here, out = Place("here", lat=look.spot[0], lon=look.spot[1]), []
+        with self.braid._lock:
+            said = [(thread.name, " ".join(b.text for b in thread.beads)[:8000]) for thread in self.braid.threads.values() if thread.name not in look.target.window]
+        for name, text in said:
+            near = sorted((distance_km(here, place), place) for place in find(text))[:1] if text else []
+            if near and near[0][0] < 800:
+                km, place = near[0]
+                out.append((km, f"{name}: {place.name} is {'right here' if km < 15 else f'{km:,.0f} km {heading(here, place)} of here'}"))
+        return [words for _, words in sorted(out)][:3]
+
     # -- 2: looking it up
     def _research(self, look: Look) -> None:
         known = self.knowledge.get(look.name)
@@ -372,6 +392,8 @@ class Scholar:
             began = time.monotonic()
             look.found = self.lookup.aircraft(look.name) if look.about == "aircraft" else self.lookup.about(re.split(r" or |, ", look.name)[0], look.sort, news=False)
             self.record.add("looked_up", name=look.name, sources=look.found.sources, title=look.found.title, empty=look.found.empty, ms=round((time.monotonic() - began) * 1000), of=look.record)
+            if look.about == "map" and (around := self.lookup.around(*look.spot)):
+                look.rows["Around here"] = ", ".join(around)
             if look.found.empty:
                 self.knowledge.need(look.name, "I found nothing about it", "know")
             else:
@@ -383,7 +405,7 @@ class Scholar:
         self.knowledge.met(look.name, look.sort, sentences(look.found.text) if look.found else "", look.target.window)
         if look.about not in ("page", "code"):
             self.braid.add(look.target.window or look.target.app or "The desktop", f"{look.name}{f', {look.trait}' if look.trait else ''}", kind="seen", app=look.target.app)
-        look.ties, look.depth = look.ties if look.about == "page" else self._ties(look), 1
+        look.ties, look.depth = look.ties if look.about == "page" else (self._ties_of_spot(look) if look.about == "map" else []) + self._ties(look), 1
         self._state(look, "ready")
         if look.about == "page" and look.page.kind == "article":
             return                          # its windows come with what others wrote, after a longer rest
@@ -480,17 +502,24 @@ class Scholar:
         said = f"{'This is' if look.sure != 'likely' else 'This looks like'} {_an(name)}" + (f", {look.trait}" if look.trait else "") + "."
         if picture:
             story.card("picture", "image_canvas", (found.title or name)[:110], {"alt": (found.title or name)[:110], "image": picture, "caption": found.line[:200], "regions": []}, slot="primary_left")
-        rows = {k[:60]: v[:300] for k, v in list(look.rows.items())[:10]}
+        rows = {k[:60]: _clip(v) for k, v in list(look.rows.items())[:10]}
         if look.trait:
             rows = {"It is": look.trait, **rows}
         if look.about == "game" and name in games.TIPS:
             story.card("tips", "steps", f"How to win at {name}"[:110], {"steps": [{"id": f"t{n}", "title": tip[:110]} for n, tip in enumerate(games.TIPS[name])]}, slot="primary_left")
             rows.pop("Tip", None)
         if look.ties:
-            rows["Linked to"] = "; ".join(look.ties)[:300]
+            rows["Linked to"] = _clip("; ".join(look.ties))
         text = sentences(found.text, 2) if found and look.about != "page" else ""
-        story.entity("facts", name[:110], "generic", name[:110], {**({"About": text[:300]} if text else {}), **rows}, subtitle=SHOWN.get(look.sort, look.sort.title())[:100], slot="secondary_right", severity="info")
+        story.entity("facts", name[:110], "generic", name[:110], {**({"About": _clip(text)} if text else {}), **rows}, subtitle=SHOWN.get(look.sort, look.sort.title())[:100], slot="secondary_right", severity="info")
         focus = "picture" if picture else "facts"
+        if look.about == "map":
+            place = Place("here", lat=look.spot[0], lon=look.spot[1])
+            near = nearest(*look.spot)
+            km = distance_km(place, near) if near else 0
+            said = f"This is {name}." if km < 12 else f"This is {km:,.0f} kilometres {heading(near, place)} of {name}."
+            if look.rows.get("Around here"):
+                said += f" Around it: {_and(look.rows['Around here'].split(', ')[:2])}."
         if look.about == "page":
             said = f"I read the page. {look.page.site} wrote this{f' on {look.page.at}' if look.page.at else ''}." if look.page.kind == "article" else f"I read the page: {name}."[:300]
         elif look.about == "error":
@@ -512,7 +541,7 @@ class Scholar:
             if found.facts.get("Seen in"):
                 story.say(f"It has been seen in {_and(found.facts['Seen in'].split(', ')[:3])}.", "where")
         if look.ties:
-            story.say(f"{'This touches something you read' if look.about == 'page' else 'You met this before'}: {look.ties[0].replace('“', '').replace('”', '')}."[:300], "facts")
+            story.say(f"{'This touches something you read' if look.about in ('page', 'map') else 'You met this before'}: {look.ties[0].replace('“', '').replace('”', '')}."[:300], "facts")
         if found and found.news:
             story.timeline("news", ("Others on this" if look.about == "page" else f"In the news: {name}")[:110], [{"id": f"n{n}", "ts": (row["at"] or "lately")[:40], "label": f"{row['title']}  ·  {row['source']}"[:200], "severity": "info"} for n, row in enumerate(found.news[:5])], slot="secondary_right")
             story.say(f"{'Others on this' if look.about == 'page' else 'In the news'}: {found.news[0]['title'].rstrip('.')}, says {found.news[0]['source']}."[:300], "news", "n0")
@@ -551,6 +580,11 @@ class Scholar:
         look.name, look.sort, look.sure = name, "own", "sure"
         self._state(look, "named")
         return True
+
+
+def _clip(text: str, most: int = 158) -> str:
+    """As much of it as a card's row takes, ending with a word."""
+    return text if len(text) <= most else text[:most].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
 
 
 def _an(name: str) -> str:

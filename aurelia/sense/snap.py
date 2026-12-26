@@ -111,7 +111,9 @@ def score(target: Target, x: float, y: float, tuning: Tuning = Tuning()) -> floa
     # A box the size of a button scores 1; one the size of the screen scores near 0.2.
     compact = 1.0 / (1.0 + math.log10(1.0 + target.area / 9000.0))
     inside = 1.0 if gap == 0 else 0.55
-    return PULL.get(target.kind, 0.4) * nearness * inside * compact * (0.75 + 0.08 * TRUST.get(target.source, 0))
+    # A document or a list as large as the window is a place where things are, not a thing.
+    pull = PULL["panel"] if target.area > 400_000 and target.kind in ("field", "control", "text", "line") else PULL.get(target.kind, 0.4)
+    return pull * nearness * inside * compact * (0.75 + 0.08 * TRUST.get(target.source, 0))
 
 
 def ladder(targets: Iterable[Target], x: float, y: float) -> list[Target]:

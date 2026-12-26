@@ -428,3 +428,31 @@ def test_a_second_source_stands_in_for_the_first(tmp_path, monkeypatch):
         raise OSError("429")
     found = Lookup(web, raw).about("lion", "animal", news=False)
     assert found.title == "Lion" and found.facts["Family"] == "Felidae" and found.related == ["Tiger"] and "DuckDuckGo" in found.sources[0]
+
+
+def test_a_map_is_tied_to_the_mail_about_that_part_of_the_world(tmp_path, monkeypatch):
+    made, _, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch)
+    made.braid.add("Safari mail", "We fly from Boston to Arusha, Tanzania on 5 January.")
+    made.braid.add("Music", "A concert in Oslo, Norway.")
+    made.on(Target("image", (0, 0, 900, 700), window="Google Earth - Edge", app="msedge"), address="https://earth.google.com/web/@-2.3333,34.8333,1500a,90000d")
+    until(lambda: shown and made.standing)
+    ties = made.standing.ties
+    assert made.standing.name.endswith("Tanzania") and len([t for t in ties if "km" in t]) == 1
+    assert ties[0].startswith("Safari mail: Arusha is ") and "south" in ties[0]
+    made.close()
+
+
+def test_a_photo_nobody_named_is_found_by_the_plain_ground_around_it():
+    from aurelia.sense.shapes import photo_at
+    dots = np.random.default_rng(3)
+    page = np.full((700, 1100, 3), 18, np.uint8)
+    page[100:460, 200:760] = np.clip(np.linspace(30, 220, 560)[None, :, None] + dots.normal(0, 24, (360, 560, 3)), 0, 255).astype(np.uint8)
+    left, top, wide, tall = photo_at(page, (0, 0), 500, 300).rect
+    assert abs(left - 200) < 14 and abs(top - 100) < 14 and abs(wide - 560) < 24 and abs(tall - 360) < 24
+    assert photo_at(page, (0, 0), 900, 600) is None
+
+
+def test_the_box_calls_a_seen_thing_by_its_name_only():
+    from aurelia.hud.details import details
+    rows = details(Target("shape", (0, 0, 200, 170), "dark grey shape", source="vision", window="Desktop"), (("This is", "Moon", "agree"), ("In short", "Natural satellite", "")))
+    assert rows == (("This is", "Moon", "agree"), ("In short", "Natural satellite", ""), ("Window", "Desktop", ""))

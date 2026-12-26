@@ -13,7 +13,8 @@ import threading
 import time
 from typing import Any, Optional
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QPoint, QRectF, QTimer, Signal
+from PySide6.QtGui import QCursor
 
 from ..mind import eyes as sight
 from ..mind.advisers import Advisers
@@ -30,6 +31,7 @@ from ..spatial.storyteller import Story
 
 log = logging.getLogger("aurelia.hud")
 TIDY_EVERY_S = 1800.0
+LEAVE_S = 3.0                   # after the pointer has left a thing, the windows about it go
 #: Published warning signs for a mark on the skin (the ABCDE rule). What a picture cannot show is asked.
 SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "The edge is blurred or notched"), ("C", "Several colours", "Brown, black, red, white or blue together"),
         ("D", "Larger than 6 mm", "About the size of a pencil's end"), ("E", "Changing", "In size, shape, colour, or it itches or bleeds"))
@@ -38,6 +40,7 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 class Research(QObject):
     _told = Signal(str, object)
     _say = Signal(str)
+    _shown = Signal()
 
     def __init__(self, host: Any, *, online: bool = True, recording: bool = True, advisers: Optional[Advisers] = None, eyes: Optional[Eyes] = None, lookup: Optional[Lookup] = None,
                  rest: Optional[tuple[float, float]] = None) -> None:
@@ -51,9 +54,13 @@ class Research(QObject):
         self.advisers = advisers or Advisers(host.profile, allow=self._allow, council=host._consult, url=host._url, model=host._model)
         self._told.connect(self._on_told)
         self._say.connect(host.say)
+        self._shown.connect(self._watch)
         self._tidied = 0.0
         self._getting = False
-        self._up = ""
+        self._up, self._about, self._left = "", None, 0.0
+        self._leaving = QTimer(self)
+        self._leaving.setInterval(400)
+        self._leaving.timeout.connect(self._leave)
         self.wants_eyes = True
 
     def start(self) -> None:
@@ -72,6 +79,34 @@ class Research(QObject):
             self.host._back.emit(self._up)
         self._up = story
         self.host._scene.emit(scene)
+        self._shown.emit()
+
+    def _watch(self) -> None:
+        look = self.scholar.standing
+        self._about, self._left = (QRectF(*look.target.rect) if look and look.key[0] != "asked" and look.target.rect[2] > 1 else None), 0.0
+        self._leaving.start()
+
+    def _leave(self) -> None:
+        """What came up by itself goes by itself: once the pointer is elsewhere and she has said her say. A window
+        that somebody goes to, drags or locks on to stays."""
+        story = self.host.manager.stories.get(self._up)
+        if story is None or story.state != "open" or self._about is None:
+            self._leaving.stop()
+            return
+        here = QPoint(QCursor.pos())
+        frames = [f for name, f in story.frames.items() if name not in story.closed]
+        if any(f.by_hand for f in frames):
+            self._leaving.stop()
+            return
+        near = self._about.adjusted(-30, -30, 30, 30).contains(here) or any(f.isVisible() and f.frameGeometry().adjusted(-24, -24, 24, 24).contains(here) for f in frames)
+        locked = self.host.manager._focus.get("lock", ("",))[0] == self._up
+        if near or locked or self.host.manager.director.storyline == self._up:
+            self._left = 0.0
+            return
+        self._left = self._left or time.monotonic()
+        if time.monotonic() - self._left >= LEAVE_S:
+            self._leaving.stop()
+            self.host._back.emit(self._up)
 
     # -- her eyes
     def get_eyes(self) -> None:
