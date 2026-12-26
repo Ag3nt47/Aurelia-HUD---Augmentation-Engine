@@ -9,11 +9,27 @@
 > A Windows-first spatial intelligence layer and future unified personal AI companion, with macOS support planned after the core stabilizes.
 > Aurelia will progressively absorb the existing JARVIS application into a single modular intelligence platform.
 
-**Status: pre-alpha.** This public repository is home to the Aurelia core, blueprint, roadmap,
-public contracts and scoped verification and migration tools. The [Roadmap](#roadmap) section
-covers the planned runtime and build order. No end-user Aurelia runtime has shipped. The first
-Python parts, [storyline scenes](aurelia/spatial/README.md) and [the assistant](aurelia/hud/README.md),
-run from source. The assistant was tried on a Linux desktop and is not yet verified on Windows.
+## See it work
+
+[![Aurelia reading a mail, finding a contradiction, planning a trip to Kyoto and opening the booking pages](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+
+**[Watch it with sound](media/aurelia-demo.mp4)** (82 seconds). Claude asks, and Aurelia answers in her own voice. She notices
+by herself that two notes disagree, brings up a map, plans a trip, warns that the dinner begins before the flight lands, and
+opens the pages to book it.
+
+*The real program on a Linux desktop, with no AI model connected. The questions are scripted, the two booking pages are
+stand-ins, waits were cut, and the voices were mixed in from saved clips.*
+
+```
+python -m pip install -e ".[assistant,natural-voice]"
+aurelia --voice natural
+```
+
+[What she can do](#the-assistant) · [The full guide](aurelia/hud/README.md) · [Releases](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases)
+
+**Status: early.** [The assistant](aurelia/hud/README.md) and [storyline scenes](aurelia/spatial/README.md) run today. They
+were tried on a Linux desktop only: **not yet on Windows, on a GTX 1060 or with a real AI model.** This repository also holds
+the blueprint, the public contracts and the migration tools; the [Roadmap](#roadmap) says what is still planned.
 
 ## Unified vision and JARVIS ingestion
 
@@ -27,28 +43,30 @@ See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.
 
 See the [Aurelia execution roadmap](docs/aurelia-execution-roadmap.md) for current candidate evidence, provider order and the exact acceptance gates required before work is promoted. The implementation phases below describe build order; execution gate numbers are separate.
 
-## Concept demo
-
-[![Aurelia HUD concept demo: animated mockup of the reticle, Link Peek, window scan, Wire Bus and approval flow](media/aurelia-concept-demo.gif)](media/aurelia-concept-demo.mp4)
-
-**This is a concept mockup, not footage of working software.** It is a scripted animation that shows the planned behaviour: the targeting reticle, Link Peek, the window scan with Calendar, Map and Contact panels, the Wire Bus, and the propose, approve, execute trust model. Watch the [full-quality MP4](media/aurelia-concept-demo.mp4) (63 s). The animation source is in [`tools/concept-demo/`](tools/concept-demo/).
-
 ---
 
 ## The assistant
 
 A reticle takes the place of the mouse pointer and snaps onto the word, line, control or shape under
-it. What you rest on is woven into a live storyboard that ties a knot where two sources agree,
-change or contradict each other. Talk or type to it: it answers, can be interrupted, draws on the
-screen, and operates the computer with your approval.
+it. Talk or type to it: it answers, can be interrupted, draws on the screen, and operates the computer
+with your approval.
 
-![The reticle on a sentence, and the storyboard showing that two documents disagree](media/assistant-storyboard.png)
+| | |
+|---|---|
+| **Live storyboard** | What you rest on is woven into threads, with a knot where two sources agree, change or contradict each other |
+| **Places** | Read about a city, an airport or coordinates, and a map comes up with the distance, the local time and what links it to your other places |
+| **Trips** | *Plan my Kyoto trip* gives the days, the route and what does not fit, with buttons for the flight, train and hotel pages. It never books or pays |
+| **Schedule and tasks** | It speaks up before what you kept begins, and gets the files and links for a task ready |
+| **Windows it makes** | Cards, tables, charts and forms, drawn while it talks |
+| **Instruments** | What you lock onto and what is known about it, your day on a scale, and where your attention went |
+| **Her voice** | A natural voice made on the processor, so the graphics card stays free. Optional, 93 MB once |
+| **Updates** | Checks, downloads, installs and restarts by itself, and goes back when the new version does not start |
 
-*The real program on a Linux desktop, with no model running.*
+![A trip she planned, with the dinner that begins before the landing](media/assistant-trip.png)
 
-- **Run it:** `python -m pip install -e ".[assistant]"` then `aurelia`. See [the guide](aurelia/hud/README.md),
-  which also says what has not been tested yet.
-- **Small computers:** made to fit a GTX 1060. Every feature is in every profile.
+- **Run it:** see the commands [above](#see-it-work). [The guide](aurelia/hud/README.md) also says what has
+  not been tested yet. For free conversation, get a local model first: `ollama pull qwen3:4b`.
+- **Small computers:** made to fit a GTX 1060, though not yet measured on one. Every feature is in every profile.
 - **Private by default:** a model on your own computer, unless you choose another.
 - **Built with** [NVIDIA NOCA](third_party/noca/README.md) (Apache-2.0) and
   [OpenUI](third_party/openui/README.md) (MIT). Places come from
@@ -74,6 +92,14 @@ one window at a time, with back, pause, voice-off and quiet hours under your con
   look, so it is drawn in whichever theme is active.
 - **Trust:** a scene is data. Nothing in one is run, fetched or read as markup, and a choice
   you click is only reported to the app that asked.
+
+---
+
+## Concept demo: where it is going
+
+[![Aurelia HUD concept demo: animated mockup of the reticle, Link Peek, window scan, Wire Bus and approval flow](media/aurelia-concept-demo.gif)](media/aurelia-concept-demo.mp4)
+
+**This is a concept mockup, not footage of working software.** It is a scripted animation that shows the planned behaviour: the targeting reticle, Link Peek, the window scan with Calendar, Map and Contact panels, the Wire Bus, and the propose, approve, execute trust model. Watch the [full-quality MP4](media/aurelia-concept-demo.mp4) (63 s). The animation source is in [`tools/concept-demo/`](tools/concept-demo/).
 
 ---
 
