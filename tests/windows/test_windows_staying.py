@@ -236,3 +236,18 @@ def test_asked_to_she_makes_way_once_and_comes_back_once(polite, other):
 
 def test_and_is_back_when_it_is_gone(polite):
     assert watch(polite, 5, "gone again")[-1] > 3
+
+
+def test_ctrl_alt_i_ends_everything_of_hers_until_it_is_pressed_again(her):
+    """For homework, a film or a game: no window of hers is left, and the pointer is the system's own."""
+    watch(her, 4, "before ignoring")
+    press(0x11, 0x12, 0x49)
+    time.sleep(4.5)                         # she says how to call her back, and goes
+    counts = watch(her, 5, "ignoring")
+    assert max(counts[10:]) <= 1, "something of hers is still on the screen"
+    press(0x11, 0x12, 0x49)
+    ends = time.monotonic() + 15
+    while shown(her) < 4 and time.monotonic() < ends:
+        time.sleep(0.2)
+    counts = watch(her, 4, "back")
+    assert min(counts) >= 4 and turns(counts) == 0

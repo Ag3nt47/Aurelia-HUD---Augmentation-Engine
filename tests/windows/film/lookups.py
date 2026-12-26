@@ -23,6 +23,16 @@ for kind, sort in (("helicopter", "vehicle"), ("beetle", "bug"), ("airliner", "v
     began = time.time()
     names = look.kinds(kind, sort)
     print("KINDS", kind, len(names), names[:25], f"{time.time() - began:.1f}s", flush=True)
+from datetime import date
+
+print("WEATHER", look.weather_on(-1.29, 36.82, date(2025, 3, 14)), "|", look.weather_on(47.6, -122.3, date(2024, 1, 13)), flush=True)
+for car in (("Honda", "Civic", 2016), ("Tesla", "Model 3", 2020), ("Aston Martin", "DB5", 1964)):
+    print("SAFETY", car, look.car_safety(*car), flush=True)
+for name, sort in (("Tycho crater", "sky"), ("Aston Martin DB5", "vehicle"), ("lion", "animal")):
+    print("PICTURES", name, [picture.shape for picture in look.pictures(name, sort)], flush=True)
+for name in ("Tycho (crater)", "Mare Crisium", "Copernicus (crater)"):
+    f = look.about(name, "sky", news=False)
+    print("PLACE", name, f.title, "|", f.line, "|", sentences(f.text, 1)[:160], flush=True)
 
 from aurelia.mind.pages import read_page
 
