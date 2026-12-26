@@ -337,23 +337,21 @@ folder yet**: it needs a small reader on its side.
 
 ## What is proven, and what is not
 
-Run on a Linux desktop (X11) with a real editor: snapping, the storyboard, typing, clicking, approvals,
-stale screens, stop, and giving the pointer back. The models were stand-ins: **no real model has driven it
-yet**.
+**On a real Windows desktop**, a test computer at GitHub, on every push (`tests/windows`): finding buttons, fields, lists, links and the
+taskbar of other programs, a web page in Edge, words and shapes that no program names, the lock, the box, the scan and the
+hotkeys; clicking and typing in other programs; and staying on the screen without flicker, over full-screen apps too. The
+demo film was made there as well, with a script moving the pointer.
 
-**Release 0.2.1 could come and go once a second on Windows**: it took its own lines, drawn over the whole screen, for a
-full-screen app and stepped aside for them. Now only another program's window that fills the screen counts, and she never
-steps aside more than twice in 20 seconds. With 0.2.1, `aurelia --stay` avoids it.
+**What she recognises.** On 48 random photos without any text to help, 34 answers matched the key, 7 named something else that is
+really in the photo, and 7 were wrong or doubtful. The percentages come from 665 photos with known answers. She can be wrong
+while sounding sure, so check what matters.
 
-Run on a real Windows desktop, a test computer at GitHub (`tests/windows`, on every push): finding buttons, fields, lists,
-links and the taskbar of other programs, a web page in Edge, words and shapes that no program names, the lock, the box,
-the scan and the hotkeys. A look at a web page took about 20 ms there, a scan of the whole screen 0.6 s. **Release 0.2.0 found no
-buttons on Windows at all**; that is mended since. Not tried on Windows: a person's own computer, more than one screen, enlarged
-display settings, touch, sound, clicking and typing for you, a GTX 1060.
+**On a Linux desktop** (X11): snapping, the storyboard, typing, clicking, approvals, stale screens, stop, and giving the pointer back.
 
-The microphone was tested with synthetic speech only. NOCA's browser
-controller needs `browser-use` and is not connected to the tools; browsers are operated like any other app.
-Updating was tried with a stand-in for GitHub, forwards and back. From the real release 0.2.0 an older copy found, fetched
-and checked the package; swapping a running copy for it was not tried. Address search was tried with a
-stand-in for its server. The searches a trip opens at Google and Booking.com were not opened from the test computer. Her own
-voice was fetched and made there, but that computer has no loudspeaker. macOS and Wayland are not supported.
+**Not tried yet:** a GTX 1060; more than one screen, enlarged display settings and touch on Windows; a real AI model driving her through
+a task (the models in the tests are stand-ins); a real microphone (listening was tested with synthetic speech); address search with the real server.
+The test computer has no loudspeaker, so nobody has judged her voice there. A running copy replacing itself with a real release was not
+tried either; finding, fetching and checking one was. NOCA's browser controller is not connected: browsers are operated
+like any other app. macOS and Wayland are not supported.
+
+Known from older releases: 0.2.0 found no buttons on Windows, and 0.2.1 could come and go once a second. Both are mended since 0.2.2.
