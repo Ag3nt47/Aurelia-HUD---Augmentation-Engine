@@ -363,3 +363,22 @@ class Lookup:
             if not more or len(out) >= most:
                 break
         return out
+
+
+def shop_links(thing: str) -> list[tuple[str, str]]:
+    """Where to look for one to buy, and what others say about it. Opened only when pressed."""
+    return [("Where to buy", f"https://www.google.com/search?udm=28&q={quote_plus(thing)}"), ("Reviews", f"https://www.google.com/search?q={quote_plus(thing + ' review rating')}")]
+
+
+_ADDRESS = re.compile(r"[@/](-?\d{1,2}\.\d{2,}),(-?\d{1,3}\.\d{2,})(?:,([\d.]+)([azm]))?|#map=(\d+)/(-?\d{1,2}\.\d+)/(-?\d{1,3}\.\d+)")
+
+
+def spot_in_address(address: str) -> Optional[tuple[float, float]]:
+    """Where a map in the browser is looking: Google Earth, Google Maps and OpenStreetMap write it in the address."""
+    if not re.search(r"(?:earth\.google|google\.[a-z.]+/maps|maps\.google|openstreetmap\.org|bing\.com/maps)", address):
+        return None
+    hit = _ADDRESS.search(address)
+    if not hit:
+        return None
+    lat, lon = (hit[1], hit[2]) if hit[1] else (hit[6], hit[7])
+    return (float(lat), float(lon)) if abs(float(lat)) <= 90 and abs(float(lon)) <= 180 else None
