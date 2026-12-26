@@ -18,6 +18,8 @@ from typing import Iterable, Optional, Sequence
 
 import numpy as np
 
+from .flight import FLIES
+
 from .nets import Seen
 
 #: Left, top, width, height, in parts of a pixel: a slow thing moves less than one from picture to picture.
@@ -347,7 +349,8 @@ def _another_scene(before: np.ndarray, after: np.ndarray) -> bool:
 KINDS = {"car": {"car", "auto", "automobile", "vehicle", "sedan", "suv", "taxi", "cab", "coupe", "hatchback"}, "truck": {"truck", "lorry", "vehicle", "van", "pickup"},
          "bus": {"bus", "coach", "vehicle"}, "person": {"person", "man", "woman", "guy", "lady", "pedestrian", "runner", "player", "rider", "someone", "somebody", "kid", "child", "boy", "girl"},
          "motorcycle": {"motorcycle", "motorbike", "bike"}, "bicycle": {"bicycle", "bike", "cycle"}, "airplane": {"airplane", "aeroplane", "plane", "jet", "aircraft"},
-         "television": {"television", "tv", "screen"}, "cell phone": {"phone", "cell phone", "mobile"}, "couch": {"couch", "sofa"}}
+         "television": {"television", "tv", "screen"}, "cell phone": {"phone", "cell phone", "mobile"}, "couch": {"couch", "sofa"},
+         "sports ball": FLIES["sports ball"], "frisbee": FLIES["frisbee"]}
 COLOURS = {"white": "white", "black": "black", "dark": "black", "grey": "grey", "gray": "grey", "silver": "grey", "red": "red", "blue": "blue", "green": "green", "yellow": "yellow",
            "orange": "orange", "brown": "brown", "purple": "purple", "pink": "pink"}
 NEAR = {"white": {"grey"}, "grey": {"white", "black"}, "black": {"grey", "blue"}, "orange": {"red", "yellow", "brown"}, "red": {"orange", "pink"}, "brown": {"orange", "red"}}

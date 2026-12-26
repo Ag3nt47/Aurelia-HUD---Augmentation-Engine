@@ -171,3 +171,44 @@ def test_the_pointer_alone_locks_on_and_each_gets_a_closer_name(app):
     time.sleep(0.4)
     assert follower.locked is None              # let go of on purpose
     follower.close()
+
+
+class Throws(Film):
+    """A white ball crosses the picture every second and a half. The finder only knows it large, in the close look."""
+
+    def ball(self, at=None):
+        gone = ((time.monotonic() if at is None else at) - self.began) % 1.5
+        return 30 + 420 * gone, 260 - 420 * gone + 300 * gone * gone
+
+    def grab(self, box):
+        picture = BACK.copy()
+        x, y = self.ball()
+        cv2.circle(picture, (int(x), int(y)), 8, (245, 245, 245), -1, cv2.LINE_AA)
+        return picture, (box[0], box[1])
+
+    def find(self, picture):
+        time.sleep(0.02)
+        if picture.shape[:2] != (640, 640):
+            return []
+        white = (picture.min(axis=2) > 225).astype(np.uint8)
+        number, _, boxes, _ = cv2.connectedComponentsWithStats(white)
+        return [Seen("Sports ball", 0.6, tuple(map(float, box[:4]))) for box in boxes[1:number] if box[4] > 200]
+
+
+def test_a_ball_that_is_asked_for_is_locked_in_flight(app):
+    made, studied = Throws(), []
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda track, pictures: studied.append(track), profile="balanced", screen=lambda: made)
+    try:
+        follower.start((0, 0, 640, 360))
+        assert follower.lock("the ball") is None                                # it is watched for
+        assert until(app, lambda: follower.sheet.ball is not None, 12)
+        ball = follower.sheet.ball
+        x, y = made.ball(ball["at"])
+        assert abs(ball["rect"].center().x() - x) < 60 and abs(ball["rect"].center().y() - y) < 60
+        assert follower.locked is follower.ball and ball["name"] == "ball"
+        number = ball["number"]
+        assert until(app, lambda: bool(studied), 12)
+        assert follower.lock("that frisbee") in (None, follower.ball) and follower.ball.number == number
+        follower.sheet.grab()                                                   # it can be drawn
+    finally:
+        follower.close()

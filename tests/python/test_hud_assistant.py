@@ -602,3 +602,16 @@ def test_the_detail_box_is_in_no_picture_she_takes(app, helper):
         card.setGeometry(left, top, wide, tall)
         helper.visor._changed()
         assert any(b[0] <= left and b[1] <= top and b[0] + b[2] >= left + wide and b[1] + b[3] >= top + tall for b in helper._boxes)
+
+
+def test_her_voice_changes_when_asked(app, helper, monkeypatch):
+    from aurelia.mind import natural
+    monkeypatch.setattr(natural.style, "name", "jane")
+    monkeypatch.setattr(natural.style, "pace", 1.2)
+    kept = {}
+    monkeypatch.setattr(helper.guide, "keep", lambda name, value: kept.__setitem__(name, value))
+    helper.hear("speak faster", typed=True)
+    assert natural.style.pace == pytest.approx(1.32) and kept["voice_pace"] == 1.32
+    helper.hear("speak a bit slower", typed=True)
+    helper.hear("use another voice", typed=True)
+    assert natural.style.name == "anna" and natural.style.pace == pytest.approx(1.2) and kept["voice_name"] == "anna"

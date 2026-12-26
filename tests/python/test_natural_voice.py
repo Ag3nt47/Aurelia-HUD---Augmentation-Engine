@@ -6,6 +6,7 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
 
@@ -130,3 +131,29 @@ def test_without_the_systems_sound_library_the_other_voice_says_it(app, monkeypa
     voice.speak("Good evening.", lambda: over.append(1))
     until(app, lambda: over)
     assert voice._instead.said == ["Good evening."] and over == [1]
+
+
+@pytest.mark.parametrize("speed", [1.2, 1.35, 0.9])
+def test_faster_speech_keeps_its_pitch_and_its_loudness(speed):
+    t = np.arange(natural.RATE * 2) / natural.RATE
+    sound = (0.5 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    hurry = natural.Hurry(speed)
+    out = np.concatenate([hurry.feed(sound[n:n + 1920]) for n in range(0, len(sound), 1920)] + [hurry.feed([], True)])
+    assert len(out) / natural.RATE == pytest.approx(2 / speed, abs=0.06)
+    loudest = np.abs(np.fft.rfft(out)).argmax() * natural.RATE / len(out)
+    assert loudest == pytest.approx(220, abs=3) and np.sqrt((out ** 2).mean()) == pytest.approx(0.354, abs=0.02)
+    assert np.abs(np.diff(out)).max() < 0.06                # no clicks where the pieces meet
+
+
+def test_a_short_word_and_an_even_pace_come_through_whole():
+    word = np.linspace(-0.5, 0.5, 500, dtype=np.float32)
+    assert len(natural.Hurry(1.2).feed(word, True)) and np.array_equal(natural.Hurry(1.0).feed(word, True), word)
+
+
+def test_another_voice_and_another_speed_stay_within_reason(monkeypatch):
+    monkeypatch.setattr(natural.style, "name", "jane")
+    monkeypatch.setattr(natural.style, "pace", 1.2)
+    natural.choose("nobody", 9)
+    assert (natural.style.name, natural.style.pace) == ("jane", natural.FASTEST)
+    natural.choose("anna")
+    assert (natural.style.name, natural.style.pace) == ("anna", natural.FASTEST)

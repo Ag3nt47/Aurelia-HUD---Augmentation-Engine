@@ -488,7 +488,7 @@ class Research(QObject):
         rows = self.abilities.rows()
         story = Story("aurelia-abilities", "What I can add", ttl_seconds=600)
         story.card("list", "table", "What I can add to myself", {"columns": ["Ability", "Then I can", "Now"], "rows": [[a.name, a.does[:110], state] for a, state in rows]}, slot="primary_left")
-        story.actions("do", "Get one", {a.key: f"{a.name}, {megabytes(a.size)}" for a, state in rows if state != "here" and "%" not in state} or {"none": "I have them all"})
+        story.actions("do", "Get one", dict([(a.key, f"{a.name}, {megabytes(a.size)}") for a, state in rows if state != "here" and "%" not in state][:6]) or {"none": "I have them all"})
         self.host._scene.emit(story.build())
         here = sum(state == "here" for _, state in rows)
         self.host.say(f"I have {here} of {len(rows)}. I get the others when I need them, or when you ask.")

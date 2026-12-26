@@ -394,6 +394,15 @@ class Assistant(QObject):
             self._take_voice(True)
         self.changed.emit()
 
+    def set_style(self, name: str = "", pace: float = 0.0) -> None:
+        """Another of her voices, or another speed; kept for the next time."""
+        from ..mind import natural
+        natural.choose(name, pace)
+        self.guide.keep("voice_name", natural.style.name)
+        self.guide.keep("voice_pace", round(natural.style.pace, 2))
+        self.changed.emit()
+        self.say("This is how I sound now." if name else "Like this?")
+
     def _fetch_voice(self) -> None:
         from ..mind import natural
         try:
@@ -598,6 +607,14 @@ class Assistant(QObject):
             self.toggle_board()
         elif name in ("voice_natural", "voice_system"):
             self.set_voice(name[6:])
+        elif name in ("voice_faster", "voice_slower"):
+            from ..mind import natural
+            self.set_style(pace=natural.style.pace + (0.12 if name == "voice_faster" else -0.12))
+        elif name == "voice_other":
+            from ..mind import natural
+            names = list(natural.VOICES)
+            named = next((voice for voice in names if voice in order.text.lower().split()), "")
+            self.set_style(named or names[(names.index(natural.style.name) + 1) % len(names)])
         elif name in ("visor_on", "visor_off"):
             self.show_visor(name == "visor_on")
         elif name == "update":

@@ -184,6 +184,10 @@ def _assistant_menu(menu, assistant, settings) -> None:
                            "none": "No model"}, lambda: assistant.brain_choice, think)
     choices("Do without asking", {name: f"{name.capitalize()}: {words}" for name, words in AUTONOMY.items()}, lambda: assistant.operator.autonomy, free)
     choices("Voice", {"natural": "Aurelia's own (fetched once)", "system": "The computer's"}, lambda: assistant.voice_choice, assistant.set_voice)
+    from ..mind import natural
+    choices("How she sounds", {name: f"{name.capitalize()}: {words}" for name, (words, _) in natural.VOICES.items()}, lambda: natural.style.name, assistant.set_style)
+    paces = {"1.0": "Calm", "1.1": "Lively", "1.2": "Quick", "1.35": "Very quick"}
+    choices("How fast she speaks", paces, lambda: min(paces, key=lambda pace: abs(float(pace) - natural.style.pace)), lambda pace: assistant.set_style(pace=float(pace)))
     choices("Microphone", {"off": "Off", "hold": "While the command bar is open", "open": "Always, when called by name"}, lambda: assistant.listen, listen)
 
 
@@ -262,7 +266,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     wanted_voice = options.voice or settings.value("voice", "natural")
     own_voice = False
     if options.assistant and wanted_voice == "natural":
-        from ..mind.natural import installed, ready
+        from ..mind.natural import choose, installed, ready
+        choose(str(settings.value("voice_name", "")), float(settings.value("voice_pace", 0) or 0))
         own_voice = ready()
         if not options.voice and not installed():
             wanted_voice = "system"     # nobody chose it, so nobody is told that it is missing

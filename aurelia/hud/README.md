@@ -196,17 +196,18 @@ schedule and your attention stay up to date.
 
 ## Her voice
 
-She has a voice of her own, a conversational English one, and begins to speak while the rest of the sentence is still being made: about
+She has a voice of her own, bright, conversational and quick, and begins to speak while the rest of the sentence is still being made: about
 0.7 seconds after she decides to, on a test computer. About 240 MB are fetched for it from Hugging Face, once; until then the computer's
 voice speaks. The tray menu under *Voice*, or `--voice system`, goes back to that one. On Linux it needs
 `python -m pip install -e ".[assistant,natural-voice]"`.
 
-It is [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai (program MIT, model CC BY 4.0) with the voice *Vera*, from the
-[VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0). It runs on two processor cores, so the graphics card stays free for
+It is [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai (program MIT, model CC BY 4.0) with the voice *Jane*, from the
+[VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0), a fifth faster than it comes and at the same pitch. *How she sounds* in the
+tray menu has three more voices, *How fast she speaks* four speeds, and "speak faster", "speak slower" and "use another voice" do the same. It runs on two processor cores, so the graphics card stays free for
 the model that thinks.
 
-**Sounds.** Each kind of action has its own: a lock clicks shut, something found rings, a window breathes open, a warning
-falls. She makes them herself, they are quieter while she speaks, and *Sound effects* in the tray menu, *sounds off* or `--no-sounds` ends them.
+**Sounds.** Each kind of action has its own: a lock snaps shut, something found rings like fine glass, a window ticks open, a warning
+falls. They are soft but sharp, and over at once. She makes them herself, they are quieter while she speaks, and *Sound effects* in the tray menu, *sounds off* or `--no-sounds` ends them.
 
 ## The reticle
 

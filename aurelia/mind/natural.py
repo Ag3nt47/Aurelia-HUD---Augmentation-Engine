@@ -1,7 +1,7 @@
-"""Aurelia's own voice: a warm English woman's who talks rather than reads, made on this computer's processor.
+"""Aurelia's own voice: a bright young woman's who talks rather than reads, made on this computer's processor.
 
 The first choice is **Pocket TTS** by Kyutai (MIT; its weights CC BY 4.0), about 100 million parameters, with
-the voice "Vera" from the VCTK corpus (CC BY 4.0). It speaks as it goes along: the first sound comes after about a
+the voice "Jane" from the VCTK corpus (CC BY 4.0), a fifth faster than it comes, at the same pitch. It speaks as it goes along: the first sound comes after about a
 third of a second. Where it is not installed, **Kokoro** (82 million parameters, Apache-2.0) speaks. Either is
 fetched once from Hugging Face, from a fixed version; after that nothing about it touches the internet. The
 graphics card is left to the model that thinks. When all of it fails, the computer's own voice says the sentence.
@@ -31,7 +31,22 @@ FILES = {
     "kokoro.onnx": ("onnx/model_quantized.onnx", 92361116, "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478"),
     "emma.bin": ("voices/bf_emma.bin", 522240, "669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73"),
 }
-RATE, PACE, THREADS = 24000, 0.94, 2
+RATE, THREADS = 24000, 2
+#: Her voices: how each sounds, and how freely it moves. The first is hers unless another is chosen.
+VOICES = {"jane": ("bright and lively", 1.0), "anna": ("warm and British", 0.85), "eve": ("low, then lively", 0.7), "vera": ("calm", 0.7)}
+SLOWEST, FASTEST = 0.9, 1.6
+
+
+class style:
+    """How she speaks just now."""
+
+    name, pace = "jane", 1.2
+
+
+def choose(name: str = "", pace: float = 0.0) -> None:
+    """Another voice, or another speed. What is said next has it."""
+    style.name = name if name in VOICES else style.name
+    style.pace = min(FASTEST, max(SLOWEST, pace)) if pace else style.pace
 
 
 def folder() -> Path:
@@ -43,7 +58,7 @@ def vera_installed() -> bool:
 
 
 def vera_ready() -> bool:
-    return vera_installed() and (folder() / "vera.ready").is_file()
+    return vera_installed() and any((folder() / f"{name}.ready").is_file() for name in VOICES)
 
 
 def installed() -> bool:
@@ -63,7 +78,6 @@ def fetch(told: Callable[[int], None] = lambda percent: None, source: str = SOUR
     """Gets what is missing. A file is only put in its place once it is whole and the right one."""
     if vera_installed() and source == SOURCE:
         load_vera()
-        (folder() / "vera.ready").touch()
         return
     web.fetch(folder(), FILES, source, told)
 
@@ -128,7 +142,7 @@ class Synth:
     def __init__(self) -> None:
         self._jobs: queue.SimpleQueue = queue.SimpleQueue()
         self._made: deque[tuple[str, bytes]] = deque(maxlen=24)      # short things are said again and again
-        self._engine = None
+        self._engine, self._name = None, ""
         threading.Thread(target=self._run, name="aurelia-voice", daemon=True).start()
 
     def make(self, text: str, wanted: Callable[[], bool], got: Callable[[bytes, bool], None], failed: Callable[[], None]) -> None:
@@ -141,16 +155,20 @@ class Synth:
             try:
                 parts = pieces(aloud(text))
                 for number, part in enumerate(parts, 1):
-                    held = None                 # one piece behind, to know which is the last
+                    flows, held = vera_ready(), None    # what flows is passed on at once; else one piece behind, to know the last
                     for sound in self._stream(part):
                         if not wanted():
                             break
-                        if held is not None:
+                        if held:
                             got(held, False)
                         held = sound
+                        if flows:
+                            got(sound, False)
+                            held = b""
                     if not wanted():
                         break
-                    got(held or b"", number == len(parts))
+                    if held or number == len(parts):
+                        got(held or b"", number == len(parts))
                 if not parts:
                     failed()
             except Exception as error:
@@ -162,17 +180,19 @@ class Synth:
         if not vera_ready():
             yield self._sound(text)
             return
-        known = next((sound for said, sound in self._made if said == text), None)
+        key = f"{style.name} {style.pace:.2f} {text}"
+        known = next((sound for said, sound in self._made if said == key), None)
         if known is not None:
             yield known
             return
         import numpy as np
-        if self._engine is None:
-            self._engine = load_vera(self.THREADS)
+        if self._engine is None or self._name != style.name:
+            self._engine, self._name = load_vera(self.THREADS), style.name
         model, voice = self._engine
-        whole, part, least = [], [], RATE // 4          # a quarter of a second first, then more at a time
-        for chunk in model.generate_audio_stream(voice, text):
-            part.append((np.clip(chunk.numpy(), -1, 1) * 32767).astype("<i2").tobytes())
+        whole, part, least, hurry = [], [], RATE // 4, Hurry(style.pace)        # a quarter of a second first, then more at a time
+        for chunk in (*model.generate_audio_stream(voice, text), None):
+            sound = hurry.feed(np.zeros(0) if chunk is None else chunk.numpy(), chunk is None)
+            part.append((np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes())
             if sum(map(len, part)) >= 2 * least:
                 whole.append(b"".join(part))
                 part, least = [], RATE // 2
@@ -180,7 +200,7 @@ class Synth:
         if part:
             whole.append(b"".join(part))
             yield whole[-1]
-        self._made.append((text, b"".join(whole)))
+        self._made.append((key, b"".join(whole)))
 
     def _sound(self, text: str) -> bytes:
         known = next((sound for said, sound in self._made if said == text), None)
@@ -190,7 +210,7 @@ class Synth:
         if self._engine is None:
             self._engine = self._load()
         engine, voice = self._engine
-        samples, _ = engine.create(text, voice, PACE, "en-gb")
+        samples, _ = engine.create(text, voice, 0.92 * style.pace, "en-gb")
         sound = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
         self._made.append((text, sound))
         return sound
@@ -209,19 +229,69 @@ class Synth:
 
 
 def load_vera(threads: int = 2):
-    """The model and the voice. What is not here yet is fetched, into the folder for large things."""
+    """The model and the voice. What is not here yet is fetched, into the folder for large things. A voice that cannot
+    be had just now is stood in for by one that is here."""
     where = folder() / "hub"
     where.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("HF_HOME", str(where))
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")            # plain downloads, which more networks allow
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-    if (folder() / "vera.ready").is_file():
-        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    here = [name for name in (style.name, *VOICES) if (folder() / f"{name}.ready").is_file()]
+    import huggingface_hub.constants
+    huggingface_hub.constants.HF_HUB_OFFLINE = here[:1] == [style.name]         # all of it is here: nobody is asked
     import torch
     from pocket_tts import TTSModel
     torch.set_num_threads(threads)
-    model = TTSModel.load_model()
-    return model, model.get_state_for_audio_prompt("vera")
+    model = TTSModel.load_model(temp=VOICES[style.name][1])
+    try:
+        voice = model.get_state_for_audio_prompt(style.name)
+        (folder() / f"{style.name}.ready").touch()
+    except Exception as error:
+        if not here:
+            raise
+        log.warning("The voice %s cannot be fetched now, so %s speaks: %s", style.name, here[0], error)
+        voice = model.get_state_for_audio_prompt(here[0])
+    return model, voice
+
+
+class Hurry:
+    """Faster at the same pitch: short pieces laid over each other where they fit best, as the sound comes in."""
+
+    def __init__(self, speed: float, rate: int = RATE) -> None:
+        import numpy as np
+        self.speed, self.piece, self.over, self.seek = speed, int(rate * 0.030), int(rate * 0.010), int(rate * 0.010)
+        self._held, self._tail, self._at = np.zeros(0, np.float32), None, 0.0
+        self._up = 0.5 - 0.5 * np.cos(np.pi * (np.arange(self.over) + 0.5) / self.over)
+
+    def feed(self, sound, last: bool = False):
+        import numpy as np
+        sound = np.asarray(sound, np.float32).ravel()
+        if abs(self.speed - 1) < 0.02:
+            return sound
+        self._held, out = np.concatenate([self._held, sound]), []
+        while int(self._at) + self.piece + self.over + 2 * self.seek <= len(self._held):
+            k = int(self._at)
+            if self._tail is not None:
+                low = max(0, k - self.seek)
+                part = self._held[low:k + self.seek + self.over]
+                strong = np.sqrt(np.convolve(part ** 2, np.ones(self.over), "valid") + 1e-6)
+                k = low + int(np.argmax(np.correlate(part, self._tail, "valid") / strong))
+            now = self._held[k:k + self.piece + self.over].copy()
+            if self._tail is not None:
+                now[:self.over] = now[:self.over] * self._up + self._tail * (1 - self._up)
+            out.append(now[:self.piece])
+            self._tail = now[self.piece:]
+            self._at += self.piece * self.speed
+        done = max(0, int(self._at) - self.seek)
+        self._held, self._at = self._held[done:], self._at - done
+        if last:
+            rest = self._held[int(self._at):].copy()
+            if self._tail is not None and len(rest) > self.over:
+                rest[:self.over] = rest[:self.over] * self._up + self._tail * (1 - self._up)
+            elif self._tail is not None:
+                rest = self._tail
+            out.append(rest)
+        return np.concatenate(out).astype(np.float32) if out else np.zeros(0, np.float32)
 
 
 class _Stream(QIODevice):

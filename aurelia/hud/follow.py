@@ -14,10 +14,11 @@ import time
 from collections import Counter
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QObject, QRectF, Qt, Signal
-from PySide6.QtGui import QPainter, QPen
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
+from ..mind.flight import FLIES, Flights, flies
 from ..mind.tracks import Track, Tracker, meant
 from ..reticle import space
 from ..reticle.window import glass, keep_out_of_captures
@@ -28,6 +29,10 @@ log = logging.getLogger("aurelia.follow")
 
 #: Pictures a second, and the share of the time the finder may work, by profile.
 PACE = {"lite": (8, 0.5), "balanced": (12, 0.65), "full": (20, 0.85)}
+#: A ball crosses the picture in a second: so many are needed while one is about.
+QUICK = {"lite": 14, "balanced": 18, "full": 24}
+#: So long after a ball was last seen she still watches for one.
+ABOUT_S = 12.0
 #: The video is taken no larger than this: a face as large as a hand is enough to see that it is a face.
 WIDEST = 1280
 #: So long nothing moves before she takes it for stopped and looks only now and then.
@@ -51,6 +56,42 @@ class _Sheet(QWidget):
         self.things: list[tuple[int, str, QRectF]] = []
         self.locked: Optional[int] = None
         self.note = ""
+        self.ball: Optional[dict[str, Any]] = None          # what flies: where it was when, how fast, the way it came and goes
+        self._clock = QTimer(self)
+        self._clock.setInterval(16)
+        self._clock.timeout.connect(self.update)
+
+    def fly(self, ball: Optional[dict[str, Any]]) -> None:
+        self.ball = ball
+        if bool(ball) != self._clock.isActive():
+            self._clock.start() if ball else self._clock.stop()
+
+    def _paint_ball(self, painter: QPainter, small) -> None:
+        ball = self.ball
+        assert ball is not None
+        since = min(0.15, time.monotonic() - ball["at"] + 0.012)       # the video has gone on since the picture was taken
+        rect = ball["rect"].translated(ball["drift"][0] * since, ball["drift"][1] * since)
+        mine = ball["number"] == self.locked
+        tone = self.tokens["severity"]["warning"] if mine else self.tokens["accent"]
+        way = [QPointF(*point) for point in ball["came"][-24:]]
+        for n in range(1, len(way)):
+            painter.setPen(QPen(paint.color(tone, 0.75 * n / len(way)), 2.0))
+            painter.drawLine(way[n - 1], way[n])
+        if ball["goes"]:
+            painter.setPen(QPen(paint.color(tone, 0.7), 1.6, Qt.PenStyle.DotLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPolyline(QPolygonF([rect.center(), *(QPointF(*point) for point in ball["goes"])]))
+        side = max(26.0, 1.7 * rect.width())
+        ring = QRectF(rect.center().x() - side / 2, rect.center().y() - side / 2, side, side)
+        paint.brackets(painter, ring, QPen(paint.color(self.tokens["backing"], 0.8), 4.0), side / 4)
+        paint.brackets(painter, ring, QPen(paint.color(tone), 2.4 if mine else 1.6), side / 4)
+        words = f"{ball['number']} {ball['name']}" + (f"  {self.note}" if mine and self.note else "")
+        tag = QRectF(ring.right() + 6, ring.top() - 4, small.horizontalAdvance(words) + 10, small.height() + 2)
+        tag.moveLeft(max(0.0, min(tag.left(), self.width() - tag.width())))
+        tag.moveTop(max(0.0, tag.top()))
+        painter.fillRect(tag, paint.color(self.tokens["backing"], 0.85))
+        painter.setPen(paint.color(tone))
+        painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -70,6 +111,8 @@ class _Sheet(QWidget):
             painter.fillRect(tag, paint.color(self.tokens["backing"], 0.85))
             painter.setPen(tone)
             painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
+        if self.ball:
+            self._paint_ball(painter, small)
         painter.end()
 
 
@@ -88,6 +131,10 @@ class Follower(QObject):
         self._name, self._pointer = name, pointer
         self._names: dict[int, tuple[str, int, float, int]] = {}     # number -> what it is, how sure, how large it was then, and how often it was looked at
         self._left_alone: Optional[int] = None                      # let go of on purpose: the pointer alone does not take it again
+        self.profile = profile if profile in PACE else "balanced"
+        self.flights = Flights()
+        self.ball: Optional[Track] = None                   # what flies, one number for the whole video
+        self._ball_at = 0.0                                 # when one was last seen or asked for
         self.rate, self.share = PACE.get(profile, PACE["balanced"])
         self.area: Optional[tuple[int, int, int, int]] = None
         self.tracker = Tracker()
@@ -121,6 +168,7 @@ class Follower(QObject):
         self.looks = self.frames = 0
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
         self._met, self._names, self._left_alone = set(), {}, None
+        self.flights, self.ball, self._ball_at = Flights(), None, 0.0
         self._scale = min(1.0, WIDEST / max(area[2], area[3], 1))
         self.sheet = _Sheet(self.tokens, space.from_pixels(area))
         no_full_screen_app(self.sheet)
@@ -154,11 +202,18 @@ class Follower(QObject):
             return None
         at = ((pointer[0] - self.area[0]) * self._scale, (pointer[1] - self.area[1]) * self._scale) if pointer else None
         with self._lock:
-            track = meant(words, self.tracker.shown, self.area[2] * self._scale, at)
+            if flies(words):
+                self._ball_at = time.monotonic()
+            track = self._meant(words, self.area[2] * self._scale, at)
             self._wanted, self._asked_at = ("" if track else words), at
             if track:
                 self._take(track)
         return track
+
+    def _meant(self, words: str, width: float, at: Optional[tuple[float, float]]) -> Optional[Track]:
+        if flies(words) and self.ball and not self.ball.lost:
+            return self.ball                                # a blurred frisbee is easily taken for a ball: there is one thing that flies
+        return meant(words, [*self.tracker.shown, *([self.ball] if self.ball and not self.ball.lost else [])], width, at)
 
     def unlock(self) -> None:
         with self._lock:
@@ -174,6 +229,8 @@ class Follower(QObject):
 
     @property
     def locked(self) -> Optional[Track]:
+        if self.ball and self.tracker.locked == self.ball.number:
+            return self.ball
         return self.tracker.track(self.tracker.locked)
 
     def words(self, track: Track) -> str:
@@ -182,6 +239,8 @@ class Follower(QObject):
         if kind in PEOPLE:
             return kind
         name, chance, *_ = self._names.get(track.number, ("", 0))
+        if track is self.ball:
+            return name if name and chance >= 50 else "ball" if kind == "sports ball" else kind
         coloured = kind in COLOURED and track.colour
         return " ".join(filter(None, (track.colour if coloured else "", name if name and chance >= 50 else kind)))
 
@@ -224,23 +283,58 @@ class Follower(QObject):
                     self._moved = began
                 last = tiny
                 with self._lock:
+                    on_ball = self.ball is not None and self.tracker.locked == self.ball.number
                     self.tracker.next(picture, began)
+                    if on_ball:
+                        self.tracker.locked = self.ball.number      # another scene, but the ball is what was asked for
                     self.frames += 1
+                    ball = self._fly(picture, began)
                     shown = [(t.number, self.words(t), t.box) for t in self.tracker.shown]
                     locked = self.tracker.locked
                 with self._fresh:
                     self._newest = (began, picture, full)
                     self._fresh.notify_all()
-                self._drawn.emit((run, shown, locked))
+                self._drawn.emit((run, shown, locked, ball))
                 slow = 3.0 if began - self._moved > STILL_S else 1.0
-                time.sleep(max(0.004, slow / self.rate - (time.monotonic() - began)))
+                rate = max(self.rate, QUICK[self.profile]) if self._watching(began) else self.rate
+                time.sleep(max(0.004, slow / rate - (time.monotonic() - began)))
         except Exception:
             log.exception("Following stopped")
             self._over.emit(run)
 
+    def _watching(self, now: float) -> bool:
+        """Whether a ball is about: one was asked for, or seen not long ago."""
+        return now - self._ball_at < ABOUT_S or flies(self._wanted) or self.ball is not None and self.tracker.locked == self.ball.number
+
+    def _fly(self, picture: Any, at: float) -> Optional[dict[str, Any]]:
+        """What flies, and how to draw it."""
+        if not self._watching(at):
+            if self.flights.paths:
+                self.flights.clear()
+            return None
+        self.flights.next(picture, at, [t.box for t in self.tracker.shown if t.name.lower() in PEOPLE])
+        path = self.flights.best
+        if path is None or not self.flights.seen(path):
+            if self.ball:
+                self.ball.lost = True
+            return None
+        self.flights.kept = path.number
+        self._ball_at = at
+        box = self.flights.box(path)
+        if self.ball is None:
+            self.tracker._number += 1
+            self.ball = Track(self.tracker._number, box, at, path.known, names=Counter(), since=at)
+        ball = self.ball
+        ball.box, ball.at, ball.lost, ball.score, ball.hits = box, at, False, min(1.0, path.known), ball.hits + 1
+        ball.names[path.name or "Sports ball"] += 1
+        if flies(self._wanted):
+            self._take(ball)
+        came, goes = self.flights.way(path)
+        return {"number": ball.number, "name": self.words(ball), "box": box, "at": path.at, "drift": self.flights.drift(path), "came": came, "goes": goes if path.flight > 0.2 else []}
+
     def _seek(self, run: int) -> None:
         """Looks what is there, as often as it may."""
-        seen_at = 0.0
+        seen_at, turn = 0.0, 0
         try:
             while run == self._run:
                 with self._fresh:
@@ -248,25 +342,36 @@ class Follower(QObject):
                     if run != self._run or self._newest is None or self._newest[0] <= seen_at:
                         continue
                     seen_at, picture, full = self._newest
-                began = time.monotonic()
+                began, turn = time.monotonic(), turn + 1
+                hunting = self._watching(began)
+                if hunting and turn % (4 if flies(self._wanted) or self.locked is self.ball else 2):    # most looks are close ones at what flies
+                    took = self._look_closer(full, run)
+                    with self._fresh:
+                        self._fresh.wait_for(lambda: run != self._run, timeout=took * (1 / max(self.share, 0.85) - 1))
+                    continue
                 seen = self._find(picture)
                 took = time.monotonic() - began
                 with self._lock:
                     if run != self._run:
                         return
-                    self.tracker.found(seen, seen_at)
+                    balls = [one for one in seen if one.name.lower() in FLIES]
+                    if balls:
+                        if max(one.score for one in balls) >= 0.2:
+                            self._ball_at = time.monotonic()
+                        self.flights.told([(one.name, one.score, one.box) for one in balls])
+                    self.tracker.found([one for one in seen if one not in balls] if self._watching(began) else seen, seen_at)
                     self.looks += 1
                     for track in self.tracker.shown:
                         if track.hits >= STAYED and track.number not in self._met:     # a glimpse of something is not yet one that came by
                             self._met.add(track.number)
                             self.counted[track.name] += 1
                             self.met.emit(track)
-                    if self._wanted and (track := meant(self._wanted, self.tracker.shown, picture.shape[1], self._asked_at)):
+                    if self._wanted and (track := self._meant(self._wanted, picture.shape[1], self._asked_at)):
                         self._take(track)
                     if self.tracker.locked is None and not self._wanted and (under := self._pointed_at()):
                         self._take(under)
                     mine = self.locked
-                    ready = self._keep_view(mine, seen, full) if mine else None
+                    ready = self._keep_view(mine, seen, full) if mine and mine is not self.ball else None
                 if ready:
                     self._told_of = mine.number
                     threading.Thread(target=self._study, args=(mine, ready), name="aurelia-study", daemon=True).start()
@@ -277,6 +382,32 @@ class Follower(QObject):
         except Exception:
             log.exception("The finder stopped")
             self._over.emit(run)
+
+    def _look_closer(self, full: Any, run: int) -> float:
+        """Asks the finder which of the things that fly is a ball. Returns how long it took."""
+        began = time.monotonic()
+        with self._lock:
+            sheet, where = self.flights.closer()
+        if sheet is None:
+            return 0.05
+        seen = self._find(sheet)
+        ready = None
+        with self._lock:
+            if run != self._run:
+                return 0.0
+            self.flights.answered(where, [(one.name, one.score, one.box) for one in seen])
+            mine = self.locked
+            if mine is not None and mine is self.ball and not mine.lost and self._told_of != mine.number:
+                x, y, w, h = (v / self._scale for v in mine.box)
+                side = max(w, h)
+                piece = full[max(0, int(y - side)):int(y + h + side), max(0, int(x - side)):int(x + w + side), ::-1]
+                if min(piece.shape[:2]) >= 24:
+                    self._shots = sorted([*self._shots, (mine.score * side, piece.copy())], key=lambda shot: -shot[0])[:3]
+                    if len(self._shots) >= 3:
+                        ready, self._told_of = [shot for _, shot in self._shots], mine.number
+        if ready:
+            threading.Thread(target=self._study, args=(mine, ready), name="aurelia-study", daemon=True).start()
+        return time.monotonic() - began
 
     def _pointed_at(self) -> Optional[Track]:
         """The one the pointer has rested on, for a second and a half."""
@@ -330,12 +461,17 @@ class Follower(QObject):
         return None
 
     def _draw(self, work: tuple) -> None:
-        run, shown, locked = work
+        run, shown, locked, ball = work
         if run != self._run or self.sheet is None or not self.area:
             return
         ratio = self.sheet.width() / max(1.0, self.area[2] * self._scale)
         self.sheet.things = [(number, text, QRectF(x * ratio, y * ratio, w * ratio, h * ratio)) for number, text, (x, y, w, h) in shown]
         self.sheet.locked = locked
+        if ball:
+            x, y, w, h = (v * ratio for v in ball["box"])
+            ball = {**ball, "rect": QRectF(x, y, w, h), "drift": tuple(v * ratio for v in ball["drift"]), "came": [(a * ratio, b * ratio) for a, b in ball["came"]],
+                    "goes": [(a * ratio, b * ratio) for a, b in ball["goes"]]}
+        self.sheet.fly(ball)
         self.sheet.update()
 
 
