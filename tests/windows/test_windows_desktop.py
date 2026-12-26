@@ -183,3 +183,15 @@ def test_the_whole_way_with_what_no_app_names(form):
         assert rests_on(x + 150, y + 38, lambda f: f.target.kind == "word" and f.target.label in ("Hidden", "treasure", "map")), seen[-1:]
     finally:
         senses.stop()
+
+
+def test_how_long_a_look_at_everything_takes(finder, form):
+    """Each window by itself, slowest first: one that answers slowly must not hold up the rest."""
+    took = []
+    for window in finder.windows():
+        began = time.perf_counter()
+        found = finder.everything(window)
+        took.append((time.perf_counter() - began, len(found), window.title[:40]))
+    for seconds, count, name in sorted(took, reverse=True):
+        print(f"everything: {seconds * 1000:.0f} ms for {count} in {name!r}")
+    assert sum(seconds for seconds, _, _ in took) < 6

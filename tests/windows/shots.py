@@ -79,10 +79,13 @@ def main(folder: Path) -> None:
     time.sleep(2.0)
     shoot("taskbar")
     keys(0x11, 0x12, 0x53)              # Ctrl+Alt+S
-    time.sleep(3.5)
+    time.sleep(1.5)
+    shoot("scan_soon")
+    time.sleep(4)
     shoot("scan")
     print("Aurelia is", "running" if app.poll() is None else f"gone ({app.returncode})")
     app.kill()
+    print((folder / "aurelia.log").read_text(errors="replace"))
     form.kill()
 
 

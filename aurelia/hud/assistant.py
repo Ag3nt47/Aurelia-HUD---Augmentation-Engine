@@ -592,7 +592,8 @@ class Assistant(QObject):
                 self.bar.open(self.attention.thing if self.attention else "", self._listening(True), space.from_pixels(about) if about else None)
                 self._redraw()
         elif name == "pin":
-            self.senses.ask("unpin" if self._on and self._on.pinned else "pin")
+            # Over one of Aurelia's own windows there is nothing to hold, least of all what lies hidden under it.
+            self.senses.ask("pin" if self._on and self._on.target and not self._on.pinned else "unpin")
         elif name in ("widen", "narrow"):
             self.senses.ask("climb", 1 if name == "widen" else -1)
         elif name == "board":
@@ -793,7 +794,7 @@ class Assistant(QObject):
         return any(x <= point[0] < x + w and y <= point[1] < y + h for x, y, w, h in self._solid)
 
     def _on_focus(self, focus: Focus) -> None:
-        if self._covered(focus.point):
+        if self._covered(focus.point) and not focus.pinned:
             focus = Focus(None, point=focus.point)  # over one of Aurelia's own windows
         before = self._on
         self._finish_look(before)
@@ -842,7 +843,13 @@ class Assistant(QObject):
             return
         self.sweep.clear()
         self.reticle.set_state("think")
-        threading.Thread(target=lambda: self._scanned.emit(self.senses.everything(), find), name="aurelia-scan", daemon=True).start()
+        threading.Thread(target=lambda: self._scan(find), name="aurelia-scan", daemon=True).start()
+
+    def _scan(self, find: str) -> None:
+        began = time.perf_counter()
+        targets = self.senses.everything()
+        log.info("%d things on the screen, in %.1f s", len(targets), time.perf_counter() - began)
+        self._scanned.emit(targets, find)
 
     def _on_scanned(self, targets: list, find: str) -> None:
         self.reticle.set_state("seek")
