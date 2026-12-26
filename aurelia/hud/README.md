@@ -237,6 +237,7 @@ stale screens, stop, and giving the pointer back. The models were stand-ins: **n
 yet**. The Windows paths (UI Automation, Windows OCR, hiding the pointer, noticing touch, hotkeys, SendInput) are
 written and **have not been run**. The microphone was tested with synthetic speech only. NOCA's browser
 controller needs `browser-use` and is not connected to the tools; browsers are operated like any other app.
-Updating was tried with a stand-in for GitHub, forwards and back; no release exists yet. Address search was tried with a
+Updating was tried with a stand-in for GitHub, forwards and back. From the real release 0.2.0 an older copy found, fetched
+and checked the package; swapping a running copy for it was not tried. Address search was tried with a
 stand-in for its server. The searches a trip opens at Google and Booking.com were not opened from the test computer. Her own
 voice was fetched and made there, but that computer has no loudspeaker. macOS and Wayland are not supported.
