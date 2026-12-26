@@ -149,7 +149,7 @@ def test_what_windows_says_of_a_sheet_of_glass(other):
 
 
 def test_she_stays_from_the_start(her):
-    assert turns(watch(her, 9, "just started")) == 0
+    assert turns(watch(her, 25, "just started")) == 0
 
 
 def test_she_stays_over_the_bare_desktop(her):

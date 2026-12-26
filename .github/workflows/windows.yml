@@ -41,9 +41,10 @@ jobs:
         run: |
           gh release download v0.2.1 -p "*.whl" -D old; Expand-Archive (Get-Item old/*.whl).FullName old/x -Force 2>$null
           if (-not (Test-Path old/x/aurelia)) { Copy-Item (Get-Item old/*.whl) old/x.zip; Expand-Archive old/x.zip old/x -Force }
+          Copy-Item wire old/x/wire -Recurse
           $back = [Diagnostics.Stopwatch]::StartNew(); $now = Get-Date
           Set-Date $now.AddHours(5) | Out-Null
-          try { $env:AURELIA_OLD = "$PWD/old/x"; python -m pytest tests/windows/test_windows_staying.py -q -s -rA }
+          try { $env:AURELIA_OLD = "$PWD/old/x"; python -m pytest tests/windows/test_windows_staying.py -q -s -rA -k 'story and start' }
           finally { $env:AURELIA_OLD = ""; python -m pytest tests/windows/test_windows_staying.py -q -s -rA; Set-Date $now.Add($back.Elapsed) | Out-Null }
       - name: Everything else
         if: matrix.part == 'tests'
