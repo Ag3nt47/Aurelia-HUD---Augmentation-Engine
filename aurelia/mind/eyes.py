@@ -236,7 +236,8 @@ class Eyes:
             return []
         near = " ".join(g.name for g in whole.guesses[:4])
         belongs = CAR_PARTS if best and best.sort == "car" else next((names for rule, names in BELONGS if rule.search(near)), ())
-        rows = {self._names[n][0]: n for n in range(len(self._names)) if self._names[n][0].lower() in {b.lower() for b in belongs}}
+        at = {name.lower(): n for n, (name, _) in enumerate(self._names)} if belongs else {}
+        rows = {self._names[at[b.lower()]][0]: at[b.lower()] for b in belongs if b.lower() in at}
         found: dict[str, tuple[Guess, tuple[int, int, int, int], float]] = {}
         for share in (0.5, 0.3):
             side = int(max(64, share * max(height, width)))
@@ -261,7 +262,8 @@ class Eyes:
                         continue
                     if best.name not in found or best.score > found[best.name][0].score:
                         found[best.name] = (best, (x, y, piece.shape[1], piece.shape[0]), best.score)
-        ranked = sorted(found.values(), key=lambda f: -f[2])
+        # What was looked for comes in the order it was asked for: the helmet before the wheel.
+        ranked = sorted(found.values(), key=lambda f: (list(rows).index(f[0].name) if belongs else 0, -f[2]))
         kept: list[tuple[Guess, tuple[int, int, int, int]]] = []
         for guess, box, _ in ranked:        # one name for one place
             if all(abs(box[0] - b[0]) + abs(box[1] - b[1]) > 0.35 * min(box[2], b[2]) or box[2] != b[2] and guess.sort != g.sort for g, b in kept):

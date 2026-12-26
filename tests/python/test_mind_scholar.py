@@ -505,3 +505,22 @@ def test_an_animal_is_not_cut_to_pieces():
     eyes.numbers = lambda picture: asked.append(1)
     whole = Sight((Guess("lion", "animal", 0.14),), np.ones(768, np.float32))
     assert eyes.parts(np.random.default_rng(1).integers(0, 255, (400, 600, 3), np.uint8), whole) == [] and not asked
+
+
+def test_the_maker_is_read_off_a_part_and_the_shop_link_names_it():
+    from types import SimpleNamespace
+
+    from aurelia.mind.eyes import Guess
+    from aurelia.mind.scholar import Look, Scholar
+    from aurelia.sense.snap import Target
+    word = lambda label: SimpleNamespace(kind="word", label=label)
+    helmet = Guess("Bicycle helmet", "thing", 0.12)
+    reads = lambda *words: SimpleNamespace(reader=SimpleNamespace(read=lambda *_: [word(w) for w in words]))
+    assert Scholar._made_by(reads("226", "GIRO"), STRIPES, helmet, (0, 0, 90, 90)).name == "Giro Bicycle helmet"
+    assert Scholar._made_by(reads("bells", "226"), STRIPES, helmet, (0, 0, 90, 90)).name == "Bicycle helmet"
+    look = Look(Target("image", (0, 0, 9, 9)), (), 0.0)
+    look.name, look.sort, look.about = "cyclist", "scene", "picture"
+    look.links = [(f"Link {n}", f"https://example.com/{n}") for n in range(9)]
+    look.parts = [(Guess("Giro Bicycle helmet", "thing", 0.12), (0, 0, 9, 9)), (Guess("Bicycle wheel", "thing", 0.14), (0, 0, 9, 9))]
+    labels = [label for label, _ in Scholar.actions(look).values()]
+    assert len(labels) == 6 and "Where to buy: Giro Bicycle helmet" in labels and "Reviews: Giro Bicycle helmet" in labels

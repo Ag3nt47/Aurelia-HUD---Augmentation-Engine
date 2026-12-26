@@ -18,7 +18,7 @@ import logging
 import re
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from ..sense import apps
@@ -41,6 +41,10 @@ KINDS = {"helicopter", "airplane", "airliner", "aircraft", "fighter jet", "beetl
          "motorcycle", "truck", "tank", "ship", "boat", "sailboat", "steam locomotive", "locomotive", "train", "tractor", "submarine", "rocket", "satellite", "telescope", "castle", "bridge", "guitar", "camera", "smartphone",
          "shark", "whale", "owl", "duck", "parrot", "monkey", "turtle", "crab", "bee", "ant", "fly", "wasp", "dragonfly", "cheese", "bread", "wine", "cactus", "rifle", "sword", "dinosaur"}
 #: Things one buys: the page that sells and the page that judges it are worth having.
+#: Makers whose names stand on what riders, runners and photographers carry.
+MAKER_NAMES = ("Giro", "Uvex", "Bell", "POC", "Kask", "MET", "Specialized", "S-Works", "Lazer", "Smith", "Oakley", "Fox", "Abus", "Scott", "Limar", "Bontrager", "Trek", "Cannondale", "Bianchi", "Pinarello", "Colnago",
+               "Giant", "Merida", "Cervelo", "Canyon", "Shimano", "Campagnolo", "Mavic", "Zipp", "Nike", "Adidas", "Puma", "Asics", "Reebok", "Brooks", "Garmin", "Canon", "Nikon", "Sony", "Fujifilm", "Leica", "Michelin", "Pirelli", "Bridgestone")
+MAKERS = re.compile(r"(?<![A-Za-z])(" + "|".join(re.escape(m) for m in MAKER_NAMES) + r")(?![A-Za-z])", re.IGNORECASE)
 WARES = {"thing", "vehicle", "car"}
 SHOWN = {"car": "Car", "dog": "Dog", "cat": "Cat", "bug": "Insect or spider", "animal": "Animal", "sky": "Sky", "place": "Place", "vehicle": "Vehicle", "food": "Food", "plant": "Plant", "thing": "Object", "screen": "Icon or screen", "own": "Yours"}
 
@@ -295,6 +299,26 @@ class Scholar:
             return None
         return next((hit for word in words if (hit := TAIL.fullmatch(word.strip(" .,:;|'\"")))), None)
 
+    def _made_by(self, picture: Any, guess: Any, box: tuple[int, int, int, int]) -> Any:
+        """The maker's name, where it can be read on the thing: "Giro Bicycle helmet" finds the very one in a shop."""
+        import cv2
+        if guess.sort not in WARES:
+            return guess
+        x, y, width, height = box
+        piece = picture[y:y + height, x:x + width]
+        try:
+            self.reader = self.reader or WordReader()
+            for scale in (2, 3):
+                large = cv2.resize(piece, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)[..., ::-1].copy()
+                said = " ".join(t.label for t in self.reader.read(large, (0, 0)) if t.kind == "word")
+                brand = MAKERS.search(said)
+                if brand:
+                    name = next(m for m in MAKER_NAMES if m.lower() == brand[1].lower())
+                    return replace(guess, name=f"{name} {guess.name}")
+        except Exception as error:
+            log.info("The part could not be read: %s", error)
+        return guess
+
     # -- the page in the browser
     def _read_page(self, look: Look) -> bool:
         """From its source. Once for each page: the next word on it brings nothing up again."""
@@ -446,7 +470,7 @@ class Scholar:
         if kind and self.online:
             self._learn_kinds(look, kind)
         if look.picture is not None and self._still(look):
-            look.parts = self.eyes.parts(look.picture, look.sight)
+            look.parts = [(self._made_by(look.picture, guess, box), box) for guess, box in self.eyes.parts(look.picture, look.sight)]
         if look.found and look.about == "picture" and self.online and self._still(look):
             look.found.news = self.lookup.news(re.split(r" or |, ", look.name)[0])
         if look.about == "page" and self.online:
@@ -586,10 +610,9 @@ class Scholar:
     @staticmethod
     def actions(look: Look) -> dict[str, tuple[str, str]]:
         """What can be opened: an id, its label and the address."""
-        links = list(look.links)
-        if look.found and look.found.news:
-            links.append(("Read the news", look.found.news[0]["link"]))
+        news = [("Read the news", look.found.news[0]["link"])] if look.found and look.found.news else []
         wares = [g.name for g, _ in look.parts if g.sort in WARES][:1] or ([look.name] if look.sort in WARES and look.about == "picture" else [])
+        links = [*look.links[:6 - len(news) - 2 * len(wares)], *news]
         for ware in wares:
             links += [(f"{label}: {ware}"[:46], address) for label, address in shop_links(ware)]
         return {f"go{n}": (label, address) for n, (label, address) in enumerate(links[:6]) if address.startswith("https://")}
