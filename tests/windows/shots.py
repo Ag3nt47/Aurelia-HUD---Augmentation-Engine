@@ -43,7 +43,7 @@ def main(folder: Path) -> None:
     ctypes.windll.user32.SystemParametersInfoW(0x1043, 0, ctypes.c_void_p(1), 0)
     (Path(home) / "welcomed").touch()       # its list of keys would lie over what is looked at
     log = open(folder / "aurelia.log", "w")
-    app = subprocess.Popen([sys.executable, "-c", APP, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates"],
+    app = subprocess.Popen([sys.executable, "-c", APP, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--verbose"],
                            env={**os.environ, "LOCALAPPDATA": home, "AURELIA_HOME": home}, stdout=log, stderr=log)
     time.sleep(14)
     at = json.loads(places.read_text(encoding="ascii"))
