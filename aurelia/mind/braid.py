@@ -202,7 +202,7 @@ class Braid:
                 continue
             if not fact.about and not common:
                 continue  # "Owner" in two papers that share nothing else is two owners
-            about = fact.about or (common[0] if common else "")
+            about = fact.about or (common[0] if common and fact.kind != "money" else "")       # what costs so much is in the words themselves
             if fact.same_value(twin):
                 if fact.kind != "text" or fact.about:
                     out.append(Crossing("agree", other.id, thread.id, about, fact.key, twin.value, fact.value, now))
@@ -243,9 +243,12 @@ class Braid:
     def say(self, crossing: Crossing) -> str:
         """A crossing as one spoken sentence."""
         a, b = self.name(crossing.a), self.name(crossing.b)
-        what = f"{crossing.about}’s {crossing.key}" if crossing.about and crossing.key else crossing.key or crossing.about
+        what = f"{crossing.about}’s {crossing.key}" if crossing.about and crossing.key else f"the {crossing.key}" if " " in crossing.key else crossing.key or crossing.about
         if crossing.about and crossing.key and re.search(rf"\b{re.escape(crossing.about.lower())}\b", crossing.key.lower()):
             what = "the " + re.sub(rf"\b{re.escape(crossing.about)}\b", crossing.about, crossing.key, flags=re.IGNORECASE)     # it names whose it is
+        written = next((found.group() for t in (crossing.b, crossing.a) if t in self.threads for f in self.threads[t].facts.values() if f.key == crossing.key and (found := re.search(re.escape(f.key), f.text, re.IGNORECASE))), "")
+        if written:                             # names keep their capitals
+            what = what.replace(crossing.key, written[:1].lower() + written[1:])
         if crossing.kind == "change":
             return f"In {a}, {what} changed from {crossing.left} to {crossing.right}."
         if crossing.kind == "conflict":

@@ -341,7 +341,7 @@ class Guide(QObject):
     def _here(self):
         from ..mind.places import find
         attention = self.host.attention
-        return next(iter(find(f"{attention.sentence} {attention.thing}") or find(attention.text)), None) if attention else None
+        return next(iter(find(f"{attention.sentence} {attention.thing}", around=attention.text) or find(attention.text)), None) if attention else None
 
     # -- for a model ---------------------------------------------------------------------------------------------------------
     def show_map(self, place: str, also: list[str]) -> tuple[bool, str]:

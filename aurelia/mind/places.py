@@ -1,6 +1,6 @@
 """Places named in what the person reads, and what lies between them.
 
-Worked out on this computer from a list of 34,000 cities, so a mail that says "the offsite is in
+Worked out on this computer from a list of 69,000 towns and cities, so a mail that says "the offsite is in
 Lisbon" can bring up a map without a word of it leaving the computer. A name alone is not a place:
 Austin may be a colleague, Reading is what one does with a book, and Nice is an opinion. A name
 counts when the words around it say so ("in Austin", "Reading, UK", "Venue: Nice") or when it is a
@@ -62,7 +62,7 @@ _FLIGHT = re.compile(r"\b(?:fl(?:y|ies|ying|ight|ights)(?: \w+)? (?:to|from|into
                      r"connect(?:s|ing)? (?:in|at|through)|pick(?:ed)?(?: \w+)? up (?:at|from)|from)\s*[:(]?\s*$", re.IGNORECASE)
 #: Things a city is only the name of.
 _NAMESAKE = re.compile(r"\s+(?:project|release|launch|build|sprint|version|repo|repository|branch|server|milestone|codebase|theme|edition|protocol|agreement|treaty)\b")
-_LABEL = re.compile(r"\b(?:location|venue|where|city|address|destination|place|airport|hotel|office|headquarters|from|to)\s*[:=]\s*$", re.IGNORECASE)
+_LABEL = re.compile(r"\b(?:location|venue|cabin|camp|lodge|hostel|apartment|accommodation|stay|where|city|address|destination|place|airport|hotel|office|headquarters|from|to)\s*[:=]\s*$", re.IGNORECASE)
 _PERSONAL = re.compile(r"\b(?:from|to)\s*[:=]\s*$", re.IGNORECASE)   # the head of a mail names people
 _AFTER = re.compile(r"\s*(?:,|\()\s*([A-Za-z][A-Za-z.]*(?: [A-Z][a-z]+){0,2})")
 _WORD = re.compile(r"[^\W\d_][\w'’.]*(?:-[^\W\d_][\w'’]*)*")
@@ -235,6 +235,13 @@ def _airport(text: str, start: int, end: int, after_place: bool) -> Optional[Pla
     return _airports().get(code) if code else None
 
 
+@lru_cache(maxsize=1)
+def _country_names() -> re.Pattern:
+    """Countries by names that are nothing else."""
+    names = {name for name in _countries().values() if name not in ("Georgia", "Jordan", "Chad", "Turkey", "Guinea", "Reunion")} | {"England", "Scotland", "Wales", "South Korea", "Vietnam"}
+    return re.compile(rf"\b(?:{'|'.join(re.escape(name) for name in sorted(names, key=len, reverse=True))})\b")
+
+
 def _region(text: str) -> Optional[tuple[str, str]]:
     """A country or US state written after a city, as (country, state)."""
     words = text.strip()
@@ -317,8 +324,8 @@ def nearest(lat: float, lon: float) -> Optional[Place]:
     return _place(found) if found else None
 
 
-def find(text: str, most: int = 8) -> list[Place]:
-    """The places a text names, in the order they appear."""
+def find(text: str, most: int = 8, around: str = "") -> list[Place]:
+    """The places a text names, in the order they appear. ``around`` is what it was taken from: a small town counts where its country is named."""
     text = text[:20000]
     out: dict[str, Place] = {}
     for point in _POINT.finditer(text):
@@ -332,6 +339,7 @@ def find(text: str, most: int = 8) -> list[Place]:
             out.setdefault(place.key, place)
     streets = sights + [(found.start(), found.end(), " ".join(found.group(1).split())) for found in _STREET.finditer(text)]
     words = list(_WORD.finditer(text))
+    lands = {code for name in _country_names().findall(f"{text} {around[:20000]}") for code in [_region(name)] if code}
     index, last_end = 0, -1     # where the last place ended, when the words around it said it was one
     while index < len(words) and len(out) < most:
         word = words[index]
@@ -348,7 +356,7 @@ def find(text: str, most: int = 8) -> list[Place]:
             near = next((street for start, end, street in reversed(streets) if run[0].start() >= end and _TO_CITY.fullmatch(text, end, run[0].start())), "")
             start, end = run[0].start(), run[-1].end()
             onward = last_end >= 0 and start > last_end and bool(_ON_FROM.fullmatch(text, last_end, start))
-            place = _airport(text, start, end, onward) or _judge(text, start, end, bool(near), onward)
+            place = _airport(text, start, end, onward) or _judge(text, start, end, bool(near), onward, frozenset(code for code, _ in lands))
             if place is not None:
                 place = replace(place, said=text[start:end].rstrip("."))
                 last_end = end
@@ -363,7 +371,7 @@ def find(text: str, most: int = 8) -> list[Place]:
     return list(out.values())[:most]
 
 
-def _judge(text: str, start: int, end: int, after_street: bool = False, onward: bool = False) -> Optional[Place]:
+def _judge(text: str, start: int, end: int, after_street: bool = False, onward: bool = False, lands: frozenset = frozenset()) -> Optional[Place]:
     name = text[start:end].rstrip(".")
     found = _named(name)
     if not found:
@@ -382,6 +390,9 @@ def _judge(text: str, start: int, end: int, after_street: bool = False, onward: 
     if _NAMESAKE.match(text, end):
         return None
     if _BEFORE.search(before) or onward:
+        here = next((p for p in found if p.country in lands), None)      # "the cabin is in Tromsø", in a mail about Norway
+        if here is not None and here.people * 8 > best.people:
+            return here
         return best if best.people >= (30_000 if several else 100_000) else None
     if low in _DOUBTFUL or _PERSONAL.search(before) or name.isupper():
         return None

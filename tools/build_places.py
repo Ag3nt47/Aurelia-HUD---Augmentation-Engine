@@ -1,10 +1,10 @@
 """Makes the four files in aurelia/data. Run it again only to renew them.
 
-    python tools/build_places.py CITIES15000.json COUNTRIES.json COASTLINE.geojson BORDERS.geojson
+    python tools/build_places.py CITIES5000.json COUNTRIES.json COASTLINE.geojson BORDERS.geojson
     python tools/build_places.py --airports AIRPORTS.csv
 
 The cities are GeoNames' (https://www.geonames.org, CC BY 4.0), in the JSON form the geonamescache
-package ships as data/cities15000.json and data/countries.json. The lines are Natural Earth's 1:50m coastline and land
+package ships as data/cities5000.json and data/countries.json. The lines are Natural Earth's 1:50m coastline and land
 borders (https://www.naturalearthdata.com, public domain). The airports are OurAirports' airports.csv
 (https://ourairports.com/data, public domain).
 """

@@ -328,11 +328,18 @@ class Proof(QObject):
         if pins:
             story.card("map", "map_pin", "On the map", {"pins": pins, "region": ""}, slot="primary_left")
         self.host._scene.emit(story.build())
-        research._say.emit(scenes.sentence(found))
+        research._say.emit(scenes.sentence(found) + self._read_of(name))
         if look is not None and chance >= 50 and look.about == "picture":
             look.deeper["Place"] = f"{name}, {chance}%"
         self.host._sounding.emit("found" if chance >= scenes.LEAST else "fail")
         self._done()
+
+    def _read_of(self, name: str) -> str:
+        """What the person read about is in the same country: their trip, for one."""
+        from ..mind.places import country_name
+        atlas = self.host.guide.foresight.atlas
+        near = next((s for held in list(atlas.seen.values()) for s in held if name in (country_name(s.place.country), s.place.name)), None)
+        return f" {near.place.name}, in {brief_name(near.subject)}, is in {name} too." if near else ""
 
     @staticmethod
     def _pins(found: scenes.Whereabouts) -> list[dict]:

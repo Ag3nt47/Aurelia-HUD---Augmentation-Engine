@@ -88,7 +88,7 @@ class Foresight:
         self._waiting = [*self._waiting, *self.agenda.see(text, subject)][-20:]
         close = attention.sentence or (attention.thing if attention.kind in ("word", "link", "line") else "")
         # What is right under the reticle comes first, and what the page as a whole names after it.
-        places = [p for p in find(close, 3)] if close else []
+        places = find(close, 3, text) if close else []
         places = [self._as_read(p, subject) for p in places] or [s.place for s in self._in(subject)]
         if places and self.may(f"map|{places[0].key}"):
             return self.map(places[0], subject, [p for p in places[1:3]])

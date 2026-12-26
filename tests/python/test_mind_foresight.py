@@ -342,3 +342,11 @@ def test_what_is_far_ahead_is_still_the_schedule_and_a_date_is_told_once():
     s.t += 60
     day = s.read("mail", "The Falcon review is in Lisbon on Monday at 3pm.")
     assert day.kind == "day" and day.said == ["Shall I keep “Falcon review” for you?"]
+
+
+def test_a_small_town_is_known_where_its_country_is_named():
+    from aurelia.mind.places import find
+    assert [p.full for p in find("Our flight lands in Bergen, Norway. The cabin is in Tromsø, from 6 to 11 March.")] == ["Bergen, Norway", "Tromsø, Norway"]
+    assert find("in Queenstown, New Zealand")[0].country == "NZ" and find("Banff, Canada")[0].country == "CA"
+    assert find("We met in London and spoke about Canada.")[0].country == "GB"
+    assert find("The cabin is in Moab, he said.") == []

@@ -174,6 +174,6 @@ def test_a_name_that_only_starts_a_sentence_still_ties_two_notes_together():
     braid.add("notes.txt", " ".join(note.split()), more=note)
     assert "japan notes hotel budget" not in str(braid.threads), "two lines were run into one"
     made = braid.add("trip.txt", "Hotel budget: $1,200.", more="Dinner with Aiko is in Kyoto.\nHotel budget: $1,200.")
-    assert [(c.about, c.left, c.right) for c in made if c.kind == "conflict"] == [("Aiko", "$900", "$1,200")]
+    assert [(c.about, c.left, c.right) for c in made if c.kind == "conflict"] == [("", "$900", "$1,200")]
     # Without anything in common, two hotels are two hotels.
     assert not [c for c in braid.add("other.txt", "Hotel budget: $300.", more="Hotel budget: $300.") if c.kind == "conflict"]

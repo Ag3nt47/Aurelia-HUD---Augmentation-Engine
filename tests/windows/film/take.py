@@ -62,27 +62,90 @@ def fetch(url, params=None):
 CREDITS = []
 
 
-def clip():
-    """A short video of animals, in a size that a browser without a graphics card can play."""
-    for search in ("lion Serengeti", "lions walking", "cheetah", "elephants savanna", "giraffe"):
-        time.sleep(4)
-        got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {
-            "action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrsearch": f"filetype:video {search}", "gsrlimit": 15,
-            "prop": "videoinfo", "viprop": "url|size|mime|derivatives|extmetadata", "viextmetadatafilter": "LicenseShortName|Artist"}) or b"{}")
-        found = sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
-        print("CLIPS", search, [(p["title"][5:60], (p.get("videoinfo") or [{}])[0].get("duration")) for p in found], str(got)[:200] if not found else "", flush=True)
-        for page in found:
+def film(name, titles):
+    """Videos from Wikimedia Commons by their titles, in a size that a browser without a graphics card can play."""
+    out = []
+    for title in titles:
+        time.sleep(3)
+        got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "titles": f"File:{title}",
+                                                                              "prop": "videoinfo", "viprop": "url|size|derivatives|extmetadata", "viextmetadatafilter": "LicenseShortName|Artist"}) or b"{}")
+        for page in (got.get("query") or {}).get("pages") or []:
             info = (page.get("videoinfo") or [{}])[0]
             sizes = [d for d in info.get("derivatives") or [] if "webm" in d.get("type", "") and 400 <= (d.get("height") or 0) <= 800]
-            if not 8 <= (info.get("duration") or 0) <= 180 or not sizes:
+            if not sizes:
                 continue
             body = fetch(max(sizes, key=lambda d: d["height"])["src"])
-            print("CLIP", page["title"], len(body), flush=True)
-            if 200_000 < len(body) < 90_000_000:
+            print("FILM", name, title, len(body), flush=True)
+            if len(body) > 200_000:
                 extra = info.get("extmetadata") or {}
-                (SITE / "clip.webm").write_bytes(body)
-                CREDITS.append(page["title"][5:] + " (" + re.sub(r"<[^>]+>", "", (extra.get("Artist") or {}).get("value", "")).strip()[:80] + ", " + (extra.get("LicenseShortName") or {}).get("value", "") + ")")
-                return
+                path = SITE / f"{name}{len(out)}.webm"
+                path.write_bytes(body)
+                out.append((path, f"{title} (" + re.sub(r"<[^>]+>", "", (extra.get("Artist") or {}).get("value", "")).strip()[:80] + ", " + (extra.get("LicenseShortName") or {}).get("value", "") + ")"))
+    return out
+
+
+#: Seconds of a frisbee in flight, found by her own finder, decide which of these is shown, and from where.
+FRISBEES = ("Frisbee.ogv", "Frisbeeatyorkuniversity.ogv", "Chambord-Concours-Frisbee.webm", "Frisbee.webmhd.webm", "Tempelhoferfeld - gardens and Frisbee players, 2024.webm")
+
+
+def flights(path, most=75):
+    """When something is seen to fly in a video: a second at a time."""
+    import cv2
+    from aurelia.mind.abilities import Abilities
+    from aurelia.mind.flight import Flights
+    from aurelia.mind.nets import Nets
+    nets, sky, seen, n = Nets(Abilities(), 4), Flights(), [], 0
+    video = cv2.VideoCapture(str(path))
+    rate, began = video.get(cv2.CAP_PROP_FPS) or 30, time.time()
+    while time.time() - began < most:
+        for _ in range(max(1, round(rate / 15))):
+            ok, picture = video.read()
+            n += 1
+        if not ok:
+            break
+        sky.next(cv2.resize(picture, (1280, 720)), n / rate, [])
+        if n % 4 == 0:
+            sheet, parts = sky.closer()
+            if sheet is not None:
+                sky.answered(parts, [(t.name, t.score, t.box) for t in nets.moving(sheet)])
+        if sky.best is not None and sky.seen(sky.best):
+            seen.append(n / rate)
+    return seen, n / rate
+
+
+def cut(source, name, start, long):
+    """The seconds that are shown, as a file of their own, so that the page can play them round and round."""
+    import imageio_ffmpeg
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-y", "-ss", str(start), "-t", str(long), "-i", str(source), "-an", "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast",
+                    "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(SITE / f"{name}.mp4")], check=False)
+
+
+def videos():
+    drive = fetch("https://raw.githubusercontent.com/udacity/CarND-Vehicle-Detection/master/project_video.mp4")
+    if len(drive) > 1_000_000:
+        (OUT / "drive.mp4").write_bytes(drive)
+        cut(OUT / "drive.mp4", "street", 17, 32)
+        CREDITS.append("project_video.mp4 (Udacity, Self-Driving Car Engineer, MIT licence)")
+    old = film("old", ["(4k, 60 fps) San Francisco, a Trip down Market Street, April 14, 1906.webm"])
+    if old:
+        cut(old[0][0], "old", 210, 40)
+        CREDITS.append(old[0][1])
+    best = None
+    for path, credit in film("ball", FRISBEES):
+        try:
+            seen, long = flights(path)
+        except Exception:
+            traceback.print_exc()
+            continue
+        # The twenty seconds with the most flight in them.
+        start = max(range(0, max(1, int(long) - 8), 2), key=lambda a: sum(a <= t < a + 20 for t in seen))
+        much = sum(start <= t < start + 20 for t in seen)
+        print("FLIES", path.name, credit, "for", much, "pictures from", start, "of", round(long), flush=True)
+        if best is None or much > best[0]:
+            best = (much, path, credit, start)
+    if best:
+        cut(best[1], "ball", best[3], 20)
+        CREDITS.append(best[2])
 
 
 def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
@@ -105,8 +168,8 @@ def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
 #: From Open Images (CC BY 2.0). The album was chosen for this film; the eight of the blind test were drawn by chance by a
 #: program, which left out photos with words in them.
 PHOTOS = json.loads((HERE / "photos.json").read_text(encoding="utf-8"))
-THINGS = ("lion", "car", "cyclist", "plane", "helicopter", "beetle", "dog")
-ALONE = ("moon", "hazy")           # on a page of their own
+THINGS = ("puffin", "lion", "car", "cyclist", "plane", "helicopter", "dog")
+ALONE = ("moon", "hazy", "car", "second", "beetle", "edited", "made", "fjord")           # on a page of their own
 
 
 def photo(number):
@@ -147,9 +210,36 @@ def plane():
     return first
 
 
+def edited(body):
+    """One spot too many: a piece of the ladybird, put in a second time."""
+    import cv2
+    import numpy
+    picture = cv2.imdecode(numpy.frombuffer(body, numpy.uint8), cv2.IMREAD_COLOR)
+    (x, y, w, h), (a, b) = (335, 235, 85, 110), (292, 365)
+    edge = numpy.zeros((h, w), numpy.float32)
+    cv2.ellipse(edge, (w // 2, h // 2), (int(w * 0.44), int(h * 0.44)), 0, 0, 360, 1, -1)
+    edge = cv2.GaussianBlur(edge, (0, 0), 4)[..., None]
+    picture[b:b + h, a:a + w] = (picture[b:b + h, a:a + w] * (1 - edge) + picture[y:y + h, x:x + w] * edge).astype(numpy.uint8)
+    return cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 94])[1].tobytes()
+
+
+def from_commons(name, *searches):
+    """The first photo that a search on Wikimedia Commons gives."""
+    for search in searches:
+        for url, title, credit, _ in commons(search):
+            body = fetch(url)
+            if len(body) > 40_000:
+                (SITE / f"{name}.jpg").write_bytes(body)
+                CREDITS.append(f"{title} ({credit})")
+                return print("COMMONS", name, title, flush=True)
+
+
 def pictures():
     key = {}
-    for name in THINGS:
+    from_commons("puffin", "Atlantic puffin Fratercula arctica", "puffin")
+    from_commons("fjord", "Norway road fjord village", "Geirangerfjord Norway")
+    from_commons("made", 'incategory:"AI-generated images" portrait', 'incategory:"AI-generated images"', "Stable Diffusion generated landscape", "AI-generated image")
+    for name in THINGS[1:]:
         body, credit = plane() if name == "plane" else (photo(PHOTOS["album"][name][0]), PHOTOS["album"][name][1])
         if body:
             (SITE / f"{name}.jpg").write_bytes(body)
@@ -159,30 +249,28 @@ def pictures():
         if name == "moon" and space.is_file():
             (SITE / "moon.jpg").write_bytes(space.read_bytes())
             continue
-        body = photo(PHOTOS["album"][name][0])
+        body = photo(PHOTOS["album"]["beetle" if name == "edited" else name][0]) if name in (*PHOTOS["album"], "edited") and not (SITE / f"{name}.jpg").is_file() else b""
         if body:
-            (SITE / f"{name}.jpg").write_bytes(hazy(body) if name == "hazy" else body)
-            CREDITS.append(PHOTOS["album"][name][1])
+            (SITE / f"{name}.jpg").write_bytes(hazy(body) if name == "hazy" else edited(body) if name == "edited" else body)
+            CREDITS.append(PHOTOS["album"][name][1] if name != "edited" else "The ladybird with one spot too many was edited for this film")
     for number, (photo_id, label, credit) in enumerate(PHOTOS["blind"], 1):
         (SITE / f"{number}.jpg").write_bytes(photo(photo_id))
         key[number] = label
         CREDITS.append(credit)
-    if not sys.argv[2:] or "c" in sys.argv[2:] or "video" in sys.argv[2:]:
-        clip()
     print("CREDITS", json.dumps(CREDITS, ensure_ascii=False))
     print("KEY", json.dumps(key, ensure_ascii=False))
     return key
 
 
 DARK = "margin:0;background:#0e1116;color:#e8eaed;font-family:'Segoe UI',sans-serif"
-MAIL = f"""<!doctype html><html><head><meta charset=utf-8><title>Inbox - Demo Mail</title></head><body style="margin:0;background:#f6f8fc;color:#202124;font:17px 'Segoe UI'">
+MAIL = """<!doctype html><html><head><meta charset=utf-8><title>Inbox - Demo Mail</title></head><body style="margin:0;background:#f6f8fc;color:#202124;font:17px 'Segoe UI'">
 <div style="display:flex"><div style="width:300px;padding:28px"><b style="font-size:24px">Demo Mail</b><p style="background:#d3e3fd;border-radius:20px;padding:10px 18px">Inbox</p><p style="padding:0 18px">Sent</p><p style="padding:0 18px">Drafts</p></div>
-<div style="background:#fff;margin:18px;padding:34px 44px;border-radius:18px;width:1000px;line-height:1.7"><h1 style="font-weight:500;font-size:28px">Our safari in January</h1>
-<p style="color:#5f6368"><b style="color:#202124">Priya</b> to me</p>
-<p>Our flight lands in <span id=arusha>Arusha</span>, Tanzania on 5 January 2027 at 14:20.</p>
-<p>The camp is in <span id=serengeti>Serengeti</span> National Park, from 6 to 11 January.</p>
-<p>Everybody hopes to see a <span id=lion>lion</span>. Bring the long lens.</p>
-<p>On the way home we could stop in Nairobi for a night.</p><p>Priya</p></div></div>SPOTS</body></html>"""
+<div style="background:#fff;margin:18px;padding:34px 44px;border-radius:18px;width:1000px;line-height:1.7"><h1 id=subject style="font-weight:500;font-size:28px">Our road trip in Norway</h1>
+<p style="color:#5f6368"><b id=sender style="color:#202124">Priya</b> to me</p>
+<p>Our flight lands in <span id=bergen>Bergen</span>, Norway on <span id=when>5 March 2027</span> at 14:20.</p>
+<p>The cabin is in <span id=tromso>Tromsø</span>, from 6 to 11 March.</p>
+<p>Everybody hopes to see a <span id=puffin>puffin</span>. Bring the long lens.</p>
+<p>On the way home we could stop in <span id=copenhagen>Copenhagen</span> for a night.</p><p>Priya</p></div></div>SPOTS</body></html>"""
 #: The page tells this script where its things are on the screen, so that the pointer finds them. She is not told.
 SPOTS = """<script>setInterval(()=>{if(document.hidden)return;const at={},bx=screenX+(outerWidth-innerWidth)/2,by=screenY+outerHeight-innerHeight;for(const e of document.querySelectorAll('[id]')){const r=e.getBoundingClientRect();if(r.width)at[e.id]=[bx+r.x+r.width/2,by+r.y+r.height/2,r.width,r.height]}
 fetch('/spots',{method:'POST',body:JSON.stringify(at)})},400)</script>"""
@@ -199,7 +287,8 @@ def pages(key):
 addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The answer key says: '+key[n];if(e.key=='n'){{n++;go()}}}})</script></body></html>""", encoding="utf-8")
     for name in ALONE:
         (SITE / f"{name}.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photo</title></head><body style="{DARK};background:#000;overflow:hidden"><img id=p src="{name}.jpg" style="position:absolute;left:180px;top:20px;height:calc(100vh - 70px)">{SPOTS}</body></html>', encoding="utf-8")
-    (SITE / "clip.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{DARK};overflow:hidden"><video src=clip.webm autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
+    for name in ("street", "ball", "old"):
+        (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{DARK};background:#000;overflow:hidden"><video src="{name}.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
@@ -222,25 +311,66 @@ def at():
     return p.x, p.y
 
 
-def move(x, y, s=None, bend=0.1):
-    x0, y0 = at()
-    far = math.hypot(x - x0, y - y0)
-    s = s or min(1.5, 0.35 + far / 1300)
-    bx, by, began = (y - y0) * bend, (x0 - x) * bend, time.time()
+def note(kind, **what):
+    LOG.write(json.dumps({"t": time.time(), "kind": kind, **what}) + "\n")
+
+
+def _reach(x0, y0, x, y, s, bend):
+    """One movement of the arm: quick in the middle, on a slight curve, and never quite steady."""
+    began, dx, dy = time.time(), x - x0, y - y0
+    a, b = random.uniform(0, 6), random.uniform(0, 6)
+    tremble = min(1.4, math.hypot(dx, dy) / 160)
+    peak = random.uniform(0.9, 1.15)        # some reach their highest speed early
     while True:
         f = min(1.0, (time.time() - began) / s)
-        e = f * f * f * (f * (6 * f - 15) + 10)
+        g = f ** peak
+        e = g * g * g * (g * (6 * g - 15) + 10)
         k = math.sin(math.pi * e)
-        user.SetCursorPos(round(x0 + (x - x0) * e + bx * k), round(y0 + (y - y0) * e + by * k))
+        t = time.time() - began
+        user.SetCursorPos(round(x0 + dx * e - dy * bend * k + tremble * k * math.sin(a + 23 * t)), round(y0 + dy * e + dx * bend * k + tremble * k * math.sin(b + 19 * t)))
         if f >= 1:
             return
         time.sleep(1 / 90)
+
+
+def move(x, y, s=None, bend=None):
+    """As a hand moves a mouse: a fast reach that ends a little off, a short stop, and a small correction."""
+    x0, y0 = at()
+    far = math.hypot(x - x0, y - y0)
+    if far < 2:
+        return
+    note("hand", on=True)
+    bend = random.choice((-1, 1)) * random.uniform(0.02, 0.09) if bend is None else bend
+    s = s or min(1.45, 0.22 + 0.17 * math.log2(far / 16 + 1)) * random.uniform(0.9, 1.15)
+    if far > 170:
+        over, side = random.uniform(-0.05, 0.035), random.uniform(-0.02, 0.02)
+        off = min(1.0, 420 / far)
+        x1, y1 = x + (over * (x - x0) - side * (y - y0)) * off, y + (over * (y - y0) + side * (x - x0)) * off
+        _reach(x0, y0, x1, y1, s, bend)
+        time.sleep(random.uniform(0.04, 0.1))
+        _reach(*at(), x, y, random.uniform(0.18, 0.3), 0.0)
+    else:
+        _reach(x0, y0, x, y, max(0.25, s), bend / 2)
+    user.SetCursorPos(round(x), round(y))
+    note("hand", on=False)
+
+
+def stroll(*spots, pause=(0.45, 0.9)):
+    """Over one thing after the other, a moment on each, so that the reticle snaps to every one of them."""
+    note("hand", on=True)
+    for spot in spots:
+        if spot:
+            move(*spot[:2])
+            note("hand", on=True)
+            time.sleep(random.uniform(*pause))
+    note("hand", on=False)
 
 
 def click():
     user.mouse_event(2, 0, 0, 0, 0)
     time.sleep(0.07)
     user.mouse_event(4, 0, 0, 0, 0)
+    note("click")
 
 
 def drag(x, y, s=1.2):
@@ -252,13 +382,16 @@ def drag(x, y, s=1.2):
 
 
 def wheel(n, gap=0.12):
+    note("hand", on=True)
     for _ in range(abs(n)):
         user.mouse_event(0x800, 0, 0, ctypes.c_ulong((120 if n > 0 else -120) & 0xFFFFFFFF), 0)
-        time.sleep(gap)
+        time.sleep(gap * random.uniform(0.7, 1.4))
+    note("hand", on=False)
 
 
 def write(text, gap=0.055):
     """On the keyboard, a letter at a time."""
+    note("hand", on=True)
     for letter in text:
         code = user.VkKeyScanW(ord(letter))
         shift = code >> 8 & 1
@@ -269,6 +402,7 @@ def write(text, gap=0.055):
         if shift:
             user.keybd_event(0x10, 0, 2, 0)
         time.sleep(gap * random.uniform(0.6, 1.5))
+    note("hand", on=False)
 
 
 def tell(text, stay=4.0, most=25):
@@ -419,24 +553,27 @@ def seek(box, name="", kind="", least=0, step=(70, 46)):
 
 # -- the scenes
 def desktop():
-    say("Hello. I am Aurelia. Point at anything, and I will tell you what I see.")
-    rest("bin", 47, 55, 5)
-    rest("chrome", 47, 237, 9, then=2.0)
+    say("Hi, I'm Aurelia! Point at anything, and I'll tell you what it is.", wait=False)
+    stroll((47, 55), (47, 146), (47, 237), (47, 328), (47, 420), (47, 237))
+    rest("chrome", 47, 237, 9, then=1.5)
+    stroll((1240, 640), (1344, 252))
     rest("moon", 1344, 252, 14, then=5.0)
-    rest("gate", 1240, 640, 18, then=4.0)
+    rest("gate", 1240, 640, 18, then=3.0)
     rest("words", 800, 862, 9, then=3.0)
+    stroll(*[(x, 1055) for x in range(735, 1190, 48)], pause=(0.25, 0.5))
     rest("clock", 1840, 1052, 6, then=0.8)
 
 
 def start_menu():
     keys("win")
-    time.sleep(2.5)
+    time.sleep(2.2)
+    stroll(*[(x, y) for y in (470, 560) for x in (735, 830, 925, 1020, 1115)], pause=(0.25, 0.5))
     for name in ("Microsoft Edge", "Terminal"):
         spot = seek((680, 400, 1300, 640), name)
         mark("in the start menu", name=name, at=spot)
         if spot:
-            rest(name, spot[0], spot[1] - 8, 12, then=3.0)
-    move(900, 600, 0.6)
+            rest(name, spot[0], spot[1] - 8, 12, then=2.5)
+    move(900, 600)
     keys("esc")
     time.sleep(0.8)
 
@@ -444,19 +581,20 @@ def start_menu():
 def mail():
     browse(f"http://127.0.0.1:{PORT}/mail.html", 6)
     ends = time.time() + 25                 # a browser that starts for the first time takes its time
-    while time.time() < ends and "lion" not in AT:
+    while time.time() < ends and "puffin" not in AT:
         time.sleep(0.3)
     time.sleep(1)
-    say("A message from Priya. Let me read it with you.", wait=False)
-    for name in ("arusha", "serengeti", "lion"):
+    say("A mail from Priya. Let's read it together.", wait=False)
+    stroll(*[AT.get(name) for name in ("sender", "subject", "when")])
+    for name in ("bergen", "tromso", "puffin"):
         if name in AT:
-            rest(name, *AT[name][:2], 11, then=3.5)
+            rest(name, *AT[name][:2], 11, then=3.0)
             hush(14)
 
 
 def notes():
     """Two notes on the desktop that do not agree. She reads both, and says so."""
-    for name, words in (("Safari", "Two notes about the same trip."), ("Trip budget", "")):
+    for name, words in (("Norway", "Two notes about the same trip."), ("Trip budget", "")):
         keys("win", "d")
         time.sleep(1.8)
         spot = seek((20, 20, 700, 980), name, step=(44, 34))
@@ -471,24 +609,26 @@ def notes():
         time.sleep(4)
         if words:
             say(words, wait=False)
-        text = next(((x, y) for y in range(140, 900, 24) for x in (300, 500, 760) for t in around(x, y) if t.kind in ("word", "line") and re.search("budget for|serengeti", t.label, re.I)), (420, 330))
+        lines = [(x, y) for y in range(140, 900, 24) for x in (300, 500, 760) for t in around(x, y)[:1] if t.kind in ("word", "line") and t.label.strip()]
+        text = next(((x, y) for x, y in lines for t in around(x, y) if re.search("budget for|cabin in", t.label, re.I)), (420, 330))
+        stroll(*lines[:6:2])
         rest("note " + name, *text, 9, then=4.0)
-        tell("read the metadata", 5) if name == "Trip budget" else None
         hush(16)
         shot("note-" + name.split()[0])
 
 
 def trip():
     """What she read in the mail and in the notes is enough to plan with."""
-    tell("plan the safari trip", 7, 40)
+    tell("my home is Boston", 2)
+    tell("plan the Norway trip", 6, 40)
     shot("trip")
     for name, spot in list(where().items()):
-        if "#" not in name and "trip" in name:
+        if "#" not in name and "trip" in name and isinstance(spot, list) and len(spot) > 3:
             move(spot[0] + spot[2] / 2, spot[1] + min(120, spot[3] / 2))
-            time.sleep(2.2)
-    tell("which budget is right", 4)
-    tell("what is my schedule", 5)
-    tell("brief me", 5, 45)
+            time.sleep(1.8)
+    tell("which budget is right", 3)
+    tell("what is my schedule", 4)
+    tell("brief me", 4, 45)
     shot("brief")
     keys("ctrl", "alt", "b")
     time.sleep(4)
@@ -497,6 +637,8 @@ def trip():
 
 def one_photo(name, wait=4.0):
     AT.clear()
+    if not (SITE / f"{name}.jpg").is_file():
+        return mark("no picture", name=name)
     browse(f"http://127.0.0.1:{PORT}/{name}.html", wait)
     ends = time.time() + 15
     while time.time() < ends and "p" not in AT:
@@ -510,7 +652,7 @@ def moon():
     if not p:
         return
     side = p[3] / 754                       # of the photo as it was measured: the disc's middle is at (0.55, 0.49) of it
-    say("The Moon. Watch what happens when I keep looking.", wait=False)
+    say("The Moon! Watch what happens when I keep looking.", wait=False)
     rest("moon photo", p[0] - 0.02 * p[2], p[1] - 0.06 * p[3], 26, then=10.0)
     shot("moon")
     for name in ("Mare Crisium", "Tycho", "Copernicus"):
@@ -519,13 +661,17 @@ def moon():
         if spot:
             rest(name, *spot, 12, then=4.5)
     shot("moon2")
+    tell("where else does this picture appear", 6, 40)
+    shot("elsewhere")
+    tell("who says so", 5)
+    shot("sources")
 
 
 def haze():
     p = one_photo("hazy")
     if not p:
         return
-    say("This photo was made hazy on purpose. Let me see what I can still read.", wait=False)
+    say("Somebody made this photo hazy on purpose. Let's see what I can still read.", wait=False)
     rest("hazy", p[0] - 0.24 * p[2], p[1] - 0.06 * p[3], 30, then=14.0)
     shot("hazy")
     hush(25, 5)
@@ -537,13 +683,15 @@ def album():
     ends = time.time() + 15
     while time.time() < ends and "car" not in AT:
         time.sleep(0.3)
-    say("Pictures next. No captions, and no names in the files.", wait=False)
+    say("Pictures next! No captions, and no names in the files.", wait=False)
     for name in [n for n in THINGS if (SITE / f"{n}.jpg").is_file()]:
         for _ in range(30):                 # until the picture is well in view
             if name in AT and 430 < AT[name][1] < 720:
                 break
             wheel(-1 if name not in AT or AT[name][1] >= 720 else 1, 0.05)
             time.sleep(0.45)
+        if name in AT and name in ("puffin", "helicopter", "dog"):
+            stroll(*[(AT[name][0] + a * AT[name][2], AT[name][1] + b * AT[name][3]) for a, b in ((-0.3, -0.25), (0.28, 0.2))], pause=(0.2, 0.4))
         if name in AT:
             deep = name in ("lion", "cyclist", "plane", "car")
             rest(name, AT[name][0], AT[name][1] + (0.1 * AT[name][3] if name != "cyclist" else 0), 15, then=12.0 if deep else 3.5)
@@ -551,18 +699,19 @@ def album():
             if deep:
                 shot(name)
             # And what exactly is under the pointer: the helmet of the cyclist, the wheel of the car.
-            for part, across, down in {"cyclist": [("helmet", 0.17, -0.39), ("handlebar", -0.02, 0.34)], "car": [("wheel", 0.05, 0.22), ("headlight", -0.11, 0.06)]}.get(name, []):
+            for part, across, down in {"cyclist": [("helmet", 0.17, -0.39), ("handlebar", -0.02, 0.34)], "lion": [("mane", 0.02, -0.12)], "car": [("wheel", 0.05, 0.22), ("headlight", -0.11, 0.06)]}.get(name, []):
                 rest(f"{name}: {part}", AT[name][0] + across * AT[name][2], AT[name][1] + down * AT[name][3], 12, then=4.5)
                 shot(f"{name}-{part}")
 
 
 def search():
     """Google asks computers in a data centre to prove that they are people, so this is another search engine."""
-    for words in ("Lamborghini car", "Dalmatian dog", "stag beetle"):
+    for words in ("Porsche 911 car", "Border Collie dog", "monarch butterfly insect"):
         browse(f"https://www.bing.com/images/search?q={urllib.parse.quote_plus(words)}&setlang=en&cc=us", 5)
         shot("search-" + words.split()[0])
         wheel(-3)
         time.sleep(1.2)
+        stroll(*[(x, random.randint(380, 760)) for x in (330, 700, 1080, 1480)])
         for n in range(2):
             spot = seek(((260, 420, 900, 900), (1000, 380, 1700, 900))[n], kind="image", least=16000, step=(110, 90))
             mark("found", words=words, at=spot)
@@ -573,6 +722,7 @@ def search():
 def news():
     browse("https://www.bbc.com/news", 7)
     shot("news")
+    stroll((480, 420), (900, 470), (1350, 430))
     wheel(-3)
     time.sleep(0.8)
     found = link([(x, y) for y in range(330, 900, 70) for x in (480, 760, 1100)])
@@ -591,7 +741,7 @@ def news():
 
 
 def earth():
-    browse("https://earth.google.com/web/@-2.3333,34.8333,1500a,60000d,35y,0h,0t,0r", 24)
+    browse("https://earth.google.com/web/@60.3930,5.3242,40a,38000d,35y,0h,0t,0r", 24)
     for spot in ((1162, 318), (67, 235)):   # what Google wants to tell first
         move(*spot)
         click()
@@ -611,7 +761,7 @@ def game():
     keys("f11")
     time.sleep(2)
     shot("game")
-    say("A game. I will read the board, and find you the best move.", wait=False)
+    say("A game! I'll read the board, and find you the best move.", wait=False)
     move(960, 640)
     keys("esc")                             # its welcome, over the upper edge
     click()
@@ -630,20 +780,67 @@ def game():
     keys("f11")
 
 
-def video():
-    if not (SITE / "clip.webm").is_file():
-        return mark("no clip")
-    browse(f"http://127.0.0.1:{PORT}/clip.html", 3)
+def playing(name, words, wait=3):
+    """A video over the whole screen."""
+    if not (SITE / f"{name}.mp4").is_file():
+        mark("no video", name=name)
+        return False
+    browse(f"http://127.0.0.1:{PORT}/{name}.html", wait)
     keys("f11")
-    time.sleep(2)
-    say("Full screen is no problem. I stay above it, and I keep watching.", wait=False)
-    rest("video", 960, 560, 12, then=9.0)
-    shot("video")
+    time.sleep(1.5)
+    say(words, wait=False)
+    return True
+
+
+def street():
+    """Everything on the road at once, then the one that was asked for."""
+    if not playing("street", "A video! I'll follow everything that moves."):
+        return
+    rest("street", 960, 600, 12, then=9.0)
+    shot("street")
+    tell("lock onto the white car", 9)
+    shot("white")
+    tell("find one for sale", 8, 30)
+    shot("sale")
+    tell("how many cars went by", 4)
+    tell("where was this taken", 5, 30)
+    shot("street-where")
+    tell("is this video real", 5, 30)
+    shot("street-real")
+    keys("f11")
+    shut()
+
+
+def ball():
+    if not playing("ball", "Now something small and fast."):
+        return
+    move(960, 640)
+    time.sleep(3)
+    tell("lock onto the frisbee", 16)
+    shot("ball")
+    time.sleep(6)
+    shot("ball2")
+    keys("f11")
+    shut()
+
+
+def old():
+    """San Francisco in 1906: people, horses, trams and the first cars."""
+    if not playing("old", "And this street was filmed in 1906."):
+        return
+    rest("old", 960, 640, 12, then=8.0)
+    shot("old")
+    tell("lock onto a horse", 8)
+    shot("horse")
+    keys("f11")
+    shut()
 
 
 def ignore():
     """Nothing of her is left on the screen, until she is called back."""
-    say("Watching a film, or doing homework? Press Control, Alt and I, and I am gone.")
+    if not playing("street", "Watching a film, or doing homework? Press Control, Alt and I, and I'm gone!"):
+        return
+    hush(12, 5)
     keys("ctrl", "alt", "i")
     mark("ignoring", on=True)
     time.sleep(3.2)
@@ -656,6 +853,8 @@ def ignore():
     mark("ignoring", on=False)
     hush(12, 5)
     time.sleep(1)
+    keys("f11")
+    shut()
 
 
 def abilities():
@@ -665,7 +864,66 @@ def abilities():
     tell("get clearing pictures", 8, 30)
     shot("abilities2")
     tell("how is the computer", 4)
-    tell("what is my schedule", 5)
+
+
+def compare():
+    """Two cars, and a guess of hers that is put right."""
+    p = one_photo("car")
+    if not p:
+        return
+    say("Two cars, side by side. First this one.", wait=False)
+    rest("first car", p[0], p[1] + 0.1 * p[3], 14, then=7.0)
+    hush(18)
+    p = one_photo("second", 2.5)
+    if not p:
+        return
+    rest("second car", p[0], p[1] + 0.05 * p[3], 14, then=5.0)
+    hush(18)
+    keys("ctrl", "alt", "w")
+    mark("pressed", what="that's wrong")
+    hush(14, 4)
+    time.sleep(3)
+    shot("wrong")
+    tell("no, that is a BMW M6", 5)
+    tell("compare this with the last one", 8, 30)
+    shot("compare")
+    shut()
+
+
+def real():
+    """One photo as it was taken, the same with something put in, and a picture that no camera took."""
+    p = one_photo("beetle")
+    if not p:
+        return
+    say("Here is a ladybird, as it was photographed.", wait=False)
+    rest("ladybird", p[0], p[1], 12, then=3.0)
+    hush(14)
+    p = one_photo("edited", 2.5)
+    say("And here is the same photo, after somebody changed it. Do you see where?", wait=False)
+    rest("edited", p[0], p[1], 12, then=2.0)
+    hush(14)
+    tell("is this picture real", 7, 30)
+    shot("edited")
+    tell("compare this with the last one", 7, 30)
+    shot("differs")
+    p = one_photo("made", 2.5)
+    if p:
+        rest("made", p[0], p[1], 12, then=2.0)
+        tell("is this picture real", 7, 30)
+        shot("made")
+    shut()
+
+
+def place():
+    p = one_photo("fjord")
+    if not p:
+        return
+    say("Where in the world is this? I'll go by what I see.", wait=False)
+    stroll(*[(p[0] + a * p[2], p[1] + b * p[3]) for a, b in ((-0.3, 0.2), (0.25, -0.2))])
+    rest("fjord", p[0], p[1], 12, then=2.0)
+    tell("where was this taken", 8, 30)
+    shot("where")
+    shut()
 
 
 def blind():
@@ -673,7 +931,7 @@ def blind():
     keys("f11")
     time.sleep(1.5)
     tell("eyes only", 3)
-    say("Now a blind test. Random photos, without a word of text. I answer first, then you see what the answer key says.")
+    say("Now a blind test. Eight random photos. I answer first, then you see what the answer key says.")
     for n in range(1, 9):
         if not (SITE / f"{n}.jpg").is_file():
             break
@@ -699,7 +957,7 @@ def scan():
     hush(12, 4)
     move(1000, 640)
     time.sleep(1)
-    say("Everything you saw is in my record, so that a second program can check my work. That was me. Shall we begin?")
+    say("Everything you saw is in my record, so a second program can check my work. That was me! Shall we begin?")
     time.sleep(1.5)
 
 
@@ -711,7 +969,7 @@ def shot(name):
     Image.frombytes("RGB", raw.size, raw.rgb).resize((960, 540)).save(OUT / f"shot-{name}.jpg", quality=70)
 
 
-PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [news, game, video, ignore, blind, abilities, scan]}
+PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, ball, old, game, ignore], "d": [news, compare, real, place, blind, abilities, scan]}
 SCENES = [scene for part in PARTS.values() for scene in part]
 
 
@@ -734,8 +992,12 @@ def main():
             Path(os.environ["TEMP"], "moon.jpg").write_bytes(fetch(page["imageinfo"][0]["thumburl"]))
             CREDITS.append(page["title"][5:] + " (" + re.sub(r"<[^>]+>", "", str({k: v.get("value") for k, v in page["imageinfo"][0]["extmetadata"].items() if k in ("Artist", "LicenseShortName")}))[:160] + ")")
     key = pictures()
-    pages(key)
     get.wait(400)
+    os.environ.update(env)
+    if not sys.argv[2:] or {"c", "street", "ball", "old"} & set(sys.argv[2:]):
+        videos()
+    print("ALL", json.dumps(CREDITS, ensure_ascii=False), sorted(f.name for f in SITE.iterdir()))
+    pages(key)
     stage.ready()
     time.sleep(2)
     errors = open(OUT / "app.log", "w", encoding="utf-8")
@@ -769,8 +1031,7 @@ def main():
         except Exception:
             traceback.print_exc()
         hush(12, 0.5)
-        keys("f11") if scene.__name__ == "ignore" else None
-        shut() if scene.__name__ in ("moon", "haze", "search", "news", "earth", "game", "blind", "ignore") else None
+        shut() if scene.__name__ in ("moon", "haze", "search", "news", "earth", "game", "blind") else None
         if app.poll() is not None:
             mark("she stopped", code=app.poll())
             break

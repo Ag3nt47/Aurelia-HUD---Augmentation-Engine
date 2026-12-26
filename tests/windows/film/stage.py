@@ -10,19 +10,19 @@ from pathlib import Path
 
 W, H = 1600, 900                    # what the picture is drawn in
 SCREEN_W, SCREEN_H = 1920, 1080
-NOTE = """Safari
+NOTE = """Norway
 
-Fly from Boston to Arusha, Tanzania on 5 January 2027.
-Camp: Serengeti National Park, 6 to 11 January.
-Budget for the camp: $900
-Dinner with Priya in Arusha, 5 January 2027 at 19:00.
+Fly from Boston to Bergen, Norway on 5 March 2027.
+Cabin: Tromsø, 6 to 11 March.
+Budget for the cabin: $900
+Dinner with Priya in Bergen, 5 March 2027 at 19:00.
 """
 BUDGET = """Trip budget
 
-Flight: $1,140
-Camp in the Serengeti: $1,200
-Jeep: $160
-Priya checks the numbers by 2 January 2027.
+Flight: $640
+Cabin in Tromsø: $1,200
+Rental car: $480
+Priya checks the numbers by 1 March 2027.
 """
 
 
@@ -92,7 +92,7 @@ def wallpaper(path: Path) -> None:
 def desktop() -> Path:
     folder = Path(os.path.expandvars("%USERPROFILE%")) / "Desktop"
     folder.mkdir(exist_ok=True)
-    (folder / "Safari.txt").write_text(NOTE, encoding="utf-8")
+    (folder / "Norway.txt").write_text(NOTE, encoding="utf-8")
     (folder / "Trip budget.txt").write_text(BUDGET, encoding="utf-8")
     (folder / "Photos").mkdir(exist_ok=True)
     ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x1000, None, None)

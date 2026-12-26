@@ -99,6 +99,12 @@ def started(self, *a, **k):
             at["state"] = look.state if look else ""
             # Where on the screen each detail is that she found, by its name.
             at["details"] = {d.name: [d.rect[0] + d.rect[2] / 2, d.rect[1] + d.rect[3] / 2] for d in ((look.whole or look).details if look else [])}
+            # What changed, for the one who cuts the film: waiting is shown faster, and what comes up is not.
+            now = {k for k, v in at.items() if "/" in k and "#" not in k}
+            state = (at["state"], look.name if look else "", len(at["box"] or ()), len(at["details"]))
+            if now - self._film_had or state != self._film_state:
+                note(kind="shown", new=sorted(now - self._film_had), state=state)
+            self._film_had, self._film_state = now, state
             line = OUT / "say.txt"
             if line.is_file():                  # a line that leads on to the next part of the film
                 words = line.read_text(encoding="utf-8")
@@ -116,7 +122,7 @@ def started(self, *a, **k):
         except (RuntimeError, OSError, AttributeError) as error:
             note(kind="tell", error=repr(error))
     self.sounds.played = lambda name: note(kind="sound", name=name)
-    self._film = QTimer()
+    self._film, self._film_had, self._film_state = QTimer(), set(), None
     self._film.timeout.connect(tell)
     self._film.start(200)
     return out

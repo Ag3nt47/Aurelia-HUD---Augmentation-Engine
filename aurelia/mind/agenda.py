@@ -47,7 +47,7 @@ _SPAN = re.compile(rf"\b(?:from )?(?:(?P<a>\d{{1,2}})(?:st|nd|rd|th)?(?: {_MONTH
 _GLUE = re.compile(r"\s*(?:\b(?:is |are )?(?:due|by|on|at|for|before|until|starts?|starting|from|the)\b[\s,:]*)+$", re.IGNORECASE)
 #: What makes a dated sentence something to turn up for, or to hand in.
 _MATTERS = re.compile(r"\b(meeting|meet|call|flight|train|dinner|lunch|breakfast|interview|appointment|exam|test|quiz|class|lecture|seminar|review|demo|launch|release|deadline|due|submit|submission|hand in|"
-                      r"homework|assignment|essay|coursework|presentation|workshop|conference|offsite|party|wedding|visit|pick ?up|delivery|payment|rent|invoice|standup|sync|kick-?off|webinar|reservation|booking|check-?in|hotel|hostel|camp|lodge|tour|safari|holiday|vacation|festival|concert|course)\b", re.IGNORECASE)
+                      r"homework|assignment|essay|coursework|presentation|workshop|conference|offsite|party|wedding|visit|pick ?up|delivery|payment|rent|invoice|standup|sync|kick-?off|webinar|reservation|booking|check-?in|hotel|hostel|camp|cabin|lodge|hut|lodge|tour|safari|holiday|vacation|festival|concert|course)\b", re.IGNORECASE)
 _DUE = re.compile(r"\b(due|deadline|submit|submission|hand in|homework|assignment|essay|coursework|payment|rent|invoice|by (?:%s|tomorrow|tonight))\b" % "|".join(DAYS), re.IGNORECASE)
 
 
@@ -206,7 +206,7 @@ def read_events(text: str, origin: str = "", now: Optional[datetime] = None, *, 
         start, timed, spots = found
         if start < (now if timed else _on(now.date(), clock(0))) or start > now + timedelta(days=400):
             continue
-        made = make_event(sentence, start, timed, spots, origin, source)
+        made = make_event(sentence, start, timed, spots, origin, source, text)
         if made and span:
             made = replace(made, end=span[1])
         if made and not any(made.id == other.id for other in out):
@@ -214,9 +214,9 @@ def read_events(text: str, origin: str = "", now: Optional[datetime] = None, *, 
     return out[:12]
 
 
-def make_event(sentence: str, start: datetime, timed: bool, spots: list[tuple[int, int]], origin: str = "", source: str = "said") -> Optional[Event]:
+def make_event(sentence: str, start: datetime, timed: bool, spots: list[tuple[int, int]], origin: str = "", source: str = "said", around: str = "") -> Optional[Event]:
     from .places import find
-    place = next(iter(find(sentence, 1)), None)
+    place = next(iter(find(sentence, 1, around)), None)
     title = redact(_title(sentence, spots))
     if place:   # where it is has a line of its own
         title = re.sub(rf"(?:\s*:|\s+(?:(?:is|are|will be)\s+)?(?:in|at|near))\s+(?:the )?{re.escape(place.said or place.name)}(?!\w).*$", "", title) or title
