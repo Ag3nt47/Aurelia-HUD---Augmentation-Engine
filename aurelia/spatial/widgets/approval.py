@@ -63,7 +63,7 @@ class ApprovalView(CardContent):
                 rows = paint.wrap(body, value, width - 66)
                 self.parts.append(("fact", y + 3, rows, label))
                 y += len(rows) * LINE + 5
-        self.promise = paint.wrap(paint.metrics(tokens, -3), PROMISE, area.width(), 2)
+        self.promise = paint.wrap(paint.metrics(tokens, -3), PROMISE, area.width(), 3)
         note = len(self.promise) * 14 + 4
         row = area.bottom() - note - BUTTON
         # The middle answer has the longest words, so it gets the widest button.

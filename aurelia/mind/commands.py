@@ -26,6 +26,9 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("visor_on", r"(show|open|turn on)( me)?( the| your)? (visor|instruments|gauges|hud)"),
     ("visor_off", r"(hide|close|turn off)( the| your)? (visor|instruments|gauges|hud)"),
     ("update", r"(update( yourself| now| aurelia)?|check for( an| any)? updates?|(are you|is there)( up to date| an(y)? updates?| a new(er)? version))"),
+    ("details_on", r"(show|turn on|open)( me)?( the| your)? (details?|detail box(es)?|info box(es)?)"),
+    ("details_off", r"(hide|turn off|close|no)( the| your)? (details?|detail box(es)?|info box(es)?)"),
+    ("scan", r"(scan( (the|my|this))?( (screen|desktop|everything|all))?|what('s| is) on (the|my|this) screen|(show|mark|number|find) (me )?everything( (you (can )?see|on (the|my) screen))?|what (can|do) you see)"),
     ("forget", r"(clear|forget|erase|wipe) the (story ?board|story|braid|board)"),
     ("clear_marks", r"(clear|remove|hide) (the |your |all )*(marks|drawings|annotations|arrows)"),
     ("voice_natural", r"(use|speak with|give me|turn on) (your|the|a) (own|natural|real|nice(r)?|better) voice"),
@@ -40,6 +43,8 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
 )
 _COMPILED = tuple((name, re.compile(rf"(?:please |can you |could you |now |just )*{pattern}(?: please| now| for me| aurelia)*[.!?\s]*", re.IGNORECASE)) for name, pattern in _PATTERNS)
 _WITH = (
+    ("go", re.compile(r"(?:(?:lock|snap|jump|go|point|move)(?: on)?(?: ?to)? |select |pick |take )?(?:the )?(?:number |no\.? ?|#)?(\d{1,3})[.!\s]*", re.IGNORECASE)),
+    ("find", re.compile(r"(?:where(?:'s| is)|find|locate|lock on ?to|snap to|point (?:at|to|me to)|show me|go to) (?:the |a |an |my )?(.{2,60}? (?:button|link|field|box|icon|menu|tab|checkbox|setting))(?: on (?:the|my|this) screen)?[?.!\s]*|(?:where(?:'s| is)|find|locate|show me) (?:the |a |an |my )?(.{2,60}?) on (?:the|my|this) screen[?.!\s]*", re.IGNORECASE)),
     ("remind", re.compile(r"(?:remind me (?:to |about |of |that )?|i have (?:an? |my )?|put on my (?:schedule|calendar|agenda)[:,]?\s*|(?:add|schedule) (?=.{3,200} (?:on|at|for|by|tomorrow|today)\b))(.{3,300})", re.IGNORECASE)),
     ("home", re.compile(r"(?:(?:my )?home is|i live in|i am based in|i'm based in)\s+(?:in )?(.{2,80}?)[.!\s]*", re.IGNORECASE)),
     ("route", re.compile(r"(?:(?:show|give|plot|map|bring up|pull up|find)(?: me)? )?(?:the |a |my )?(?:flight|route|way|trip|journey|path|distance)(?: path| route)?\s+((?:from|between)\s+.{2,140}?)[?.!\s]*|how far is(?: it)?\s+((?:from\s+)?.{2,60}?\s(?:from|to)\s.{2,80}?)[?.!\s]*", re.IGNORECASE)),

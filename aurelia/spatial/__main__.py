@@ -50,7 +50,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
 
     menu.addSeparator()
     keyed = {menu.addAction(words, lambda name=name: assistant.key(name)): (words, name) for name, words in
-             (("talk", "Talk or type"), ("board", "Live storyboard"), ("stop", "Stop everything"), ("reticle", "Reticle on or off"))}
+             (("talk", "Talk or type"), ("scan", "Mark everything on the screen"), ("board", "Live storyboard"), ("stop", "Stop everything"), ("reticle", "Reticle on or off"))}
 
     def name_keys() -> None:  # those it really got: another app may have had the usual ones
         for action, (words, name) in keyed.items():
@@ -109,6 +109,10 @@ def _assistant_menu(menu, assistant, settings) -> None:
 
     instruments.toggled.connect(show_visor)
     menu.addAction(instruments)
+    detail = QAction("A box about whatever I rest on", menu, checkable=True, checked=settings.value("details", True, bool))
+    assistant.set_details(detail.isChecked())
+    detail.triggered.connect(lambda on: (settings.setValue("details", on), assistant.set_details(on)))
+    menu.addAction(detail)
     street_maps = QAction("Street maps (OpenStreetMap then sees the area you look at)", menu, checkable=True, checked=assistant.guide.foresight.streets)
     street_maps.triggered.connect(lambda on: assistant.guide.set_streets(on))
     menu.addAction(street_maps)

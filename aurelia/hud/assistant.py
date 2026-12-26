@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
+import sys
 import threading
 import time
 from typing import Any, Optional
@@ -47,11 +49,13 @@ from .ask import Asker
 from ..spatial.streets import streets
 from .bar import CommandBar
 from .cards import Cards
+from .details import details, title
 from .fullscreen import open_fullscreen
 from .guide import Guide
 from .hotkeys import Hotkeys
 from .priority import Priority
 from .storyboard import Storyboard
+from .sweep import Sweep, in_words, named
 from .update import Updater
 from .visor import Blip, Mark, Readings, Visor
 from .vitals import Vitals
@@ -60,6 +64,7 @@ log = logging.getLogger("aurelia.hud")
 OWN = "aurelia-"                 # storylines the HUD opens itself; no provider may use such an id
 DWELL_S = 0.9                    # resting this long on something is reading it
 BOARD_STAYS_MS = 14000
+DETAIL_MS = 260                  # after the lock, before the box comes: passing over things brings up nothing
 INSIGHT_EVERY_S = 18.0
 _DEICTIC = ("this", "that", "these", "those", "here", "screen", "see", "look", "it ", "it?", "window", "page", "picture", "image", "what")
 
@@ -76,6 +81,7 @@ class Assistant(QObject):
     _level = Signal(float)
     _warp = Signal(int, int)
     _back = Signal(str)
+    _scanned = Signal(object, str)
     _voice_here = Signal(bool)
     #: The brain, the level of freedom or the profile changed: the menu shows it.
     changed = Signal()
@@ -128,6 +134,12 @@ class Assistant(QObject):
         manager.overlay.marks_place = False
         self.visor = Visor(tokens, self, self._readings, lambda: self._drawn(False))
         self._wants_visor = visor
+        self.sweep = Sweep(tokens, self, self._redraw)
+        self.wants_details = True               # the ring and the box on whatever is rested on
+        self._told_blind = False
+        self._scanned.connect(self._on_scanned)
+        self._detail = QTimer(self, singleShot=True, interval=DETAIL_MS)
+        self._detail.timeout.connect(self._show_detail)
         self.priority = Priority(lambda: self.senses.pid or 0, first)
         self.updater = Updater(self, home, idle=self._idle, quit=quit, automatic=updates == "auto") if updates != "off" else None
         self.step_aside = step_aside            # for games and other full-screen apps
@@ -173,8 +185,8 @@ class Assistant(QObject):
         self.reticle.moved.connect(self._on_moved)
         self.reticle.placed.connect(self._drawn)
         self.reticle.clicked.connect(self.senses.clicked)
-        on_motion_change(lambda: (self.reticle.set_motion(manager.motion and not less_motion()), self.visor.set_motion(manager.motion and not less_motion())))
-        self.visor.set_motion(manager.motion and not less_motion())
+        on_motion_change(lambda: self._set_motion(manager.motion and not less_motion()))
+        self._set_motion(manager.motion and not less_motion())
         self.bar.said.connect(self._typed)
         self.bar.closed.connect(lambda: self._listening(False))
         self.bar.closed.connect(self.senses.clicked)    # the app under it has the keyboard again; nobody went there
@@ -244,12 +256,13 @@ class Assistant(QObject):
         for piece in (self.board, self.bar):
             piece.hide()
         self.marks.clear()
+        self.sweep.clear()
 
     def set_theme(self) -> None:
         tokens = self.manager.tokens
         for piece in (self.reticle, self.board, self.bar, self.visor):
             piece.set_tokens(tokens)
-        self.marks.tokens = self.asker.tokens = tokens
+        self.marks.tokens = self.asker.tokens = self.sweep.tokens = tokens
 
     # -- choices ------------------------------------------------------------------------------------------
     def set_brain(self, choice: str) -> bool:
@@ -415,9 +428,9 @@ class Assistant(QObject):
 
     def help(self, sentence: str = "These are my keys, and what you can say.") -> None:
         rows = {"Talk or type": "talk", "Stop everything": "stop", "Hold on to it": "pin", "Wider": "widen", "Narrower": "narrow",
-                "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor"}
+                "Everything on the screen": "scan", "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor"}
         rows = {label: self.words(name) or "in the menu" for label, name in rows.items()}
-        rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Look away”": "I stop looking"}
+        rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Find the … button”": "I lock on to it", "“Hide details”": "no box beside it", "“Look away”": "I stop looking"}
         rows["Thinking"] = self.talk.brain.name if self.talk.brain else "no model yet"
         self._scene.emit(Story(f"{OWN}help", "Aurelia", ttl_seconds=90).entity("help", "What I answer to", "generic", "Aurelia", rows).build())
         self.say(sentence)
@@ -521,6 +534,17 @@ class Assistant(QObject):
                 self.updater.install()
             else:
                 self.updater.press()
+        elif name in ("details_on", "details_off"):
+            self.set_details(name == "details_on")
+        elif name == "scan":
+            self.scan()
+        elif name == "go":
+            target = self.sweep.numbered.get(int(order.text)) if self.sweep.shown else None
+            if target is None:
+                return False
+            self._lock_on(target)
+        elif name == "find":
+            self.scan(order.text)
         elif name in ("agenda", "remind", "home", "map", "route", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
         elif name == "forget":
@@ -577,8 +601,16 @@ class Assistant(QObject):
             self.toggle_reticle()
         elif name == "visor":
             self.show_visor(not self.visor.on)
+        elif name == "scan":
+            self.sweep.clear() if self.sweep.shown else self.scan()
         elif name == "stop":
             self.stop_everything()
+
+    def set_details(self, on: bool) -> None:
+        """The ring and the box on whatever is rested on. What is held has them always."""
+        self.wants_details = on
+        self._show_detail()
+        self.changed.emit()
 
     def _board_goes(self) -> None:
         if self.board.isVisible() and self.board.geometry().contains(QCursor.pos()):
@@ -637,6 +669,7 @@ class Assistant(QObject):
         self.board.hide()
         self.visor.stop()
         self.marks.clear()
+        self.sweep.clear()
         self.manager.tuck(True)
         self.priority.set(self.priority.on, True)
         self._on_focus(Focus(None))
@@ -736,7 +769,7 @@ class Assistant(QObject):
     def _measure(self) -> None:
         solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
         self._solid = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in solid if piece is not self.manager.overlay]
-        self._marked = self.marks.boxes()
+        self._marked = self.marks.boxes() + (self.sweep.boxes() if sys.platform != "win32" else [])     # there it is in no picture anyway
         self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.visor.visible()]
         self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
 
@@ -772,7 +805,59 @@ class Assistant(QObject):
             self._since = time.monotonic()
         if self.reticle.on:
             self.reticle.show_focus(focus)
-        self.visor.hold(space.from_pixels(focus.target.rect) if focus.pinned and focus.target else None)
+        if focus.target is None:
+            self._detail.stop()
+            self.visor.hold(None)
+        elif focus.pinned or same and self.visor.card.rect_of is not None:
+            self._show_detail()                 # just asked for, or it moved
+        else:
+            if not same:
+                self.visor.hold(None)
+            if focus.locked and self.wants_details and not self._detail.isActive():
+                self._detail.start()
+
+    def _show_detail(self) -> None:
+        """The ring and the box, once the pointer has rested: passing over things brings up nothing."""
+        on = self._on
+        if on is None or on.target is None or not (on.pinned or on.locked and self.wants_details):
+            self.visor.hold(None)
+            return
+        self.visor.hold(space.from_pixels(on.target.rect), space.from_pixels((*on.point, 0, 0)).topLeft())
+
+    def _set_motion(self, on: bool) -> None:
+        self.reticle.set_motion(on)
+        self.visor.set_motion(on)
+        self.sweep.motion = on
+
+    # -- everything at once --------------------------------------------------------------------------------------
+    def scan(self, find: str = "") -> None:
+        """Marks all there is on the screen, or looks for one thing in it."""
+        if self.senses.paused:
+            self.say("I am not looking just now. Say look again first.")
+            return
+        self.sweep.clear()
+        self.reticle.set_state("think")
+        threading.Thread(target=lambda: self._scanned.emit(self.senses.everything(), find), name="aurelia-scan", daemon=True).start()
+
+    def _on_scanned(self, targets: list, find: str) -> None:
+        self.reticle.set_state("seek")
+        targets = [t for t in targets if not self._covered(t.centre)]
+        if not find:
+            self.sweep.show(targets)
+            self.say(in_words(targets))
+            return
+        kind = re.sub(r"\s+(button|link|field|box|icon|menu|tab|checkbox|setting)$", "", find, flags=re.IGNORECASE)
+        target = named(targets, find) or named(targets, kind)
+        if target is None:
+            self.say(f"I do not see {kind} on the screen.")
+        else:
+            self._lock_on(target)
+            self.say(f"Here: {target.label[:80]}.")
+
+    def _lock_on(self, target) -> None:
+        """Takes the pointer there; the reticle does the rest."""
+        self.sweep.clear()
+        self._warp.emit(*(round(v) for v in target.centre))
 
     def _finish_look(self, focus: Optional[Focus]) -> None:
         """Weaves what was rested on, once for each rest."""
@@ -821,6 +906,7 @@ class Assistant(QObject):
         blips, ties = self._blips()
         rows: list[tuple[str, str]] = []
         held = bool(on and on.target and on.pinned)
+        locked = bool(on and on.target and on.locked and self.wants_details)
         if on and on.target and attention:
             x, y, w, h = on.target.rect
             rows = [("KIND", (on.target.role or on.target.kind).upper()[:20]), ("THING", attention.thing[:60] or "unnamed"), ("IN", attention.subject[:60] or attention.app)]
@@ -835,8 +921,8 @@ class Assistant(QObject):
             else:
                 rows += [("AT", f"{round(x)}, {round(y)}"), ("SIZE", f"{round(w)} × {round(h)}")]
         marks = [Mark(e.start, e.title, e.due) for e in self.guide.agenda.coming(1, now) if not e.all_day]
-        known = self._known(attention) if held and attention else ()
-        return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, known, self.vitals.read(2.0))
+        known = details(on.target, self._known(attention) if attention and not on.target.private else ()) if held or locked else ()
+        return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, known, self.vitals.read(2.0), locked, title(on.target) if known else "")
 
     def _known(self, attention: Attention) -> tuple[tuple[str, str, str], ...]:
         """All there is about what is held: what it says, who says otherwise, and what is planned there."""
@@ -853,6 +939,9 @@ class Assistant(QObject):
             self.cards.draft(call, piece)
 
     def _tidy(self) -> None:
+        if self.senses.names_from == "none" and not self._told_blind:
+            self._told_blind = True
+            self.say("I cannot ask the other apps what is on the screen here. I go by the picture alone, so I will miss names and buttons.")
         self.guide.tick()
         self.priority.set(self.priority.on, bool(self.aside))   # the helper may be a new one
         if not self.aside and self.cards.live:

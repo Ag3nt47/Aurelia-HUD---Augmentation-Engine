@@ -37,7 +37,10 @@ def kind_of(words: str) -> str:
 def path_in(title: str) -> str:
     """The file a window has open, where its title says so."""
     found = _TITLE_PATH.match(title)
-    return os.path.join(found["folder"], found["name"]) if found else ""
+    if not found:
+        return ""
+    slash = "\\" if "\\" in found["folder"] else "/"
+    return f"{found['folder'].rstrip(slash)}{slash}{found['name']}"
 
 
 @dataclass(frozen=True)

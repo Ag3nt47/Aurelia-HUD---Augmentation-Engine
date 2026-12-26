@@ -43,7 +43,7 @@ class Senses:
                  own: Callable[[], Iterable[tuple[int, int, int, int]]] = tuple, hide: Iterable[str] = ()) -> None:
         self.profile, self._on_focus, self._own = profile, on_focus, own
         self.paused = False
-        self.words_from = "none"
+        self.words_from, self.names_from = "none", ""     # what reads the picture, and what asks the apps
         self.lost = False
         self._point = (0, 0)
         self._told: list = []
@@ -104,6 +104,10 @@ class Senses:
         """What is at this point, smallest first. Waits, as ``look`` does."""
         return self._question((x, y), 0, timeout) or []
 
+    def everything(self, timeout: float = 12.0) -> list:
+        """All there is on the screen, in every window that can be seen. Waits, as ``look`` does."""
+        return [] if self.paused else self._question(None, -1, timeout) or []
+
     def _question(self, box, longest: int, timeout: float):
         number, event, answer = next(self._numbers), threading.Event(), []
         self._waiting[number] = (event, answer)
@@ -120,7 +124,7 @@ class Senses:
         if what == "focus":
             self._on_focus(rest[0])
         elif what == "ready":
-            self.words_from = rest[0]
+            self.words_from, self.names_from = rest
         elif what == "look":
             event, answer = self._waiting.get(rest[0], (None, None))
             if event is not None:
@@ -167,7 +171,7 @@ def main(argv: list[str]) -> None:
         return open_finder(privacy, {os.getpid(), parent})
 
     watch = Watch(profile, on_focus=lambda focus: pipe.send(("focus", focus)),
-                  on_look=lambda number, look: pipe.send(("look", number, look)), on_ready=lambda words: pipe.send(("ready", words)),
+                  on_look=lambda number, look: pipe.send(("look", number, look)), on_ready=lambda words, names: pipe.send(("ready", words, names)),
                   own=own.boxes, privacy=privacy, finder=finder)
     watch.start()
     while (message := pipe.receive()) is not None:

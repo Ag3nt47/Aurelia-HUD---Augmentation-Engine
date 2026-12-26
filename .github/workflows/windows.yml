@@ -30,10 +30,12 @@ jobs:
       - name: Everything else
         if: always()
         run: python -m pytest tests/python -q -x --maxfail=15
-      - name: What release 0.2.0 did here
+      - name: Pictures of her at work
         if: always()
-        shell: pwsh
-        run: |
-          python -m pip download -q --no-deps -d old https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases/download/v0.2.0/aurelia_hud-0.2.0-py3-none-any.whl
-          Expand-Archive (Get-Item old/*.whl | Copy-Item -Destination old/old.zip -PassThru) old/x
-          cd old/x; python -c "import aurelia, aurelia.sense.elements as e; print(aurelia.__file__); print('0.2.0 finds things through:', e.open_finder().name)"
+        run: python tests/windows/shots.py shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 7

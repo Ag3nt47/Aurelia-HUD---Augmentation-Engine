@@ -91,12 +91,19 @@ def test_everything_in_the_window(finder, form):
 
 
 def test_the_taskbar(finder):
+    bar = next(w for w in finder.windows() if w.title == "Taskbar")
+    button = next(t for t in finder.everything(bar) if t.kind == "control" and t.label)
+    assert any(t.label == button.label for t in finder.at(*middle(button.rect))), button
+
+
+def test_what_the_keyboard_is_on(finder, form):
     import ctypes
-    from ctypes import wintypes
-    box = wintypes.RECT()
-    ctypes.windll.user32.GetWindowRect(ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None), ctypes.byref(box))
-    found = finder.at(box.left + 24, (box.top + box.bottom) // 2)
-    assert found[0].label == "Taskbar" and any(t.kind == "control" for t in found), found
+    ctypes.windll.user32.SetCursorPos(*middle(form["name"]))
+    ctypes.windll.user32.mouse_event(2, 0, 0, 0, 0)
+    ctypes.windll.user32.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(0.6)
+    on = finder.focused()
+    assert on and on.kind == "field" and on.text == "Boston to Kyoto" and "focused" in on.states
 
 
 OVER = """
@@ -127,10 +134,10 @@ def test_it_looks_through_aurelias_own_windows(form, glass):
 
 def test_a_web_page(finder, tmp_path):
     page = tmp_path / "page.html"
-    page.write_text("<title>Aurelia test page</title><body style='font:24px sans-serif;margin:0'><button style='position:fixed;left:40px;top:40px;width:260px;height:70px;font-size:24px'>Buy the ticket</button>"
-                    "<p style='position:fixed;left:40px;top:140px'>The train to Kyoto leaves at <a href='#'>nine</a></p>", encoding="utf-8")
+    page.write_text("<title>Aurelia test page</title><body style='font:24px sans-serif;margin:0'><button style='position:fixed;left:40px;top:16px;width:260px;height:60px;font-size:24px'>Buy the ticket</button>"
+                    "<p style='position:fixed;left:360px;top:16px'>The train to Kyoto leaves at <a href='#'>nine</a></p>", encoding="utf-8")
     edge = next(p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.exists())
-    app = subprocess.Popen([str(edge), f"--app={page.as_uri()}", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run", "--window-position=80,60", "--window-size=800,560"])
+    app = subprocess.Popen([str(edge), f"--app={page.as_uri()}", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run", "--window-position=60,525", "--window-size=900,190"])
     try:
         found, ends = [], time.monotonic() + 40
         while not found and time.monotonic() < ends:

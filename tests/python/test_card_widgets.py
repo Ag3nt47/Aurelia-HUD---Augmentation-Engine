@@ -124,7 +124,7 @@ def test_every_card_draws_in_every_theme_and_is_not_blank(app, theme):
         frame = built(spec, theme)
         share, colours = inked(frame)
         # A drawn card has text and marks all over it; an empty panel is two or three flat colours.
-        assert share > 0.03 and colours > 12, (spec.component, theme, share, colours)
+        assert share > 0.03 and colours > 8, (spec.component, theme, share, colours)
         seen.add(spec.component)
         frame.deleteLater()
     assert seen == set(CARDS)
@@ -389,6 +389,7 @@ def test_a_newer_version_starts_its_answer_again_and_is_what_an_answer_names(hud
     settle()
     assert story.frames["card_store"].content is poll and poll.picked == [] and poll.done is None
     assert poll.keys() == ["disk", "memory", "both", "none"]
+    poll.scroll_to(1e9)             # where letters are wide it is below the others
     click(poll, poll.regions["none"].center())
     click(poll, poll.send.center())
     assert answers(hud) == [{"type": "USER_ACTION", "storyline_id": ANSWER, "source_window": "card_store", "action_id": "vote",

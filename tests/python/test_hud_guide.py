@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtCore import QObject, QRect, QRectF
+from PySide6.QtCore import QObject, QPointF, QRect, QRectF
 from PySide6.QtWidgets import QApplication
 
 from aurelia.hud import priority, update, update_helper
@@ -285,11 +285,55 @@ def test_instruments_show_what_is_there_and_are_painted_only_when_it_changes(app
     assert not visor.visible()
 
 
-def test_a_large_target_gets_no_ring(app):
+def test_what_is_rested_on_gets_a_ring_and_a_box_that_says_what_it_is(app):
+    from aurelia.hud.details import details, title
+    from aurelia.sense.snap import Target
+    save = Target("control", (300, 300, 120, 30), "Save file", role="button", app="writer", window="Letter", states=("disabled",), extra={"can": ("press",), "keys": "Ctrl+S"})
+    rows = dict((name, value) for name, value, _ in details(save))
+    assert title(save) == "BUTTON" and rows == {"Name": "Save file", "State": "disabled", "Keys": "Ctrl+S", "Window": "Letter", "App": "writer"}
+    tick = Target("control", (0, 0, 9, 9), "Keep a copy", role="check box", states=("on",), extra={"can": ("switch",)})
+    assert ("You can", "switch it", "") in details(tick) and ("State", "on", "") in details(tick)
+    secret = Target("field", (0, 0, 9, 9), "Password field", text="hunter2", private=True)
+    assert "hunter2" not in repr(details(secret)) and len(details(secret)) == 1
+    clash = details(Target("word", (0, 0, 9, 9), "$900", text="Hotel budget: $900."), (("Budget", "$1,200", "conflict"),))
+    assert ("Budget", "$1,200", "conflict") in clash
+    readings = Readings(datetime(2026, 12, 25, 14, 17), locked=True, title="BUTTON", known=details(save))
+    parent = QObject()
+    visor = Visor(AURELIA, parent, lambda: readings, lambda: None)
+    visor.start()
+    assert not visor.ring.isVisible()
+    visor.hold(QRectF(300, 300, 120, 30), QPointF(350, 310))
+    assert visor.ring.isVisible() and visor.card.isVisible() and not visor.card.grab().isNull()
+    assert not visor.card.geometry().intersects(QRectF(300, 300, 120, 30).toRect())
+    visor.hold(None)
+    assert not visor.ring.isVisible() and not visor.card.isVisible()
+
+
+def test_a_large_target_gets_a_box_by_the_pointer_and_no_ring(app):
     parent = QObject()
     visor = Visor(AURELIA, parent, lambda: None, lambda: None)
-    visor.hold(QRectF(0, 0, 900, 500))
-    assert visor.ring.rect_of is None and visor.card.rect_of is None
+    visor.hold(QRectF(0, 0, 900, 500), QPointF(200, 100))
+    assert visor.ring.rect_of is None and visor.card.rect_of.center() == QPointF(200, 100)
+
+
+def test_everything_on_the_screen_is_marked_and_can_be_gone_to(app):
+    from aurelia.hud.sweep import Sweep, in_words, named
+    from aurelia.sense.snap import Target
+    from aurelia.mind.commands import understand
+    save, send = Target("control", (20, 20, 100, 30), "Save file", window="A"), Target("control", (200, 22, 100, 30), "Send", window="A")
+    link, words = Target("link", (20, 90, 100, 20), "Read the manual", window="B"), Target("line", (20, 130, 100, 20), "Save your work first", window="B")
+    parent = QObject()
+    sweep = Sweep(AURELIA, parent, lambda: None)
+    sweep.motion = False
+    sweep.show([link, send, words, save])
+    assert sweep.shown and list(sweep.numbered.values()) == [save, send, link] and not sweep.sheets[0].grab().isNull()
+    assert in_words([link, send, words, save]) == "I see 2 controls, 1 link and 1 piece of text, in 2 windows. Say a number, and I lock on to it."
+    assert named([words, save], "save file") is save and named([words, save], "print") is None
+    sweep.clear()
+    assert not sweep.shown and sweep.boxes() == []
+    told = {text: understand(text) for text in ("scan the screen", "what's on my screen", "lock on to 14", "14", "where is the save button", "find the wifi setting", "where is Kyoto", "hide details")}
+    assert [told[text].name for text in told] == ["scan", "scan", "go", "go", "find", "find", "map", "details_off"]
+    assert told["lock on to 14"].text == "14" and told["where is the save button"].text == "save button"
 
 
 # -- priority ----------------------------------------------------------------------------------------------------

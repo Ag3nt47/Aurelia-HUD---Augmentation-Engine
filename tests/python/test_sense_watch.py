@@ -9,8 +9,6 @@ pytest.importorskip("numpy")
 pytest.importorskip("cv2")
 import numpy as np  # noqa: E402
 
-from aurelia.sense.elements import UiaElements  # noqa: E402
-from aurelia.sense.privacy import Privacy  # noqa: E402
 from aurelia.sense.profile import PROFILES  # noqa: E402
 from aurelia.sense.snap import Target  # noqa: E402
 from aurelia.sense.watch import Watch  # noqa: E402
@@ -107,30 +105,29 @@ def test_at_rest_an_app_is_asked_again_only_when_its_window_changed(scene):
     assert until(lambda: desk.looks > before, 0.8)
 
 
-def node(kind, name, rect, pid=7, parent=None, password=False, focus=False):
-    left, top, wide, tall = rect
-    return SimpleNamespace(CurrentControlType=kind, CurrentName=name, CurrentHelpText="", CurrentProcessId=pid, CurrentIsPassword=password, CurrentIsOffscreen=False,
-                           CurrentIsEnabled=True, CurrentHasKeyboardFocus=focus, CurrentNativeWindowHandle=1, parent=parent,
-                           CurrentBoundingRectangle=SimpleNamespace(left=left, top=top, right=left + wide, bottom=top + tall), GetCurrentPattern=lambda number: None)
+def test_something_large_is_looked_into_though_the_app_names_it(scene):
+    """A video, a game or a drawing is one big picture to its app; what is in it is found all the same."""
+    desk, watch, seen = scene
+    big = Target("image", (100, 60, 460, 320), "Player", app="demo")
+    desk.at = lambda x, y: [WINDOW, big]
+    desk.picture[180:230, 250:350] = 255
+    watch.point(300, 205)
+    assert until(lambda: seen and seen[-1].target and seen[-1].target.kind == "shape")
+    assert abs(seen[-1].target.rect[2] - 100) < 8
 
 
-def windows_finder(focused):
-    """The Windows finder with everything of Windows' own made up."""
-    finder, root = object.__new__(UiaElements), object()
-    finder.privacy, finder.own, finder._names = Privacy(), {1}, {7: "demo", 8: "KeePass"}
-    finder._auto = SimpleNamespace(GetFocusedElement=lambda: focused, GetRootElement=lambda: root, CompareElements=lambda a, b: a is b)
-    finder._walker = SimpleNamespace(GetParentElement=lambda n: n.parent or root)
-    return finder
-
-
-def test_windows_tells_what_the_keyboard_is_on():
-    window = node(50032, "Form", (0, 0, 600, 400))
-    found = windows_finder(node(50000, "Send", (300, 200, 100, 30), parent=window, focus=True)).focused()
-    assert (found.kind, found.label, found.rect, found.app, found.states) == ("control", "Send", (300, 200, 100, 30), "demo", ("focused",))
-    secret = windows_finder(node(50004, "hunter2", (300, 200, 100, 30), parent=window, password=True)).focused()
-    assert secret.private and "hunter2" not in repr(secret)
-    assert windows_finder(node(50004, "x", (1, 1, 50, 20), pid=8, parent=node(50032, "Vault", (0, 0, 9, 9), pid=8))).focused() is None
-    assert windows_finder(node(50004, "x", (1, 1, 50, 20), pid=1, parent=node(50032, "Aurelia", (0, 0, 9, 9), pid=1))).focused() is None
+def test_everything_is_what_can_be_seen(scene):
+    from aurelia.sense.elements import Window
+    desk, watch, seen = scene
+    front, back, vault = Window("a", "Front", 1, (0, 0, 200, 200), 1), Window("b", "Back", 2, (0, 0, 600, 400), 2), Window("k", "Vault", 3, (0, 0, 600, 400), 3, True)
+    things = {1: [Target("control", (10 * n, 10, 8, 8), f"f{n}") for n in range(5)], 2: [SAVE, SEND, *(Target("link", (300, 20 * n, 50, 10), f"b{n}") for n in range(4))], 3: [Target("field", (300, 300, 50, 10), "secret")]}
+    desk.windows, desk.everything, got = lambda: [front, back, vault], lambda w: things[w.handle], []
+    watch._on_look = lambda number, found: got.append(found)
+    watch.look(1, None, -1)
+    assert until(lambda: got)
+    names = {t.label for t in got[0]}
+    assert "Send" in names and "f3" in names and "b2" in names
+    assert "Save" not in names and "secret" not in names      # behind the window in front, and private
 
 
 def eyes_on(picture, own):

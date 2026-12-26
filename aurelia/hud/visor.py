@@ -7,7 +7,8 @@
 - the globe at the bottom right is the storyboard: a blip for each subject, joined where two meet,
   red where they disagree;
 - the scale down the right side is the whole day, with what is on it;
-- the large ring stands around a target that is held, and a line leads from it to what is known about it.
+- the large ring closes around whatever is locked on to, and a line leads from it to a box that says what it
+  is, what state it is in and what can be done with it. Held, it turns amber and stays.
 
 Each is a small window of its own that lets every click through, dims when the pointer comes near, and
 is painted again only when what it says has changed. Together they cost next to nothing at rest.
@@ -60,8 +61,10 @@ class Readings:
     here: str = ""                  # the subject under the reticle
     target: tuple[tuple[str, str], ...] = ()
     held: bool = False
-    known: tuple[tuple[str, str, str], ...] = ()    # about what is held: what, its value, and agree, conflict, change or nothing
+    known: tuple[tuple[str, str, str], ...] = ()    # about what is locked: what, its value, and agree, conflict, change or nothing
     vitals: dict[str, float] = field(default_factory=dict)
+    locked: bool = False            # rested on long enough to be told about
+    title: str = ""                 # what kind of thing it is
 
 
 class Piece(QWidget):
@@ -362,64 +365,17 @@ def _reach(rect: QRectF) -> float:
     return math.hypot(rect.width(), rect.height()) / 2 + 34
 
 
-class LockCard(Piece):
-    """What is known about the thing that is held, at the end of a line from its ring."""
+class _Unfolds(Piece):
+    """A piece that comes with a movement, once, and then stands still."""
 
     stays = False
-    WIDE, RUN = 290, 34             # the box, and how far the line goes sideways and down to it
-
-    def __init__(self, tokens) -> None:
-        super().__init__(tokens)
-        self.rect_of: Optional[QRectF] = None
-        self.sides = (1, 1)
-
-    def says(self, r: Readings) -> Any:
-        return (r.known, self.sides) if r.held and r.known and self.rect_of is not None else None
-
-    def around(self, rect: Optional[QRectF], area: QRect) -> None:
-        self.rect_of = rect = _seen_by_the_ring(rect)
-        if rect is None:
-            return
-        wide, tall = self.WIDE + self.RUN + 8, 30 + 17 * 5 + self.RUN
-        out = (_reach(rect) - 12) * math.sqrt(0.5)      # where the ring is at 45 degrees
-        x, y = rect.center().x(), rect.center().y()
-        right, down = x + out + wide <= area.right() - 60, y + out + tall <= area.bottom() - 100
-        self.sides = (1 if right else -1, 1 if down else -1)
-        self.setGeometry(round(x + out if right else x - out - wide), round(y + out if down else y - out - tall), wide, tall)
-
-    def draw(self, painter, tone, soft, words) -> None:
-        rows, (right, down) = self._shown
-        w, h, tall = self.width(), self.height(), 26 + 17 * len(rows)
-        flip_x, flip_y = (lambda x: x if right > 0 else w - x), (lambda y: y if down > 0 else h - y)
-        left = self.RUN + 6 if right > 0 else 1
-        box = QRectF(left, self.RUN if down > 0 else h - self.RUN - tall, self.WIDE, tall)
-        bad, good = paint.color(self.tokens["severity"]["critical"]), paint.color(self.tokens["link"]["same"])
-        colours = {"conflict": bad, "agree": good, "change": paint.color(self.tokens["severity"]["warning"])}
-        clash = any(state == "conflict" for _, _, state in rows)
-        painter.setPen(QPen(bad if clash else tone, 1.6))
-        bend = QPointF(flip_x(self.RUN / 2), flip_y(self.RUN / 2))
-        end = QPointF(flip_x(self.RUN + 60), flip_y(self.RUN / 2))
-        painter.drawPolyline([QPointF(flip_x(1), flip_y(1)), bend, end])
-        painter.drawLine(end, QPointF(end.x(), flip_y(self.RUN)))
-        painter.fillRect(QRectF(end.x() - 3, end.y() - 3, 6, 6), bad if clash else tone)
-        self.plate(painter, box)
-        self.write(painter, QRectF(box.left() + 10, box.top() + 3, box.width() - 20, 15), "SOURCES DISAGREE" if clash else "KNOWN", bad if clash else tone, -2.5, True)
-        for number, (name, value, state) in enumerate(rows):
-            y = box.top() + 20 + 17 * number
-            self.write(painter, QRectF(box.left() + 10, y, 84, 16), name, self.faint, -2.5)
-            self.write(painter, QRectF(box.left() + 98, y, box.width() - 108, 16), value, colours.get(state, words), -1.5, state == "conflict", RIGHT)
-
-
-class Ring(Piece):
-    """The large broken ring around a target that is held. It turns into place once, and then stands still."""
-
-    stays = False
+    TAKES_MS = 300
 
     def __init__(self, tokens) -> None:
         super().__init__(tokens)
         self.rect_of: Optional[QRectF] = None
         self.motion, self.come = True, 1.0
-        self._turn = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=420)
+        self._turn = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=self.TAKES_MS)
         self._turn.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._turn.valueChanged.connect(self._turned)
 
@@ -429,6 +385,8 @@ class Ring(Piece):
 
     def sync(self, r: Readings) -> bool:
         was = self.isVisible()
+        if self.motion and not was:
+            self.come = 0.0
         changed = super().sync(r)
         if self.isVisible() and not was and self.motion:
             self._turn.start()
@@ -437,25 +395,116 @@ class Ring(Piece):
             self.come = 1.0
         return changed
 
+
+class LockCard(_Unfolds):
+    """What there is to say about the thing that is locked on to, at the end of a line from its ring."""
+
+    WIDE, RUN = 320, 34             # the box, and how far the line goes sideways and down to it
+    LINES = 3                       # of one value
+
+    def __init__(self, tokens) -> None:
+        super().__init__(tokens)
+        self.sides, self._from, self._area = (1, 1), QPointF(), QRect(0, 0, 1920, 1080)
+
     def says(self, r: Readings) -> Any:
-        return (round(self.rect_of.width()), round(self.rect_of.height())) if r.held and self.rect_of is not None else None
+        if not (r.held or r.locked) or not r.known or self.rect_of is None:
+            return None
+        measure = paint.metrics(self.tokens, -1.5)
+        rows = tuple((name, tuple(paint.wrap(measure, value, self.WIDE - 108, self.LINES)), state) for name, value, state in r.known)
+        self._fit(self._tall(rows))
+        return r.title, rows, r.held, self.sides
+
+    @staticmethod
+    def _tall(rows) -> int:
+        return 26 + sum(16 * len(lines) + 2 for _, lines, _ in rows)
+
+    def around(self, rect: Optional[QRectF], area: QRect, point: Optional[QPointF] = None) -> None:
+        """Beside the target. One too large to be beside gets it near the pointer."""
+        self._area = area
+        if rect is not None and _seen_by_the_ring(rect) is None:
+            rect = None if point is None else QRectF(point.x() - 20, point.y() - 20, 40, 40)
+        self.rect_of = rect
+
+    def _fit(self, box: int) -> None:
+        rect, area = self.rect_of, self._area
+        wide, tall = self.WIDE + self.RUN + 8, box + self.RUN + 2
+        out = (_reach(rect) - 12) * math.sqrt(0.5)      # where the ring is at 45 degrees
+        x, y = rect.center().x(), rect.center().y()
+        right, down = x + out + wide <= area.right() - 60, y + out + tall <= area.bottom() - 100
+        self.sides = (1 if right else -1, 1 if down else -1)
+        self.setGeometry(round(x + out if right else x - out - wide), round(y + out if down else y - out - tall), wide, tall)
+
+    def draw(self, painter, tone, soft, words) -> None:
+        title, rows, held, (right, down) = self._shown
+        w, h, tall = self.width(), self.height(), self._tall(rows)
+        flip_x, flip_y = (lambda x: x if right > 0 else w - x), (lambda y: y if down > 0 else h - y)
+        left = self.RUN + 6 if right > 0 else 1
+        box = QRectF(left, self.RUN if down > 0 else h - self.RUN - tall, self.WIDE, tall)
+        bad, good, amber = paint.color(self.tokens["severity"]["critical"]), paint.color(self.tokens["link"]["same"]), paint.color(self.tokens["severity"]["warning"])
+        colours = {"conflict": bad, "agree": good, "change": amber}
+        clash = any(state == "conflict" for _, _, state in rows)
+        head = bad if clash else amber if held else tone
+        # First the line runs out to where the box will be, then the box opens.
+        run, fold = min(1.0, self.come / 0.4), max(0.0, (self.come - 0.4) / 0.6)
+        painter.setPen(QPen(head, 1.6))
+        way = [QPointF(flip_x(1), flip_y(1)), QPointF(flip_x(self.RUN / 2), flip_y(self.RUN / 2)), QPointF(flip_x(self.RUN + 60), flip_y(self.RUN / 2)), QPointF(flip_x(self.RUN + 60), flip_y(self.RUN))]
+        for number, (a, b) in enumerate(zip(way, way[1:])):
+            part = min(1.0, max(0.0, run * 3 - number))
+            if part > 0:
+                painter.drawLine(a, a + (b - a) * part)
+        if fold <= 0:
+            return
+        painter.fillRect(QRectF(way[2].x() - 3, way[2].y() - 3, 6, 6), head)
+        if fold < 1:
+            open_ = QRectF(box.left() - 1, box.top() - 1, box.width() + 2, (box.height() + 2) * fold)
+            if down < 0:
+                open_.moveBottom(box.bottom() + 1)
+            painter.setClipRect(open_)
+        self.plate(painter, box)
+        painter.fillRect(QRectF(box.left(), box.top() + 9, 2, 14), head)
+        self.write(painter, QRectF(box.left() + 10, box.top() + 3, box.width() - 80, 16), "SOURCES DISAGREE" if clash else title, head, -2, True)
+        self.write(painter, QRectF(box.right() - 72, box.top() + 3, 62, 16), "HELD" if held else "LOCKED", head, -3, True, RIGHT)
+        y = box.top() + 21
+        for name, lines, state in rows:
+            self.write(painter, QRectF(box.left() + 10, y, 78, 16), name, self.faint, -2.5)
+            for line in lines:
+                self.write(painter, QRectF(box.left() + 92, y, box.width() - 102, 16), line, colours.get(state, words), -1.5, state == "conflict")
+                y += 16
+            y += 2
+
+
+class Ring(_Unfolds):
+    """The large broken ring around a target that is locked on to. It turns and closes in once, and then
+    stands still: thin while the pointer only rests there, whole and with amber marks when it is held."""
+
+    TAKES_MS = 420
+    OUT = 16                        # how much wider it starts
+
+    def says(self, r: Readings) -> Any:
+        return (round(self.rect_of.width()), round(self.rect_of.height()), r.held) if (r.held or r.locked) and self.rect_of is not None else None
 
     def around(self, rect: Optional[QRectF]) -> None:
-        """Fits it to what is held."""
+        """Fits it to the target."""
         self.rect_of = _seen_by_the_ring(rect)
         if self.rect_of is not None:
-            reach = _reach(rect)
+            reach = _reach(rect) + self.OUT
             self.setGeometry(QRect(round(rect.center().x() - reach), round(rect.center().y() - reach), round(reach * 2), round(reach * 2)))
 
     def draw(self, painter, tone, soft, words) -> None:
         c = QRectF(self.rect()).center()
-        r = self.width() / 2 - 12
+        held = self._shown[2]
+        r = self.width() / 2 - 12 - self.OUT * self.come        # closing in from outside
         amber = paint.color(self.tokens["severity"]["warning"])
-        painter.setPen(QPen(tone, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+        painter.setPen(QPen(tone, 3 if held else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
         ring = QRectF(c.x() - r, c.y() - r, r * 2, r * 2)
         for start, span in ((20, 50), (110, 50), (200, 50), (290, 50)):
             painter.drawArc(ring, round((start + 140 * (1 - self.come)) * 16), round(span * self.come * 16))
         painter.setPen(QPen(soft, 1))
+        if not held:
+            for degree in (0, 90, 180, 270):
+                way = QPointF(math.cos(math.radians(degree)), math.sin(math.radians(degree)))
+                painter.drawLine(c + way * (r - 4), c + way * (r + 7))
+            return
         painter.drawEllipse(c, r - 6, r - 6)
         for degree in range(0, 360, 6):
             angle, long = math.radians(degree), degree % 30 == 0
@@ -497,16 +546,20 @@ class Visor(QObject):
         top = self.block.geometry().bottom() + 24
         self.day.setGeometry(area.right() - 58, top, 48, max(160, self.globe.geometry().top() - 24 - top))
 
-    def hold(self, rect: Optional[QRectF]) -> None:
-        """What is held, or nothing. Shown at once: the person has just pressed the keys for it."""
-        if rect == self.ring.rect_of:
+    def hold(self, rect: Optional[QRectF], point: Optional[QPointF] = None, anew: bool = False) -> None:
+        """What is locked on to, or nothing. Shown at once. ``anew``: it is another thing than before."""
+        if rect is None and self.ring.rect_of is None and self.card.rect_of is None:
             return
+        if anew:
+            for piece in (self.ring, self.card):
+                piece.hide()
+                piece._shown = None
         self.ring.around(rect)
-        self.card.around(rect, self.area)
+        self.card.around(rect, self.area, point)
         self.sync()
 
     def set_motion(self, on: bool) -> None:
-        self.ring.motion = on
+        self.ring.motion = self.card.motion = on
 
     def start(self) -> None:
         self.on = True
