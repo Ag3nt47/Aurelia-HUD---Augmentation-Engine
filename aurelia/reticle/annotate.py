@@ -127,4 +127,4 @@ class Marks(QObject):
             self._drop(mark)
 
     def boxes(self) -> list[tuple[int, int, int, int]]:
-        return [space.rect_to_pixels(QRectF(mark.geometry())) for mark in self.shown]
+        return [space.rect_to_pixels(QRectF(mark.geometry())) for mark in self.shown if not getattr(mark, "kept_out", False)]

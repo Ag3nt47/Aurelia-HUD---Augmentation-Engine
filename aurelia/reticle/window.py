@@ -49,10 +49,16 @@ def glass(widget: QWidget) -> None:
     widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
 
-def keep_out_of_captures(widget: QWidget) -> None:
-    if sys.platform == "win32":
-        import ctypes
-        ctypes.windll.user32.SetWindowDisplayAffinity(int(widget.winId()), 0x11)  # WDA_EXCLUDEFROMCAPTURE
+def keep_out_of_captures(widget: QWidget) -> bool:
+    """Whether the desktop leaves it out of every picture of the screen. Older ones cannot."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    keep = ctypes.WinDLL("user32").SetWindowDisplayAffinity
+    keep.argtypes, keep.restype = (wintypes.HWND, wintypes.DWORD), wintypes.BOOL
+    widget.kept_out = bool(keep(int(widget.winId()), 0x11))  # WDA_EXCLUDEFROMCAPTURE
+    return widget.kept_out
 
 
 def _parted(painter: QPainter, tone: QColor, offset: tuple[int, int], draw: Callable[[QColor], None]) -> None:
@@ -408,7 +414,7 @@ class Reticle(QObject):
         """Where the reticle is drawn now, in screen pixels, so a capture can leave it out."""
         out = []
         for piece in self.pieces():
-            if piece.isVisible() and piece.lit:
+            if piece.isVisible() and piece.lit and not getattr(piece, "kept_out", False):
                 out += piece.strips() if piece is self.tether else [QRectF(piece.geometry())]
         return space.rects_to_pixels(out)
 

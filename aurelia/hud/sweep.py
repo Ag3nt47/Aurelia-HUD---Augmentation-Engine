@@ -124,7 +124,7 @@ class Sweep(QObject):
             self._changed()
 
     def boxes(self) -> list[tuple[int, int, int, int]]:
-        return [space.rect_to_pixels(QRectF(sheet.geometry())) for sheet in self.sheets]
+        return [space.rect_to_pixels(QRectF(sheet.geometry())) for sheet in self.sheets if not getattr(sheet, "kept_out", False)]
 
 
 def named(targets: list[Target], words: str) -> Optional[Target]:

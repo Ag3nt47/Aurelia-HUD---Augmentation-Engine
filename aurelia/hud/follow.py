@@ -9,6 +9,7 @@ one came to see.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections import Counter
@@ -146,6 +147,7 @@ class Follower(QObject):
         self._threads: list[threading.Thread] = []
         self._met: set[int] = set()
         self._run, self._scale = 0, 1.0
+        self._pid, self._beneath = 0, None                  # the program it plays in, and what tells whose window is where
         self._wanted = ""
         self._asked_at: Optional[tuple[float, float]] = None
         self._shots_since = 0.0
@@ -161,10 +163,11 @@ class Follower(QObject):
         return self.area is not None
 
     # -- begins and ends, on the window's thread
-    def start(self, area: tuple[int, int, int, int]) -> None:
+    def start(self, area: tuple[int, int, int, int], pid: int = 0) -> None:
         if self.area == area:
             return
         self.stop()
+        self._pid, self._beneath = pid, None
         self.area, self.began, self._moved = area, time.monotonic(), time.monotonic()
         self.looks = self.frames = 0
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
@@ -287,8 +290,10 @@ class Follower(QObject):
         """Takes pictures and carries the brackets along."""
         try:
             import cv2
+            from ..sense.beneath import open_beneath
             from ..sense.screen import Eyes
-            screen = self._screen() if self._screen else Eyes(own=self._own)
+            screen = self._screen() if self._screen else Eyes(self._own, open_beneath({os.getpid()}))
+            self._beneath = getattr(screen, "_beneath", None)
             last, checked = None, 0.0
             while run == self._run and self.area:
                 began = time.monotonic()
@@ -376,7 +381,7 @@ class Follower(QObject):
                     with self._fresh:
                         self._fresh.wait_for(lambda: run != self._run, timeout=took * (1 / max(self.share, 0.85) - 1))
                     continue
-                seen = self._find(picture)
+                seen = self._in_front(self._find(picture))
                 took = time.monotonic() - began
                 with self._lock:
                     if run != self._run:
@@ -409,6 +414,19 @@ class Follower(QObject):
         except Exception:
             log.exception("The finder stopped")
             self._over.emit(run)
+
+    def _in_front(self, seen: list) -> list:
+        """Without what is in another program's window that lies over a part of the video."""
+        if not seen or not self._pid or self._beneath is None or self.area is None:
+            return seen
+        try:
+            windows = [(self._beneath.pid(handle), self._beneath.seen(handle)) for handle in self._beneath.windows()]
+        except Exception:
+            return seen
+        def its_own(box: tuple) -> bool:
+            x, y = self.area[0] + (box[0] + box[2] / 2) / self._scale, self.area[1] + (box[1] + box[3] / 2) / self._scale
+            return next((pid for pid, (a, b, w, h) in windows if a <= x < a + w and b <= y < b + h), self._pid) == self._pid
+        return [one for one in seen if its_own(one.box)]
 
     def _look_closer(self, full: Any, run: int) -> float:
         """Asks the finder which of the things that fly is a ball. Returns how long it took."""

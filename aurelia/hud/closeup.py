@@ -5,7 +5,6 @@ place by a line. One sheet of glass draws it all: nothing here takes a click, an
 from __future__ import annotations
 
 import math
-import sys
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -89,7 +88,7 @@ class Closeups(QWidget):
 
     def boxes(self) -> list[tuple[int, int, int, int]]:
         """What it covers: the enlarged ones. The brackets are thin, and where they can be kept out of a picture, all are."""
-        if not self.isVisible() or sys.platform == "win32":
+        if not self.isVisible() or getattr(self, "kept_out", False):
             return []
         return [space.rect_to_pixels(r) for r in self._insets]
 

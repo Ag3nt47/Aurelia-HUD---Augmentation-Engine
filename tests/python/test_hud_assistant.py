@@ -350,6 +350,21 @@ def test_what_lies_hidden_under_her_own_window_is_never_held(helper):
     assert helper._on.target is not None
 
 
+def test_what_one_of_her_windows_hid_is_held_again_when_it_goes(helper):
+    """The senses told it once and will not tell it again: the pointer has not moved."""
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    note = Target((300, 300, 400, 200), "panel", "access", text="The budget is 2000 euros", window="Notes")
+    helper._solid = [(250, 250, 600, 400)]
+    helper._on_focus(Focus(note, point=(400, 380)))
+    assert not (helper._on and helper._on.target)
+    helper._uncovered((400, 380))
+    assert not (helper._on and helper._on.target)
+    helper._solid = []
+    helper._uncovered((400, 380))
+    assert helper._on.target is note and helper._hidden is None
+
+
 def test_the_box_comes_for_what_is_rested_on_and_not_for_a_whole_window(helper, app):
     helper._on_focus(seen((110, 110)))
     assert until(app, lambda: helper.visor.card.rect_of is not None, 1.5)

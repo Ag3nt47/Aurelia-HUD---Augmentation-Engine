@@ -627,7 +627,7 @@ class Research(QObject):
         if self.host.ignoring or self.host._away or target.private:
             return
         self._video, self._gone_since, self._pointed_out = target, 0.0, set()
-        self.follower.start(tuple(round(v) for v in area))
+        self.follower.start(tuple(round(v) for v in area), target.pid)
         self.host.sounds.play("scan")
         self.record.add("following", area=list(self.follower.area or ()), of=self.scholar.look.record if self.scholar.look else "")
 
@@ -748,8 +748,8 @@ class Research(QObject):
             wanted = re.split(r" or |, ", about.name)[0]
             if wanted.lower() in BODIES and about.rows.get("Colour"):
                 wanted = f"{about.rows['Colour']} {wanted}"
-            on_wheels = "&_sacat=6001" if about.sort in ("car", "vehicle") else ""
-            address = links.get("For sale") or links.get("Where to buy") or f"https://www.ebay.com/sch/i.html?_nkw={quote_plus(wanted)}{on_wheels}"
+            # Several sellers beside each other, near ones too. One shop alone is on its button.
+            address = links.get("Where to buy") or f"https://www.bing.com/search?q={quote_plus(wanted + ' for sale')}"
             self.record.add("opened", what="For sale", address=address, of=about.record)
             self.host.say(f"Looking for {_an(wanted, about.sort)} for sale." + (f" I am only {about.chance} percent sure that is what it is." if 0 < about.chance < 70 else ""))
             self.host.guide._open([address])

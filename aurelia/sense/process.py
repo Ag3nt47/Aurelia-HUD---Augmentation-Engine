@@ -176,7 +176,7 @@ def main(argv: list[str]) -> None:
 
     watch = Watch(profile, on_focus=lambda focus: pipe.send(("focus", focus)),
                   on_look=lambda number, look: pipe.send(("look", number, look)), on_ready=lambda words, names: pipe.send(("ready", words, names)),
-                  own=own.boxes, privacy=privacy, finder=finder)
+                  own=own.boxes, privacy=privacy, finder=finder, own_pids=(os.getpid(), parent))
     watch.start()
     while (message := pipe.receive()) is not None:
         what, *rest = message

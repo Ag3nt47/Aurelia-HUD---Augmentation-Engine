@@ -126,7 +126,7 @@ def test_the_locked_one_is_named_and_can_be_looked_for(app, helper, monkeypatch)
     look = work.scholar.standing
     assert look.name == "sedan" and look.rows["Colour"] == "white" and look.rows["Could be a"] == "Toyota Camry"
     helper.hear("find one for sale", typed=True)
-    assert opened and "white+sedan" in opened[0] and "6001" in opened[0]
+    assert opened and "white+sedan+for+sale" in opened[0]
     assert any("white sedan for sale" in line for line in helper.said)
 
 
@@ -212,3 +212,15 @@ def test_a_ball_that_is_asked_for_is_locked_in_flight(app):
         follower.sheet.grab()                                                   # it can be drawn
     finally:
         follower.close()
+
+
+def test_a_window_that_lies_over_the_video_is_not_part_of_it(app):
+    from types import SimpleNamespace as Some
+    from aurelia.hud.follow import Follower
+    follower = Follower.__new__(Follower)
+    follower._pid, follower.area, follower._scale = 5, (100, 100, 640, 360), 0.5
+    follower._beneath = Some(windows=lambda: [1, 2], pid=lambda handle: {1: 9, 2: 5}[handle], seen=lambda handle: {1: (400, 100, 500, 500), 2: (0, 0, 1920, 1080)}[handle])
+    on_the_road, in_the_shop = Some(box=(50, 50, 40, 20)), Some(box=(200, 50, 40, 20))
+    assert follower._in_front([on_the_road, in_the_shop]) == [on_the_road]
+    follower._beneath = None
+    assert len(follower._in_front([on_the_road, in_the_shop])) == 2

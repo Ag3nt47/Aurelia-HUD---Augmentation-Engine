@@ -9,10 +9,13 @@ something changed, and where, without keeping or sending anything.
 from __future__ import annotations
 
 import io
+import logging
 import threading
-from typing import Callable, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 import numpy as np
+
+log = logging.getLogger("aurelia.sense")
 
 Box = tuple[int, int, int, int]  # left, top, width, height
 
@@ -34,12 +37,16 @@ def _groups(boxes: list[tuple[int, int, int, int]], gap: int) -> list[tuple[int,
 
 
 class Eyes:
-    """Use one from one thread. ``own`` gives the boxes Aurelia is drawing in right now."""
+    """Use one from one thread. ``own`` gives the boxes Aurelia is drawing in right now, ``beneath`` can say what
+    lies under them."""
 
-    def __init__(self, own: Callable[[], Iterable[Box]] = tuple) -> None:
+    _beneath: Any = None
+    sure = False                # whether the next pictures are worth asking for all that is hidden
+
+    def __init__(self, own: Callable[[], Iterable[Box]] = tuple, beneath: Any = None) -> None:
         import mss
         self._grabber = mss.mss()
-        self._own = own
+        self._own, self._beneath = own, beneath
         whole = self._grabber.monitors[0]
         self.origin = (whole["left"], whole["top"])
         self.size = (whole["width"], whole["height"])
@@ -82,6 +89,15 @@ class Eyes:
         covered = np.zeros((height, width), np.uint8)
         for a, b, c, d in boxes:
             covered[b:d, a:c] = 1
+        if boxes and self._beneath is not None:
+            try:
+                left_over = self._beneath.fill(fresh, left, top, covered.astype(bool), self.sure)
+            except Exception as error:
+                log.warning("What lies under my own windows could not be asked for: %s", error)
+                self._beneath = None
+            else:
+                covered = left_over.astype(np.uint8)
+                boxes = [box for box in boxes if covered[box[1]:box[3], box[0]:box[2]].any()]
         # Only the pieces around what is drawn are worked on: a screen is large and a reticle small.
         for a, b, c, d in _groups(boxes, 4):
             piece = (slice(max(0, b - 4), d + 4), slice(max(0, a - 4), c + 4))
@@ -151,6 +167,8 @@ class Glance:
         """How much changed since the last look (0 to 1), and the box around it in picture pixels."""
         import cv2
         height, width = picture.shape[:2]
+        if not picture.size:
+            return 0.0, None        # that window lies outside the screen
         tall = max(1, round(self.WIDE * height / width))
         small = cv2.resize(picture, (self.WIDE, tall), interpolation=cv2.INTER_AREA).astype(np.int16)
         with self._lock:

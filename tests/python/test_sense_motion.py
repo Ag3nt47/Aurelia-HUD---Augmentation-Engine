@@ -71,3 +71,51 @@ def test_a_window_measured_a_little_differently_is_the_same():
     for step in range(8):
         motion.feed(film(page(), step), (100 - step % 2 * 8, 50, 1200 + step % 2 * 8, 800), step * 0.2)
     assert motion.found(500, 380) is not None
+
+
+def lawn(step, ball=True):
+    """A still lawn over which something small flies, and people who move a little."""
+    picture = np.full((800, 1200, 3), (70, 120, 60), np.uint8)
+    for n in range(6):
+        x = 150 + n * 160 + (step * (5 + n)) % 40
+        picture[430:520, x:x + 34] = (200 - n * 20, 60, 50)
+    if ball:
+        picture[120 + step * 17:150 + step * 17, 200 + step * 90:230 + step * 90] = 250
+    return picture
+
+
+def test_a_picture_that_changes_only_here_and_there_is_a_film_too():
+    motion, frame = Motion(), (100, 50, 1200, 800)
+    for step in range(8):
+        motion.feed(lawn(step), HERE, step * 0.2)
+    assert motion.changes([(100, 50, 3000, 2000), frame]) == frame
+    still = Motion()
+    for step in range(8):
+        still.feed(page(), HERE, step * 0.2)
+    assert still.changes([frame]) is None
+
+
+def test_a_caret_or_a_scroll_makes_no_film_of_a_picture():
+    motion = Motion()
+    for step in range(10):
+        picture = page()
+        picture[400:420, 500:502] = 0 if step % 2 else 255
+        motion.feed(picture, HERE, step * 0.2)
+    assert motion.changes([HERE]) is None
+    motion = Motion()
+    for step in range(10):
+        motion.feed(page(step * 7 if step < 3 else 21), HERE, step * 0.2)
+    assert motion.changes([HERE]) is None
+
+
+def test_what_moves_in_several_places_of_a_frame_belongs_to_the_whole_of_it():
+    motion, frame, corner = Motion(), (100, 50, 1200, 800), Motion()
+    for step in range(8):
+        picture = np.full((800, 1200, 3), 90, np.uint8)
+        for n, (x, y) in enumerate(((40, 60), (860, 90), (480, 380), (70, 600), (900, 620))):
+            film(picture, step * 7 + n, x, y, 256, 135)
+        motion.feed(picture, HERE, step * 0.2)
+        corner.feed(film(page(), step, 40, 60, 256, 135), HERE, step * 0.2)
+    moving = motion.found(700, 500)
+    assert moving and moving[2] < 400 and frame_of(moving, [frame], 200, 200, motion.fills) == frame
+    assert not corner.fills(frame)

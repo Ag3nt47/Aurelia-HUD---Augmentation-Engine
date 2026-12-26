@@ -10,9 +10,9 @@ import logging
 import math
 import os
 import re
-import sys
 import threading
 import time
+from dataclasses import replace
 from typing import Any, Optional
 
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
@@ -179,6 +179,7 @@ class Assistant(QObject):
         self._bar_about: Optional[tuple] = None  # what was under the reticle when the bar opened
         self._meant: Optional[tuple] = None
         self._on: Optional[Focus] = None
+        self._hidden: Optional[Focus] = None        # what the pointer is on beneath one of her own windows
         self.beneath: Any = None        # the window under the pointer, though one of hers be over it
         self._last_window: Optional[tuple[int, int, int, int]] = None      # where the last thing was that they rested on
         self._since = 0.0
@@ -896,7 +897,7 @@ class Assistant(QObject):
     def look_away(self, away: bool) -> None:
         self._away = away
         self.senses.pause(away or bool(self.aside))
-        self.attention = self._on = None
+        self.attention = self._on = self._hidden = None
         if away:
             self.research.follower.stop()
             self.reticle.show_focus(Focus(None))
@@ -934,7 +935,14 @@ class Assistant(QObject):
         self.research.scholar.pointer(x, y)
         self._drawn(tell=False)
         self.senses.point(x, y)  # takes the boxes along: one message for each frame, not two
+        if self._hidden:
+            self._uncovered((x, y))
         self.operator.person_moved()
+
+    def _uncovered(self, point: tuple[int, int]) -> None:
+        """The senses tell only what is new to them, and what was hidden from the person never was hidden from them."""
+        if not self._covered(point):
+            self._on_focus(replace(self._hidden, point=point))
 
     def _drawn(self, tell: bool = True) -> None:
         """The reticle was drawn somewhere else. Now and then in a long move the rest is looked at too."""
@@ -966,12 +974,14 @@ class Assistant(QObject):
             self.senses.drawn()
         if self._on and self._on.target and self._covered(self._on.point):
             self._on_focus(self._on)  # one of Aurelia's windows opened over what was locked
+        elif self._hidden:
+            self._uncovered(self._hidden.point)     # perhaps it has gone again, with the pointer still there
 
     def _measure(self) -> None:
         solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
         self._solid = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in solid if piece is not self.manager.overlay]
-        self._marked = self.marks.boxes() + self.research.closeups.boxes() + (self.sweep.boxes() if sys.platform != "win32" else [])     # there it is in no picture anyway
-        self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.visor.visible()]
+        self._marked = self.marks.boxes() + self.research.closeups.boxes() + self.sweep.boxes()
+        self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.visor.visible() if not getattr(piece, "kept_out", False)]
         self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
 
     def _keep_clear(self) -> list[list[tuple[int, int, int, int]]]:
@@ -1018,7 +1028,9 @@ class Assistant(QObject):
 
     def _on_focus(self, focus: Focus) -> None:
         self.beneath = next((r for r in reversed(focus.rungs) if r.kind == "window"), None)      # what is there, under her own windows too
+        self._hidden = None
         if self._covered(focus.point) and not focus.pinned:
+            self._hidden = focus if focus.target else None
             focus = Focus(None, point=focus.point)  # over one of Aurelia's own windows
         before = self._on
         self._finish_look(before)

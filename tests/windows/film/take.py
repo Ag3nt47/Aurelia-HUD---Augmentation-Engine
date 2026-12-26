@@ -201,7 +201,7 @@ def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
 
 
 #: From Open Images (CC BY 2.0). The album was chosen for this film; the eight of the blind test were drawn by chance by a
-#: program, which left out photos with words in them.
+#: program, which left out photos with words in them, and two that show somebody's face were left out by hand.
 PHOTOS = json.loads((HERE / "photos.json").read_text(encoding="utf-8"))
 THINGS = ("puffin", "lion", "car", "cyclist", "plane", "helicopter", "dog")
 ALONE = ("moon", "hazy", "car", "second", "beetle", "edited", "made", "fjord")           # on a page of their own
@@ -271,9 +271,16 @@ def from_commons(name, *searches):
 
 def pictures():
     key = {}
-    from_commons("puffin", "Atlantic puffin Fratercula arctica", "puffin")
-    from_commons("fjord", "Norway road fjord village", "Geirangerfjord Norway")
-    from_commons("made", 'incategory:"AI-generated images" portrait', 'incategory:"AI-generated images"', "Stable Diffusion generated landscape", "AI-generated image")
+    wanted = set(sys.argv[2:]) or set(PARTS)
+    # Only what this part of the film shows: Commons answers those who ask for much more and more slowly.
+    if wanted & {"b", "album"}:
+        from_commons("puffin", "Atlantic puffin Fratercula arctica", "puffin")
+    if wanted & {"d", "place"}:
+        from_commons("fjord", "Norway road fjord village", "Geirangerfjord Norway")
+    for turn in range(3):
+        if wanted & {"d", "real"} and not (SITE / "made.jpg").is_file():
+            time.sleep(20 * turn)
+            from_commons("made", 'incategory:"AI-generated images" landscape', 'incategory:"AI-generated images"', "Stable Diffusion generated landscape", "AI-generated image")
     for name in THINGS[1:]:
         body, credit = plane() if name == "plane" else (photo(PHOTOS["album"][name][0]), PHOTOS["album"][name][1])
         if body:
@@ -321,7 +328,7 @@ def pages(key):
 <script>const key={json.dumps(key)};let n=1;const p=document.getElementById('p'),t=document.getElementById('t');const go=()=>{{p.src=n+'.jpg';t.textContent=''}};go();
 addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The answer key says: '+key[n];if(e.key=='n'){{n++;go()}}}})</script></body></html>""", encoding="utf-8")
     for name in ALONE:
-        (SITE / f"{name}.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photo</title></head><body style="{DARK};background:#000;overflow:hidden"><img id=p src="{name}.jpg" style="position:absolute;left:180px;top:20px;height:calc(100vh - 70px)">{SPOTS}</body></html>', encoding="utf-8")
+        (SITE / f"{name}.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photo</title></head><body style="{DARK};background:#000;overflow:hidden"><img id=p src="{name}.jpg" style="position:absolute;left:40px;top:20px;max-height:calc(100vh - 70px);max-width:1120px">{SPOTS}</body></html>', encoding="utf-8")
     for name in ("street", "ball", "old"):
         (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{DARK};background:#000;overflow:hidden"><video src="{name}.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
 
@@ -717,8 +724,9 @@ def moon():
     say("The Moon! Watch what happens when I keep looking.", wait=False)
     rest("moon photo", p[0] - 0.02 * p[2], p[1] - 0.06 * p[3], 26, then=10.0)
     shot("moon")
-    for name in ("Mare Crisium", "Tycho", "Copernicus"):
-        spot = where().get("details", {}).get(name)
+    found = where().get("details") or {}
+    for name in sorted(found, key=lambda n: n not in ("Mare Crisium", "Tycho", "Copernicus", "Mare Tranquillitatis"))[:3]:
+        spot = found[name]
         mark("place", name=name, at=spot, side=round(side, 2))
         if spot:
             rest(name, *spot, 12, then=4.5)
@@ -809,7 +817,7 @@ def earth():
     for _ in range(3):                      # what Google wants to tell first
         keys("esc")
         time.sleep(1.2)
-    for spot in ((1174, 330), (43, 234), (632, 234)):
+    for spot in ((1174, 330), (43, 234)):
         move(*spot)
         click()
         time.sleep(1.2)
@@ -869,7 +877,14 @@ def street():
     tell("lock onto the white car", 9)
     shot("white")
     tell("find one for sale", 8, 30)
+    stroll((420, 420), (520, 640))
     shot("sale")
+    time.sleep(1.5)
+    subprocess.run(["taskkill", "/IM", "msedge.exe"], capture_output=True)      # that page has been seen: back to the road
+    time.sleep(2)
+    front()
+    move(960, 600)
+    time.sleep(3)
     tell("how many cars went by", 4)
     tell("where was this taken", 5, 30)
     shot("street-where")
@@ -883,8 +898,11 @@ def ball():
     if not playing("ball", "Now something small and fast."):
         return
     what = FLYING[0] if FLYING else "ball"
-    move(960, 640)
-    time.sleep(3)
+    rest("ball", 960, 640, 20, then=1.0)
+    ends = time.time() + 25
+    while time.time() < ends and not where().get("following"):
+        time.sleep(0.3)
+    mark("following", what=what, number=where().get("following"))
     tell(f"lock onto the {what}", 16)
     shot("ball")
     time.sleep(6)

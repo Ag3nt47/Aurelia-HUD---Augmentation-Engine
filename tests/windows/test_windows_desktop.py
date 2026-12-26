@@ -209,6 +209,65 @@ def test_how_long_a_look_at_everything_takes(finder, form):
     assert sum(seconds for seconds, _, _ in took) < 6
 
 
+def test_what_lies_under_her_own_window_is_seen(form):
+    """A window of hers lies over the form. She has never seen the form, and still knows how it looks."""
+    from PIL import ImageGrab
+    import tkinter
+    import numpy as np
+    from aurelia.sense.beneath import open_beneath
+    from aurelia.sense.screen import Eyes
+    x, y = form["save"][0] - 10, form["save"][1] - 10
+    place = (x, y, 420, 260)
+    before = np.asarray(ImageGrab.grab((x, y, x + 420, y + 260)).convert("RGB")).astype(int)
+    root = tkinter.Tk()
+    try:
+        root.overrideredirect(True)
+        root.attributes("-topmost", True)
+        root.configure(bg="#ff00ff")
+        root.geometry(f"260x150+{x + 60}+{y + 40}")
+        for _ in range(12):
+            root.update()
+            time.sleep(0.05)
+        covered = np.asarray(ImageGrab.grab((x, y, x + 420, y + 260)).convert("RGB"))
+        assert tuple(covered[100, 180]) == (255, 0, 255)
+        eyes = Eyes(lambda: [(x + 60, y + 40, 260, 150)], open_beneath({os.getpid()}))
+        assert eyes._beneath is not None
+        took = []
+        for _ in range(5):
+            began = time.perf_counter()
+            seen, _ = eyes.grab(place)
+            took.append(time.perf_counter() - began)
+            time.sleep(0.2)
+        apart = np.abs(seen.astype(int) - before).max(axis=2)
+        print(f"beneath: {(apart > 24).mean():.4f} of it is not as it was, {max(took) * 1000:.0f} ms at most")
+        assert (apart > 24).mean() < 0.02
+    finally:
+        root.destroy()
+
+
+def test_her_drawing_is_in_no_picture():
+    from PIL import ImageGrab
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QWidget
+    from aurelia.reticle.window import glass, keep_out_of_captures
+    app = QApplication.instance() or QApplication([])
+    piece = QWidget()
+    glass(piece)
+    piece.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+    piece.setStyleSheet("background:#ff00ff")
+    piece.setGeometry(700, 500, 120, 90)
+    piece.show()
+    kept = keep_out_of_captures(piece)
+    for _ in range(12):
+        app.processEvents()
+        time.sleep(0.05)
+    ratio = piece.devicePixelRatioF()
+    colour = ImageGrab.grab().convert("RGB").getpixel((round(760 * ratio), round(545 * ratio)))
+    piece.close()
+    print("kept out:", kept, colour)
+    assert kept and piece.kept_out and colour != (255, 0, 255) and colour != (0, 0, 0)
+
+
 PLAYS = """<!doctype html><title>Plays</title><body style="margin:0;background:#000;overflow:hidden"><canvas id=c width=960 height=540 style="width:100vw;height:100vh"></canvas>
 <script>const x=document.getElementById('c').getContext('2d');let n=0;setInterval(()=>{n++;x.fillStyle='#68a';x.fillRect(0,0,960,540);
 for(let i=0;i<24;i++){x.fillStyle=`hsl(${i*47},60%,45%)`;x.fillRect((i*97+n*(3+i%5))%1040-60,(i*53)%500,70+i%3*30,46)}},40)</script>"""

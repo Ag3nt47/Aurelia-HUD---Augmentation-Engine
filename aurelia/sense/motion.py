@@ -6,7 +6,7 @@ It lives on the tiny copies of a window that the senses take anyway. Six of them
 from __future__ import annotations
 
 from collections import deque
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 import numpy as np
 
@@ -63,6 +63,37 @@ class Motion:
     def enough(self) -> bool:
         return len(self._maps) == LOOKS
 
+    def changes(self, pictures: Iterable[Box]) -> Optional[Box]:
+        """The smallest of these pictures that keeps changing in itself, if only here and there: a ball over a lawn."""
+        if len(self._maps) < LOOKS or self.where is None:
+            return None
+        moved = np.stack(self._maps)
+        tall, wide = moved.shape[1:]
+        left, top, width, height = self.where
+        for box in sorted(pictures, key=lambda one: one[2] * one[3]):
+            if box[2] < SMALLEST[0] or box[3] < SMALLEST[1]:
+                continue
+            a, b = max(0, round((box[0] - left) * wide / width)), max(0, round((box[1] - top) * tall / height))
+            c, d = min(wide, round((box[0] + box[2] - left) * wide / width)), min(tall, round((box[1] + box[3] - top) * tall / height))
+            inside = moved[:, b:d, a:c]
+            if inside.size and (inside.mean(axis=(1, 2)) > 0.004).sum() >= OFTEN and inside.any(axis=0).mean() > 0.04:
+                return tuple(int(v) for v in box)
+        return None
+
+    def fills(self, frame: Box) -> bool:
+        """Whether it moves all over this frame, and not only in one corner of it."""
+        if len(self._maps) < LOOKS or self.where is None:
+            return False
+        busy = np.sum(self._maps, axis=0) >= OFTEN
+        tall, wide = busy.shape
+        left, top, width, height = self.where
+        a, b = max(0, round((frame[0] - left) * wide / width)), max(0, round((frame[1] - top) * tall / height))
+        inside = busy[b:max(b, round((frame[1] + frame[3] - top) * tall / height)), a:max(a, round((frame[0] + frame[2] - left) * wide / width))]
+        if not inside.size or inside.mean() < 0.06:
+            return False
+        rows, columns = np.where(inside.any(axis=1))[0], np.where(inside.any(axis=0))[0]
+        return (rows[-1] - rows[0] + 1) * (columns[-1] - columns[0] + 1) > 0.5 * inside.size
+
     def found(self, x: int, y: int) -> Optional[Box]:
         """What keeps moving around this point, on the screen."""
         import cv2
@@ -85,7 +116,7 @@ class Motion:
         return best
 
 
-def frame_of(moving: Box, frames: Iterable[Box], x: int, y: int) -> Optional[Box]:
+def frame_of(moving: Box, frames: Iterable[Box], x: int, y: int, fills: Callable[[Box], bool] = lambda frame: False) -> Optional[Box]:
     """The frame the moving part belongs to: the smallest that holds it, for a still sky moves nothing. Without
     one the moving part itself. None when the point is not in it."""
     a, b, w, h = moving
@@ -94,7 +125,7 @@ def frame_of(moving: Box, frames: Iterable[Box], x: int, y: int) -> Optional[Box
         p, q, r, s = frame
         across = min(a + w, p + r) - max(a, p)
         down = min(b + h, q + s) - max(b, q)
-        if across > 0 and down > 0 and across * down >= 0.9 * w * h and w * h >= 0.15 * r * s:
+        if across > 0 and down > 0 and across * down >= 0.9 * w * h and (w * h >= 0.15 * r * s or fills(frame)):
             fits.append(frame)
     chosen = min(fits, key=lambda frame: frame[2] * frame[3], default=moving)
     p, q, r, s = chosen

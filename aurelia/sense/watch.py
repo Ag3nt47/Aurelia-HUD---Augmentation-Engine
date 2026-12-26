@@ -58,8 +58,8 @@ class Watch:
     def __init__(self, profile: Profile, *, on_focus: Callable[[Focus], None],
                  on_look: Callable = lambda number, look: None, on_ready: Callable[[str, str], None] = lambda words, names: None, own: Callable[[], Iterable[tuple[int, int, int, int]]] = tuple, privacy: Optional[Privacy] = None,
                  finder: Optional[Callable] = None, eyes: Optional[Callable] = None, reader: Optional[Callable] = None,
-                 person: Optional[Callable] = None) -> None:
-        self.profile, self._on_focus = profile, on_focus
+                 person: Optional[Callable] = None, own_pids: Iterable[int] = ()) -> None:
+        self.profile, self._on_focus, self._own_pids = profile, on_focus, own_pids
         self._on_look, self._on_ready = on_look, on_ready
         self._looks: list[tuple] = []
         self._own, self.privacy = own, privacy or Privacy()
@@ -138,11 +138,12 @@ class Watch:
     # -- the thread -------------------------------------------------------------------------------
     def _run(self) -> None:
         from .elements import open_finder
+        from .beneath import open_beneath
         from .screen import Eyes, Glance
         set_threads(self.profile.threads)
         finder = (self._make_finder or (lambda: open_finder(self.privacy)))()
         try:
-            eyes = (self._make_eyes or (lambda: Eyes(self._own)))()
+            eyes = (self._make_eyes or (lambda: Eyes(self._own, open_beneath(self._own_pids))))()
         except Exception as error:
             log.warning("The screen cannot be captured (%s). Only what apps say about themselves is used.", error)
             eyes = None
@@ -160,6 +161,8 @@ class Watch:
             with self._lock:
                 looks, self._looks = self._looks, []
             for number, box, longest in looks:
+                if eyes is not None:
+                    eyes.sure = True
                 try:
                     if longest < 0:
                         picture = [] if self.paused else self._everything(finder, eyes, reader)
@@ -170,6 +173,8 @@ class Watch:
                 except Exception:
                     log.exception("The screen could not be pictured")
                     picture = None
+                if eyes is not None:
+                    eyes.sure = False
                 self._on_look(number, picture)
             now = time.monotonic()
             if self._anew:
@@ -256,13 +261,18 @@ class Watch:
         if again and late and at - self._stared > STARE_S:
             latest = self._stare(eyes, here, x, y)
             seen = seen if latest is None else latest
+        # A browser says where a video is, and calls it a picture. No other picture goes on changing.
+        film = self._motion.changes(t.rect for t in self.snapper.rungs if t.kind == "image" and t.source == "access" and distance(t.rect, x, y) == 0)
+        if film is not None:
+            self._video, self._soon = (film, here), False
+            return True
         moving = self._motion.found(x, y)
         if moving is None:
             return False
         frames = [t.rect for t in self.snapper.rungs if t.kind in ("image", "panel", "window") or t.source == "access" and t.area >= LARGE]
         corner = (max(eyes.origin[0], here[0]), max(eyes.origin[1], here[1])) if hasattr(eyes, "origin") else here[:2]
         photo = photo_at(seen, corner, x, y, self._own())
-        frame = frame_of(moving, [*frames, *([photo.rect] if photo else [])], x, y)
+        frame = frame_of(moving, [*frames, *([photo.rect] if photo else [])], x, y, self._motion.fills)
         if frame is None:
             return False
         self._video, self._soon = (frame, here), False
