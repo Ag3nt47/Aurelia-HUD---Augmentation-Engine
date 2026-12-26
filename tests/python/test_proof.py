@@ -258,3 +258,9 @@ def test_sources_are_shown_as_a_table(app, helper):  # noqa: F811
     looked_at(helper)
     assert helper.research.obey(understand("who says so?"))
     shown(app, helper, "aurelia-proof-sources")
+
+
+def test_a_country_is_tied_to_what_was_read_about_it(helper):  # noqa: F811
+    helper.guide.foresight.atlas.add("Demo Mail - Inbox", "Our flight lands in Bergen, Norway.")
+    assert helper.research.proof._read_of("Norway") == " Bergen, in Demo Mail, is in Norway too."
+    assert helper.research.proof._read_of("Japan") == ""

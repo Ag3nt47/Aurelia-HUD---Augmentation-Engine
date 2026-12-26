@@ -23,6 +23,7 @@ from ..mind import evidence, scenes
 from ..mind.commands import Command
 from ..mind.dive import OUTSIDE
 from ..mind.eyes import PEOPLE as PERSONS
+from ..mind.lookup import brief
 from ..mind.origins import origin, table
 from ..mind.scholar import Look, _an
 from ..spatial.paths import data_dir
@@ -339,7 +340,7 @@ class Proof(QObject):
         from ..mind.places import country_name
         atlas = self.host.guide.foresight.atlas
         near = next((s for held in list(atlas.seen.values()) for s in held if name in (country_name(s.place.country), s.place.name)), None)
-        return f" {near.place.name}, in {brief_name(near.subject)}, is in {name} too." if near else ""
+        return f" {near.place.name}, in {brief(near.subject)}, is in {name} too." if near else ""
 
     @staticmethod
     def _pins(found: scenes.Whereabouts) -> list[dict]:

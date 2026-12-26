@@ -1,4 +1,4 @@
-"""Gets a Windows desktop ready to be filmed: its size, its picture, and a few files on it."""
+"""Gets a Windows desktop ready to be filmed: its size, its picture, and the files that lie on it."""
 
 import ctypes
 import math
