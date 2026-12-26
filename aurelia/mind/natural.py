@@ -256,7 +256,12 @@ class NaturalVoice(QObject):
     # -- the loudspeaker
     def play(self, sound: bytes) -> None:
         """Plays this and then calls ``_next``."""
-        from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSink, QMediaDevices
+        try:
+            from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSink, QMediaDevices
+        except ImportError as e:  # a Linux without libva, for one
+            log.warning("No sound: %s", e)
+            self._give_up(self._number)
+            return
         device = QMediaDevices.defaultAudioOutput()
         if device.isNull():
             self._give_up(self._number)

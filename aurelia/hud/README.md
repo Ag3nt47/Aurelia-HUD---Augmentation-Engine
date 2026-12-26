@@ -16,7 +16,8 @@ python -m pip install -e ".[assistant]"
 aurelia
 ```
 
-On Linux, install `tesseract-ocr` and the system's `python3-gi` and `gir1.2-atspi-2.0` packages too.
+On Linux, install `tesseract-ocr` and the system's `python3-gi` and `gir1.2-atspi-2.0` packages too, and `libva-drm2`
+and `libpulse0` for sound.
 
 | Keys | |
 |---|---|

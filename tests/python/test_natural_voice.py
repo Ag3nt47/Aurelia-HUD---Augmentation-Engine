@@ -2,6 +2,7 @@
 
 import hashlib
 import threading
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -119,3 +120,13 @@ def test_what_was_stopped_is_not_heard_later(app, monkeypatch):
     go.set()
     until(app, lambda: over)
     assert voice.played == [b"New."] and over == ["new"]
+
+
+def test_without_the_systems_sound_library_the_other_voice_says_it(app, monkeypatch):
+    """Seen on a Linux without libva: the sentence never ended, and the briefing hung."""
+    voice, over = voice_with(monkeypatch, lambda text: text.encode()), []
+    del voice.play
+    monkeypatch.setitem(sys.modules, "PySide6.QtMultimedia", None)
+    voice.speak("Good evening.", lambda: over.append(1))
+    until(app, lambda: over)
+    assert voice._instead.said == ["Good evening."] and over == [1]
