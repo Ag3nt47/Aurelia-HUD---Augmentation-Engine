@@ -8,19 +8,20 @@ import subprocess
 from ctypes import wintypes
 from pathlib import Path
 
-W, H = 1600, 900
-NOTE = """Kyoto trip
+W, H = 1600, 900                    # what the picture is drawn in
+SCREEN_W, SCREEN_H = 1920, 1080
+NOTE = """Safari
 
-Fly from Boston to Osaka on 5 January 2027.
-Hotel: Gion Ryokan, Kyoto, 6 to 11 January.
-Budget for the hotel: $900
-Dinner with Priya at the ryokan, 6 January 2027 at 19:00.
+Fly from Boston to Arusha, Tanzania on 5 January 2027.
+Camp: Serengeti National Park, 6 to 11 January.
+Budget for the camp: $900
+Dinner with Priya in Arusha, 5 January 2027 at 19:00.
 """
 BUDGET = """Trip budget
 
 Flight: $1,140
-Hotel in Kyoto: $1,200
-Trains: $160
+Camp in the Serengeti: $1,200
+Jeep: $160
 Priya checks the numbers by 2 January 2027.
 """
 
@@ -40,7 +41,7 @@ def resize() -> None:
     while user.EnumDisplaySettingsW(None, n, ctypes.byref(mode)):
         sizes.add((mode.dmPelsWidth, mode.dmPelsHeight))
         n += 1
-    mode.dmPelsWidth, mode.dmPelsHeight, mode.dmFields = W, H, 0x80000 | 0x100000
+    mode.dmPelsWidth, mode.dmPelsHeight, mode.dmFields = SCREEN_W, SCREEN_H, 0x80000 | 0x100000
     print("screen sizes", sorted(sizes), "->", user.ChangeDisplaySettingsW(ctypes.byref(mode), 0))
 
 
@@ -73,6 +74,17 @@ def wallpaper(path: Path) -> None:
     big, small = ImageFont.truetype("segoeui.ttf", 40), ImageFont.truetype("segoeui.ttf", 24)
     paint.text((560, 690), "Kyoto, Japan", font=big, fill=(240, 244, 252))
     paint.text((562, 742), "35.0116, 135.7681", font=small, fill=(190, 204, 232))
+    sky = sky.resize((SCREEN_W, SCREEN_H), Image.LANCZOS)
+    moon = path.parent / "moon.jpg"
+    if moon.is_file():                  # NASA's photo of the Moon in place of the drawn one
+        size = round(180 * SCREEN_W / W)
+        photo = Image.open(moon).convert("RGB")
+        side = min(photo.size)
+        photo = photo.crop(((photo.width - side) // 2, (photo.height - side) // 2, (photo.width + side) // 2, (photo.height + side) // 2)).resize((size, size), Image.LANCZOS)
+        mask = Image.new("L", (4 * size, 4 * size))
+        ImageDraw.Draw(mask).ellipse((8, 8, 4 * size - 8, 4 * size - 8), fill=255)
+        middle = (round(1120 * SCREEN_W / W), round(210 * SCREEN_H / H))
+        sky.paste(photo, (middle[0] - size // 2, middle[1] - size // 2), mask.resize((size, size), Image.LANCZOS))
     sky.save(path)
     print("wallpaper", ctypes.windll.user32.SystemParametersInfoW(20, 0, str(path), 3))
 
@@ -80,7 +92,7 @@ def wallpaper(path: Path) -> None:
 def desktop() -> Path:
     folder = Path(os.path.expandvars("%USERPROFILE%")) / "Desktop"
     folder.mkdir(exist_ok=True)
-    (folder / "Kyoto trip.txt").write_text(NOTE, encoding="utf-8")
+    (folder / "Safari.txt").write_text(NOTE, encoding="utf-8")
     (folder / "Trip budget.txt").write_text(BUDGET, encoding="utf-8")
     (folder / "Photos").mkdir(exist_ok=True)
     ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x1000, None, None)

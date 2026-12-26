@@ -1,0 +1,120 @@
+"""The real app, for the film. Three things differ: her windows are let into the recording, what her voice says is
+also written to files, and where her windows are is told to the one who moves the pointer."""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+OUT = Path(os.environ["FILM_OUT"])
+
+import aurelia.reticle.window as window  # noqa: E402
+
+window.keep_out_of_captures = lambda widget: None
+import aurelia.hud.sweep  # noqa: E402
+import aurelia.hud.visor  # noqa: E402
+import aurelia.reticle.annotate  # noqa: E402
+
+for module in (aurelia.reticle.annotate, aurelia.hud.visor, aurelia.hud.sweep):
+    module.keep_out_of_captures = window.keep_out_of_captures
+
+from PySide6.QtCore import QTimer  # noqa: E402
+
+import aurelia.mind.natural as natural  # noqa: E402
+
+LOG = open(OUT / "voice.jsonl", "a", buffering=1, encoding="utf-8")
+
+
+def note(**what):
+    LOG.write(json.dumps({"t": time.time(), **what}, ensure_ascii=False) + "\n")
+
+
+class FilmVoice(natural.NaturalVoice):
+    """Her own voice, made as always. This computer has no loudspeaker, so it is timed instead of played."""
+
+    count, _began, _made_so_far = 0, 0.0, 0
+    file = None
+
+    def speak(self, text, done, hold_ms=None):
+        super().speak(text, done, hold_ms)
+        note(kind="wanted", text=text)
+
+    def _got(self, number, sound, last):
+        if number != self._number:
+            return
+        self._late.stop()
+        now = time.time()
+        if self.file is None:
+            FilmVoice.count += 1
+            name = f"{FilmVoice.count:03}.pcm"
+            self.file, self._began, self._made_so_far = open(OUT / name, "wb"), now, 0
+            note(kind="clip", file=name, text=self._text)
+        self.file.write(sound)
+        self._made_so_far += len(sound)
+        if last:
+            self.file.close()
+            self.file = None
+            left = self._began + self._made_so_far / (2 * natural.RATE) - now
+            QTimer.singleShot(max(0, int(left * 1000)) + 60, self, lambda: self._over(number))
+        else:
+            self._late.start(25000)
+
+    def _over(self, number):
+        if number == self._number and self._done:
+            note(kind="free")
+            done, self._done = self._done, None
+            done()
+
+    def stop(self):
+        if self._done:
+            note(kind="cut")
+        if self.file:
+            self.file.close()
+            self.file = None
+        super().stop()
+
+
+natural.NaturalVoice = FilmVoice
+import aurelia.hud.assistant as assistant  # noqa: E402
+
+begin = assistant.Assistant.start
+
+
+def started(self, *a, **k):
+    out = begin(self, *a, **k)
+
+    def tell():
+        try:
+            at = {}
+            for name, story in self.manager.stories.items():
+                for part, frame in story.frames.items():
+                    if frame.isVisible():
+                        at[f"{name}/{part}"] = [*frame.geometry().getRect(), frame.windowTitle()]
+                        for key, region in (getattr(frame.content, "regions", None) or {}).items():
+                            spot = frame.content.mapToGlobal(region.center().toPoint())
+                            at[f"{name}/{part}#{key}"] = [spot.x(), spot.y()]
+            look = self.research.scholar.look
+            at["box"] = [list(r) for r in self.research.rows()] if look else None
+            at["state"] = look.state if look else ""
+            line = OUT / "say.txt"
+            if line.is_file():                  # a line that leads on to the next part of the film
+                words = line.read_text(encoding="utf-8")
+                line.unlink()
+                note(kind="handed", text=words)
+                self.say(words)
+            part = OUT / "where.new"
+            part.write_text(json.dumps(at), encoding="utf-8")
+            os.replace(part, OUT / "where.json")
+        except (RuntimeError, OSError, AttributeError) as error:
+            note(kind="tell", error=repr(error))
+    self._film = QTimer()
+    self._film.timeout.connect(tell)
+    self._film.start(200)
+    return out
+
+
+assistant.Assistant.start = started
+from aurelia.spatial.__main__ import assistant_main  # noqa: E402
+
+sys.exit(assistant_main())
