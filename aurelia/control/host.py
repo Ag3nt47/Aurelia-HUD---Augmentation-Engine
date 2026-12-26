@@ -111,9 +111,13 @@ class Host:
         for event, _ in list(self._waiting.values()):
             event.set()
 
-    def close(self) -> None:
+    def close(self, at_once: bool = False) -> None:
+        """``at_once`` also ends whatever it started, without waiting for it."""
         if self._child.pid:
-            self._child.close()
+            self._child.close(at_once)
+        self._ready.set()
+        for event, _ in list(self._waiting.values()):
+            event.set()             # no answer will come any more
 
 
 def _load(controller: str):

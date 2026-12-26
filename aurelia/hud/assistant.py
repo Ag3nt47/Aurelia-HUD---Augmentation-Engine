@@ -54,6 +54,7 @@ from .fullscreen import open_fullscreen
 from .guide import Guide
 from .hotkeys import Hotkeys
 from .priority import Priority
+from .research import Research
 from .storyboard import Storyboard
 from .sweep import Sweep, in_words, named
 from .update import Updater
@@ -91,7 +92,7 @@ class Assistant(QObject):
                  autonomy: str = "assistant", pace: str = "normal", listen: str = "hold", private: tuple[str, ...] = (), replace_cursor: bool = True, touch: str = "auto",
                  step_aside: bool = True, keep_story: bool = True, voice=None, make_brain=None, hotkeys: bool = True, fullscreen=None,
                  visor: bool = True, foresight: str = "auto", street_maps: bool = False, calendars: tuple[str, ...] = (), first: bool = True,
-                 updates: str = "off", natural_voice: bool = False, quit=lambda: None) -> None:
+                 updates: str = "off", natural_voice: bool = False, research: bool = True, record: bool = True, quit=lambda: None) -> None:
         super().__init__(manager)
         self.manager, self.profile = manager, pick(profile) if not isinstance(profile, Profile) else profile
         self.privacy = Privacy(private)
@@ -123,6 +124,8 @@ class Assistant(QObject):
             "attention": lambda _: {"subjects": [{"name": blip.name, "minutes": round(blip.minutes, 1), "conflict": blip.conflict} for blip in self._blips()[0]]}})
         self.hands = Hands(self.operator, self.braid, self.memory, mark=self._mark.emit, show=self.cards.show, consult=self._consult,
                            sees=lambda: bool(self.talk.brain and self.talk.brain.sees), guide=self.guide)
+        self.research = Research(self, online=research, recording=record)
+        self.hands.research = self.research
         self.talk = Conversation(None, self.hands, context=self._context, tell=self._tell.emit)
         self._real_voice, self._no_voice = voice or default_voice(natural_voice), SilentVoice()
         self.voice_choice, self._fetching = "natural" if natural_voice else "system", False
@@ -219,6 +222,7 @@ class Assistant(QObject):
         self._slow.start()
         self._rare.start()
         self.guide.start()
+        self.research.start()
         self.show_visor(self._wants_visor)
         self.priority.set(self.priority.on, False)
         if self.updater:
@@ -252,6 +256,7 @@ class Assistant(QObject):
             self.microphone.close()
         if self.keys:
             self.keys.stop()
+        self.research.close()
         self.senses.stop()
         self.operator.close()
         self.braid.save()
@@ -340,6 +345,7 @@ class Assistant(QObject):
 
     # -- saying ----------------------------------------------------------------------------------------------
     def say(self, sentence: str) -> None:
+        self.research.record.add("said", text=sentence)
         self.speaker.say(sentence)
 
     # The speaker's voice: the real one unless the HUD is muted.
@@ -358,7 +364,7 @@ class Assistant(QObject):
         elif kind == "natural" and not natural.ready():
             if not self._fetching:
                 self._fetching = True
-                self.say("I am fetching my own voice, 93 megabytes. I will use it as soon as it is here.")
+                self.say(f"I am fetching my own voice, {natural.megabytes()} megabytes. I will use it as soon as it is here.")
                 threading.Thread(target=self._fetch_voice, name="aurelia-voice-fetch", daemon=True).start()
         else:
             self._take_voice(True)
@@ -469,6 +475,7 @@ class Assistant(QObject):
 
     def hear(self, text: str, *, typed: bool) -> None:
         """Something the person said or typed: an order to the HUD, or something to think about."""
+        self.research.record.add("heard", text=text, typed=typed)
         text = called(text)[1]
         order = understand(text)
         if order is not None and self._obey(order, typed):
@@ -549,6 +556,8 @@ class Assistant(QObject):
             self.scan(order.text)
         elif name in ("agenda", "remind", "home", "map", "route", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
+        elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "skin"):
+            return self.research.obey(order)
         elif name == "forget":
             self.braid.clear()
             self._told.clear()
@@ -815,6 +824,7 @@ class Assistant(QObject):
             self._since = time.monotonic()
         if self.reticle.on:
             self.reticle.show_focus(focus)
+        self.research.on_focus(focus)
         if focus.target is None:
             self._detail.stop()
             self.visor.hold(None)
@@ -942,7 +952,8 @@ class Assistant(QObject):
             else:
                 rows += [("AT", f"{round(x)}, {round(y)}"), ("SIZE", f"{round(w)} × {round(h)}")]
         marks = [Mark(e.start, e.title, e.due) for e in self.guide.agenda.coming(1, now) if not e.all_day]
-        known = details(on.target, self._known(attention) if attention and not on.target.private else ()) if held or locked else ()
+        found = self.research.rows() if not (on and on.target and on.target.private) else ()
+        known = details(on.target, (*found, *(self._known(attention) if attention and not on.target.private else ()))) if held or locked else ()
         return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, known, self.vitals.read(2.0), locked, title(on.target) if known else "")
 
     def _known(self, attention: Attention) -> tuple[tuple[str, str, str], ...]:
@@ -964,6 +975,7 @@ class Assistant(QObject):
             self._told_blind = True
             self.say("I cannot ask the other apps what is on the screen here. I go by the picture alone, so I will miss names and buttons.")
         self.guide.tick()
+        self.research.tidy()
         self.priority.set(self.priority.on, bool(self.aside))   # the helper may be a new one
         if not self.aside and self.cards.live:
             threading.Thread(target=self.cards.refresh, args=(lambda story: getattr(self.manager.stories.get(story), "state", "") == "open",), name="aurelia-cards", daemon=True).start()
@@ -1044,7 +1056,9 @@ class Assistant(QObject):
             self.manager.caption.say(more["text"], tag="DOING", footnote=f"{self.words('stop')} stops everything" if self.words("stop") else "Say stop to stop everything", controls=False)
             if more.get("rect"):
                 self.marks.add("box", more["rect"], severity="warning", seconds=1.6)
-        elif what == "acted" and more["ok"]:
+        elif what == "acted":
+            self.research.record.add("acted", text=more["text"], ok=more["ok"])
+        if what == "acted" and more["ok"]:
             self.braid.add("What I did", more["text"], kind="did")
 
     def _glide(self, x: int, y: int, milliseconds: int) -> None:
@@ -1121,7 +1135,7 @@ class Assistant(QObject):
     def _on_outbound(self, message: dict) -> None:
         """An answer on one of Aurelia's own cards becomes the person's next words."""
         self._stirred = time.monotonic()
-        if self.guide.outbound(message):
+        if self.research.outbound(message) or self.guide.outbound(message):
             return
         story = message.get("storyline_id", "")
         title = self.cards.title(story)

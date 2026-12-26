@@ -55,23 +55,74 @@ def find_shapes(patch: np.ndarray, origin: tuple[int, int], most: int = 60) -> l
         if key in seen:
             continue
         seen.add(key)
-        corners = len(cv2.approxPolyDP(contour, 0.03 * cv2.arcLength(contour, True), True))
-        area = abs(cv2.contourArea(contour))
-        fill = area / float(w * h)
-        if fill > 0.85 and corners <= 6:
-            name = "rectangle"
-        elif corners == 3 and fill > 0.3:
-            name = "triangle"
-        elif corners >= 6 and 0.68 < fill < 0.86 and 0.8 < w / h < 1.25:
-            name = "circle"
-        elif corners >= 6 and 0.68 < fill < 0.86:
-            name = "ellipse"
-        else:
-            name = "shape"
+        name = _form(contour, w, h, cv2)
         out.append(Target("shape", (origin[0] + x, origin[1] + y, w, h), label=name, role=name, source="vision"))
         if len(out) >= most:
             break
     return out
+
+
+#: Hue in degrees, and what people call it.
+_HUES = ((14, "red"), (42, "orange"), (68, "yellow"), (160, "green"), (195, "cyan"), (255, "blue"), (290, "purple"), (338, "pink"), (361, "red"))
+
+
+def colour_name(rgb: tuple[int, int, int]) -> str:
+    """What a person would call it: "red", "dark blue", "pale yellow"."""
+    import colorsys
+    hue, light, full = colorsys.rgb_to_hls(*(value / 255 for value in rgb))
+    chroma = (max(rgb) - min(rgb)) / 255
+    if light > 0.93:
+        return "white"
+    if light < 0.07:
+        return "black"
+    if chroma < 0.09:
+        return "light grey" if light > 0.7 else "dark grey" if light < 0.3 else "grey"
+    name = next(word for most, word in _HUES if hue * 360 < most)
+    if name == "orange" and light < 0.36:
+        return "brown"
+    return f"pale {name}" if light > 0.78 else f"dark {name}" if light < 0.27 else name
+
+
+def region_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float, scale: float = 1.0) -> Optional[Target]:
+    """The one thing of one colour the point is on: a moon, a gate, a logo, a bar of a chart. Its edges need
+    not be sharp nor its outline simple. ``scale`` is how many screen pixels one of the patch stands for."""
+    try:
+        import cv2
+    except ImportError:
+        return None
+    height, width = patch.shape[:2]
+    px, py = int((x - origin[0]) / scale), int((y - origin[1]) / scale)
+    if not (2 <= px < width - 2 and 2 <= py < height - 2):
+        return None
+    soft = cv2.GaussianBlur(patch, (3, 3), 0)
+    mask = np.zeros((height + 2, width + 2), np.uint8)
+    _, _, _, (left, top, wide, tall) = cv2.floodFill(np.ascontiguousarray(soft), mask, (px, py), 0, (16,) * 3, (16,) * 3,
+                                                     8 | (255 << 8) | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE)
+    if min(wide, tall) * scale < 14 or left <= 1 or top <= 1 or left + wide >= width - 1 or top + tall >= height - 1:
+        return None                     # a speck, or it goes on past what was looked at, as a background does
+    inside = mask[1:-1, 1:-1]
+    contours, _ = cv2.findContours(inside, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    outline = max(contours, key=cv2.contourArea)
+    name = _form(outline, wide, tall, cv2)
+    tone = tuple(int(v) for v in np.median(patch[inside > 0], axis=0))
+    word = f"{colour_name(tone)} {name}"
+    return Target("shape", (origin[0] + left * scale, origin[1] + top * scale, wide * scale, tall * scale), label=word, role=name, source="vision",
+                  extra={"colour": "#%02x%02x%02x" % tone, "colour_name": colour_name(tone)})
+
+
+def _form(contour, w: int, h: int, cv2) -> str:
+    """What its outline is called."""
+    corners = len(cv2.approxPolyDP(contour, 0.03 * cv2.arcLength(contour, True), True))
+    fill = abs(cv2.contourArea(contour)) / float(w * h)
+    if fill > 0.85 and corners <= 6:
+        return "rectangle"
+    if corners == 3 and fill > 0.3:
+        return "triangle"
+    if corners >= 6 and 0.68 < fill < 0.86:
+        return "circle" if 0.8 < w / h < 1.25 else "ellipse"
+    return "shape"
 
 
 def lines_of(words: list[tuple[str, Rect, tuple]]) -> list[Target]:

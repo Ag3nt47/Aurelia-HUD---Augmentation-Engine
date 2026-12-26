@@ -1,0 +1,307 @@
+"""Knowing what is in a picture: a moon, a golden retriever, a Ferrari F40, a stag beetle.
+
+SigLIP 2 (Apache-2.0) turns a picture into 768 numbers, and a name into 768 numbers that lie close by
+when the name fits. The names of 2,300 things come with Aurelia, so only the picture side runs, on the
+processor, in a third of a second. More names are added on this computer:
+
+- **packs**: every kind of beetle, helicopter or whatever a picture called for, made from a list of names;
+- **own things**: "this is my dog Rex" keeps the picture's numbers under that name, not the picture.
+
+It says what a thing looks like. Two species or two model years can look alike, so what it is less sure
+of is said that way, and people are never named.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from importlib import resources
+from pathlib import Path
+from typing import Callable, Iterable, Optional
+
+import numpy as np
+
+from ..spatial.paths import store_dir
+from . import fetch
+
+SOURCE = "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e350003/"
+PICTURE = {"seeing.onnx": ("onnx/vision_model_fp16.onnx", 186039516, "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95")}
+WORDS = {"naming.onnx": ("onnx/text_model_quantized.onnx", 283438275, "3a0603d3a00c05a80a6ded4743c16aaac7b1e62cdcc7e362e7ce418659b96400"),
+         "tokenizer.json": ("tokenizer.json", 34363039, "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322")}
+SIDE, SURE, LIKELY = 224, 0.112, 0.092
+PEOPLE = {"person", "man", "woman", "child", "baby", "crowd", "face", "hand", "eye", "boy", "girl", "human face"}
+#: Names that say what a picture is made of and not what is in it.
+PLAIN = {"plain colour", "gradient", "abstract pattern", "circle", "triangle", "square", "star shape", "web page", "text document", "screen", "web site", "table of numbers"}
+
+
+#: Several names for one thing, and names that only say its kind: neither makes the other doubtful.
+SAME = {"full moon": "Moon", "killer whale": "orca", "small white": "cabbage white butterfly", "laptop computer": "laptop", "notebook computer": "laptop",
+        "cougar": "puma", "mountain lion": "puma", "aeroplane": "airplane", "gramophone": "phonograph", "stopwatch": "stop watch"}
+KINDS_ONLY = {"web browser logo", "company logo", "app icon", "animal", "car", "dog", "cat", "bird", "insect", "vehicle", "food", "plant", "flower", "tree", "building", "mammal", "dessert", "toy", "tool", "furniture"}
+
+
+def folder() -> Path:
+    return store_dir() / "eyes"
+
+
+def ready() -> bool:
+    return fetch.here(folder(), PICTURE)
+
+
+def fetch_eyes(told: Callable[[int], None] = lambda percent: None) -> None:
+    fetch.fetch(folder(), PICTURE, SOURCE, told)
+
+
+@dataclass(frozen=True)
+class Guess:
+    name: str
+    sort: str                       # car, dog, bug, animal, sky, place, vehicle, food, plant, thing, screen, own, or a pack's name
+    score: float
+
+
+@dataclass(frozen=True)
+class Sight:
+    """What a picture seems to show, the likeliest first."""
+
+    guesses: tuple[Guess, ...] = ()
+    numbers: Optional[np.ndarray] = field(default=None, compare=False)
+    ms: float = 0.0
+
+    @property
+    def best(self) -> Optional[Guess]:
+        return self.guesses[0] if self.guesses else None
+
+    @property
+    def sure(self) -> str:
+        """``sure``, ``likely`` or ``no``. Close seconds of another name make it less sure."""
+        if not self.guesses or self.guesses[0].score < LIKELY:
+            return "no"
+        other = next((g for g in self.guesses[1:] if g.name.lower() not in KINDS_ONLY), None)
+        lead = self.guesses[0].score - (other.score if other else 0)
+        return "sure" if self.guesses[0].score >= SURE and lead >= 0.006 else "likely"
+
+    def words(self) -> str:
+        if self.sure == "no":
+            return "something I cannot name"
+        first = self.guesses[0].name
+        close = [g.name for g in self.guesses[1:3] if g.name.lower() not in KINDS_ONLY and self.guesses[0].score - g.score < 0.006]
+        return first if self.sure == "sure" or not close else f"{first} or {close[0]}"
+
+
+def crop(picture: np.ndarray, box: tuple[float, float, float, float], room: float = 0.08) -> np.ndarray:
+    """The thing with a little of what is around it, as near to a square as the picture allows."""
+    x, y, w, h = box
+    side = max(w, h) * (1 + 2 * room)
+    cx, cy = x + w / 2, y + h / 2
+    left, top = max(0, round(cx - side / 2)), max(0, round(cy - side / 2))
+    right, bottom = min(picture.shape[1], round(cx + side / 2)), min(picture.shape[0], round(cy + side / 2))
+    return picture[top:bottom, left:right]
+
+
+class Eyes:
+    """Safe to use from any thread. The model is read when the first picture comes, and let go when none has come for a while."""
+
+    REST_S = 300.0
+
+    def __init__(self, threads: int = 2, where: Optional[Path] = None) -> None:
+        self.threads, self._where = threads, where
+        self._lock = threading.Lock()
+        self._net = self._words = None
+        self._used = 0.0
+        self._names: list[tuple[str, str]] = []
+        self._table: Optional[np.ndarray] = None
+        self._traits: list[tuple[str, ...]] = []
+        self._looks: Optional[np.ndarray] = None
+        self.packs: dict[str, tuple[list[str], np.ndarray]] = {}
+        self.own: dict[str, list[list[float]]] = {}
+
+    @property
+    def folder(self) -> Path:
+        return self._where or folder()
+
+    # -- what is known
+    def _load(self) -> None:
+        if self._table is not None:
+            return
+        with resources.files("aurelia.data").joinpath("things.npz").open("rb") as file:
+            held = np.load(file)
+            self._names = [tuple(str(line).split("\t")) for line in held["names"]]
+            table = held["table"].astype(np.float32)
+            looks = held["looks"].astype(np.float32)
+            self._traits = [tuple(str(line).split("\t")) for line in held["traits"]]
+        self._looks = looks / np.linalg.norm(looks, axis=1, keepdims=True)
+        self._table = table / np.linalg.norm(table, axis=1, keepdims=True)
+        for path in sorted((self.folder / "packs").glob("*.npz")):
+            try:
+                held = np.load(path)
+                rows = held["table"].astype(np.float32)
+                self.packs[path.stem] = ([str(n) for n in held["names"]], rows / np.linalg.norm(rows, axis=1, keepdims=True))
+            except (OSError, ValueError, KeyError):
+                continue
+        try:
+            self.own = json.loads((self.folder / "own.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.own = {}
+
+    def _session(self, name: str):
+        import onnxruntime
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = self.threads
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")     # an idle core stays idle
+        options.log_severity_level = 3
+        return onnxruntime.InferenceSession(str(self.folder / name), options, providers=["CPUExecutionProvider"])
+
+    def rest(self) -> None:
+        """Gives the memory back after a while without pictures."""
+        with self._lock:
+            if self._net is not None and time.monotonic() - self._used > self.REST_S:
+                self._net = self._words = None
+
+    # -- looking
+    def numbers(self, picture: np.ndarray) -> np.ndarray:
+        """``picture`` has rows of blue, green, red, as the screen is captured."""
+        import cv2
+        small = cv2.resize(picture, (SIDE, SIDE), interpolation=cv2.INTER_AREA if min(picture.shape[:2]) > SIDE else cv2.INTER_CUBIC)
+        given = (small[:, :, 2::-1].astype(np.float32) / 127.5 - 1).transpose(2, 0, 1)[None]
+        with self._lock:
+            if self._net is None:
+                self._net = self._session("seeing.onnx")
+            self._used = time.monotonic()
+            found = self._net.run(["pooler_output"], {"pixel_values": given})[0][0].astype(np.float32)
+        return found / np.linalg.norm(found)
+
+    def see(self, picture: np.ndarray, most: int = 5) -> Sight:
+        began = time.perf_counter()
+        self._load()
+        return self.judge(self.numbers(picture), most, began)
+
+    def judge(self, found: np.ndarray, most: int = 5, began: Optional[float] = None) -> Sight:
+        self._load()
+        guesses = [Guess(name, sort, float(score)) for (name, sort), score in zip(self._names, self._table @ found)]
+        for pack, (names, rows) in self.packs.items():
+            guesses += [Guess(name, pack, float(score)) for name, score in zip(names, rows @ found)]
+        for name, looks in self.own.items():        # two pictures of one thing are far closer than a picture and a word
+            close = max(float(np.dot(np.asarray(look, np.float32), found)) for look in looks)
+            if close > 0.86:
+                guesses.append(Guess(name, "own", 0.12 + (close - 0.86)))
+        guesses.sort(key=lambda g: -g.score)
+        kept: dict[str, Guess] = {}
+        for guess in guesses[:60]:
+            if guess.name in SAME:
+                guess = Guess(SAME[guess.name], guess.sort, guess.score)
+            kept.setdefault(re.sub(r"[^a-z0-9]", "", guess.name.lower()), guess)
+        return Sight(tuple(kept.values())[:most], found, (time.perf_counter() - began) * 1000 if began else 0.0)
+
+    def traits(self, sight: Sight) -> str:
+        """Male, female, grown or young, where a picture can tell: "probably a grown male". Empty when it cannot."""
+        if not sight.best or sight.numbers is None:
+            return ""
+        self._load()
+        name, sort = sight.best.name.lower(), sight.best.sort
+        groups = {sort} if sort in ("dog", "cat") else {t[0] for t in self._traits if re.search(rf"(^|\W){re.escape(t[0])}$", name)}
+        groups = groups or {t[0] for t in self._traits if t[0] in ("bear", "monkey", "seal", "fox", "wolf") and t[0] in name}
+        if not groups:
+            return ""
+        group = max(groups, key=len)
+        scored = sorted(((float(self._looks[n] @ sight.numbers), t[1]) for n, t in enumerate(self._traits) if t[0] == group), reverse=True)
+        lead = scored[0][0] - scored[1][0]
+        if lead < 0.008:
+            return ""
+        said = {"male": "a grown male", "female": "a grown female", "young": "a young one", "grown": "a grown one"}[scored[0][1]]
+        return f"{'most likely' if lead > 0.02 else 'perhaps'} {said}"
+
+    def parts(self, picture: np.ndarray, whole: Sight, most: int = 6) -> list[tuple[Guess, tuple[int, int, int, int]]]:
+        """The things in a picture of many things: the helmet, the glasses and the bicycle of a rider. Looks at
+        overlapping pieces and keeps a name where one piece shows it far better than the whole does."""
+        height, width = picture.shape[:2]
+        if min(height, width) < 120 or whole.numbers is None:
+            return []
+        found: dict[str, tuple[Guess, tuple[int, int, int, int], float]] = {}
+        for share in (0.5, 0.3):
+            side = int(max(64, share * max(height, width)))
+            across, down = [max(1, round((length - side) / (side * 0.5)) + 1) if length > side else 1 for length in (width, height)]
+            for row in range(min(down, 4)):
+                for column in range(min(across, 4)):
+                    x = round((width - side) * column / max(1, min(across, 4) - 1)) if width > side else 0
+                    y = round((height - side) * row / max(1, min(down, 4) - 1)) if height > side else 0
+                    piece = picture[y:y + side, x:x + side]
+                    if piece.std() < 12:
+                        continue
+                    sight = self.judge(self.numbers(piece), 3)
+                    best = sight.best
+                    if not best or best.score < SURE or best.name.lower() in PEOPLE | PLAIN or whole.best and best.name == whole.best.name:
+                        continue
+                    if best.name not in found or best.score > found[best.name][0].score:
+                        found[best.name] = (best, (x, y, piece.shape[1], piece.shape[0]), best.score)
+        ranked = sorted(found.values(), key=lambda f: -f[2])
+        kept: list[tuple[Guess, tuple[int, int, int, int]]] = []
+        for guess, box, _ in ranked:        # one name for one place
+            if all(abs(box[0] - b[0]) + abs(box[1] - b[1]) > 0.35 * min(box[2], b[2]) or box[2] != b[2] and guess.sort != g.sort for g, b in kept):
+                kept.append((guess, box))
+        return kept[:most]
+
+    # -- learning
+    def learn(self, name: str, found: np.ndarray) -> None:
+        """This is what it is called from now on."""
+        self._load()
+        looks = self.own.setdefault(name[:60], [])
+        looks.append([round(float(v), 4) for v in found])
+        del looks[:-8]
+        self._keep()
+
+    def unlearn(self, name: str) -> bool:
+        self._load()
+        gone = next((known for known in self.own if known.lower() == name.lower()), None)
+        if gone:
+            del self.own[gone]
+            self._keep()
+        return bool(gone)
+
+    def _keep(self) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        part = self.folder / "own.part"
+        part.write_text(json.dumps(self.own), encoding="utf-8")
+        part.replace(self.folder / "own.json")
+
+    def can_name(self) -> bool:
+        return fetch.here(self.folder, WORDS)
+
+    def fetch_naming(self, told: Callable[[int], None] = lambda percent: None) -> None:
+        fetch.fetch(self.folder, WORDS, SOURCE, told)
+
+    def add_pack(self, name: str, things: Iterable[str]) -> int:
+        """A database of its own for one kind of thing, made from its names. Kept, and used from now on."""
+        self._load()
+        known = {re.sub(r"[^a-z0-9]", "", n.lower()) for n, _ in self._names}
+        wanted = [t for t in dict.fromkeys(" ".join(t.split()) for t in things) if 1 < len(t) < 60 and re.sub(r"[^a-z0-9]", "", t.lower()) not in known][:600]
+        if not wanted:
+            return 0
+        rows = self._embed([f"a photo of {t}, a kind of {name}." for t in wanted])
+        key = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "pack"
+        where = self.folder / "packs"
+        where.mkdir(parents=True, exist_ok=True)
+        part = where / f"{key}.part"
+        with open(part, "wb") as out:
+            np.savez_compressed(out, names=np.array(wanted), table=np.round(rows * 127 / np.abs(rows).max()).astype(np.int8))
+        part.replace(where / f"{key}.npz")
+        self.packs[key] = (wanted, rows)
+        return len(wanted)
+
+    def _embed(self, lines: list[str]) -> np.ndarray:
+        from tokenizers import Tokenizer
+        words = Tokenizer.from_file(str(self.folder / "tokenizer.json"))
+        words.no_padding()
+        given = np.zeros((len(lines), 64), np.int64)
+        for row, line in enumerate(lines):
+            found = [i for i in words.encode(line.lower()).ids if i not in (1, 2)][:63] + [1]
+            given[row, :len(found)] = found
+        with self._lock:
+            if self._words is None:
+                self._words = self._session("naming.onnx")
+            self._used = time.monotonic()
+        rows = np.concatenate([self._words.run(["pooler_output"], {"input_ids": given[at:at + 16]})[0] for at in range(0, len(given), 16)]).astype(np.float32)
+        self._words = None          # large, and rarely wanted
+        return rows / np.linalg.norm(rows, axis=1, keepdims=True)

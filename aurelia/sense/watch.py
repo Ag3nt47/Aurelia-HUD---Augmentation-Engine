@@ -21,8 +21,8 @@ from typing import Callable, Iterable, Optional
 from .person import open_person
 from .privacy import Privacy, redact
 from .profile import Profile
-from .shapes import WordReader, find_shapes, set_threads
-from .snap import Snapper, Target, distance
+from .shapes import WordReader, find_shapes, region_at, set_threads
+from .snap import Snapper, Target, distance, overlap
 
 log = logging.getLogger("aurelia.sense")
 REST_MS = 180
@@ -229,6 +229,11 @@ class Watch:
             if patch.size:
                 inside = next((t for t in found if t.kind == "window"), None)
                 extra = find_shapes(patch, corner)
+                one = region_at(patch, corner, x, y)
+                if one is None and rested and not any(distance(t.rect, x, y) == 0 for t in extra):
+                    one = self._large(eyes, inside.rect if inside else eyes.desktop(), x, y)
+                if one is not None:             # its edge is exact, those found by their outline are a little off
+                    extra = [one, *(t for t in extra if overlap(t.rect, one.rect) < 0.55)]
                 # An app that gives its text has been asked already; reading its pixels adds nothing.
                 spoken = any(t.kind == "field" and t.text for t in found)
                 if rested and reader.kind and not spoken:
@@ -259,6 +264,21 @@ class Watch:
             elif what == "unpin":
                 self.snapper.pin(False)
         return Focus(self.snapper.current, self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time(), lead is not None)
+
+    def _large(self, eyes, window, x: int, y: int) -> Optional[Target]:
+        """A thing too big for the piece of screen that is read each time, from a small copy of a wider one."""
+        wide, tall = (4 * v for v in self.profile.patch)
+        left, top = max(window[0], x - wide // 2), max(window[1], y - tall // 2)
+        box = (int(left), int(top), int(min(window[0] + window[2], x + wide // 2) - left), int(min(window[1] + window[3], y + tall // 2) - top))
+        if min(box[2:]) < 60:
+            return None
+        whole, corner = eyes.grab(box)
+        if not whole.size:
+            return None
+        import cv2
+        scale = 3.0
+        small = cv2.resize(whole, (max(1, round(whole.shape[1] / scale)), max(1, round(whole.shape[0] / scale))), interpolation=cv2.INTER_AREA)
+        return region_at(small, corner, x, y, scale)
 
     def _named(self, finder, eyes, reader, x: int, y: int) -> list[Target]:
         """Everything known to be at a point, smallest first, for an action aimed there."""

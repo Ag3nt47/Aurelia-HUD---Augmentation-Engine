@@ -34,6 +34,7 @@ jobs:
         run: python -m pytest tests/windows/test_windows_desktop.py -q -s -rA
       - name: Her hands on other apps
         if: matrix.part == 'desktop' && !cancelled()
+        env: {PYTHONUTF8: "1"}
         run: python -m pytest tests/windows/test_windows_hands.py -q -s -rA
       - name: Does she stay on the screen
         # Windows notices full-screen apps only an hour after the first login, so the clock is put forward.

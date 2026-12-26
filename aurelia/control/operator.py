@@ -22,6 +22,7 @@ import itertools
 import json
 import logging
 import math
+import sys
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -135,6 +136,7 @@ class Operator:
         self._numbers = itertools.count(1)
         self._asks = itertools.count(1)
         self._stop = threading.Event()
+        self._warming = sys.platform == "win32"      # its accessibility service wakes up slowly
         self._granted: set[str] = set()
         self._person_moved = 0.0
         self._acting_until = 0.0
@@ -162,7 +164,7 @@ class Operator:
 
     def _stop_commands(self) -> None:
         # Ending the shell ends what runs in it. The next command starts a new one.
-        self.terminal.close()
+        self.terminal.close(at_once=True)
         self.terminal = Host("terminal")
 
     def begin(self) -> None:
@@ -227,7 +229,17 @@ class Operator:
             return Outcome(False, f"No open window matches “{window}”. Open windows: {names}.", result="failed") if wanted else self._see_screen(picture)
         if match["private"]:
             return Outcome(False, "That window is private. I do not look at it.", result="refused")
-        return self._observed(self._view(match, picture))
+        view = self._view(match, picture)
+        for _ in range(4):
+            if view.visual and (view.elements or not self._warming):
+                break
+            # Asked for the first time, the system can take seconds to say what a window holds.
+            time.sleep(0.5)
+            self._check()
+            match = next((w for w in self.windows() if w["pid"] == match["pid"] and w["title"] == match["title"]), None) or match
+            view = self._view(match, picture)
+        self._warming = self._warming and not view.elements
+        return self._observed(view)
 
     def _see_screen(self, picture: bool) -> Outcome:
         reply = self.computer.call("GET", "/accessibility/roots")
@@ -484,8 +496,10 @@ class Operator:
             end = view.to_desktop(args["to_x"], args["to_y"])
             body = {"state_id": state, "from": target, "to": {"point": view.to_capture(*end)}, "duration_ms": 600, **key}
         elif action.kind == "type":
+            if by_ref or args["replace"]:
+                return self._write(view, by_ref, args["text"], args["replace"], _title(action))
             path = "/keyboard/type"
-            body |= {"text": args["text"], "replace": args["replace"]}
+            body |= {"text": args["text"], "replace": False}
         else:
             keys = args["keys"]
             path = "/keyboard/hotkey" if len(keys) > 1 else "/keyboard/keyPress"
@@ -497,6 +511,34 @@ class Operator:
             spot = (by_ref.rect[0] + by_ref.rect[2] / 2, by_ref.rect[1] + by_ref.rect[3] / 2)
             reply = self.computer.call("POST", path, json={"state_id": view.visual, "target": {"point": view.to_capture(*spot)}, **key}, timeout=30)
         return self._result(reply, view, _title(action))
+
+    def _write(self, view: View, field: Optional[Element], text: str, replace_all: bool, title: str) -> Outcome:
+        """Into a named field, or over what is there. The controller only types where the keyboard is, so the
+        field is clicked first, and what it holds is chosen. Each step looks again: the one before changed the screen."""
+        steps: list[tuple[str, dict]] = []
+        if field:
+            spot = (field.rect[0] + field.rect[2] / 2, field.rect[1] + field.rect[3] / 2)
+            steps.append(("/mouse/click", {"target": {"point": view.to_capture(*spot)}, "button": "left", "count": 1}))
+        if replace_all:
+            steps.append(("/keyboard/hotkey", {"target": {"focused": True}, "keys": ["cmd" if sys.platform == "darwin" else "ctrl", "a"]}))
+        steps.append(("/keyboard/type", {"target": {"focused": True}, "text": text, "replace": False}))
+        now = view
+        for number, (path, body) in enumerate(steps):
+            self._acting_until = time.monotonic() + 3
+            reply = self.computer.call("POST", path, json={"state_id": now.visual, "deadline_ms": 20000, **body}, timeout=30)
+            self._acting_until = time.monotonic() + 0.4
+            if number + 1 == len(steps):
+                return self._result(reply, view, title)
+            done = [r for r in reply.data.get("results") or [] if r.get("dispatched") and not r.get("error")]
+            if not reply.ok or not done:
+                return self._result(reply, view, title)
+            self._note("did", f"{title}: {'clicked the field' if path.endswith('click') else 'chose what it holds'}", changed=True)
+            time.sleep(0.12)
+            self._check()
+            now = self._after(view)
+            if now is None or not now.visual:
+                return Outcome(False, "The window went away before anything was typed.", result="failed")
+        raise AssertionError("there is always a last step")
 
     def _result(self, reply: Reply, view: View, title: str) -> Outcome:
         if reply.status == 0 and reply.sent:

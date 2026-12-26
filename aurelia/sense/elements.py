@@ -35,6 +35,7 @@ class Window:
     rect: Rect
     handle: int = 0
     private: bool = False
+    over: bool = False          # it lies above everything an app can draw, as the Start menu does
 
 
 _KINDS = {
@@ -359,6 +360,10 @@ class _Desktop:
             call = getattr(user, name)
             call.argtypes, call.restype = takes, gives
         dwm.DwmGetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+        user.WindowFromPoint.argtypes, user.WindowFromPoint.restype = (wintypes.POINT,), wintypes.HWND
+        self._layer = getattr(user, "GetWindowBand", None)      # not in the books, but there since Windows 8
+        if self._layer:
+            self._layer.argtypes, self._layer.restype = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD)), wintypes.BOOL
         self.user, self._dwm = user, dwm
         self.root = int(user.GetDesktopWindow() or 0)
 
@@ -370,6 +375,16 @@ class _Desktop:
             return True
         self.user.EnumWindows(self._visit(visit), 0)
         return found
+
+    def at(self, x: int, y: int) -> int:
+        """The window that would get a click there. The list of windows leaves out those above all apps."""
+        return self.top(int(self.user.WindowFromPoint(self._w.POINT(int(x), int(y))) or 0))
+
+    def above(self, handle: int) -> bool:
+        """Whether it lies in a layer above all apps, as the Start menu and the search do. Nothing an app
+        draws can be on top of it."""
+        layer = self._w.DWORD()
+        return bool(self._layer and self._layer(handle, self._c.byref(layer)) and layer.value > 1)
 
     def shown(self, handle: int) -> bool:
         """Whether a person can see it and click on it: not another overlay that lets clicks through."""
@@ -495,10 +510,20 @@ class UiaElements:
 
     def windows(self) -> list[Window]:
         """Every visible app window, topmost first."""
-        return list(self._each())
+        front = self._above(self._screen.top(int(self._screen.user.GetForegroundWindow() or 0)))
+        return [*([front] if front else []), *self._each()]
+
+    def _above(self, handle: int) -> Optional[Window]:
+        """This window, if it is one of those above all apps."""
+        pid = self._screen.pid(handle) if handle else 0
+        if not handle or not self._screen.above(handle) or pid in self.own:
+            return None
+        app, title = self._app(pid), self._screen.title(handle)
+        return Window(app, title[:300] or "Start", pid, self._screen.rect(handle), handle, self.privacy.private(app, title), over=True)
 
     def window_at(self, x: int, y: int) -> Optional[Window]:
-        return next((w for w in self._each() if w.rect[0] <= x < w.rect[0] + w.rect[2] and w.rect[1] <= y < w.rect[1] + w.rect[3]), None)
+        above = self._above(self._screen.at(x, y))
+        return above or next((w for w in self._each() if w.rect[0] <= x < w.rect[0] + w.rect[2] and w.rect[1] <= y < w.rect[1] + w.rect[3]), None)
 
     # -- elements
     def _read(self, node) -> dict:
@@ -585,7 +610,9 @@ class UiaElements:
                 out += self._words(*texts, x, y)
             except Exception as error:  # it went away while being read
                 log.debug("No words at the point: %s", error)
-        return out
+        page = next((str(facts["value"]) for _, facts in reversed(chain) if facts["type"] == 50030 and str(facts["value"] or "").startswith("http")), "")
+        more = {**({"over": window.rect} if window.over else {}), **({"address": page[:600]} if page else {})}
+        return [replace(t, extra={**t.extra, **more}) for t in out] if more else out
 
     def _target(self, facts: dict, window: Window, path: tuple[str, ...]) -> Optional[Target]:
         role, box = self.ROLES.get(facts["type"], "custom"), facts["box"]

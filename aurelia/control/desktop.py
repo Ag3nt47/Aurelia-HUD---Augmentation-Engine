@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 from ..child import safe_environment
 
@@ -87,6 +88,20 @@ def _bring_windows(pid: int, title: str) -> bool:
     user.EnumWindows(each, 0)
     if not found:
         return False
-    if user.IsIconic(found[0]):
-        user.ShowWindow(found[0], 9)
-    return bool(user.SetForegroundWindow(found[0]))
+    window = wintypes.HWND(found[0])
+    if user.IsIconic(window):
+        user.ShowWindow(window, 9)
+    user.GetForegroundWindow.restype = wintypes.HWND
+    for attempt in range(3):
+        # Windows only lets the program that got the last key or click choose who comes to the front.
+        # A key that no keyboard has counts as one and means nothing to any app.
+        user.keybd_event(0xE8, 0, 0, 0)
+        user.keybd_event(0xE8, 0, 2, 0)
+        user.SetForegroundWindow(window)
+        for _ in range(10):
+            if user.GetForegroundWindow() == found[0]:
+                return True
+            time.sleep(0.03)
+        if attempt == 1:                # the last means: as if the person had chosen it with Alt+Tab
+            user.SwitchToThisWindow(window, True)
+    return user.GetForegroundWindow() == found[0]

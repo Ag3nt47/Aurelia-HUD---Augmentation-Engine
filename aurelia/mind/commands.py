@@ -38,6 +38,13 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("agenda", r"(what('s| is) (next|on( today| tomorrow)?|coming up|on my (schedule|calendar|agenda)( today| tomorrow)?|today|tomorrow)|(show me |what('s| is) |open )?my (schedule|calendar|agenda|day)( today| tomorrow)?( look like)?|what do i have (today|tomorrow|this week|next|on))"),
     ("streets_on", r"(show|turn on|load|use)( me)?( the)? (streets|street maps?)"),
     ("streets_off", r"(hide|turn off|no|stop)( the)? (streets|street maps?)"),
+    ("needs", r"(what (do you (need|lack)|are you missing|don'?t you know)|(show me |what are )?your (needs|requests))"),
+    ("learned", r"what (have|did) you (learn(ed|t)?|look(ed)? up)( today| lately)?"),
+    ("research_on", r"(turn on|start|resume) (your )?(research(ing)?|looking things up)"),
+    ("research_off", r"(turn off|stop|no) (your )?(research(ing)?|looking things up)"),
+    ("record_on", r"(turn on|start|keep) (the |a |your )?(flight )?record(ing)?"),
+    ("record_off", r"(turn off|stop|no) (the |your )?(flight )?record(ing)?"),
+    ("skin", r"(what (could|might|can|is) (this|that) (mark|mole|spot|rash|bump|patch)( be| mean| on (my|the) skin)?|check this (mark|mole|spot|rash)|is (this|that) (mark|mole|spot|rash) (bad|dangerous|serious|normal))"),
     ("yes", r"(yes|yeah|yep|approve(d)?|go ahead|do it|allow( it)?|confirm(ed)?|proceed)"),
     ("no", r"(no|nope|reject(ed)?|deny|denied|don'?t( do (it|that))?|refuse)"),
 )
@@ -53,6 +60,10 @@ _WITH = (
     ("map", re.compile(r"(?:where(?:'s| is)|show me|show|open|pull up|bring up)\s+(?:a |the )?(?:map of|on (?:a|the) map)\s+(.{2,120}?)[?.!\s]*|(?:where(?:'s| is)|(?:what(?:'s| is)|show me) (?:at )?(?=-?\d{1,2}\.\d))\s*(.{2,80}?)(?: on (?:a|the) map)?[?.!\s]*|(?:map|(?:show|put|pull up) (?=(?:this|that|it)\b))\s*(.{2,80}?)(?: on (?:a|the) map)[?.!\s]*", re.IGNORECASE)),
     ("save_workspace", re.compile(r"(?:save|remember|keep) (?:this|these|these windows|this setup|what is open)(?: windows)? as (?:my |the )?(.{2,40}?)(?: work ?space| set ?up)?[.!\s]*", re.IGNORECASE)),
     ("prepare", re.compile(r"(?:prepare|set up|get (?:me )?ready|open what i need|get (?:my )?things ready|set me up)(?: for| my| me for)?(?: (?:the|my|some))?\s+(.{3,120}?)[.!\s]*", re.IGNORECASE)),
+    ("store", re.compile(r"(?:store|keep|put|save|move) (?:your |the |all )*(?:(?:large|big|huge)(?:st|r)? )?(?:files|databases?|data|models|downloads) (?:on|in|to|at) (?:my |the )?([A-Za-z]:[^\n]{0,200}|[/~][^\n]{1,200}|[A-Za-z](?= drive))(?: drive)?[.\s]*", re.IGNORECASE)),
+    ("call_it", re.compile(r"(?:(?:no,? |actually,? )(?:this|that|it)(?:'s| is)(?: actually)?(?: an?| the)? |(?:this|that|it)(?:'s| is) (?:called |named |actually (?:an? )?)|call (?:this|that|it) |(?:learn|remember|save) (?:this|that|it) as )(.{2,60}?)|(?:this|that|it)(?:'s| is) (my .{2,60}?)[.!\s]*", re.IGNORECASE)),
+    ("look_up", re.compile(r"(?:look up|research|find out (?:all |everything )?about|dig into|tell me (?:all|everything) about|what do you know about|pull up (?:info|information|everything) (?:on|about))\s+(.{2,100}?)[?.!\s]*", re.IGNORECASE)),
+    ("ask", re.compile(r"(?:ask|check with|consult) (?:the |a |an |your )?(claude|paid ai|smart(?:er)? ai|free ai|local ai|ollama|council|everyone|all of them|both)\b(?: (?:about|whether|if|for|what this is))?[:,]?\s*(.{0,1200})", re.IGNORECASE | re.DOTALL)),
     ("finished", re.compile(r"(?:i(?:'ve| have)? (?:finished|completed)|i am done with|i'm done with|mark)\s+(?:my |the )?(.{3,120}?)(?: as done| is done)?[.!\s]*", re.IGNORECASE)),
     ("note", re.compile(r"(?:note|write down|add to the (?:story ?board|story|board))(?: that)?[:,]?\s+(.{3,300})", re.IGNORECASE)),
     ("remember", re.compile(r"remember(?: that)?[:,]?\s+(.{3,300})", re.IGNORECASE)),
@@ -81,6 +92,12 @@ def understand(text: str) -> Optional[Command]:
             return Command(name, text)
     for name, pattern in _WITH:
         found = pattern.fullmatch(text)
+        if found and name == "ask":
+            who = {"claude": "paid", "paid ai": "paid", "council": "council", "everyone": "all", "all of them": "all", "both": "all"}.get(re.sub("smart(er)? ai", "paid ai", found[1].lower()), "free")
+            return Command(name, f"{who}|{found[2].strip()}")
+        if found and name == "store":
+            where = found[1].strip()
+            return Command(name, f"{where.upper()}:\\Aurelia" if len(where) == 1 else f"{where.rstrip(chr(92))}\\Aurelia" if re.fullmatch(r"[A-Za-z]:\\?", where) else where)
         if found:
             return Command(name, next((part for part in found.groups() if part), "").strip())
     return None
