@@ -18,6 +18,13 @@ THRESHOLD = 5.0
 SMALLEST = (200, 110)
 #: Without a change for so long it stands still. A paused film goes on being a film while the pointer is on it.
 STILL_S = 8.0
+#: Looks further apart than this say that something changed, but not that it keeps on changing.
+APART_S = 1.5
+SLACK = 12          # a window that goes to the whole screen and back is measured a few points differently
+
+
+def same_place(one: Optional[Box], other: Optional[Box]) -> bool:
+    return one is not None and other is not None and all(abs(a - b) <= SLACK for a, b in zip(one, other))
 
 
 class Motion:
@@ -35,10 +42,12 @@ class Motion:
     def feed(self, picture: np.ndarray, where: Box, at: float) -> bool:
         """One more look at this window. True when it is worth looking again soon."""
         import cv2
-        if where != self.where or at - self.last > 1.5:
+        if not same_place(where, self.where):
             self.forget()
             self.where = where
-        height, width = picture.shape[:2]
+        elif at - self.last > APART_S:
+            self._maps.clear()
+        height, width = self.where[3], self.where[2]
         small = cv2.resize(picture, (WIDE, max(1, round(WIDE * height / width))), interpolation=cv2.INTER_AREA).astype(np.int16)
         before, self._before, self.last = self._before, small, at
         if before is None or before.shape != small.shape:
@@ -49,6 +58,10 @@ class Motion:
             self.changed = at
             return True
         return at - self.changed < 2 * EACH_S
+
+    @property
+    def enough(self) -> bool:
+        return len(self._maps) == LOOKS
 
     def found(self, x: int, y: int) -> Optional[Box]:
         """What keeps moving around this point, on the screen."""

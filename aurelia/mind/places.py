@@ -393,7 +393,8 @@ def _judge(text: str, start: int, end: int, after_street: bool = False, onward: 
         here = next((p for p in found if p.country in lands), None)      # "the cabin is in Tromsø", in a mail about Norway
         if here is not None and here.people * 8 > best.people:
             return here
-        return best if best.people >= (30_000 if several else 100_000) else None
+        # A word with such letters in it is hardly an everyday one: Tromsø, Córdoba.
+        return best if best.people >= (5_000 if name != low and not name.isascii() else 30_000 if several else 100_000) else None
     if low in _DOUBTFUL or _PERSONAL.search(before) or name.isupper():
         return None
     if _WEAK_BEFORE.search(before):

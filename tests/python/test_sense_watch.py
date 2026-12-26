@@ -256,3 +256,48 @@ def test_a_photo_that_an_app_names_is_not_taken_apart_into_scraps(scene):
     assert until(lambda: seen and seen[-1].locked)
     time.sleep(0.5)
     assert not any(t.label.endswith(("shape", "rectangle", "circle")) for focus in seen for t in (focus.target, *focus.rungs) if t)
+
+
+class SlowAsking(Desktop):
+    """A computer that takes a second to ask the app, while a video plays."""
+
+    def __init__(self):
+        super().__init__()
+        self.plays, self.step = True, 0
+
+    def at(self, x, y):
+        time.sleep(1.0)
+        return [WINDOW]
+
+    def grab(self, box):
+        if self.plays:
+            self.step += 1
+            noise = np.random.default_rng(self.step).integers(0, 255, (9, 16, 3), np.uint8)
+            self.picture = np.zeros((400, 600, 3), np.uint8)
+            self.picture[40:310, 60:540] = np.kron(noise, np.ones((30, 30, 1), np.uint8))
+        return super().grab(box)
+
+
+def _over(desk, plays):
+    desk.plays, seen = plays, []
+    watch = Watch(PROFILES["lite"], on_focus=seen.append, finder=lambda: desk, eyes=lambda: desk, reader=lambda: desk, person=lambda: desk)
+    watch.start()
+    watch.point(300, 180)
+    return watch, seen
+
+
+def test_a_video_is_noticed_on_a_computer_that_is_slow_to_answer():
+    watch, seen = _over(SlowAsking(), True)
+    try:
+        assert until(lambda: any(f and f.target.extra.get("video") for f in seen), 15.0)
+    finally:
+        watch.stop()
+
+
+def test_a_still_page_is_no_video_there():
+    watch, seen = _over(SlowAsking(), False)
+    try:
+        time.sleep(4.0)
+        assert not any(f and f.target.extra.get("video") for f in seen)
+    finally:
+        watch.stop()

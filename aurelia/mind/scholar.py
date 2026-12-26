@@ -23,7 +23,7 @@ from typing import Any, Callable, Optional
 
 from ..sense import apps, files
 from ..sense.shapes import WordReader, like_a_photo
-from ..sense.snap import Target
+from ..sense.snap import Target, overlap
 from ..spatial.storyteller import Story
 from .braid import Braid
 from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sight, fitting, ready
@@ -70,6 +70,7 @@ class Look:
     sure: str = ""
     trait: str = ""
     sight: Optional[Sight] = None
+    same: bool = False                      # looked at a moment ago already
     picture: Any = None
     jpeg: bytes = b""
     found: Optional[Found] = None
@@ -158,6 +159,8 @@ class Scholar:
         self.reader: Optional[WordReader] = None
         self.fetching = ""
         self.eyes_only = False                          # no file is read, whatever happens
+        self._last: Optional[tuple["Look", float]] = None
+        self.is_up: Callable[[str], bool] = lambda story: False         # whether the windows of a story are still there
         self._lately: dict[tuple[str, str], float] = {} # what was said of which window, so as not to say it twice
 
     def close(self) -> None:
@@ -199,7 +202,8 @@ class Scholar:
         if look is None:
             return ()
         if look.state == "nothing" and look.sure == "no":
-            return (("Looks", "I cannot name this yet. Say “this is …” and I will know it.", "change"),)
+            best = look.sight.best if look.sight and look.about == "picture" else None
+            return (("Looks", "I cannot name this yet. Say “this is …” and I will know it.", "change"), *([("Nearest", f"{best.name}  {look.sight.chance}%", "")] if best and look.sight.chance >= 8 else []))
         if not look.about:
             return ()
         if look.about == "page" and not look.rows:
@@ -327,6 +331,7 @@ class Scholar:
         if look.slow and not self._wait(look, self.dig_s):
             return
         look.ties = self._ties(look)
+        self._go_on(look)
         self._state(look, "named")
         self.record.add("named", name=look.name, sort=look.sort, sure=look.sure, trait=look.trait, about=look.about, of=look.record,
                         guesses=[[g.name, round(g.score, 3)] for g in look.sight.guesses] if look.sight else None, ms=round((time.monotonic() - look.began) * 1000))
@@ -358,6 +363,18 @@ class Scholar:
                     self.read_file(look, "I was not sure of what I saw")
                 if self.diver is not None:
                     self.diver.stay(look)
+
+    def _go_on(self, look: Look) -> None:
+        """The same thing as a moment ago, looked at anew: its windows stay, and what was said of it is not said again."""
+        now, last = time.monotonic(), self._last
+        if last is not None and now - last[1] < 90 and self.is_up(last[0].story) and look.about == last[0].about and look.target.window == last[0].target.window:
+            old = last[0]
+            first, before = (re.split(r" or |, ", l.name)[0].lower() for l in (look, old))
+            shared = {w for w in re.findall(r"[\w-]{4,}", first)} & {w for w in re.findall(r"[\w-]{4,}", before)}
+            if first == before or shared and overlap(look.target.rect, old.target.rect) > 0.5:
+                look.story, look.told, look.same = old.story, old.told, True
+        if look.about in ("picture", "aircraft", "map", "app", "page"):
+            self._last = (look, now)
 
     def _better_name(self, look: Look, found: Any) -> None:
         """The whole was a guess, and what the pointer rests on in it is all but certain: that is what it is."""
@@ -829,7 +846,7 @@ class Scholar:
             if look.why_file == ICON:           # an icon says no more than this by itself: it is no answer that was looked up
                 said = f"{said[:-1]}, {_size_of(look.file)}."
         seen, now = (brief(look.target.window), name), time.monotonic()
-        if not again and look.detail is None and now - self._lately.get(seen, -1e9) < 60:
+        if look.same or not again and look.detail is None and now - self._lately.get(seen, -1e9) < 60:
             look.told.append(said[:300])                # said a moment ago, of the same thing
         self._lately = {**{k: t for k, t in self._lately.items() if now - t < 60}, seen: now}
         if picture:
@@ -955,6 +972,11 @@ class Scholar:
         """The one a correction is about: what is looked at, or else what the windows are about."""
         look = self.look if self.look and self.look.name else self.standing
         return look if look is not None and look.name else None
+
+    def unnamed(self) -> Optional[Look]:
+        """The picture that is looked at now, when she has not said what it shows: then no earlier answer is meant."""
+        look = self.look
+        return look if look is not None and look.about == "picture" and look.picture is not None and not look.refused and (look.sure == "no" or not look.name) else None
 
     def wrong(self) -> Optional[tuple[Look, str]]:
         """"That is wrong." The name goes, and does not come back for this picture; the next guess takes its place.

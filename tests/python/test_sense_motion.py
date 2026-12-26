@@ -54,3 +54,20 @@ def test_the_still_sky_belongs_to_the_film():
     assert frame_of(moving, [(0, 0, 200, 100)], 400, 400) == moving
     assert frame_of(moving, [(0, 0, 3000, 2000)], 400, 400) == moving           # far too large to be its frame
     assert frame_of(moving, [], 10, 10) is None
+
+
+def test_looks_far_apart_tell_that_something_changed_but_not_that_it_is_a_film():
+    motion = Motion()
+    for step in range(8):
+        assert motion.feed(film(page(), step), HERE, step * 2.0) == (step > 0)      # so slow is a busy computer
+    assert motion.found(500, 380) is None
+    for step in range(8, 15):                       # then it is looked at a few times in a row
+        motion.feed(film(page(), step), HERE, 14.0 + (step - 7) * 0.1)
+    assert motion.enough and motion.found(500, 380) is not None
+
+
+def test_a_window_measured_a_little_differently_is_the_same():
+    motion = Motion()
+    for step in range(8):
+        motion.feed(film(page(), step), (100 - step % 2 * 8, 50, 1200 + step % 2 * 8, 800), step * 0.2)
+    assert motion.found(500, 380) is not None

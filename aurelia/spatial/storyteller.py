@@ -29,6 +29,10 @@ class Story:
         self._beats: list[dict[str, Any]] = []
         self._sources: list[dict[str, str]] = []
 
+    @property
+    def id(self) -> str:
+        return self._scene["storyline_id"]
+
     def _window(self, window_id: str, component: str, title: str, payload: dict[str, Any], slot: str, severity: str) -> "Story":
         self._scene["windows"].append({"id": window_id, "component": component, "title": title, "slot": slot,
                                        "severity": severity, "payload": payload})

@@ -26,6 +26,7 @@ from ..mind.eyes import PEOPLE as PERSONS
 from ..mind.lookup import brief
 from ..mind.origins import origin, table
 from ..mind.scholar import Look, _an
+from ..sense.snap import distance
 from ..spatial.paths import data_dir
 from ..spatial.storyteller import Story
 
@@ -123,6 +124,8 @@ class Proof(QObject):
         self.scenes = scenes.Scenes()
         self._held: Optional[bytes] = None      # the picture a search was offered for
         self._held_name = ""
+        self._over = ""
+        self._up = ""                           # the story of the last answer
         self._links: dict[str, tuple[str, str]] = {}
         self._open_file.connect(lambda path: QDesktopServices.openUrl(QUrl.fromLocalFile(path)))
 
@@ -138,9 +141,11 @@ class Proof(QObject):
                     return Subject(look.name if look else research.follower.words(track), views[0], look, views[1:], True, track.number)
                 now = research.scholar.look
                 return Subject("this video", picture, now if now and now.moving else None, [], True)
-        look = research.scholar.look or research.scholar.standing
+        look, standing = research.scholar.look or research.scholar.standing, research.scholar.standing
         if look is None:
             return None
+        if (look.whole or look).picture is None and standing is not None and distance(standing.target.rect, *look.target.centre) == 0:
+            look = standing                     # on a speck within the picture that was looked at
         if look.detail is not None and look.detail.crop is not None:
             return Subject(look.name, look.detail.crop, look)
         look = look.whole or look
@@ -148,6 +153,30 @@ class Proof(QObject):
             return None
         sharp = research.scholar.diver.sharp(look) if research.scholar.diver is not None and look is research.scholar.look and not look.moving else None
         return Subject(look.name or "this picture", sharp.picture if sharp is not None else look.picture, look)
+
+    def _show(self, story: Story) -> None:
+        """One answer at a time: the last one makes room."""
+        self._up, before = story.id, self._up
+        if before and before != story.id:
+            self.host._back.emit(before)
+        self._over = self._under()
+        self.host._scene.emit(story.build())
+
+    def _under(self) -> str:
+        there = self.host.beneath
+        return there.window if there is not None else ""
+
+    def moved(self) -> None:
+        """Another window is there now: the answer was about the last one."""
+        if self._up and self._over and (now := self._under()) and now != self._over:
+            self.leave()
+
+    def leave(self) -> None:
+        """On to something else: the answer about the last picture goes, unless somebody took hold of it."""
+        story = self.host.manager.stories.get(self._up)
+        if story is not None and story.state == "open" and not any(f.by_hand for f in story.frames.values()) and self.host.manager._focus.get("lock", ("",))[0] != self._up:
+            self.host._back.emit(self._up)
+        self._up = ""
 
     def frames(self, subject: Subject) -> list:
         """More pictures of a playing video, a moment apart. Runs off the drawing thread."""
@@ -216,7 +245,7 @@ class Proof(QObject):
         else:
             story.entity("whose", "Not among the open pictures", "generic", subject.name[:110], {"Looked through": "Wikimedia Commons" if named else "nothing yet: I cannot name it", "Sent": "nothing"}, slot="secondary_right")
         story.actions("web", "Search the web with it (sends the picture)", {**{k: v[0] for k, v in self._links.items()}, **{k: f"Send to {v[0]}" for k, v in SEARCHES.items()}})
-        self.host._scene.emit(story.build())
+        self._show(story)
         if twins:
             said(f"I found the same photo on Wikimedia Commons: {_short(twins[0]['title'])}" + (f", by {twins[0]['by']}" if twins[0]["by"] else "") + ".")
         else:
@@ -271,7 +300,7 @@ class Proof(QObject):
         marks = [_region(f"a{n}{side}", f"{n + 1}{'' if side == 'x' else ' again'}", box, (width, height), "critical") for n, t in enumerate(twice) for side, box in (("x", t.first), ("y", t.second))]
         story.card("checked", "image_canvas", "What I checked", {"alt": subject.name[:110], "image": _uri(_jpeg(picture)), "caption": "Marked: what stands in it twice" if twice else "Nothing to mark", "regions": marks}, slot="primary_left", severity="critical" if bad else "info")
         story.card("signs", "table", "Signs of editing", {"columns": ["Sign", "What I see", "How much it tells"], "rows": rows, "caption": "Signs, not proof. Finding nothing means only that."}, slot="secondary_right")
-        self.host._scene.emit(story.build())
+        self._show(story)
         if chance is not None and chance >= 80:
             says.append(f"It looks made by an AI: {chance} percent.")
         elif chance is not None and not twice:
@@ -328,7 +357,7 @@ class Proof(QObject):
         pins = self._pins(found)
         if pins:
             story.card("map", "map_pin", "On the map", {"pins": pins, "region": ""}, slot="primary_left")
-        self.host._scene.emit(story.build())
+        self._show(story)
         research._say.emit(scenes.sentence(found) + self._read_of(name))
         if look is not None and chance >= 50 and look.about == "picture":
             look.deeper["Place"] = f"{name}, {chance}%"
@@ -407,7 +436,7 @@ class Proof(QObject):
         if rows:
             other = names[1] if names[1] != names[0] else f"{names[1]} (the other)"[:60]
             story.card("facts", "table", "What is different", {"columns": ["Fact", names[0], other], "rows": rows[:14]}, slot="secondary_right")
-        self.host._scene.emit(story.build())
+        self._show(story)
         research.record.add("compared_two", names=[one.name, two.name], same=apart.same, places=len(apart.first), alike=alike)
         research._say.emit(self._in_words(one, two, apart, alike, rows))
         self.host._sounding.emit("found")
@@ -454,7 +483,7 @@ class Proof(QObject):
             return
         story = Story(f"{STORY}-beside", "Side by side", ttl_seconds=300)
         story.card("texts", "diff", "What is different", {"subject": f"{two[0]} | {one[0]}"[:200], "changes": [{"id": f"c{n}", "before": a[:600], "after": b[:600]} for n, (a, b) in enumerate(apart)]}, slot="primary_left")
-        self.host._scene.emit(story.build())
+        self._show(story)
         self.host.say(f"{len(apart)} lines differ between {two[0]} and {one[0]}." if len(apart) > 1 else f"One line differs between {two[0]} and {one[0]}.")
 
     def what_changed(self, subject: Subject) -> None:
@@ -468,9 +497,10 @@ class Proof(QObject):
 
     # -- 5: who says so
     def sources(self) -> bool:
-        look = self.research.scholar.look or self.research.scholar.standing
-        if look is None or not look.name:
-            return False
+        look = next((l for l in (self.research.scholar.look, self.research.scholar.standing) if l is not None and l.name), None)
+        if look is None:
+            self.host.say("Nothing I have said yet needs a source. Rest on something first.")
+            return True
         facts = {**look.rows, **look.deeper}
         rows = table(look, facts)
         if not rows:
@@ -478,7 +508,7 @@ class Proof(QObject):
             return True
         story = Story(f"{STORY}-sources", "Who says so", ttl_seconds=300)
         story.card("list", "table", f"Where it comes from: {first(look.name)}"[:110], {"columns": ["Fact", "It says", "Who says so", "How old"], "rows": rows[:24], "caption": "What I see myself can be wrong. What others say can be out of date."}, slot="primary_left")
-        self.host._scene.emit(story.build())
+        self._show(story)
         whose = list(dict.fromkeys(origin(look, label)[0] for label in facts))
         self.host.say(f"That comes from {', '.join(whose[:-1])}{' and ' if len(whose) > 1 else ''}{whose[-1]}.")
         return True
@@ -494,6 +524,11 @@ class Proof(QObject):
             self.host.sounds.play("fail")
             self.host.say(f"Not {_an(called)}, then. If you know what it is, say: this is, and its name.")
             self.research.record.add("corrected", name=called, by="the person", video=True)
+            return True
+        if track is None and (look := scholar.unnamed()) is not None:
+            best = look.sight.best if look.sight else None
+            self.host.sounds.play("ask")
+            self.host.say("I have not said what this is." + (f" The nearest I know is {_an(best.name, best.sort)}, at only {look.sight.chance} percent." if best and look.sight.chance >= 8 else "") + " If you know, say: this is, and its name.")
             return True
         done = scholar.wrong()
         if done is None:

@@ -15,7 +15,7 @@ from aurelia.mind.eyes import Eyes, Guess, Sight
 from aurelia.mind.knowledge import Knowledge
 from aurelia.mind.lookup import Found, Lookup, brief, sentences, spoken, spot_in_address
 from aurelia.mind.record import Record, read
-from aurelia.mind.scholar import Scholar, picture_like
+from aurelia.mind.scholar import Look, Scholar, picture_like
 from aurelia.review.__main__ import learn, page, problems, requests, verify
 from aurelia.sense.snap import Target
 from aurelia.spatial import paths
@@ -652,3 +652,28 @@ def test_a_sure_closer_look_corrects_a_guess_about_the_whole(tmp_path, monkeypat
     made._better_name(look, SimpleNamespace(name="Lamborghini Aventador", sort="car", chance=82))
     assert look.name == "Lamborghini Aventador" and look.chance == 82 and look.sure == "sure" and not look.rows
     made.close()
+
+
+def test_the_same_thing_looked_at_again_keeps_its_windows_and_is_not_told_twice(tmp_path):
+    eyes = FakeEyes(tmp_path, [("lion", "animal", 0.16), ("cat", "cat", 0.1)])
+    scholar = Scholar.__new__(Scholar)
+    scholar._last, scholar.is_up, scholar.eyes = None, lambda story: True, eyes
+    first = Look(Target("image", (0, 0, 400, 300), window="Photos"), ("a",), 0.0, about="picture", name="lion", sort="animal", story="one", told=["This is a lion."])
+    scholar._go_on(first)
+    again = Look(Target("image", (0, 0, 402, 300), window="Photos"), ("b",), 0.0, about="picture", name="lion or tiger", sort="animal", story="two")
+    scholar._go_on(again)
+    assert again.same and again.story == "one" and again.told == ["This is a lion."]
+    other = Look(Target("image", (0, 0, 402, 300), window="Photos"), ("c",), 0.0, about="picture", name="puffin", sort="bird", story="three")
+    scholar._go_on(other)
+    assert not other.same and other.story == "three"
+
+
+def test_two_sorts_of_things_are_never_named_in_one_breath():
+    dog = Sight((Guess("Bernese Mountain Dog", "dog", 0.113), Guess("Platt-LePage XR-1", "vehicle", 0.109)), None)
+    assert dog.words() == "Bernese Mountain Dog"
+    assert Sight((Guess("Viceroy", "bug", 0.15), Guess("monarch butterfly", "bug", 0.147)), None).words() == "Viceroy or monarch butterfly"
+
+
+def test_a_town_with_a_name_of_its_own_is_known_though_it_is_small():
+    from aurelia.mind.places import find
+    assert [p.name for p in find("Cabin in Tromsø: $1,200")] == ["Tromsø"]

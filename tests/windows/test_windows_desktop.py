@@ -207,3 +207,37 @@ def test_how_long_a_look_at_everything_takes(finder, form):
     for seconds, count, name in sorted(took, reverse=True):
         print(f"everything: {seconds * 1000:.0f} ms for {count} in {name!r}")
     assert sum(seconds for seconds, _, _ in took) < 6
+
+
+PLAYS = """<!doctype html><title>Plays</title><body style="margin:0;background:#000;overflow:hidden"><canvas id=c width=960 height=540 style="width:100vw;height:100vh"></canvas>
+<script>const x=document.getElementById('c').getContext('2d');let n=0;setInterval(()=>{n++;x.fillStyle='#68a';x.fillRect(0,0,960,540);
+for(let i=0;i<24;i++){x.fillStyle=`hsl(${i*47},60%,45%)`;x.fillRect((i*97+n*(3+i%5))%1040-60,(i*53)%500,70+i%3*30,46)}},40)</script>"""
+BROWSER = next((p for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)), "")
+
+
+@pytest.mark.skipif(not BROWSER, reason="no browser here")
+@pytest.mark.parametrize("busy", [0, 3])
+def test_a_video_that_plays_in_a_browser_is_noticed(tmp_path, busy):
+    """Also while other programs keep the processor busy: each look takes long then."""
+    page = tmp_path / "plays.html"
+    page.write_text(PLAYS, encoding="utf-8")
+    others = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(busy)]
+    browser = subprocess.Popen([BROWSER, f"--user-data-dir={tmp_path / 'browser'}", "--no-first-run", "--no-default-browser-check", "--start-maximized", page.as_uri()])
+    seen, senses = [], Senses(PROFILES["balanced"], on_focus=lambda focus: seen.append((time.monotonic(), focus)))
+    senses.start()
+    try:
+        time.sleep(8)
+        began = time.monotonic()
+        x, y = 900, 560
+        while time.monotonic() - began < 30 and not (seen and seen[-1][1] and seen[-1][1].target and seen[-1][1].target.extra.get("video")):
+            senses.point(x, y)
+            time.sleep(0.2)
+        last = seen[-1][1].target if seen and seen[-1][1] else None
+        print(f"video: noticed after {time.monotonic() - began:.1f} s with {busy} others busy: {last}")
+        assert last is not None and last.extra.get("video")
+        x0, y0, w, h = last.rect
+        assert w > 800 and h > 400
+    finally:
+        senses.stop()
+        for one in (*others, browser):
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(one.pid)], capture_output=True)

@@ -27,11 +27,12 @@ from urllib.parse import quote, quote_plus
 
 from ..spatial.paths import store_dir
 from .fetch import get, get_json
+from .places import country_name
 
 WIKI = "https://en.wikipedia.org/w/api.php"
 DAY = 86400.0
 #: What is added to a name so that a jaguar on the road is not looked up as the cat.
-HINT = {"car": "car", "dog": "dog breed", "cat": "cat breed", "bug": "insect", "sky": "astronomy", "screen": "software", "vehicle": "vehicle", "food": "food", "plant": "plant", "game": "video game"}
+HINT = {"car": "car", "dog": "dog breed", "cat": "cat breed", "bug": "insect", "butterfly": "butterfly", "sky": "astronomy", "screen": "software", "vehicle": "vehicle", "food": "food", "plant": "plant", "game": "video game"}
 NEWS = {"animal": "(wildlife OR zoo OR conservation OR species)", "bird": "(birds OR wildlife)", "bug": "(insect OR insects)", "plant": "(plant OR garden OR species)", "dog": "dog", "cat": "cat", "game": "game", "car": "car",
         "sky": "(astronomy OR space OR NASA)"}
 #: Pages of these are no answer to what a thing is: Tyre is a city in Lebanon.
@@ -315,7 +316,7 @@ class Lookup:
                 for row in rows:
                     lat, lon = row.get("decimalLatitude"), row.get("decimalLongitude")
                     if lat is not None and lon is not None:
-                        cells.setdefault((round(lat / 6), round(lon / 6)), {"lat": round(lat, 2), "lon": round(lon, 2), "label": (row.get("country") or found.name).split(",")[0][:60]})
+                        cells.setdefault((round(lat / 6), round(lon / 6)), {"lat": round(lat, 2), "lon": round(lon, 2), "label": (country_name(row.get("countryCode") or "") or row.get("country") or found.name).split(",")[0][:60]})
         found.spots = list(cells.values())[:36]
         if found.spots:
             found.facts["Seen in"] = ", ".join(list(dict.fromkeys(s["label"] for s in found.spots))[:6])

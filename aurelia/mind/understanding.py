@@ -31,7 +31,7 @@ _MONTH = re.compile(rf"(?:{_MONTHS}|{_DAYS})", re.IGNORECASE)
 _NAME = re.compile(r"\b[A-Z][a-z]{2,}(?:[ -][A-Z][a-z]+){0,2}\b|\b[A-Z]{2,}[-_]?\d+\b|\b[A-Z][a-z]+[A-Z]\w+\b|\b[A-Z]{3,8}\b")
 _COMMON = set("""the this that these those there here when where what which who why how and but for nor yet with from into onto over under about after before
     then than they them their your yours our ours his her its you she not now new open save file edit view help home menu tools search settings window tab
-    page back next done cancel close yes are was were will would can could should may might must has have had does did let please thank thanks hello dear
+    page back next done cancel close yes editor browser desktop folder notepad are was were will would can could should may might must has have had does did let please thank thanks hello dear
     note notes section chapter table figure total all any each some more most other first last one two three also however because while since until
     see use using used add delete remove copy paste cut undo redo print format insert select untitled document text line word true false none null
     budget owner reviewer status date name title author subject priority deadline price cost amount summary description version""".split())

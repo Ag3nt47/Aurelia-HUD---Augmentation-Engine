@@ -264,3 +264,47 @@ def test_a_country_is_tied_to_what_was_read_about_it(helper):  # noqa: F811
     helper.guide.foresight.atlas.add("Demo Mail - Inbox", "Our flight lands in Bergen, Norway.")
     assert helper.research.proof._read_of("Norway") == " Bergen, in Demo Mail, is in Norway too."
     assert helper.research.proof._read_of("Japan") == ""
+
+
+def test_an_answer_goes_when_another_picture_is_looked_at(app, helper):  # noqa: F811
+    look, research = looked_at(helper), helper.research
+    research.obey(understand("who says so?"))
+    story = shown(app, helper, "aurelia-proof-sources")
+    same = Look(Target("image", (0, 0, 9, 9), window="Planes"), ("b",), 0.0, about="picture", state="named", name=look.name, sort="vehicle")
+    research._on_told("state", same)
+    app.processEvents()
+    assert story.state == "open"                # still the same one
+    research._on_told("state", Look(Target("image", (0, 0, 9, 9), window="Birds"), ("c",), 0.0, about="picture", state="named", name="puffin", sort="bird"))
+    assert until(app, lambda: helper.manager.stories.get("aurelia-proof-sources") is not story or story.state != "open")
+
+
+def test_an_answer_somebody_took_hold_of_stays(app, helper):  # noqa: F811
+    looked_at(helper)
+    helper.research.obey(understand("who says so?"))
+    story = shown(app, helper, "aurelia-proof-sources")
+    next(iter(story.frames.values())).by_hand = True
+    helper.research.proof.leave()
+    app.processEvents()
+    assert story.state == "open"
+
+
+def test_what_she_has_not_named_is_not_put_right_by_an_older_answer(app, helper):  # noqa: F811
+    older, research = looked_at(helper), helper.research
+    research.scholar.look = Look(Target("image", (0, 0, 400, 300), window="Cars"), ("d",), time.monotonic(), about="picture", state="nothing", sure="no", picture=photo(5),
+                                 sight=Sight((Guess("BMW M5", "car", 0.1), Guess("BMW Z4", "car", 0.08)), None))
+    helper.key("wrong")
+    assert older.name == "Boeing 747" and any("not said what this is" in said and "BMW M5" in said for said in helper.said), helper.said
+
+
+def test_a_speck_in_a_picture_stands_for_the_picture(app, helper):  # noqa: F811
+    look, research = looked_at(helper), helper.research
+    research.scholar.look = Look(Target("shape", (200, 200, 20, 20), window="Planes"), ("e",), time.monotonic(), state="nothing")
+    assert research.proof.subject().look is look
+
+
+def test_orders_about_a_video_get_an_answer_without_one(app, helper):  # noqa: F811
+    research = helper.research
+    research.scholar.look = research.scholar.standing = None
+    for words, answer in (("lock onto the white car", "Nothing is moving"), ("find one for sale", "Lock on to it first"), ("who says so", "Rest on something first")):
+        assert research.obey(understand(words)), words
+        assert any(answer in said for said in helper.said), (words, helper.said)

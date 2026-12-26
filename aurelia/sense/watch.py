@@ -18,7 +18,7 @@ import zlib
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Optional
 
-from .motion import EACH_S, STILL_S, Motion, frame_of
+from .motion import EACH_S, LOOKS, STILL_S, Motion, frame_of, same_place
 from .person import open_person
 from .privacy import Privacy, redact
 from .profile import Profile
@@ -29,6 +29,7 @@ log = logging.getLogger("aurelia.sense")
 REST_MS = 180
 AGAIN_MS = 3000          # looked at again after this long though nothing seemed to change
 BLIND_AGAIN_MS = 700     # the same where the screen cannot be captured, so no change is seen
+STARE_S = 4.0           # not more often than this
 KEYS_MS = 160            # how often the keyboard's place is asked for while keys are being used
 AWAY_S = 60.0            # nobody has touched anything for this long
 SMALL_KINDS = {"word", "link", "control", "image", "shape", "line"}
@@ -86,6 +87,7 @@ class Watch:
         self._turn, self._turned = 0, []        # how often another picture took the place of one, and when it last did
         self._stale, self._ask_anew, self._gone = True, False, 0
         self._motion = Motion()
+        self._stared = 0.0                      # when it last looked several times in a row
         self._video: Optional[tuple] = None     # the frame of a video that plays, and the window it is in
         self._soon = False                      # something moves: whether it is a video is known after a few more looks
         self.pass_ms = 0.0
@@ -241,15 +243,19 @@ class Watch:
         if not rested or not seen.size:
             self._soon = False
             return False
+        late = at - self._motion.last > 2 * EACH_S
         again = self._motion.feed(seen, here, at)
         if self._video is not None:
             self._soon = False
-            if distance(self._video[0], x, y) > 0 or self._video[1] != here or at - self._motion.changed > STILL_S:
+            if distance(self._video[0], x, y) > 0 or not same_place(self._video[1], here) or at - self._motion.changed > STILL_S:
                 self._video = None
                 self._motion.forget()
                 return True
             return False
         self._soon = again
+        if again and late and at - self._stared > STARE_S:
+            latest = self._stare(eyes, here, x, y)
+            seen = seen if latest is None else latest
         moving = self._motion.found(x, y)
         if moving is None:
             return False
@@ -261,6 +267,20 @@ class Watch:
             return False
         self._video, self._soon = (frame, here), False
         return True
+
+    def _stare(self, eyes, here: tuple, x: int, y: int):
+        """Where one look takes long, the looks that tell a video from a page that scrolled are too far apart. So
+        something that changed is looked at a few times in a row. Returns the last picture."""
+        seen, still = None, 0
+        for _ in range(LOOKS + 1):
+            if self._stop.wait(EACH_S / 2) or self._motion.enough or still > 1 or distance((x - 3, y - 3, 6, 6), *self._point) > 0:
+                break
+            seen = eyes.grab(here)[0]
+            before = self._motion.changed
+            self._motion.feed(seen, here, time.monotonic())
+            still = still + 1 if self._motion.changed == before else 0
+        self._stared = time.monotonic()
+        return seen
 
     def _region(self, x: int, y: int) -> tuple[int, int, int, int]:
         """The piece of screen whose changing matters: the window the reticle is in."""

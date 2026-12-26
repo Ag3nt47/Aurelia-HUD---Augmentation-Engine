@@ -93,6 +93,12 @@ def _same_event(one: Fact, other: Fact) -> bool:
     return bool(said[0] & said[1]) or not (said[0] and said[1])
 
 
+def _written(fact: "Fact") -> str:
+    """The name of a fact the way it stood there: Tromsø, not tromsø."""
+    found = re.search(re.escape(fact.key), fact.text or "", re.IGNORECASE)
+    return found.group() if found else fact.key
+
+
 class Braid:
     """Safe to use from any thread. ``version`` goes up with each change worth drawing."""
 
@@ -288,7 +294,7 @@ class Braid:
             out += [self.say(c) for c in loud if c.kind in ("conflict", "change")][:3]
             key = [f for f in now.facts.values() if f.kind != "text" and f.key != "date"][-3:]
             if key and len(out) < 4:
-                out.append(f"{now.name} says {_list([f'{(f.about + chr(8217) + chr(115) + chr(32)) if f.about else str()}{f.key} is {f.value}' for f in key])}.")
+                out.append(f"{now.name} says {_list([f'{(f.about + chr(8217) + chr(115) + chr(32)) if f.about else str()}{_written(f)} is {f.value}' for f in key])}.")
             out += [self.say(c) for c in loud if c.kind in ("agree", "shared")][:1]
             open_ends = [bead.text for t in threads for bead in t.beads if bead.kind == "question"][-1:]
             out += [f"Still open: {text}" for text in open_ends]

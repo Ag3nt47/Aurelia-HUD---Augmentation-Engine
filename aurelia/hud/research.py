@@ -34,7 +34,7 @@ from ..mind.scholar import STORY, Look, Scholar, _an
 from ..mind.tracks import COLOURS, KINDS, is_one
 from ..mind.understanding import subject_of
 from ..reticle import space
-from ..sense.snap import Target
+from ..sense.snap import Target, distance
 from ..sense.watch import Focus
 from ..spatial.paths import set_store
 from ..spatial.storyteller import Story
@@ -73,6 +73,7 @@ class Research(QObject):
         self.abilities = Abilities(tell=lambda line: self._told.emit("notice", line), allowed=lambda: self.scholar.online, done=self._got)
         self.nets = Nets(self.abilities, host.profile.threads)
         self.scholar.diver = Diver(self.scholar, self.abilities, self.nets, self._view)
+        self.scholar.is_up = self._is_up
         self.closeups = Closeups(host.manager.tokens, host._redraw)
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
                                  name=self._name_moving, pointer=lambda: self.scholar.point)
@@ -130,6 +131,16 @@ class Research(QObject):
         self._up = story
         self.host._scene.emit(scene)
         self._shown.emit()
+
+    def _is_up(self, story: str) -> bool:
+        """Asked from the scholar's thread."""
+        held = self.host.manager.stories.get(story)
+        return story == self._up and held is not None and held.state == "open"
+
+    def _is_about(self, look: Look) -> bool:
+        """Whether this is the picture that was looked at already, or something in it."""
+        before = self.scholar.standing
+        return before is not None and (look is before or look.whole is before or before.whole is look or look.target.window == before.target.window and look.name == before.name)
 
     def _watch(self) -> None:
         look = self.scholar.standing
@@ -233,6 +244,7 @@ class Research(QObject):
         self.host.senses.give(tuple(look.area), [Target("image", tuple(d.rect), label=d.name, role=d.sort, source="vision", extra={"detail": n, "of": look.story}) for n, d in enumerate(look.details)])
 
     def _details_go(self) -> None:
+        self.proof.moved()
         look = self.scholar.look
         about = self.closeups.about
         if self.closeups.story and not (look and (look.story == self.closeups.story or look.whole and look.whole.story == self.closeups.story)) and (self._elsewhere(QCursor.pos()) or not about.adjusted(-20, -20, 20, 20).contains(QCursor.pos())):
@@ -305,6 +317,7 @@ class Research(QObject):
         self._gone.start()
         if focus is not None and focus.gone != self._turns:
             self._turns = focus.gone
+            self.proof.leave()
             self.closeups.clear()               # another picture is there now, and what is up is about the last one
             story = self.host.manager.stories.get(self._up)
             if story is not None and story.state == "open" and not any(f.by_hand for f in story.frames.values()) and self.host.manager._focus.get("lock", ("",))[0] != self._up:
@@ -314,7 +327,9 @@ class Research(QObject):
             self.scholar.on(None)
             return
         address = next((r.extra.get("address", "") for r in (focus.target, *focus.rungs) if r.extra.get("address")), "")
-        target = focus.target
+        target, standing = focus.target, self.scholar.standing
+        if self.closeups.story and standing is not None and standing.target.window != target.window and distance((standing.whole or standing).target.rect, *focus.point) == 0 and not target.extra.get("detail"):
+            self.closeups.clear()               # another window lies there now
         if target.kind == "window" and not address:
             self.scholar.on(None)
             return
@@ -351,6 +366,8 @@ class Research(QObject):
                     host.sounds.play(sound)
             host.reticle.set_state("think" if data.state in ("analyzing", "researching") else "seek")
             host.visor.sync()
+            if data.state == "named" and not data.same and data.detail is None and data.about in ("picture", "aircraft", "map", "game", "app") and not self._is_about(data):
+                self.proof.leave()
             if data.state == "named" and self._up and data.story != self._up and data.about in ("picture", "aircraft", "map", "game", "app"):
                 old = host.manager.stories.get(self._up)        # on to the next thing: what is up about the last one goes
                 if old is not None and old.state == "open" and not any(f.by_hand for f in old.frames.values()) and host.manager._focus.get("lock", ("",))[0] != self._up:
@@ -695,7 +712,12 @@ class Research(QObject):
         if name == "follow_one":
             if self.follower.on:
                 return is_one(text) and self.follow_one(text)
-            return self._seek(re.sub(r"^(that|this) ", "", text)) if look is not None and (look.whole or look).picture is not None else False
+            if look is not None and (look.whole or look).picture is not None and self._seek(re.sub(r"^(that|this) ", "", text)):
+                return True
+            if not is_one(text):
+                return False                    # a button, or a word on the page
+            self.host.say("Nothing is moving that I follow yet. Rest on the video for a moment, and ask me again.")
+            return True
         if name == "follow":
             if not self.follower.on:
                 if look is None or look.picture is None:
@@ -712,12 +734,16 @@ class Research(QObject):
         elif name == "passed":
             came = self.follower.summary()
             if not came:
-                return False
+                self.host.say("I have not followed a video yet. Rest on one, and I count what goes by.")
+                return True
             self.host.say(f"So far I have seen about {came}.")
         else:
             about = self.scholar.standing
             links = dict(about.links) if about else {}
-            if about is None or not about.name or about.sort in ("animal", "bird", "insect", "fish", "dog", "cat"):
+            if about is None or not about.name:
+                self.host.say("Lock on to it first, and I look for one for sale.")
+                return True
+            if about.sort in ("animal", "bird", "insect", "fish", "dog", "cat"):
                 return False
             wanted = re.split(r" or |, ", about.name)[0]
             if wanted.lower() in BODIES and about.rows.get("Colour"):

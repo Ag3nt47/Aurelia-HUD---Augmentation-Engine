@@ -43,7 +43,7 @@ PLAIN = {"plain colour", "gradient", "abstract pattern", "circle", "triangle", "
 OF_SCREENS = {"web page", "website", "web site", "web browser logo", "computer terminal window", "screenshot", "computer screenshot", "app icon", "text message", "spreadsheet", "presentation slide"}
 
 #: Several names for one thing, and names that only say its kind: neither makes the other doubtful.
-SAME = {"full moon": "Moon", "killer whale": "orca", "small white": "cabbage white butterfly", "laptop computer": "laptop", "notebook computer": "laptop",
+SAME = {"Monarch": "monarch butterfly", "full moon": "Moon", "killer whale": "orca", "small white": "cabbage white butterfly", "laptop computer": "laptop", "notebook computer": "laptop",
         "cougar": "puma", "mountain lion": "puma", "aeroplane": "airplane", "gramophone": "phonograph", "stopwatch": "stop watch"}
 KINDS_ONLY = {"web browser logo", "company logo", "app icon", "animal", "car", "dog", "cat", "bird", "insect", "vehicle", "food", "plant", "flower", "tree", "building", "mammal", "dessert", "toy", "tool", "furniture"}
 
@@ -67,6 +67,10 @@ def ready() -> bool:
 
 def fetch_eyes(told: Callable[[int], None] = lambda percent: None) -> None:
     fetch.fetch(folder(), PICTURE, SOURCE, told)
+
+
+#: "A dog or an aircraft" helps nobody.
+ALIVE = {"animal", "dog", "cat", "bug", "bird", "plant", "butterfly"}
 
 
 @dataclass(frozen=True)
@@ -115,8 +119,8 @@ class Sight:
         if self.sure == "no":
             return "something I cannot name"
         first = self.guesses[0].name
-        words = set(first.lower().split())
-        close = [g.name for g in self.guesses[1:3] if g.name.lower() not in KINDS_ONLY and self.guesses[0].score - g.score < 0.006
+        words, alive = set(first.lower().split()), self.guesses[0].sort in ALIVE
+        close = [g.name for g in self.guesses[1:3] if g.name.lower() not in KINDS_ONLY and self.guesses[0].score - g.score < 0.006 and alive == (g.sort in ALIVE)
                  and not words <= set(g.name.lower().split()) and not words >= set(g.name.lower().split())]     # "Bicycle helmet or helmet" are one
         return first if self.sure == "sure" or not close else f"{first} or {close[0]}"
 

@@ -88,13 +88,29 @@ def film(name, titles):
 FRISBEES = ("Frisbee.ogv", "Frisbeeatyorkuniversity.ogv", "Chambord-Concours-Frisbee.webm", "Frisbee.webmhd.webm", "Tempelhoferfeld - gardens and Frisbee players, 2024.webm")
 
 
-def flights(path, most=75):
+#: Where none of them shows enough of it, others are looked for: what flies is what is called for then.
+MORE = (("frisbee", "frisbee throw catch"), ("frisbee", "ultimate frisbee"), ("ball", "juggling ball outdoors"), ("ball", "volleyball rally"), ("ball", "basketball shot"), ("ball", "tennis rally"))
+
+
+def titles(search, most=2):
+    """Short videos on Wikimedia Commons that a search gives."""
+    got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrlimit": 15,
+                                                                        "gsrsearch": f"filetype:video {search}", "prop": "videoinfo", "viprop": "size"}) or b"{}")
+    out = []
+    for page in sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99)):
+        info = (page.get("videoinfo") or [{}])[0]
+        if 6 <= (info.get("duration") or 0) <= 150 and (info.get("height") or 0) >= 480 and (info.get("width") or 0) > (info.get("height") or 0):
+            out.append(page["title"][5:])
+    return out[:most]
+
+
+def flights(path, most=45):
     """When something is seen to fly in a video: a second at a time."""
     import cv2
     from aurelia.mind.abilities import Abilities
     from aurelia.mind.flight import Flights
     from aurelia.mind.nets import Nets
-    nets, sky, seen, n = Nets(Abilities(), 4), Flights(), [], 0
+    nets, sky, seen, n, turn, still = Nets(Abilities(), 4), Flights(), [], 0, 0, []
     video = cv2.VideoCapture(str(path))
     rate, began = video.get(cv2.CAP_PROP_FPS) or 30, time.time()
     while time.time() - began < most:
@@ -103,11 +119,17 @@ def flights(path, most=75):
             n += 1
         if not ok:
             break
-        sky.next(cv2.resize(picture, (1280, 720)), n / rate, [])
-        if n % 4 == 0:
+        small = cv2.resize(picture, (1280, 720), interpolation=cv2.INTER_AREA)
+        sky.next(small, n / rate, still)
+        turn += 1
+        if turn % 4 == 0:                       # just as she does: the whole picture and the close look in turns
+            all_there = nets.moving(small, 0.15)
+            still = [t.box for t in all_there if t.name == "Person" and t.score > 0.35]
+            sky.told([(t.name, t.score, t.box) for t in all_there])
+        elif turn % 4 == 2:
             sheet, parts = sky.closer()
             if sheet is not None:
-                sky.answered(parts, [(t.name, t.score, t.box) for t in nets.moving(sheet)])
+                sky.answered(parts, [(t.name, t.score, t.box) for t in nets.moving(sheet, 0.15)])
         if sky.best is not None and sky.seen(sky.best):
             seen.append(n / rate)
     return seen, n / rate
@@ -130,22 +152,35 @@ def videos():
     if old:
         cut(old[0][0], "old", 210, 40)
         CREDITS.append(old[0][1])
-    best = None
-    for path, credit in film("ball", FRISBEES):
-        try:
-            seen, long = flights(path)
-        except Exception:
-            traceback.print_exc()
-            continue
-        # The twenty seconds with the most flight in them.
-        start = max(range(0, max(1, int(long) - 8), 2), key=lambda a: sum(a <= t < a + 20 for t in seen))
-        much = sum(start <= t < start + 20 for t in seen)
-        print("FLIES", path.name, credit, "for", much, "pictures from", start, "of", round(long), flush=True)
-        if best is None or much > best[0]:
-            best = (much, path, credit, start)
-    if best:
+    best, began, tried = None, time.time(), 0
+    for what, search in (("frisbee", ""), *MORE):
+        for path, credit in film(f"ball{tried}-", titles(search) if search else FRISBEES[-1:] + FRISBEES[:1]):
+            best = _flies(path, credit, what, best)
+        tried += 1
+        if time.time() - began > 420 or best and best[0] >= 70:
+            break
+    if best and best[0]:
         cut(best[1], "ball", best[3], 20)
         CREDITS.append(best[2])
+        FLYING.append(best[4])
+
+
+FLYING = []
+
+
+def _flies(path, credit, what, best):
+    try:
+        seen, long = flights(path)
+    except Exception:
+        traceback.print_exc()
+        return best
+    # The twenty seconds with the most flight in them.
+    start = max(range(0, max(1, int(long) - 8), 2), key=lambda a: sum(a <= t < a + 20 for t in seen))
+    much = sum(start <= t < start + 20 for t in seen)
+    print("FLIES", path.name, credit, "for", much, "pictures from", start, "of", round(long), flush=True)
+    if best is None or much > best[0]:
+        best = (much, path, credit, start, what)
+    return best
 
 
 def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
@@ -502,10 +537,37 @@ def say(text, wait=True):
 CHROME = next((p for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe") if os.path.exists(p)), "chrome")
 
 
+def front(cls="Chrome_WidgetWin_1", most=12):
+    """Sees to it that the browser is there to be seen: Windows starts some programs behind the others."""
+    ends = time.time() + most
+    while time.time() < ends:
+        found, name = [], ctypes.create_unicode_buffer(80)
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def each(handle, _):
+            user.GetClassNameW(handle, name, 80)
+            if name.value == cls and user.IsWindowVisible(handle) and user.GetWindowTextLengthW(handle):
+                found.append(handle)
+            return True
+        user.EnumWindows(each, 0)
+        if found:
+            if user.GetForegroundWindow() in found and not user.IsIconic(user.GetForegroundWindow()):
+                return True
+            user.keybd_event(0x87, 0, 0, 0)         # a key that means nothing: only who had the last one may come to the front
+            user.keybd_event(0x87, 0, 2, 0)
+            user.ShowWindow(found[0], 3)
+            user.SetForegroundWindow(found[0])
+        time.sleep(0.4)
+    mark("not in front", cls=cls)
+    return False
+
+
 def browse(address, wait=5.0):
     subprocess.Popen([CHROME, f"--user-data-dir={OUT / 'chrome'}", "--no-first-run", "--no-default-browser-check", "--start-maximized", "--disable-search-engine-choice-screen", "--lang=en-US", "--test-type",
                       "--enable-unsafe-swiftshader", "--hide-crash-restore-bubble", "--disable-features=Translate", address], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(wait)
+    time.sleep(min(wait, 2.0))
+    front()
+    time.sleep(max(0.0, wait - 2.0))
 
 
 def shut():
@@ -741,11 +803,16 @@ def news():
 
 
 def earth():
-    browse("https://earth.google.com/web/@60.3930,5.3242,40a,38000d,35y,0h,0t,0r", 24)
-    for spot in ((1162, 318), (67, 235)):   # what Google wants to tell first
+    browse("https://earth.google.com/web/@60.3930,5.3242,40a,38000d,35y,0h,0t,0r", 4)
+    move(960, 1052)                         # out of the way until it has loaded
+    time.sleep(20)
+    for _ in range(3):                      # what Google wants to tell first
+        keys("esc")
+        time.sleep(1.2)
+    for spot in ((1174, 330), (43, 234), (632, 234)):
         move(*spot)
         click()
-        time.sleep(1.5)
+        time.sleep(1.2)
     shot("earth")
     rest("earth", 900, 560, 16, then=8.0)
     hush(20)
@@ -762,10 +829,11 @@ def game():
     time.sleep(2)
     shot("game")
     say("A game! I'll read the board, and find you the best move.", wait=False)
-    move(960, 640)
-    keys("esc")                             # its welcome, over the upper edge
-    click()
-    rest("game", 960, 640, 10, then=2.0)
+    move(960, 760)
+    click()                                 # the keys belong to the board from here on
+    time.sleep(3)
+    rest("game", 960, 640, 14, then=2.0)
+    shot("board")
     last, moves = None, 0
     until = time.time() + 34
     while time.time() < until:
@@ -814,9 +882,10 @@ def street():
 def ball():
     if not playing("ball", "Now something small and fast."):
         return
+    what = FLYING[0] if FLYING else "ball"
     move(960, 640)
     time.sleep(3)
-    tell("lock onto the frisbee", 16)
+    tell(f"lock onto the {what}", 16)
     shot("ball")
     time.sleep(6)
     shot("ball2")
@@ -1022,7 +1091,7 @@ def main():
     for scene in SCENES:
         if wanted and scene.__name__ not in wanted:
             continue
-        if time.time() - BEGAN > 1620:
+        if time.time() - BEGAN > 2000:
             mark("no time left")
             break
         mark("scene", name=scene.__name__)
@@ -1031,6 +1100,7 @@ def main():
         except Exception:
             traceback.print_exc()
         hush(12, 0.5)
+        mark("up", name=scene.__name__, windows=sorted({k.split("/")[0] for k in where() if "/" in k and "#" not in k}))
         shut() if scene.__name__ in ("moon", "haze", "search", "news", "earth", "game", "blind") else None
         if app.poll() is not None:
             mark("she stopped", code=app.poll())
