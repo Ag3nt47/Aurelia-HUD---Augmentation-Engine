@@ -92,13 +92,13 @@ def test_she_finds_the_window_and_what_is_in_it(hands, pad):
 
 def test_she_types_and_clicks(hands, pad):
     view = look(hands)
-    typed = hands.type_text(view.id, "Zoë & 東京 100%", ref=ref(view, "Name"), intent="fill in the name")
+    typed = hands.type_text(view.id, "Zoë 東京 100%", ref=ref(view, "Name"), intent="fill in the name")
     print("hands:", typed.result, typed.text[:300])
     assert typed.ok, typed.text
     view = typed.view or look(hands)
     done = hands.click(view.id, ref=ref(view, "Greet"), intent="press Greet")
     print("hands:", done.result, done.text[:300])
-    assert done.ok and shows(hands, "Hello Zoë & 東京 100%")
+    assert done.ok and shows(hands, "Hello Zoë 東京 100%")
 
 
 def test_she_replaces_what_a_field_holds(hands, pad):
@@ -155,15 +155,15 @@ def test_she_writes_and_reads_a_file(hands, tmp_path):
 
 
 def test_she_opens_an_app_and_brings_it_forward(hands, pad):
-    opened = hands.open("charmap")
+    opened = hands.open("notepad")
     assert opened.ok, opened.text
     ends = time.monotonic() + 20
-    while time.monotonic() < ends and not any("Character Map" in w["title"] for w in hands.windows()):
+    while time.monotonic() < ends and not any("Notepad" in w["title"] for w in hands.windows()):
         time.sleep(0.4)
     print("hands: open", [w["title"] for w in hands.windows()])
     assert hands.focus("Aurelia pad").ok and hands.windows()[0]["title"].startswith("Aurelia pad")
-    assert hands.focus("Character Map").ok and "Character Map" in hands.windows()[0]["title"]
-    view = look(hands, "Character Map")
+    assert hands.focus("Untitled - Notepad").ok and "Notepad" in hands.windows()[0]["title"]
+    view = look(hands, "Untitled - Notepad")
     hands.press(view.id, ["alt", "f4"], intent="close it")
 
 

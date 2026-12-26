@@ -125,7 +125,7 @@ class Research(QObject):
         host = self.host
         if what == "state":
             host.reticle.set_state("think" if data.state in ("analyzing", "researching") else "seek")
-            host.visor.update()
+            host.visor.sync()
         elif what == "notice":
             host.manager.caption.say(data, tag="RESEARCHING", controls=False, linger_ms=5000)
             self.record.add("noticed", text=data)

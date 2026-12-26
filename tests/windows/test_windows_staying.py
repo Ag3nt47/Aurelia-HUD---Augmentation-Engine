@@ -211,7 +211,7 @@ def test_she_stays_above_a_full_screen_app(her, other, how):
     code = WINDOW if how == "showFullScreen" else WINDOW.replace("getattr(label, sys.argv[1])()", "label.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint); label.showFullScreen()")
     other(code, how)
     counts = watch(her, 5, "full screen")
-    its = next(n for n, window in enumerate(order()) if user.GetWindowTextLengthW(wintypes.HWND(window)) == len("another app"))
+    its = next(n for n, window in enumerate(order()) if owner(window) != her and user.GetWindowTextLengthW(wintypes.HWND(window)) == len("another app"))
     hers = [n for n, window in enumerate(order()) if owner(window) == her]
     print("staying: its place from the top", its, "hers", hers, "her largest window", largest(her))
     assert min(counts) > 3 and sum(n < its for n in hers) > 3

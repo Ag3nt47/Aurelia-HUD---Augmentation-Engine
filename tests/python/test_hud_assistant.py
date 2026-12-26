@@ -376,3 +376,14 @@ def test_a_number_said_after_a_scan_takes_the_pointer_there(helper, app):
     assert went == [(140, 210)] and not helper.sweep.shown
     helper.scan("save button")
     assert until(app, lambda: len(went) == 2) and went[-1] == (140, 110)
+
+
+def test_what_the_scholar_tells_reaches_the_hud(app, helper):
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    assistant = helper[0] if isinstance(helper, tuple) else helper
+    look = Look(Target("image", (10, 10, 90, 90)), ("image",), 0.0)
+    for state in ("analyzing", "named", "researching", "ready"):
+        look.state = state
+        assistant.research._on_told("state", look)      # must not raise: Qt would only print it
+    assistant.research._on_told("notice", "New to me: lion.")
