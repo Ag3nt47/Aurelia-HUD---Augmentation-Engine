@@ -150,7 +150,7 @@ class Lookup:
             self._try(lambda: self._article_into(held))
             if not held.text:
                 self._try(lambda: self._second_into(held))
-            if sort in LIVING or sort not in ("car", "screen", "sky", "place", "vehicle", "food", "own", "game"):
+            if sort in LIVING or sort not in ("car", "scene", "screen", "sky", "place", "vehicle", "food", "own", "game"):
                 self._try(lambda: self._range_into(held))
             if not held.empty:
                 self.keep(key, held)
@@ -195,6 +195,8 @@ class Lookup:
         page = self.article(found.name, found.sort)
         if not page:
             return
+        if found.name.islower() and " " in found.name and page["title"][:1].isupper() and all(w[:1].isupper() for w in page["title"].split(" (")[0].split()) and page["title"].lower() != found.name:
+            return                          # a snowy mountain is not the Snowy Mountains in Australia
         found.title, found.line, found.text = page["title"], page.get("description", "")[:200], page.get("extract", "")[:4000]
         found.page = page.get("fullurl", "")
         found.picture = self.picture((page.get("thumbnail") or {}).get("source", ""))

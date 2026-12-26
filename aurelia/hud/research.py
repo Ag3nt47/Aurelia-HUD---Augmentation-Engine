@@ -163,6 +163,11 @@ class Research(QObject):
         if what == "state":
             host.reticle.set_state("think" if data.state in ("analyzing", "researching") else "seek")
             host.visor.sync()
+            if data.state == "named" and self._up and data.story != self._up and data.about in ("picture", "aircraft", "map", "game", "app"):
+                old = host.manager.stories.get(self._up)        # on to the next thing: what is up about the last one goes
+                if old is not None and old.state == "open" and not any(f.by_hand for f in old.frames.values()) and host.manager._focus.get("lock", ("",))[0] != self._up:
+                    self._leaving.stop()
+                    host._back.emit(self._up)
         elif what == "notice":
             host.manager.caption.say(data, tag="RESEARCHING", controls=False, linger_ms=5000)
             self.record.add("noticed", text=data)

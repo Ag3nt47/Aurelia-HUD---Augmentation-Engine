@@ -327,7 +327,10 @@ class AtspiElements:
                 box = api.get_range_extents(text, start, end, screen)
                 if box.width < 2 or box.height < 2:
                     continue
-                label = redact(content.strip())
+                label = redact(content.replace("\ufffc", "").strip())
+                if not label:
+                    out += in_text((box.x, box.y, box.width, box.height), owner, path) if kind == "word" else []
+                    continue
                 if kind == "word":
                     label = label.strip(".,;:!?()[]{}\"'") or label
                     if len(label) > 60 and " " in label:
@@ -689,12 +692,21 @@ class UiaElements:
             rect = tuple(boxes[:4])
             if not (rect[0] - 2 <= x <= rect[0] + rect[2] + 2 and rect[1] - 2 <= y <= rect[1] + rect[3] + 2):
                 continue  # the nearest text to the point, not text at it
+            if "\ufffc" in label:
+                if not (label := label.replace("\ufffc", "").strip()):
+                    out += in_text(rect, owner, path) if kind == "word" else []
+                    continue
             sentence = sentence or label
             if kind == "word":
                 label = label.strip(".,;:!?()[]{}\"'") or label
             out.append(Target("link" if _URL.match(label) else kind, rect, label=label, role=kind, text=sentence, app=owner.app,
                               window=owner.window, path=path, pid=owner.pid))
         return out
+
+
+def in_text(rect: tuple, owner: Target, path: tuple[str, ...]) -> list[Target]:
+    """A text has one sign, which nobody sees, in the place of each picture in it. That is a picture and no word."""
+    return [Target("image", rect, role="image", app=owner.app, window=owner.window, path=path, pid=owner.pid)] if min(rect[2:]) >= 36 else []
 
 
 def open_finder(privacy: Optional[Privacy] = None, own_pids: Optional[set[int]] = None):

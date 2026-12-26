@@ -79,40 +79,67 @@ def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
     return out
 
 
-THINGS = (("lion", 'incategory:"Quality images of Panthera leo" OR "male lion Serengeti"'), ("cyclist", '"cyclist" helmet road race portrait'), ("plane", '"G-XWBA" OR "G-XWBB" British Airways A350'),
-          ("helicopter", '"Airbus Helicopters H145"'), ("beetle", "Coccinella septempunctata"), ("car", '"Ferrari F40"'), ("dog", '"Golden Retriever" dog'))
-BLIND = ('incategory:"Quality images of animals"', 'incategory:"Quality images of mammals"', 'incategory:"Quality images of birds"', 'incategory:"Quality images of aircraft"', 'incategory:"Quality images of insects"',
-         'incategory:"Quality images of food"', 'incategory:"Quality images of automobiles"', 'incategory:"Quality images of flowers"', 'incategory:"Quality images of bridges"', 'incategory:"Quality images of ships"', 'incategory:"Quality images of fruits"', 'incategory:"Quality images of dogs"')
+#: From Open Images (CC BY 2.0). The album was chosen for this film; the eight of the blind test were drawn by chance by a
+#: program, which left out photos with words in them.
+PHOTOS = json.loads((HERE / "photos.json").read_text(encoding="utf-8"))
+THINGS = ("lion", "car", "cyclist", "plane", "helicopter", "beetle", "dog")
+
+
+def photo(number):
+    return fetch(f"https://s3.amazonaws.com/open-images-dataset/validation/{number}.jpg")
+
+
+def plane():
+    """One whose number can be read off the picture, and that the register knows."""
+    import cv2
+    import numpy
+    from aurelia.mind.lookup import TAIL, Lookup
+    from aurelia.sense.shapes import WordReader
+    reader, look, began, first = WordReader(), Lookup(), time.time(), None
+    for number, credit in PHOTOS["planes"]:
+        if time.time() - began > 100:
+            break
+        body = photo(number)
+        first = first or (body, credit)
+        picture = cv2.imdecode(numpy.frombuffer(body, numpy.uint8), cv2.IMREAD_COLOR) if body else None
+        if picture is None or picture.shape[1] < 1.2 * picture.shape[0]:
+            continue
+        words = [t.label.upper().strip(" .,:;|'\"") for t in reader.read(picture[..., ::-1].copy(), (0, 0)) if t.kind == "word"]
+        tail = next((w for w in words if TAIL.fullmatch(w)), None)
+        if tail:
+            found = look.aircraft(tail)
+            print("PLANE", number, tail, found.title, found.facts, flush=True)
+            if found.facts.get("Type"):
+                return body, credit
+    return first
 
 
 def pictures():
     key = {}
-    for name, search in THINGS:
-        for thumb, title, credit, _ in commons(search):
-            (SITE / f"{name}.jpg").write_bytes(fetch(thumb))
-            CREDITS.append(f"{title} ({credit})")
-    number = 0
-    for search in random.sample(BLIND, len(BLIND)):
-        for thumb, title, credit, _ in commons(search, order="random", least=900):
-            body = fetch(thumb)
-            if len(body) > 20000 and number < 8:
-                number += 1
-                (SITE / f"{number}.jpg").write_bytes(body)
-                key[number] = title
+    for name in THINGS:
+        body, credit = plane() if name == "plane" else (photo(PHOTOS["album"][name][0]), PHOTOS["album"][name][1])
+        if body:
+            (SITE / f"{name}.jpg").write_bytes(body)
+            CREDITS.append(credit)
+    for number, (photo_id, label, credit) in enumerate(PHOTOS["blind"], 1):
+        (SITE / f"{number}.jpg").write_bytes(photo(photo_id))
+        key[number] = label
+        CREDITS.append(credit)
+    for search in ("lion Serengeti", "lions", "cheetah", "elephants"):
+        time.sleep(5)
+        clip = commons(search, kind="video", least=600)
+        for _, title, credit, url in clip[:1]:
+            body = fetch(url)
+            if 100_000 < len(body) < 90_000_000:
+                (SITE / "clip.webm").write_bytes(body)
                 CREDITS.append(f"{title} ({credit})")
-        time.sleep(0.4)
-    clip = commons("lion Serengeti", kind="video", least=600)
-    for _, title, credit, url in clip[:1]:
-        body = fetch(url)
-        if 100_000 < len(body) < 90_000_000:
-            (SITE / "clip.webm").write_bytes(body)
-            CREDITS.append(f"{title} ({credit})")
+        if (SITE / "clip.webm").is_file():
+            break
     print("CREDITS", json.dumps(CREDITS, ensure_ascii=False))
     print("KEY", json.dumps(key, ensure_ascii=False))
     return key
 
 
-DARK = "margin:0;background:#0e1116;color:#e8eaed;font-family:'Segoe UI',sans-serif"
 MAIL = f"""<!doctype html><html><head><meta charset=utf-8><title>Inbox - Demo Mail</title></head><body style="margin:0;background:#f6f8fc;color:#202124;font:17px 'Segoe UI'">
 <div style="display:flex"><div style="width:300px;padding:28px"><b style="font-size:24px">Demo Mail</b><p style="background:#d3e3fd;border-radius:20px;padding:10px 18px">Inbox</p><p style="padding:0 18px">Sent</p><p style="padding:0 18px">Drafts</p></div>
 <div style="background:#fff;margin:18px;padding:34px 44px;border-radius:18px;width:1000px;line-height:1.7"><h1 style="font-weight:500;font-size:28px">Our safari in January</h1>
@@ -129,12 +156,12 @@ AT = {}
 
 def pages(key):
     (SITE / "mail.html").write_text(MAIL.replace("SPOTS", SPOTS), encoding="utf-8")
-    cells = "".join(f'<img id="{n}" src="{n}.jpg" style="height:430px;margin:9px;border-radius:10px">' for n, _ in THINGS if (SITE / f"{n}.jpg").is_file())
+    cells = "".join(f'<div style="margin:0 0 240px 90px"><img id="{n}" src="{n}.jpg" style="height:600px;border-radius:10px"></div>' for n in THINGS if (SITE / f"{n}.jpg").is_file())
     (SITE / "album.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photos</title></head><body style="{DARK};padding:30px 60px">{cells}<div style="height:700px"></div>{SPOTS}</body></html>', encoding="utf-8")
     (SITE / "test.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Photos</title></head><body style="{DARK};overflow:hidden">
 <img id=p style="position:absolute;left:0;top:0;width:100vw;height:100vh;object-fit:contain"><div id=t style="position:absolute;left:0;right:0;bottom:70px;text-align:center;font-size:30px;text-shadow:0 0 9px #000,0 0 5px #000"></div>
 <script>const key={json.dumps(key)};let n=1;const p=document.getElementById('p'),t=document.getElementById('t');const go=()=>{{p.src=n+'.jpg';t.textContent=''}};go();
-addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The file was called: '+key[n];if(e.key=='n'){{n++;go()}}}})</script></body></html>""", encoding="utf-8")
+addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The answer key says: '+key[n];if(e.key=='n'){{n++;go()}}}})</script></body></html>""", encoding="utf-8")
     (SITE / "clip.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{DARK};overflow:hidden"><video src=clip.webm autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -259,7 +286,7 @@ def rest(name, x, y, most=9, want="ready", then=0.0, s=None):
         if now.get("box"):
             best = now["box"]
             first = first or round(time.time() - began, 1)
-        if now.get("state") in (want, "nothing") and time.time() - began > 1.6:
+        if now.get("state") in (want, "nothing") and time.time() - began > (1.6 if now.get("state") == want else 5.0):
             break
         time.sleep(0.15)
     time.sleep(then)
@@ -332,7 +359,7 @@ def desktop():
     rest("bin", 47, 55, 5)
     rest("chrome", 47, 237, 9, then=2.0)
     rest("moon", 1344, 252, 14, then=5.0)
-    rest("gate", 1240, 640, 12, then=3.0)
+    rest("gate", 1240, 640, 18, then=4.0)
     rest("words", 800, 862, 9, then=3.0)
     rest("clock", 1840, 1052, 6, then=0.8)
 
@@ -352,6 +379,10 @@ def start_menu():
 
 def mail():
     browse(f"http://127.0.0.1:{PORT}/mail.html", 6)
+    ends = time.time() + 25                 # a browser that starts for the first time takes its time
+    while time.time() < ends and "lion" not in AT:
+        time.sleep(0.3)
+    time.sleep(1)
     say("A message from Priya. Let me read it with you.", wait=False)
     for name in ("arusha", "serengeti", "lion"):
         if name in AT:
@@ -360,13 +391,17 @@ def mail():
 
 
 def album():
+    AT.clear()
     browse(f"http://127.0.0.1:{PORT}/album.html", 4)
+    ends = time.time() + 15
+    while time.time() < ends and "car" not in AT:
+        time.sleep(0.3)
     say("Pictures next. No captions, and no names in the files.", wait=False)
-    for name in [n for n, _ in THINGS if (SITE / f"{n}.jpg").is_file()]:
+    for name in [n for n in THINGS if (SITE / f"{n}.jpg").is_file()]:
         for _ in range(30):                 # until the picture is well in view
-            if name in AT and 330 < AT[name][1] < 640:
+            if name in AT and 430 < AT[name][1] < 720:
                 break
-            wheel(-1 if name not in AT or AT[name][1] >= 640 else 1, 0.05)
+            wheel(-1 if name not in AT or AT[name][1] >= 720 else 1, 0.05)
             time.sleep(0.45)
         if name in AT:
             deep = name in ("lion", "cyclist", "plane")
@@ -376,7 +411,7 @@ def album():
 
 def search():
     """Google asks computers in a data centre to prove that they are people, so this is another search engine."""
-    for words in ("sports car", "dog breeds", "beetle macro"):
+    for words in ("Lamborghini car", "Dalmatian dog", "stag beetle"):
         browse(f"https://www.bing.com/images/search?q={urllib.parse.quote_plus(words)}&setlang=en&cc=us", 5)
         shot("search-" + words.split()[0])
         wheel(-3)
@@ -396,29 +431,26 @@ def news():
     found = link([(x, y) for y in range(330, 900, 70) for x in (480, 760, 1100)])
     mark("link", found=found)
     if found:
-        rest("headline", *found[:2], 7, then=1.0)
+        rest("headline", *found[:2], 9, then=3.0)
         click()
         time.sleep(5)
-    wheel(-4)
-    rest("article", 760, 560, 14, then=8.0)
-    hush(20)
+    wheel(-3)
+    time.sleep(0.6)
+    text = next((spot for y in range(400, 900, 40) for t in around(700, y) if t.kind in ("word", "line") and re.search(r"\w{4}", t.label) and (spot := (700, y))), (700, 640))
+    rest("article", *text, 20, then=10.0)
+    hush(24)
     wheel(-5)
-    rest("further", 760, 520, 6, then=1.0)
+    rest("further", 700, 520, 9, then=2.0)
 
 
 def earth():
     browse("https://earth.google.com/web/@-2.3333,34.8333,1500a,60000d,35y,0h,0t,0r", 24)
-    for _ in range(3):                      # what Google wants to tell first
-        spot = seek((1100, 200, 1280, 420), "close", step=(20, 14)) or seek((1100, 200, 1280, 420), "dismiss", step=(20, 14))
-        if spot:
-            move(*spot[:2])
-            click()
-            time.sleep(1.5)
-            break
-        keys("esc")
-        time.sleep(1.2)
+    for spot in ((1162, 318), (67, 235)):   # what Google wants to tell first
+        move(*spot)
+        click()
+        time.sleep(1.5)
     shot("earth")
-    rest("earth", 960, 620, 14, then=6.0)
+    rest("earth", 900, 560, 16, then=8.0)
     hush(20)
     drag(700, 420, 1.4)
     time.sleep(3)
@@ -433,9 +465,11 @@ def game():
     time.sleep(2)
     shot("game")
     say("A game. I will read the board, and find you the best move.", wait=False)
-    rest("game", 960, 700, 8, then=2.0)
+    move(960, 640)
+    click()
+    rest("game", 960, 640, 10, then=2.0)
     last, moves = None, 0
-    until = time.time() + 28
+    until = time.time() + 34
     while time.time() < until:
         best = next((r[1] for r in where().get("box") or [] if r[0] == "Best move"), "")
         way = best.split(":")[0].lower()
@@ -464,7 +498,7 @@ def blind():
     browse(f"http://127.0.0.1:{PORT}/test.html", 3)
     keys("f11")
     time.sleep(1.5)
-    say("Now a blind test. Random photos, without a word of text. I answer first, then you see the name of the file.")
+    say("Now a blind test. Random photos, without a word of text. I answer first, then you see what the answer key says.")
     for n in range(1, 9):
         if not (SITE / f"{n}.jpg").is_file():
             break
@@ -472,8 +506,10 @@ def blind():
         keys("r")
         time.sleep(1.8)
         keys("n")
-        move(960 + (300 if n % 2 else -300), 940, 0.5)
-        time.sleep(0.4)
+        move(1700 if n % 2 else 130, 1010, 0.5)
+        ends = time.time() + 7
+        while time.time() < ends and any("aurelia-found" in k and "#" not in k for k in where()):
+            time.sleep(0.2)
     keys("f11")
 
 
@@ -554,7 +590,7 @@ def main():
     log = (OUT / "app.log").read_text(encoding="utf-8", errors="replace")
     print("APPLOG", log[-9000:])
     print("FFMPEG", re.findall(r"start: [\d.]+", (OUT / "ffmpeg.log").read_text(errors="replace")), (OUT / "ffmpeg.log").read_text(errors="replace")[-300:])
-    subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-i", str(OUT / "take.mkv"), "-c:v", "libx264", "-preset", "veryfast", "-crf", os.environ.get("FILM_CRF", "27"), "-g", "60", "-pix_fmt", "yuv420p", str(OUT / "take.mp4")])
+    subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-i", str(OUT / "take.mkv"), "-c:v", "libx264", "-preset", "veryfast", "-crf", os.environ.get("FILM_CRF", "23"), "-g", "60", "-pix_fmt", "yuv420p", str(OUT / "take.mp4")])
     import zipfile
     with zipfile.ZipFile(OUT / "voice.zip", "w", zipfile.ZIP_DEFLATED) as box:
         for path in [*OUT.glob("*.pcm"), *OUT.glob("*.jsonl"), *OUT.glob("shot-*.jpg"), OUT / "ffmpeg.log", OUT / "app.log", *SITE.glob("*.jpg"), *(HOME.rglob("record/**/*.jsonl"))]:

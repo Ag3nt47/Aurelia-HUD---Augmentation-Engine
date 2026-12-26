@@ -30,6 +30,9 @@ def home(tmp_path, monkeypatch):
 LION = {"title": "Lion", "index": 2, "extract": "The lion (Panthera leo) is a large cat native to Africa and India. It lives in prides. More follows.", "description": "Large cat", "fullurl": "https://en.wikipedia.org/wiki/Lion",
         "thumbnail": {"source": "https://upload.wikimedia.org/lion.jpg"}, "pageprops": {"wikibase_item": "Q140"}}
 
+#: Stands for a picture: something is on it, unlike an empty page.
+STRIPES = np.repeat(np.arange(200, dtype=np.uint8)[None, :, None], 200, 0).repeat(3, 2)
+
 
 def web(url, params=None, **more):
     params = params or {}
@@ -144,7 +147,7 @@ def scholar(tmp_path, eyes, monkeypatch, online=True, lookup=None):
     monkeypatch.setattr("aurelia.mind.scholar.ready", lambda: True)
     told, shown = [], []
     braid = Braid()
-    made = Scholar(eyes=eyes, lookup=lookup or Lookup(web, raw), knowledge=Knowledge(), braid=braid, record=Record(), see=lambda rect: (np.zeros((200, 200, 3), np.uint8), b"\xff\xd8jpeg"),
+    made = Scholar(eyes=eyes, lookup=lookup or Lookup(web, raw), knowledge=Knowledge(), braid=braid, record=Record(), see=lambda rect: (STRIPES, b"\xff\xd8jpeg"),
                    tell=lambda what, data: told.append((what, data if what == "notice" else data.state)), show=shown.append, online=online, rest=(0.05, 0.1))
     return made, told, shown
 
@@ -340,7 +343,7 @@ def test_an_article_is_tied_to_a_mail_and_to_what_others_wrote(tmp_path, monkeyp
 def draw_2048(board, side=430):
     import cv2
     picture, scale = np.full((side + 160, side + 260, 3), (239, 248, 250), np.uint8), side / 500
-    cv2.rectangle(picture, (90, 70), (90 + side, 70 + side), games._BOARD[::-1], -1)
+    cv2.rectangle(picture, (90, 70), (90 + side, 70 + side), games._LOOKS[0][0][::-1], -1)
     for r, c in np.ndindex(4, 4):
         x, y = 90 + scale * (15 + c * 121.25), 70 + scale * (15 + r * 121.25)
         cv2.rectangle(picture, (round(x), round(y)), (round(x + scale * 106.25), round(y + scale * 106.25)), games._TILES[board[r][c]][::-1], -1)
@@ -372,7 +375,7 @@ def test_what_comes_by_in_a_video_is_noted(tmp_path, monkeypatch):
     eyes = FakeEyes(tmp_path, [("lion", "animal", 0.15)])
     made, told, shown = scholar(tmp_path, eyes, monkeypatch)
     frames, names = iter(range(10 ** 6)), iter(["lion", "zebra", "elephant"])
-    made._see = lambda rect: (np.full((200, 200, 3), next(frames) * 40 % 256, np.uint8), b"\xff\xd8jpeg")
+    made._see = lambda rect: (STRIPES + np.uint8(next(frames) * 40 % 256), b"\xff\xd8jpeg")
     eyes.see = lambda picture, most=5: Sight((Guess(next(names, "elephant"), "animal", 0.15),), eyes.numbers(None))
     made.on(PICTURE)
     until(lambda: "In the video" in made.look.rows and "elephant" in made.look.rows["In the video"], 8)
@@ -456,3 +459,49 @@ def test_the_box_calls_a_seen_thing_by_its_name_only():
     from aurelia.hud.details import details
     rows = details(Target("shape", (0, 0, 200, 170), "dark grey shape", source="vision", window="Desktop"), (("This is", "Moon", "agree"), ("In short", "Natural satellite", "")))
     assert rows == (("This is", "Moon", "agree"), ("In short", "Natural satellite", ""), ("Window", "Desktop", ""))
+
+
+def test_a_photo_that_is_a_link_is_looked_at(tmp_path, monkeypatch):
+    from aurelia.mind import scholar as module
+    from aurelia.mind.eyes import Guess, Sight
+    dots = np.random.default_rng(5).integers(0, 255, (120, 200, 3), np.uint8)
+    look = module.Look(Target("link", (10, 10, 200, 120), "Image result for sports car", window="sports car - Search", app="chrome"), ("k",), 0.0)
+    monkeypatch.setattr(module, "ready", lambda: True)
+    scholar = module.Scholar.__new__(module.Scholar)
+    scholar.record = type("R", (), {"add": lambda self, *a, **k: "1"})()
+    scholar.eyes = type("E", (), {"packs": {}, "see": lambda self, p: Sight((Guess("Ferrari 488", "car", 0.15),)), "traits": lambda self, s: ""})()
+    scholar._see, scholar._state, scholar._app = lambda rect: (dots, b"jpeg"), lambda *a: None, lambda target: None
+    assert scholar._name(look, "") and look.name == "Ferrari 488" and look.about == "picture"
+    flat = np.full((120, 200, 3), 240, np.uint8)
+    scholar._see = lambda rect: (flat, b"jpeg")
+    look.target = Target("image", (10, 10, 200, 120), window="Untitled", app="chrome")
+    assert not scholar._name(look, "")          # an empty page is no snowy mountain
+
+
+def test_the_new_look_of_2048_is_read():
+    import cv2
+    from aurelia.mind import games
+    board, empty = games._LOOKS[1]
+    picture = np.full((620, 700, 3), 245, np.uint8)
+    cv2.rectangle(picture, (100, 60), (592, 552), board[::-1], -1)
+    for row in range(4):
+        for column in range(4):
+            tone = (237, 226, 216) if (row, column) in ((0, 1), (2, 2)) else empty
+            cv2.rectangle(picture, (112 + column * 120, 72 + row * 120), (220 + column * 120, 180 + row * 120), tone[::-1], -1)
+    assert games.read_2048(picture)[0] == ((0, 2, 0, 0), (0, 0, 0, 0), (0, 0, 2, 0), (0, 0, 0, 0))
+
+
+def test_the_sign_of_a_picture_in_a_text_is_a_picture():
+    from aurelia.sense.elements import in_text
+    owner = Target("field", (0, 0, 900, 900), window="Photos", app="chrome")
+    assert in_text((69, 87, 647, 369), owner, ())[0].kind == "image" and not in_text((5, 5, 12, 12), owner, ())
+
+
+def test_an_animal_is_not_cut_to_pieces():
+    """Scraps of a lion were called deer and weasel: a piece of fur looks like many animals."""
+    from aurelia.mind.eyes import Eyes, Guess, Sight
+    eyes = Eyes(1)
+    asked = []
+    eyes.numbers = lambda picture: asked.append(1)
+    whole = Sight((Guess("lion", "animal", 0.14),), np.ones(768, np.float32))
+    assert eyes.parts(np.random.default_rng(1).integers(0, 255, (400, 600, 3), np.uint8), whole) == [] and not asked

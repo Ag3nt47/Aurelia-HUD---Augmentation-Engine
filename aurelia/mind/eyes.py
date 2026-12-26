@@ -29,9 +29,10 @@ from . import fetch
 
 SOURCE = "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e350003/"
 PICTURE = {"seeing.onnx": ("onnx/vision_model_fp16.onnx", 186039516, "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95")}
-WORDS = {"naming.onnx": ("onnx/text_model_quantized.onnx", 283438275, "3a0603d3a00c05a80a6ded4743c16aaac7b1e62cdcc7e362e7ce418659b96400"),
+#: The full-precision one: with the shrunken one, 65 of 100 photos got the right name first, with this one 76.
+WORDS = {"naming.onnx": ("onnx/text_model_fp16.onnx", 564862230, "711da56ada0a4aa11c7dd3320df741081a3cae4f0ae1b5e5c6d5b294738d0eb0"),
          "tokenizer.json": ("tokenizer.json", 34363039, "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322")}
-SIDE, SURE, LIKELY, EXACT = 224, 0.112, 0.092, 0.14
+SIDE, SURE, LIKELY, EXACT = 224, 0.12, 0.098, 0.14     # of 665 photos: sure is right 8 to 9 times in 10
 PEOPLE = {"person", "man", "woman", "child", "baby", "crowd", "face", "hand", "eye", "boy", "girl", "human face"}
 #: Names that say what a picture is made of and not what is in it.
 PLAIN = {"plain colour", "gradient", "abstract pattern", "circle", "triangle", "square", "star shape", "web page", "text document", "screen", "web site", "table of numbers"}
@@ -41,6 +42,15 @@ PLAIN = {"plain colour", "gradient", "abstract pattern", "circle", "triangle", "
 SAME = {"full moon": "Moon", "killer whale": "orca", "small white": "cabbage white butterfly", "laptop computer": "laptop", "notebook computer": "laptop",
         "cougar": "puma", "mountain lion": "puma", "aeroplane": "airplane", "gramophone": "phonograph", "stopwatch": "stop watch"}
 KINDS_ONLY = {"web browser logo", "company logo", "app icon", "animal", "car", "dog", "cat", "bird", "insect", "vehicle", "food", "plant", "flower", "tree", "building", "mammal", "dessert", "toy", "tool", "furniture"}
+
+
+#: One of these by itself is all there is: a piece of its fur or its wing looks like many other things.
+ALONE = {"animal", "dog", "cat", "bird", "bug", "plant", "sky", "screen", "food"}
+#: What belongs to a thing is looked for by name.
+BELONGS = ((re.compile(r"bicycle|bike|cyclist|helmet|motorcycle|scooter", re.I), ("Bicycle helmet", "crash helmet", "Bicycle wheel", "sunglasses", "goggles", "Glove", "backpack", "disc brake", "running shoe", "water bottle")),
+           (re.compile(r"ski|snowboard|climb", re.I), ("ski", "snowboard", "ski mask", "goggles", "backpack", "Glove", "crash helmet")))
+FLIES = re.compile(r"aircraft|airplane|plane\b|airliner|jet\b|helicopter|Boeing|Airbus|Cessna|Embraer|Gulfstream|Learjet|biplane|glider|bomber|Concorde", re.I)
+CAR_PARTS = ("car wheel", "grille", "Vehicle registration plate", "convertible", "spoiler")
 
 
 def folder() -> Path:
@@ -221,6 +231,12 @@ class Eyes:
         height, width = picture.shape[:2]
         if min(height, width) < 120 or whole.numbers is None:
             return []
+        best = whole.best
+        if best and (best.sort in ALONE or FLIES.search(best.name) or best.sort in self.packs or best.sort == "vehicle" and not re.search(r"bicycle|bike|motorcycle|scooter", best.name, re.I)):
+            return []
+        near = " ".join(g.name for g in whole.guesses[:4])
+        belongs = CAR_PARTS if best and best.sort == "car" else next((names for rule, names in BELONGS if rule.search(near)), ())
+        rows = {self._names[n][0]: n for n in range(len(self._names)) if self._names[n][0].lower() in {b.lower() for b in belongs}}
         found: dict[str, tuple[Guess, tuple[int, int, int, int], float]] = {}
         for share in (0.5, 0.3):
             side = int(max(64, share * max(height, width)))
@@ -232,9 +248,16 @@ class Eyes:
                     piece = picture[y:y + side, x:x + side]
                     if piece.std() < 12:
                         continue
-                    sight = self.judge(self.numbers(piece), 3)
+                    numbers = self.numbers(piece)
+                    if belongs:
+                        for name, n in rows.items():
+                            score = float(self._table[n] @ numbers)
+                            if score >= 0.108 and score > found.get(name, (0, 0, 0.0))[2] and score > float(self._table[n] @ whole.numbers) - 0.004:
+                                found[name] = (Guess(name, self._names[n][1], score), (x, y, piece.shape[1], piece.shape[0]), score)
+                        continue
+                    sight = self.judge(numbers, 3)
                     best = sight.best
-                    if not best or best.score < SURE or best.name.lower() in PEOPLE | PLAIN or whole.best and best.name == whole.best.name:
+                    if not best or best.score < 0.13 or sight.sure != "sure" or best.name.lower() in PEOPLE | PLAIN or whole.best and best.name == whole.best.name:
                         continue
                     if best.name not in found or best.score > found[best.name][0].score:
                         found[best.name] = (best, (x, y, piece.shape[1], piece.shape[0]), best.score)

@@ -40,16 +40,21 @@ def guides(name: str) -> list[tuple[str, str]]:
 #: Red, green, blue of each tile, as the game draws it.
 _TILES = {0: (205, 193, 180), 2: (238, 228, 218), 4: (237, 224, 200), 8: (242, 177, 121), 16: (245, 149, 99), 32: (246, 124, 95), 64: (246, 94, 59), 128: (237, 207, 114),
           256: (237, 204, 97), 512: (237, 200, 80), 1024: (237, 197, 63), 2048: (237, 194, 46)}
-_BOARD = (187, 173, 160)
+#: The board and the empty places of the game's looks: the first one, and that of the site since.
+_LOOKS = (((187, 173, 160), (205, 193, 180)), ((154, 136, 117), (188, 170, 149)))
 Board = tuple[tuple[int, ...], ...]
 MOVES = ("left", "up", "right", "down")
 
 
 def read_2048(picture: Any) -> Optional[tuple[Board, tuple[int, int, int, int]]]:
     """The numbers on the board and where it is in this picture (blue, green, red), or None."""
+    return next((found for board, empty in _LOOKS if (found := _read_2048(picture, board, {**_TILES, 0: empty}))), None)
+
+
+def _read_2048(picture: Any, board: tuple, tiles: dict) -> Optional[tuple[Board, tuple[int, int, int, int]]]:
     import cv2
     import numpy as np
-    near = (np.abs(picture.astype(np.int16) - np.array(_BOARD[::-1], np.int16)).max(axis=2) <= 9).astype(np.uint8)
+    near = (np.abs(picture.astype(np.int16) - np.array(board[::-1], np.int16)).max(axis=2) <= 9).astype(np.uint8)
     count, _, stats, _ = cv2.connectedComponentsWithStats(near, connectivity=8)
     best = None
     for n in range(1, count):
@@ -69,9 +74,9 @@ def read_2048(picture: Any) -> Optional[tuple[Board, tuple[int, int, int, int]]]
             if not len(patch):
                 return None
             colour = np.median(patch, axis=0)[::-1]
-            far = {value: float(np.abs(colour - np.array(tone)).sum()) for value, tone in _TILES.items()}
+            far = {value: float(np.abs(colour - np.array(tone)).sum()) for value, tone in tiles.items()}
             value = min(far, key=far.get)
-            if far[value] > 40:
+            if far[value] > (40 if tiles[0] == _TILES[0] else 64):
                 value = 4096 if colour.max() < 90 else -1
             if value < 0:
                 return None                 # it is moving, or it is not this game

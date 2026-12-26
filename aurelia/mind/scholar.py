@@ -22,10 +22,11 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from ..sense import apps
+from ..sense.shapes import WordReader, like_a_photo
 from ..sense.snap import Target
 from ..spatial.storyteller import Story
 from .braid import Braid
-from .eyes import PEOPLE, PLAIN, Eyes, Guess, Sight, crop, ready
+from .eyes import FLIES, PEOPLE, PLAIN, Eyes, Guess, Sight, crop, ready
 from . import code, games, pages
 from .knowledge import Knowledge
 from .lookup import TAIL, Found, Lookup, sentences, shop_links, spot_in_address
@@ -83,6 +84,11 @@ def picture_like(target: Target) -> bool:
     return min(w, h) >= 36 and max(w, h) <= 2600 and (target.kind == "image" or target.kind == "shape" and min(w, h) >= 60 or target.source == "vision")
 
 
+def holds_a_picture(target: Target) -> bool:
+    x, y, w, h = target.rect
+    return target.kind in ("link", "control") and target.source == "access" and min(w, h) >= 80 and max(w, h) <= 1400
+
+
 class Scholar:
     """``see(rect)`` gives (blue-green-red pixels, JPEG) of a place on the screen, or None.
     ``tell(what, look)`` with what one of state, say, notice; ``show(scene)`` puts windows up."""
@@ -99,6 +105,7 @@ class Scholar:
         self._thread: Optional[threading.Thread] = None
         self._open, self._read = True, {}               # pages that were read: address -> page
         self._count = 0
+        self.reader: Optional[WordReader] = None
         self.fetching = ""
 
     def close(self) -> None:
@@ -223,33 +230,12 @@ class Scholar:
             look.about, look.name, look.sort, look.sure = "game", game, "game", "sure"
             look.rows = {"Tip": games.TIPS[game][0]}
             return True
-        if picture_like(target) and ready():
-            look.about = "picture"
-            self._state(look, "analyzing")
-            got = self._see(target.rect)
-            if got is None:
-                return False
-            look.picture, look.jpeg = got
-            look.sight = self.eyes.see(look.picture)
-            if target.extra.get("around") and look.sight.sure != "sure" and (wide := self._see(target.extra["around"])):
-                other = self.eyes.see(wide[0])          # what was cut out may be only a piece of it
-                if other.best and (look.sight.best is None or other.best.score > look.sight.best.score):
-                    look.picture, look.jpeg, look.sight = *wide, other
-            self.record.add("looked", picture=look.jpeg, of=look.record, ms=round(look.sight.ms))
-            best = look.sight.best
-            number = TAIL.search(label.upper()) if best and best.sort == "vehicle" else None
-            if number:
-                look.about, look.name, look.sort, look.sure = "aircraft", number.group(), "aircraft", "sure"
+        if holds_a_picture(target) and ready() and (got := self._see(target.rect)) is not None and like_a_photo(got[0]):
+            if self._picture(look, label, got):         # a link or a button that is a photo: what is on it, and not what it does
                 return True
-            if best is None or best.name.lower() in PLAIN or best.name.lower() in PEOPLE:
-                return False
-            if look.sight.sure == "no":
-                _, fresh = self.knowledge.need(f"what is in {target.window or target.app or 'this picture'}", "I looked and could not name it", "know")
-                look.name, look.sure = "", "no"
-                return False
-            look.name, look.sort, look.sure = best.name if look.sight.sure == "sure" else look.sight.words(), best.sort, look.sight.sure
-            look.trait = self.eyes.traits(look.sight)
-            return True
+            look.about, look.name, look.sure = "", "", "sure"
+        if picture_like(target) and ready():
+            return self._picture(look, label)
         number = TAIL.search(label) if len(label) < 80 else None
         if number and re.search(r"\d", number.group()) and target.kind in ("word", "line", "link"):
             look.about, look.name, look.sort, look.sure = "aircraft", number.group(), "aircraft", "likely"
@@ -268,6 +254,46 @@ class Scholar:
             look.about, look.name, look.sort, look.sure = "page", target.window, "page", "sure"
             return True
         return False
+
+    def _picture(self, look: Look, label: str, got: Optional[tuple] = None) -> bool:
+        target, look.about = look.target, "picture"
+        self._state(look, "analyzing")
+        got = got or self._see(target.rect)
+        if got is None or float(got[0].std()) < 6:      # nothing is on it
+            return False
+        look.picture, look.jpeg = got
+        look.sight = self.eyes.see(look.picture)
+        if target.extra.get("around") and (wide := self._see(target.extra["around"])):
+            other = self.eyes.see(wide[0])          # what was cut out may be only a piece of it: some fur is no fur coat
+            if other.best and (look.sight.best is None or other.best.score > look.sight.best.score):
+                look.picture, look.jpeg, look.sight = *wide, other
+        self.record.add("looked", picture=look.jpeg, of=look.record, ms=round(look.sight.ms))
+        best = look.sight.best
+        number = None
+        if best and (FLIES.search(" ".join(g.name for g in look.sight.guesses[:3])) or best.sort in self.eyes.packs):
+            number = TAIL.search(label.upper()) or self._painted(look.picture)
+        if number:
+            look.about, look.name, look.sort, look.sure = "aircraft", number.group(), "aircraft", "sure"
+            return True
+        if best is None or best.name.lower() in PLAIN or best.name.lower() in PEOPLE:
+            return False
+        if look.sight.sure == "no":
+            self.knowledge.need(f"what is in {target.window or target.app or 'this picture'}", "I looked and could not name it", "know")
+            look.name, look.sure = "", "no"
+            return False
+        look.name, look.sort, look.sure = best.name if look.sight.sure == "sure" else look.sight.words(), best.sort, look.sight.sure
+        look.trait = self.eyes.traits(look.sight)
+        return True
+
+    def _painted(self, picture: Any) -> Any:
+        """The registration on an aircraft, read off the picture of it."""
+        try:
+            self.reader = self.reader or WordReader()       # made on the thread that uses it
+            words = [t.label.upper() for t in self.reader.read(picture[..., ::-1].copy(), (0, 0)) if t.kind == "word"]
+        except Exception as error:
+            log.info("The picture could not be read: %s", error)
+            return None
+        return next((hit for word in words if (hit := TAIL.fullmatch(word.strip(" .,:;|'\"")))), None)
 
     # -- the page in the browser
     def _read_page(self, look: Look) -> bool:

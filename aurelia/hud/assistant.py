@@ -819,6 +819,10 @@ class Assistant(QObject):
         x, y, w, h = flat(on.target.rect)
         line = (x, y - 70, min(w, 700), h + 140) if h < 200 else (round(on.point[0]) - 350, round(on.point[1]) - 90, 700, 180)
         window = self._window_of(on)
+        if on.target.window in ("Start", "Search"):     # nothing can be shown above these: beside them it is seen
+            sides = [flat(r.rect) for r in (on.target, *on.rungs) if r.rect[2] < 1000]
+            left, right = min(r[0] for r in sides) - 24, max(r[0] + r[2] for r in sides) + 24
+            window = (left, 0, right - left, 10000)
         return [*([[*edges, window]] if window else []), [*edges, line]]
 
     def _window_of(self, focus: Focus) -> Optional[tuple[int, int, int, int]]:
