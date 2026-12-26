@@ -64,6 +64,7 @@ log = logging.getLogger("aurelia.hud")
 OWN = "aurelia-"                 # storylines the HUD opens itself; no provider may use such an id
 DWELL_S = 0.9                    # resting this long on something is reading it
 BOARD_STAYS_MS = 14000
+RESTLESS_S = 20                 # out of the way twice within this, and she stays
 DETAIL_MS = 260                  # after the lock, before the box comes: passing over things brings up nothing
 INSIGHT_EVERY_S = 18.0
 _DEICTIC = ("this", "that", "these", "those", "here", "screen", "see", "look", "it ", "it?", "window", "page", "picture", "image", "what")
@@ -144,6 +145,7 @@ class Assistant(QObject):
         self.updater = Updater(self, home, idle=self._idle, quit=quit, automatic=updates == "auto") if updates != "off" else None
         self.step_aside = step_aside            # for games and other full-screen apps
         self.fullscreen = fullscreen or open_fullscreen()
+        self._made_way: list[float] = []        # when she last did
         self.aside = 0                          # the full-screen window it has made way for
         self._stay_with = 0                     # the one it was called back over
         self._was_on = self._board_was = False
@@ -659,6 +661,13 @@ class Assistant(QObject):
         if not front:
             self._stay_with = 0
         elif front != self._stay_with and not self.talk.busy and self.asker.card is None and not self.bar.isVisible():
+            now = time.monotonic()
+            self._made_way = [at for at in self._made_way if now - at < RESTLESS_S]
+            if len(self._made_way) >= 2:        # whatever the reason, coming and going is worse than being in the way
+                log.warning("Aurelia had to make way %d times in %d s, so she stays.", len(self._made_way), RESTLESS_S)
+                self._stay_with = front
+                return
+            self._made_way.append(now)
             self.make_way(front)
 
     def make_way(self, window: int) -> None:

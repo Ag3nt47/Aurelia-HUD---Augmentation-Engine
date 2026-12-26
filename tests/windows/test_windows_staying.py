@@ -107,7 +107,8 @@ def her(tmp_path_factory):
     code = "import sys; from aurelia.spatial.__main__ import assistant_main; sys.exit(assistant_main())"
     with open(home / "log", "w") as log:
         app = subprocess.Popen([sys.executable, "-c", code, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates"],
-                               env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=log, stderr=log)
+                               env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=log, stderr=log,
+                               cwd=os.environ.get("AURELIA_OLD") or None)      # another version, to compare with
         ends = time.monotonic() + 40
         while shown(app.pid) < 5 and time.monotonic() < ends:
             time.sleep(0.2)
@@ -158,7 +159,22 @@ def test_she_stays_over_a_maximised_window(her, other):
     assert min(watch(her, 6, "maximised")) > 3
 
 
+def test_she_stays_while_she_shows_something(her):
+    """The flight brings lines over the whole screen, which might be taken for a full-screen app."""
+    press(0x11, 0x12, 0x20)             # Ctrl+Alt+Space
+    time.sleep(1)
+    for letter in "show me the flight from JFK to Heathrow".upper():
+        press(ord(letter))
+        time.sleep(0.02)
+    press(0x0D)
+    assert min(watch(her, 12, "a flight")) > 3
+
+
 def test_she_makes_way_for_a_full_screen_app_once_and_comes_back_once(her, other):
     other(WINDOW, "showFullScreen")
     counts = watch(her, 8, "full screen")
     assert turns(counts) <= 1 and counts[-1] <= 3
+
+
+def test_and_is_back_when_it_is_gone(her):
+    assert watch(her, 5, "gone again")[-1] > 3

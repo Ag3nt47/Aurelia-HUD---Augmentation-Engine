@@ -210,6 +210,17 @@ def test_it_makes_way_for_a_game_and_comes_back(app, helper):
     assert helper.reticle.on and not helper.senses.paused
 
 
+def test_she_never_comes_and_goes_without_end(app, helper):
+    """Were she herself what looks like a full-screen app, each going would call her back."""
+    helper.fullscreen = type("Herself", (), {"window": lambda self: 77 if helper.reticle.on else 0})()
+    helper.reticle.start()
+    seen = []
+    for _ in range(20):
+        helper._mind_games()
+        seen.append(helper.reticle.on)
+    assert sum(a != b for a, b in zip(seen, seen[1:])) <= 4 and all(seen[-12:])
+
+
 def test_called_over_a_game_it_stays_with_that_one(app, helper):
     helper.fullscreen = Front()
     helper.reticle.start()

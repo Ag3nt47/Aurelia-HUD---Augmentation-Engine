@@ -16,19 +16,56 @@ class Unknown:
 
 
 class WindowsFullScreen:
-    #: What Windows calls "busy" (a full-screen app) and "running a full-screen Direct3D app".
-    STATES = (2, 3)
+    """The window in front, when it fills its screen and has no title bar.
+
+    Windows has a word of its own for this, SHQueryUserNotificationState, but it does not say which
+    window it means. That can be one of Aurelia's, and she would come and go once a second.
+    """
+
+    #: The desktop, the taskbar, the Start menu and the switcher fill the screen too, and are no app.
+    SYSTEM = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow",
+              "MultitaskingViewFrame", "ForegroundStaging", "TaskSwitcherWnd"}
+    CAPTION = 0x00C00000
 
     def __init__(self) -> None:
         import ctypes
-        self._ctypes, self._user, self._shell = ctypes, ctypes.windll.user32, ctypes.windll.shell32
-        self._user.GetForegroundWindow.restype = ctypes.c_void_p
+        from ctypes import wintypes
+
+        class MonitorInfo(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+        self._ctypes, self._types, self._info = ctypes, wintypes, MonitorInfo
+        user = self._user = ctypes.WinDLL("user32")     # its own copy: the types set here are nobody else's
+        user.GetForegroundWindow.restype = wintypes.HWND
+        user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user.MonitorFromWindow.argtypes, user.MonitorFromWindow.restype = [wintypes.HWND, wintypes.DWORD], wintypes.HANDLE
+        user.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MonitorInfo)]
+        self._last = 0
 
     def window(self) -> int:
-        state = self._ctypes.c_int(0)
-        if self._shell.SHQueryUserNotificationState(self._ctypes.byref(state)) != 0 or state.value not in self.STATES:
-            return 0
-        return int(self._user.GetForegroundWindow() or 1)
+        front = self._user.GetForegroundWindow()
+        if front:                       # none for a moment, while one gives way to the next: as it was
+            self._last = int(front) if self._fills(front) else 0
+        return self._last
+
+    def _fills(self, window) -> bool:
+        user, by = self._user, self._ctypes.byref
+        pid, name = self._types.DWORD(), self._ctypes.create_unicode_buffer(64)
+        user.GetWindowThreadProcessId(window, by(pid))
+        user.GetClassNameW(window, name, 64)
+        if pid.value == os.getpid() or name.value in self.SYSTEM:
+            return False
+        if user.GetWindowLongW(window, -16) & self.CAPTION == self.CAPTION:
+            return False                # only maximised, though the taskbar may be hidden
+        rect, info = self._types.RECT(), self._info()
+        info.cbSize = self._ctypes.sizeof(info)
+        if not user.GetWindowRect(window, by(rect)) or not user.GetMonitorInfoW(user.MonitorFromWindow(window, 2), by(info)):
+            return False
+        screen = info.rcMonitor
+        return rect.left <= screen.left and rect.top <= screen.top and rect.right >= screen.right and rect.bottom >= screen.bottom
 
 
 class X11FullScreen:
