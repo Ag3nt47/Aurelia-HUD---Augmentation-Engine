@@ -899,7 +899,7 @@ class Assistant(QObject):
         else:
             for line in self.braid.brief():
                 self.say(line)
-        if any(story.state == "open" for story in self.manager.stories.values()) and self.talk.brain is None:
+        if any(story.state == "open" and not name.startswith("aurelia-") for name, story in self.manager.stories.items()) and self.talk.brain is None:
             self.manager.brief_me()
 
     # -- looking ------------------------------------------------------------------------------------------------

@@ -39,6 +39,9 @@ PEOPLE = {"person", "man", "woman", "child", "baby", "crowd", "face", "hand", "e
 PLAIN = {"plain colour", "gradient", "abstract pattern", "circle", "triangle", "square", "star shape", "web page", "text document", "screen", "web site", "table of numbers"}
 
 
+#: What a picture of a screen looks like. That it is one, anybody sees.
+OF_SCREENS = {"web page", "website", "web site", "web browser logo", "computer terminal window", "screenshot", "computer screenshot", "app icon", "text message", "spreadsheet", "presentation slide"}
+
 #: Several names for one thing, and names that only say its kind: neither makes the other doubtful.
 SAME = {"full moon": "Moon", "killer whale": "orca", "small white": "cabbage white butterfly", "laptop computer": "laptop", "notebook computer": "laptop",
         "cougar": "puma", "mountain lion": "puma", "aeroplane": "airplane", "gramophone": "phonograph", "stopwatch": "stop watch"}
@@ -222,7 +225,7 @@ class Eyes:
                 guess = Guess(SAME[guess.name], guess.sort, guess.score)
             kept.setdefault(re.sub(r"[^a-z0-9]", "", guess.name.lower()), guess)
         first = next(iter(kept.values()), None)
-        if first and first.sort == "screen" and (alive := next((g for g in list(kept.values())[1:3] if g.sort not in ("screen", "scene") and g.score >= LIKELY + 0.02), None)):
+        if first and first.sort == "screen" and (alive := next((g for g in list(kept.values())[1:3] if g.sort not in ("screen", "scene") and g.score >= LIKELY + (0.0 if first.name == "barcode" else 0.02)), None)):
             key = re.sub(r"[^a-z0-9]", "", alive.name.lower())       # a Dalmatian has the stripes of a barcode, but no barcode looks like a Dalmatian
             kept = {key: alive, **kept}
         return Sight(tuple(kept.values())[:most], found, (time.perf_counter() - began) * 1000 if began else 0.0)

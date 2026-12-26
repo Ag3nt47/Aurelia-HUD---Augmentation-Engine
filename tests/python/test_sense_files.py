@@ -173,3 +173,15 @@ def test_a_picture_on_a_page_is_fetched_only_when_asked(tmp_path, monkeypatch):
 @pytest.mark.parametrize("said, name", [("read the metadata", "file_facts"), ("when was this picture taken", "file_facts"), ("show me the exif data of this photo", "file_facts"), ("eyes only", "eyes_only"), ("no peeking", "eyes_only"), ("use everything you've got", "all_tools"), ("use all your tools", "all_tools")])
 def test_the_words_for_it(said, name):
     assert understand(said).name == name
+
+
+def test_a_file_on_the_desktop_is_told_in_one_sentence(tmp_path, monkeypatch):
+    made, told, shown, read = setup(tmp_path, monkeypatch, [])
+    (tmp_path / "Safari.txt").write_text("a\nb\n")
+    monkeypatch.setattr("aurelia.mind.scholar.files.find", lambda *a: tmp_path / "Safari.txt")
+    made.on(Target("control", (0, 0, 80, 90), label="Safari", window="Program Manager", app="explorer"))
+    until(lambda: shown)
+    time.sleep(0.2)
+    said = [b["say"] for b in shown[0]["briefing"]["beats"]] + [s for w, s in told if w == "speak"]
+    assert len(said) == 1 and said[0].startswith("This is Safari.txt, a text file, 2 lines, changed on ")
+    made.close()

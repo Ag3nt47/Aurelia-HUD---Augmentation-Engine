@@ -42,10 +42,12 @@ _TIMES = (
     re.compile(r"\b(?:at) (\d{1,2})\b(?![:.%\d])", re.IGNORECASE),
     re.compile(r"\b(noon|midday|midnight)\b", re.IGNORECASE),
 )
+#: "from 6 to 11 January", "6-11 January 2027", "January 6 to 11": from the first day to the last.
+_SPAN = re.compile(rf"\b(?:from )?(?:(?P<a>\d{{1,2}})(?:st|nd|rd|th)?(?: {_MONTH.replace('(', '(?P<early>', 1)})?\s?(?:to|until|till|through|-|–)\s?(?P<b>\d{{1,2}})(?:st|nd|rd|th)? {_MONTH.replace('(', '(?P<month>', 1)}|{_MONTH.replace('(', '(?P<month2>', 1)} (?P<c>\d{{1,2}})(?:st|nd|rd|th)?\s?(?:to|until|till|through|-|–)\s?(?P<d>\d{{1,2}})(?:st|nd|rd|th)?)(?:,? (?P<year>\d{{4}}))?\b", re.IGNORECASE)
 _GLUE = re.compile(r"\s*(?:\b(?:is |are )?(?:due|by|on|at|for|before|until|starts?|starting|from|the)\b[\s,:]*)+$", re.IGNORECASE)
 #: What makes a dated sentence something to turn up for, or to hand in.
 _MATTERS = re.compile(r"\b(meeting|meet|call|flight|train|dinner|lunch|breakfast|interview|appointment|exam|test|quiz|class|lecture|seminar|review|demo|launch|release|deadline|due|submit|submission|hand in|"
-                      r"homework|assignment|essay|coursework|presentation|workshop|conference|offsite|party|wedding|visit|pick ?up|delivery|payment|rent|invoice|standup|sync|kick-?off|webinar|reservation|booking)\b", re.IGNORECASE)
+                      r"homework|assignment|essay|coursework|presentation|workshop|conference|offsite|party|wedding|visit|pick ?up|delivery|payment|rent|invoice|standup|sync|kick-?off|webinar|reservation|booking|check-?in|hotel|hostel|camp|lodge|tour|safari|holiday|vacation|festival|concert|course)\b", re.IGNORECASE)
 _DUE = re.compile(r"\b(due|deadline|submit|submission|hand in|homework|assignment|essay|coursework|payment|rent|invoice|by (?:%s|tomorrow|tonight))\b" % "|".join(DAYS), re.IGNORECASE)
 
 
@@ -75,6 +77,9 @@ class Event:
         """As one says it: "today at 15:00", "on Friday", "on 14 January"."""
         day, today = self.start.date(), now.date()
         gap = (day - today).days
+        if self.all_day and self.end and self.end.date() > day + timedelta(days=1):
+            last = self.end.date()
+            return f"from {day.day}{'' if last.month == day.month else f' {day:%B}'} to {last.day} {last:%B}"
         name = "today" if gap == 0 else "tomorrow" if gap == 1 else "yesterday" if gap == -1 else f"on {DAYS[day.weekday()].capitalize()}" if 1 < gap < 7 else f"on {day.day} {day:%B}"
         return name if self.all_day else f"{name} at {self.start:%H:%M}"
 
@@ -158,6 +163,25 @@ def read_when(text: str, now: Optional[datetime] = None) -> Optional[tuple[datet
     return (_on(day, at), True, spots) if at is not None else (_on(day, clock(0)), False, spots)
 
 
+def read_span(text: str, now: Optional[datetime] = None) -> Optional[tuple[datetime, datetime, tuple[int, int]]]:
+    """The first and the last day of what goes on for several, and where in the text that stood."""
+    now, found = now or local_now(), _SPAN.search(text)
+    if not found:
+        return None
+    try:
+        month = lambda name: MONTHS.index(name[:3].lower()) + 1
+        last_month = month(found["month"] or found["month2"])
+        first_month = month(found["early"]) if found["early"] else last_month
+        year = int(found["year"] or now.year)
+        last = date(year, last_month, int(found["b"] or found["d"]))
+        if not found["year"] and (now.date() - last).days > 90:
+            last = last.replace(year=year + 1)
+        first = date(last.year - (first_month > last_month), first_month, int(found["a"] or found["c"]))
+    except ValueError:
+        return None
+    return (_on(first, clock(0)), _on(last, clock(0)), found.span()) if timedelta(0) < last - first < timedelta(days=120) else None
+
+
 def _title(text: str, spots: list[tuple[int, int]]) -> str:
     """What is left of a sentence without its date."""
     for start, end in sorted(spots, reverse=True):
@@ -175,13 +199,16 @@ def read_events(text: str, origin: str = "", now: Optional[datetime] = None, *, 
         sentence = " ".join(sentence.split())
         if not 6 <= len(sentence) <= 300 or not _MATTERS.search(sentence):
             continue
-        found = read_when(sentence, now)
+        span = read_span(sentence, now)
+        found = (span[0], False, [span[2]]) if span else read_when(sentence, now)
         if found is None:
             continue
         start, timed, spots = found
         if start < (now if timed else _on(now.date(), clock(0))) or start > now + timedelta(days=400):
             continue
         made = make_event(sentence, start, timed, spots, origin, source)
+        if made and span:
+            made = replace(made, end=span[1])
         if made and not any(made.id == other.id for other in out):
             out.append(made)
     return out[:12]
@@ -192,7 +219,7 @@ def make_event(sentence: str, start: datetime, timed: bool, spots: list[tuple[in
     place = next(iter(find(sentence, 1)), None)
     title = redact(_title(sentence, spots))
     if place:   # where it is has a line of its own
-        title = re.sub(rf"\s+(?:(?:is|are|will be)\s+)?(?:in|at|near)\s+{re.escape(place.said or place.name)}(?!\w).*$", "", title) or title
+        title = re.sub(rf"(?:\s*:|\s+(?:(?:is|are|will be)\s+)?(?:in|at|near))\s+(?:the )?{re.escape(place.said or place.name)}(?!\w).*$", "", title) or title
     title = re.sub(r"\s+(?:is|are|will be|was|to|of|moves?|moved|happens|starts|begins|opens|takes place|is set|set)(?: to)?$", "", title)
     if len(title) < 3:
         return None
@@ -219,8 +246,11 @@ class Agenda:
     # -- filling ----------------------------------------------------------------------------------------
     def note(self, text: str) -> Optional[Event]:
         """Something the person said: "maths homework due Friday", "call Sam at 3pm tomorrow"."""
-        found = read_when(text, self._now())
+        span = read_span(text, self._now())
+        found = (span[0], False, [span[2]]) if span else read_when(text, self._now())
         event = make_event(text, *found) if found else None
+        if event and span:
+            event = replace(event, end=span[1])
         if event:
             self.add(event)
         return event

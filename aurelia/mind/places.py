@@ -177,6 +177,17 @@ def _airports() -> dict[str, Place]:
     return out
 
 
+@lru_cache(maxsize=1)
+def _sights() -> tuple[dict[str, Place], re.Pattern]:
+    """Parks, mountains and landmarks: no city, and still where one goes."""
+    out: dict[str, Place] = {}
+    for line in (DATA / "sights.tsv").read_text(encoding="utf-8").splitlines():
+        name, country, lat, lon, zone, also = line.split("\t")
+        for form in (name, *filter(None, also.split("|"))):
+            out[form] = Place(name, country, "", float(lat), float(lon), 0, zone, exact=True)
+    return out, re.compile(rf"(?<!\w)(?:{'|'.join(re.escape(form) for form in sorted(out, key=len, reverse=True))})(?!\w)")
+
+
 def _short(name: str) -> str:
     """"John F Kennedy International Airport" is "John F Kennedy Airport"."""
     name = re.sub(r"\s+(?:International|Intercontinental|National|Regional)(?=\s)", "", name)
@@ -249,6 +260,9 @@ def look_up(name: str) -> Optional[Place]:
     flown = flown or _airports().get(_AIRPORTS.get(plain(head)) or _airport_names().get(plain(head), ""))
     if flown:
         return flown
+    sight = next((place for form, place in _sights()[0].items() if plain(form) == plain(head)), None)
+    if sight:
+        return sight
     found = _named(head)
     region = _region(tail) if tail.strip() else None
     if region:
@@ -303,7 +317,12 @@ def find(text: str, most: int = 8) -> list[Place]:
         place = _at(point)
         if place:
             out.setdefault(place.key, place)
-    streets = [(found.start(), found.end(), " ".join(found.group(1).split())) for found in _STREET.finditer(text)]
+    sights = [(found.start(), found.end(), found.group()) for found in _sights()[1].finditer(text)]
+    for start, end, name in sights:
+        place = replace(_sights()[0][name], said=name)
+        if not _PERSONAL.search(text[max(0, start - 32):start]):
+            out.setdefault(place.key, place)
+    streets = sights + [(found.start(), found.end(), " ".join(found.group(1).split())) for found in _STREET.finditer(text)]
     words = list(_WORD.finditer(text))
     index, last_end = 0, -1     # where the last place ended, when the words around it said it was one
     while index < len(words) and len(out) < most:

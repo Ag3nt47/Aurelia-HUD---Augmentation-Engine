@@ -72,7 +72,7 @@ aurelia-emit = "aurelia.spatial.emit:main"
 include = ["aurelia*"]
 
 [tool.setuptools.package-data]
-"*" = ["*.license", "*.toml", "*.manifest", "*.gz", "*.npz"]
+"*" = ["*.license", "*.toml", "*.manifest", "*.gz", "*.npz", "*.tsv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

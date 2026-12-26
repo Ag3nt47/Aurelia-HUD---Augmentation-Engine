@@ -268,7 +268,7 @@ def test_two_windows_never_come_at_once_and_the_date_gets_its_turn():
     assert s.read("mail", MAIL, "The budget report is due Thursday.") is None
     s.t += 20
     day = s.read("mail", MAIL, "The budget report is due Thursday.")
-    assert day.kind == "day" and day.said == ["mail says “Budget report”, on Thursday."]
+    assert day.kind == "day" and day.said == ["Budget report on Thursday, says mail."]
 
 
 def test_a_date_that_clashes_says_so():
@@ -315,3 +315,30 @@ def test_places_and_schedule_in_words():
     assert order("I finished the essay") == ("finished", "essay")
     assert order("check for updates")[0] == "update" and order("hide the instruments")[0] == "visor_off"
     assert order("why is the build failing") is None
+
+
+def test_a_stay_of_several_days_and_a_park_make_a_trip():
+    from datetime import datetime
+    from aurelia.mind.agenda import Agenda, read_events
+    from aurelia.mind.trip import plan_trip
+    from aurelia.mind.workspace import Shelf
+    now = datetime(2026, 12, 26, 20).astimezone()
+    camp = read_events("Camp: Serengeti National Park, 6 to 11 January.", "Safari.txt", now)[0]
+    assert (camp.title, camp.where, camp.when(now)) == ("Camp", "Serengeti National Park, Tanzania", "from 6 to 11 January")
+    assert read_events("The conference runs from 28 December to 3 January.", "", now)[0].when(now) == "from 28 December to 3 January"
+    agenda = Agenda(clock_now=lambda: now)
+    agenda.see("Our flight lands in Arusha, Tanzania on 5 January 2027 at 14:20.", "Mail")
+    agenda.see("The camp is in Serengeti National Park, from 6 to 11 January.", "Mail")
+    trip = plan_trip("trip to Arusha", agenda, Shelf())
+    assert [(s.place.name, s.nights) for s in trip.stops] == [("Arusha", 1), ("Serengeti National Park", 5)]
+    assert not agenda.coming(7) and len(agenda.coming(200)) == 2
+
+
+def test_what_is_far_ahead_is_still_the_schedule_and_a_date_is_told_once():
+    s = Setup()
+    s.agenda.note("Dentist on 20 February at 15:10")
+    assert s.guess.schedule(7) is not None and s.guess.schedule(1) is None
+    s.read("mail", "The Falcon review is in Lisbon on Monday at 3pm.")
+    s.t += 60
+    day = s.read("mail", "The Falcon review is in Lisbon on Monday at 3pm.")
+    assert day.kind == "day" and day.said == ["Shall I keep “Falcon review” for you?"]

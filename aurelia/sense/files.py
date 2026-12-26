@@ -469,7 +469,7 @@ def _text(file: BinaryIO, size: int) -> dict[str, str]:
     if b"\0" in data[:4000] and not data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return {}
     text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
-    lines = text.count("\n") + 1
+    lines = len(text.splitlines())
     out = {"Lines": f"{lines:,}" if size <= PIECE else f"about {round(lines * size / PIECE, -2):,}", **({"Words": f"{len(text.split()):,}"} if size <= PIECE else {})}
     ending = Path(file.name).suffix.lower()
     if ending in (".csv", ".tsv"):

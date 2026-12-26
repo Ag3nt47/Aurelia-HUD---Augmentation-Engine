@@ -272,3 +272,25 @@ def test_a_spot_is_not_called_what_it_only_faintly_resembles(tmp_path):
     assert not guess("pig", "thing", 90) and not guess("fur coat", "thing", 82) and guess("grass", "nature", 61)
     look.sort = "sport"
     assert not guess("guitar", "thing", 33) and guess("Giro bicycle helmet", "thing", 62)
+
+
+def test_her_own_windows_over_a_picture_are_not_read_as_part_of_it(tmp_path):
+    diver, owner, look = made(tmp_path, Nets())
+    screen = PHOTO.copy()
+    diver._view = lambda rect, longest: View(screen.copy(), 100, 50, 1.0)
+    diver.keep(look)
+    screen[100:300, 200:600] = 9                                        # a window of hers comes up
+    assert (diver.sharp(look).picture == PHOTO).all()
+    piece = diver.sharp(look, (300, 150, 200, 100))
+    assert (piece.picture == PHOTO[100:200, 200:400]).all() and (piece.left, piece.top) == (300, 150)
+    screen[:] = 255 - PHOTO // 3                                        # the next picture of a video
+    assert (diver.sharp(look).picture == screen).all()
+
+
+def test_a_piece_of_the_moon_or_of_a_plain_shape_gets_no_name_of_its_own(tmp_path):
+    for sort, kind in (("sky", "image"), ("place", "shape")):
+        diver, owner, look = made(tmp_path, Nets(), name="Moon", sort=sort)
+        look.target = Target(kind, look.target.rect)
+        owner.eyes.see = lambda picture: Sight((Guess("flag", "thing", 0.16),), np.zeros(768, np.float32))
+        owner.point = (480, 320, time.monotonic() - 2)
+        assert diver.pointed(look) is None

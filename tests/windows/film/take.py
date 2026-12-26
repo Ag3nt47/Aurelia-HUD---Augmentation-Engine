@@ -696,7 +696,11 @@ def scan():
     shot("scan")
     tell("lock on to 5", 4)
     keys("esc")
+    hush(12, 4)
+    move(1000, 640)
+    time.sleep(1)
     say("Everything you saw is in my record, so that a second program can check my work. That was me. Shall we begin?")
+    time.sleep(1.5)
 
 
 def shot(name):

@@ -202,9 +202,10 @@ def plan_trip(words: str, agenda: Agenda, shelf: Shelf, home: Optional[Place] = 
 
 def _ways(stops: list[Stop], home: Optional[Place]) -> tuple[list[Leg], list[Clash]]:
     legs, clashes, at = [], [], home
+    lands = re.compile(r"\b(?:lands?|landing|arriv\w+)\b", re.IGNORECASE)
     here: Optional[datetime] = None         # from when on one is where one is, in that place's time
     for number, stop in enumerate(stops):
-        riding = next((e for e in stop.events if _LEAVES.search(e.title) and not e.all_day), None)
+        riding = next((e for e in stop.events if _LEAVES.search(e.title) and not lands.search(e.title) and not e.all_day), None)
         if at is not None:
             leg = leg_between(at, stop.place, bool(riding and _FLIES.search(riding.title)))
             if riding:
@@ -240,7 +241,7 @@ def _ways(stops: list[Stop], home: Optional[Place]) -> tuple[list[Leg], list[Cla
             stop.leave = max(stop.arrive, after.arrive)
     if stops and stops[-1].arrive:          # when one goes home is not known: one night after the last thing
         last = max([_plain(e.start).date() for e in stops[-1].events] + [stops[-1].arrive])
-        stops[-1].leave = last + timedelta(days=1)
+        stops[-1].leave = max([last + timedelta(days=1), *(_plain(e.end).date() for e in stops[-1].events if e.end)])
     for leg in legs:
         if leg.event is None:
             leg.lands = None                # was only a check, not a plan

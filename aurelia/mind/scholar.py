@@ -26,7 +26,7 @@ from ..sense.shapes import WordReader, like_a_photo
 from ..sense.snap import Target
 from ..spatial.storyteller import Story
 from .braid import Braid
-from .eyes import FLIES, PEOPLE, PLAIN, Eyes, Guess, Sight, ready
+from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sight, ready
 from . import code, games, pages
 from .knowledge import Knowledge
 from .lookup import TAIL, Found, Lookup, brief, sentences, shop_links, spoken, spot_in_address
@@ -37,6 +37,8 @@ from .understanding import tells_nothing
 log = logging.getLogger("aurelia.mind")
 STORY = "aurelia-found"
 ASKED = "you asked"
+ICON = "it is a file on the desktop or in a folder"
+MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 REST_S, DIG_S = 1.6, 4.5
 #: A name that is only a kind. More is learned about which one it is.
 KINDS = {"helicopter", "airplane", "airliner", "aircraft", "fighter jet", "beetle", "butterfly", "moth", "spider", "bird", "fish", "snake", "lizard", "frog", "mushroom", "tree", "flower",
@@ -85,6 +87,7 @@ class Look:
     deeper: dict[str, str] = field(default_factory=dict)        # what the layers found
     doing: str = ""                                             # the layer she is at
     settled: bool = False                                       # there is no deeper to go
+    sharp: Any = None                                           # the first good look at all of it, before any window of hers was over it
     moving: bool = False                                        # it is a video
     spots: list = field(default_factory=list)                   # where in it the pointer rested, already looked at
     told: list[str] = field(default_factory=list)               # sentences that were said about it
@@ -302,7 +305,7 @@ class Scholar:
                 self._tell("state", look)
             # Looking did not tell. Only now the file itself is asked, where there is one.
             if self._stands_for_a_file(look) and self._wait(look, self.rest_s):
-                self.read_file(look, "looking did not tell me")
+                self.read_file(look, ICON if look.target.kind == "control" else "looking did not tell me")
             return
         if look.slow and not self._wait(look, self.dig_s):
             return
@@ -389,6 +392,8 @@ class Scholar:
             look.around = target.extra["around"]    # and it is the whole that tells the place, the light and what is written
             if look.sight.best is None or look.sight.chance < 75 or other.best and other.best.score > look.sight.best.score:
                 look.picture, look.jpeg, look.sight = *wide, other
+        if (diver := getattr(self, "diver", None)) is not None:
+            diver.keep(look)
         self.record.add("looked", picture=look.jpeg, of=look.record, ms=round(look.sight.ms))
         best = look.sight.best
         number = None
@@ -397,8 +402,10 @@ class Scholar:
         if number:
             look.about, look.name, look.sort, look.sure = "aircraft", number.group(), "aircraft", "sure"
             return True
-        if best is None or best.name.lower() in PLAIN or best.name.lower() in PEOPLE:
+        if best is None or best.name.lower() in PLAIN or best.name.lower() in PEOPLE or best.name.lower() in OF_SCREENS:
             return False
+        if look.sight.chance < 75 and (told := self._caption(look, label)):
+            look.sight, best = told, told.best
         if look.sight.sure == "no":
             self.knowledge.need(f"what is in {target.window or target.app or 'this picture'}", "I looked and could not name it", "know")
             look.name, look.sure = "", "no"
@@ -406,6 +413,19 @@ class Scholar:
         look.name, look.sort, look.sure = best.name if look.sight.sure == "sure" else look.sight.words(), best.sort, look.sight.sure
         look.trait = self.eyes.traits(look.sight)
         return True
+
+    def _caption(self, look: Look, label: str) -> Optional[Sight]:
+        """She is not sure by looking alone, but the words on the picture name something that it does look like."""
+        if self.eyes_only or not label or look.sight.numbers is None:
+            return None
+        words = f" {re.sub(r'[^a-z0-9]+', ' ', label.lower())} "
+        more = self.eyes.judge(look.sight.numbers, 40).guesses
+        named = next((g for g in more if g.sort not in ("screen", "scene") and g.name.lower() not in KINDS_ONLY and len(g.name) > 2 and f" {re.sub(r'[^a-z0-9]+', ' ', g.name.lower())} " in words and g.score > look.sight.guesses[0].score - 0.03), None)
+        if named is None or named is look.sight.guesses[0]:
+            return None
+        look.rows["The caption says"] = named.name
+        first = Guess(named.name, named.sort, max(look.sight.guesses[0].score, named.score))
+        return replace(look.sight, guesses=(first, *(g for g in look.sight.guesses if g.name != named.name)))
 
     @property
     def nets(self) -> Any:
@@ -661,8 +681,9 @@ class Scholar:
             self._learn_kinds(look, kind)
         if look.picture is not None and self._still(look) and (self.diver is None or not self.diver.abilities.has("finder")):
             look.parts = [(self._made_by(look.picture, guess, box), box) for guess, box in self.eyes.parts(look.picture, look.sight)]
-        if look.found and look.about == "picture" and self.online and self._still(look):
-            look.found.news = self.lookup.news(re.split(r" or |, ", look.name)[0])
+        name = re.split(r" or |, ", look.name)[0]
+        if look.found and look.about == "picture" and self.online and self._still(look) and not (look.sort in ("thing", "food") and name[1:].islower()):
+            look.found.news = self.lookup.news(name)    # a box or a hat is in no news worth telling
         if look.about == "page" and self.online:
             self._dug.add(pages.public(look.address))
             look.found = Found(look.name, "page", look.name, look.page.about, text=look.page.text or look.page.about, page=look.page.address, sources=[look.page.site])
@@ -768,7 +789,10 @@ class Scholar:
         elif "Now" in look.rows:
             said = f"It is {look.rows['Now']}."
         elif look.about == "file":
-            said = f"This is {name}, {_an(look.file.get('Kind', 'file'))}."
+            kind = look.file.get("Kind", "file")
+            said = f"This is {name}, {'a text file' if kind == 'TXT file' else _an(kind)}."
+            if look.why_file == ICON:           # an icon says no more than this by itself: it is no answer that was looked up
+                said = f"{said[:-1]}, {_size_of(look.file)}."
         seen, now = (brief(look.target.window), name), time.monotonic()
         if not again and look.detail is None and now - self._lately.get(seen, -1e9) < 60:
             look.told.append(said[:300])                # said a moment ago, of the same thing
@@ -807,7 +831,7 @@ class Scholar:
         if text and not guess:
             tell(spoken(found.text), "facts")
         elif look.about == "app":
-            tell(" ".join(f"{label} {rows[key]}." for key, label in (("Made by", "Made by"), ("Installed", "Installed on"), ("Updated", "Last updated on"), ("Verified", "Signature:")) if key in rows)[:300] or said, "facts")
+            tell(" ".join(f"{label} {_day(rows[key])}." for key, label in (("Made by", "Made by"), ("Installed", "Installed on"), ("Updated", "Last updated on"), ("Verified", "Signature:")) if key in rows)[:300] or said, "facts")
         if look.file:
             self._file_window(look, story, tell)
         if found and found.spots:
@@ -844,7 +868,9 @@ class Scholar:
             story.entity("file", look.file["File"][:110], "generic", "What the file says", {k[:60]: _clip(v) for k, v in [*list(rows.items())[:11], ("Read because", look.why_file)]}, subtitle="from the file, not from looking", slot="secondary_right", severity="info")
         where, when = look.file.get("Where"), look.file.get("Taken") or look.file.get("Recorded")
         parts = [*([f"on {when[:10]}"] if when and re.match(r"\d{4}-\d\d-\d\d", when) else []), *([f"near {where}"] if where and not where.startswith("far") else []), *([f"with a {look.file['Camera']}"] if look.file.get("Camera") else [])]
-        lead = {ASKED: "The file says", "looking did not tell me": "Looking did not tell me, so I read the file. It says"}.get(look.why_file, "I was not sure, so I read the file as well. It says")
+        if look.why_file == ICON and not where and not when:
+            return
+        lead = {ICON: "It says", ASKED: "The file says", "looking did not tell me": "Looking did not tell me, so I read the file. It says"}.get(look.why_file, "I was not sure, so I read the file as well. It says")
         window = "facts" if look.about == "file" else "file"
         if parts:
             tell(f"{lead} this was made {' '.join(parts)}."[:300], window)
@@ -893,13 +919,26 @@ def _clip(text: str, most: int = 158) -> str:
 def _an(name: str, sort: str = "") -> str:
     """With its article, where a name wants one."""
     low = name.strip()
+    if sort == "thing" and low[1:].islower() and low.replace(" ", "").isalpha():
+        low = low.lower()                       # "Box" is how a list wrote it
     if low[:1].isupper() and sort in ("vehicle", "car", "dog", "cat", "bug", "bird", "thing") and not re.search(r"[^s]s$", low):
         return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
-    if low in ("Moon", "Sun", "Earth"):
+    if low in ("Moon", "Sun", "Earth", "Recycle Bin", "Start menu"):
         return f"the {low}"
     if not low or low[0].isupper() or low.lower().startswith(("the ", "a ", "an ")) or re.search(r"[^s]s$", low) or low.lower() in ("pasta", "sushi", "guacamole", "grass", "snow", "bread", "cheese", "water", "coffee", "tea"):
         return low
     return f"{'an' if low[0].lower() in 'aeiou' else 'a'} {low}"
+
+
+def _day(text: str) -> str:
+    """"2026-12-14" as one says it."""
+    found = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)(?:[ T].*)?", text)
+    return f"{int(found[3])} {MONTH_NAMES[int(found[2]) - 1]} {found[1]}" if found and 1 <= int(found[2]) <= 12 else text
+
+
+def _size_of(file: dict[str, str]) -> str:
+    held = next((f"{file[key]}{more}" for key, more in (("Measures", ""), ("Length", ""), ("Pages", " pages"), ("Lines", " lines"), ("Size", "")) if file.get(key)), "")
+    return ", ".join(filter(None, [held, f"changed on {_day(file['Changed'])}" if file.get("Changed") else ""]))
 
 
 def _and(words: list[str]) -> str:

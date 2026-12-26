@@ -99,9 +99,35 @@ class Diver:
     def __init__(self, scholar: "Scholar", abilities: Abilities, nets: Nets, view: Callable[[tuple, int], Optional[View]], atlas: Optional[Atlas] = None) -> None:
         self.scholar, self.abilities, self.nets, self._view, self.atlas = scholar, abilities, nets, view, atlas or Atlas()
 
+    # -- the picture itself
+    def keep(self, look: "Look") -> None:
+        """At once, while nothing of hers lies over it: what comes up later may cover it, and would be read as part of it."""
+        look.sharp = self._view(look.area, 1600)
+
+    def sharp(self, look: "Look", rect: Optional[tuple] = None) -> Optional[View]:
+        """All of the picture, or a piece: as first seen, or as it is now where it moves."""
+        now, first = self._view(look.area, 1600), look.sharp
+        if first is not None and now is not None and first.picture.shape == now.picture.shape and not self._moved(first.picture, now.picture):
+            now = first
+        elif now is not None:
+            look.sharp = now
+        if rect is None or now is None:
+            return now
+        x, y, w, h = rect
+        a, b = max(0, round((x - now.left) / now.scale)), max(0, round((y - now.top) / now.scale))
+        piece = now.picture[b:b + max(1, round(h / now.scale)), a:a + max(1, round(w / now.scale))]
+        return View(piece.copy(), now.left + a * now.scale, now.top + b * now.scale, now.scale) if piece.size else None
+
+    @staticmethod
+    def _moved(first: np.ndarray, now: np.ndarray) -> bool:
+        """Another picture, or the next of a video. A window over some of it changes that part alone."""
+        import cv2
+        small = lambda picture: cv2.resize(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), (48, 48), interpolation=cv2.INTER_AREA).astype(np.int16)
+        return float((np.abs(small(first) - small(now)) > 4).mean()) > 0.5
+
     # -- the order of things
     def dive(self, look: "Look") -> None:
-        view = self._view(look.area, 1600)
+        view = self.sharp(look)
         if view is None or min(view.picture.shape[:2]) < 60:
             return
         look.details, look.depth = [], max(look.depth, 2)
@@ -172,7 +198,7 @@ class Diver:
         for share in (1.0, 0.5, 0.25):                  # then closer, and closer still: small things are sharper by themselves
             w, h = max(120.0, wide * share), max(120.0, tall * share)
             a, b = max(left, min(x - w / 2, left + wide - w)), max(top, min(y - h / 2, top + tall - h))
-            near = self._view((a, b, min(w, wide), min(h, tall)), 1000)
+            near = self.sharp(look, (a, b, min(w, wide), min(h, tall)))
             if near is None or min(near.picture.shape[:2]) < 40 or not self.scholar._still(look):
                 return None
             px, py = (x - near.left) / near.scale, (y - near.top) / near.scale
@@ -187,6 +213,9 @@ class Diver:
                 a, b, w, h = one.box
                 if len(one.text) > 1 and a - 6 <= px < a + w + 6 and b - 6 <= py < b + h + 6:
                     return self._point_out(look, near, Detail(f"“{one.text}”", "words", round(100 * min(0.99, one.score)), one.box, {"Read": one.text}))
+        # The Moon has no parts that a cut-out names, and a shape of one colour none at all: a piece of a red gate is no flag.
+        if look.sort == "sky" or look.target.kind == "shape":
+            return None
         best, names = None, []
         height, width = near.picture.shape[:2]
         for size in (0.35, 0.6, 0.95):
@@ -209,7 +238,7 @@ class Diver:
         """The finder's faint guesses are worse than nothing, and a piece of a lion is neither a pig nor a fur coat."""
         if look.sort in CREATURES and (detail.sort in CREATURES or re.search(r"\b(fur|coat|wig|rug|animal|pig|cow|horse|dog|cat|sheep|bear|lion|tiger|bird)\b", detail.name, re.IGNORECASE)):
             return False
-        return detail.chance > 50
+        return detail.chance >= (60 if look.sort in CREATURES else 51)
 
     def _point_out(self, look: "Look", near: View, detail: Detail) -> Detail:
         detail.how = "pointed"
@@ -260,6 +289,8 @@ class Diver:
                 people += seen.name == "Person"
                 continue
             named = self._name_it(look, view, seen)
+            if named and look.sort in CREATURES and not self._worth_saying(look, named):
+                continue
             if named and self._add(look, view, named) and named.sort in ("thing", "vehicle", "car"):
                 wares.append(named)
         if people:
@@ -410,8 +441,8 @@ class Diver:
         for _ in range(5):                              # a video gives more of it to go by
             time.sleep(0.06)
             again = self._view(look.area, 1600)
-            if again is None or again.picture.shape != view.picture.shape:
-                break
+            if again is None or again.picture.shape != view.picture.shape or not (look.moving or self._moved(view.picture, again.picture)):
+                break                                   # in a still picture all that changes is what she draws over it
             frame = cut(again)
             if frame.shape == strip.shape and 0.6 < float(np.abs(frame.astype(np.int16) - strip).mean()) < 22:
                 more.append(frame)
@@ -491,7 +522,7 @@ class Diver:
 
     def find_named(self, look: "Look", name: str) -> list[Detail]:
         """Asked in words: "find the tyres"."""
-        view = self._view(look.area, 1600)
+        view = self.sharp(look)
         if view is None or not self.abilities.want("seeker", "to look for things by name", wait=True):
             return []
         found = []

@@ -605,3 +605,34 @@ def test_more_pictures_of_a_thing_with_a_full_name_need_no_hint_and_one_bad_one_
     look = Lookup(commons, fetch)
     assert len(look.pictures("Aston Martin DB5", "vehicle")) == 3 and len(look.pictures("jaguar", "car")) == 3
     assert asked == ['"Aston Martin DB5" filetype:bitmap', '"jaguar" car filetype:bitmap']
+
+
+def test_a_picture_of_a_web_page_gets_no_name_and_nothing_indecent_is_ever_shown(tmp_path, monkeypatch):
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("website", "thing", 0.13)]), monkeypatch)
+    made.on(PICTURE)
+    until(lambda: ("state", "nothing") in told)
+    assert not shown
+    made.close()
+
+    def shady(url, *a, **k):
+        return {"type": "standard", "title": "Webpage", "description": "Defunct pornographic website", "extract": "It was a site.", "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/X"}}} if "wikipedia" in url else {}
+    assert Lookup(shady, raw).about("webpage", "game", news=False).empty
+
+
+def test_when_she_is_unsure_the_caption_may_settle_it(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from aurelia.mind.scholar import Look
+    eyes = FakeEyes(tmp_path, [("Box", "thing", 0.105), ("test tube", "thing", 0.104), ("stag beetle", "bug", 0.09)])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch, online=False)
+    look = Look(replace(PICTURE, label="Image result for stag beetle"), ("k",), time.monotonic())
+    assert made._name(look, "") and look.name.startswith("stag beetle") and look.rows["The caption says"] == "stag beetle"
+    made.eyes_only = True
+    look = Look(replace(PICTURE, label="Image result for stag beetle"), ("k",), time.monotonic())
+    assert made._name(look, "") and look.name.startswith("Box")
+    made.close()
+
+
+def test_dates_and_plain_things_are_spoken_as_one_says_them():
+    from aurelia.mind.scholar import _an, _day
+    assert _day("2026-12-14") == "14 December 2026" and _day("Google LLC") == "Google LLC"
+    assert _an("Box", "thing") == "a box" and _an("Recycle Bin", "screen") == "the Recycle Bin" and _an("Aston Martin DB5", "car") == "an Aston Martin DB5"

@@ -100,6 +100,17 @@ def desktop() -> Path:
     return folder
 
 
+def no_adverts() -> None:
+    """An advert over the whole page, as one take had it, is nobody's news. For this throwaway computer alone."""
+    hosts = Path(os.environ["SystemRoot"], "System32", "drivers", "etc", "hosts")
+    names = ("pagead2.googlesyndication.com", "securepubads.g.doubleclick.net", "googleads.g.doubleclick.net", "tpc.googlesyndication.com", "www.googletagservices.com", "ad.doubleclick.net", "c.amazon-adsystem.com")
+    try:
+        with hosts.open("a", encoding="ascii") as out:
+            out.write("\n" + "".join(f"0.0.0.0 {name}\n" for name in names))
+    except OSError as error:
+        print("adverts stay:", error)
+
+
 def quiet_browser() -> None:
     """Edge greets whoever starts it first with three pages about itself."""
     import winreg

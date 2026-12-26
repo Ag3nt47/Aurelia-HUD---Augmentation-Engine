@@ -16,6 +16,7 @@ from typing import Any, Callable, Iterable, Optional
 from ..spatial.storyteller import Story
 from .agenda import Agenda, Event
 from .braid import Braid
+from .lookup import brief
 from .places import Atlas, Place, Sighting, distance_km, far, find, heading, hours_apart, nearest
 from .trip import Trip, plan_trip
 from .understanding import Attention
@@ -57,6 +58,7 @@ class Foresight:
         self._shown: dict[str, float] = {}
         self._unwanted: set[str] = set()
         self._last = -1e9
+        self._told: set[str] = set()      # dates that came up with a map
         self._waiting: list[Event] = []   # dates that were read and not yet shown
 
     # -- when -----------------------------------------------------------------------------------------
@@ -178,8 +180,9 @@ class Foresight:
             said.append((line + ".", f"p{number}"))
         there = next((e for e in self.agenda.coming(60) if place.name.lower() in f"{e.where} {e.title}".lower()), None)
         if there:
+            self._told.add(there.id)
             facts["You are there for"] = f"{there.title}, {there.when(self.agenda._now())}"[:300]
-            said.append((f"{there.title} is {there.when(self.agenda._now())}." if there.source != "seen" else f"{there.origin} says {there.title}, {there.when(self.agenda._now())}.", "p0"))
+            said.append((f"{there.title} is {there.when(self.agenda._now())}." if there.source != "seen" else f"{there.title} {there.when(self.agenda._now())}, says {brief(there.origin)}.", "p0"))
         read = next((s.sentence for s in self.atlas.seen.get(place.key, ()) if s.subject == subject and s.sentence), "")
         if read:
             facts["Read here"] = f"{subject}: {read}"[:300]
@@ -213,7 +216,10 @@ class Foresight:
         story = Story(DAY, event.title, ttl_seconds=120)
         story.timeline("day", f"{event.start:%A %d %B}", rows, slot="primary_left", severity="critical" if clashes else "info")
         story.actions("do", event.title[:120], {"keep": "Keep it", "ready": "Get ready", "no": "Not mine"}, primary="keep")
-        said = [f"{event.origin} says {_quote(event.title)}, {event.when(now)}." if event.origin else f"{event.title} is {event.when(now)}."]
+        there = f" in {event.where.split(',')[0]}" if event.where and event.where.split(",")[0].lower() not in event.title.lower() else ""
+        said = [f"{event.title}{there} {event.when(now)}, says {brief(event.origin)}." if event.origin else f"{event.title}{there} is {event.when(now)}."]
+        if event.id in self._told:              # when it is, was said with the map
+            said = [f"Shall I keep “{event.title}” for you?"]
         story.say(said[0], "day", mine)
         if clashes:
             said.append(f"You already have {clashes[0].title} then.")
@@ -226,12 +232,14 @@ class Foresight:
         """The person asked what is on."""
         now = self.agenda._now()
         coming = self.agenda.coming(days)[:14]
+        if not coming and days >= 7:            # nothing soon: then what is next, however far ahead
+            coming = self.agenda.coming(200)[:14]
         if not coming:
             return None
         story = Story(DAY, title, ttl_seconds=180)
         story.timeline("day", title, [{"id": f"e{n}", "ts": f"{e.start:%a %d}" if e.all_day else f"{e.start:%a %H:%M}", "label": e.title + (f"  ·  {e.where}" if e.where else ""),
                                        "severity": "warning" if e.due else "info"} for n, e in enumerate(coming)], slot="primary_left")
-        said = [f"{'Next' if not n else 'Then'}: {e.title}, {e.when(now)}{'' if e.source != 'seen' else f', says {e.origin}'}." for n, e in enumerate(coming[:3])]
+        said = [f"{'Next' if not n else 'Then'}: {e.title}, {e.when(now)}{'' if e.source != 'seen' else f', says {brief(e.origin)}'}." for n, e in enumerate(coming[:3])]
         for n, sentence in enumerate(said):
             story.say(sentence, "day", f"e{n}")
         return Showing("schedule", story.build(), "day", said)

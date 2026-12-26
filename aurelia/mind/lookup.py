@@ -38,6 +38,8 @@ NEWS = {"animal": "(wildlife OR zoo OR conservation OR species)", "bird": "(bird
 _NO_THING = re.compile(r"\b(?:city|town|village|municipality|commune|county|district|surname|given name|family name|album|song|single|film|band|rapper|singer|footballer|politician|disambiguation)\b", re.IGNORECASE)
 #: Where the word she says is not the one the encyclopedia uses.
 CALLED = {"tyre": "tire", "number plate": "vehicle registration plate", "grille": "car grille", "badge": "car badge"}
+#: What is never put on somebody's screen unasked, whatever name led there.
+_NOT_SHOWN = re.compile(r"\b(?:porn\w*|erotic\w*|hentai|sex (?:act|position|toy|worker)s?|adult (?:film|website|video)s?|fetish)\b", re.IGNORECASE)
 LIVING = {"animal", "bug", "plant", "bird"}
 log = logging.getLogger("aurelia.mind")
 TAIL = re.compile(r"\b(N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}|(?:G|D|F|I)-[A-Z]{4}|(?:C-[FG][A-Z]{3})|(?:VH|EC|EI|PH|OO|OE|HB|LN|SE|OY|OH|TC|SU|9V|HS|VT|JA|HL|A6|A7|HZ|ZK|ZS|XA|PP|PR|PT|LV|CC)(?:-[A-Z0-9]{3,5}|(?=[A-Z]*\d)[A-Z0-9]{3,5})|B-(?:[A-Z]{3}|\d{4}|\d{3}[A-Z]))\b")
@@ -176,6 +178,8 @@ class Lookup:
                 self._try(lambda: self._range_into(held))
             if "Wikipedia" in held.sources:         # the shorter answer of the second source is not kept: next time it is asked again
                 self.keep(key, held)
+        if _NOT_SHOWN.search(f"{held.line} {held.text[:300]}"):
+            held = Found(name, sort, name)
         if news:
             held.news = self.news(f'"{name}" {NEWS.get(sort, "")}'.strip(), only=name)
         return held

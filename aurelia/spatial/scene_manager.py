@@ -147,7 +147,7 @@ class SceneManager(QObject):
             return
         if story:
             self._forget(story)
-        earlier = None if scene.storyline_id in self.afresh else self.journal.earlier(scene.storyline_id, scene.title)
+        earlier = None if scene.storyline_id in self.afresh or scene.storyline_id.startswith("aurelia-found") else self.journal.earlier(scene.storyline_id, scene.title)
         story = _Story(scene)
         self.stories[scene.storyline_id] = story
         self.journal.opened(scene.storyline_id, story.title, scene.provider or "")
@@ -386,8 +386,9 @@ class SceneManager(QObject):
     def brief_me(self) -> None:
         """The story so far, on request: what was resolved today and what is still open."""
         start = self._now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        open_titles = [story.title for story in self.stories.values() if story.state in ("open", "held")]
-        entries = [entry for entry in self.journal.since(start) if entry.resolved_at is not None]
+        # What Aurelia looked up by the way is no storyline of anybody's.
+        open_titles = [story.title for name, story in self.stories.items() if story.state in ("open", "held") and not name.startswith("aurelia-")]
+        entries = [entry for entry in self.journal.since(start) if entry.resolved_at is not None and not entry.storyline_id.startswith("aurelia-")]
         lines = recap(entries, open_titles)
         beats = [Beat(id=f"r{index}", say=line[:400]) for index, line in enumerate(lines)]
         self.director.brief(RECAP, beats, not self.policy.muted and self.director.speaks)

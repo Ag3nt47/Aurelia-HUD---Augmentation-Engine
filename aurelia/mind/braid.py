@@ -244,6 +244,8 @@ class Braid:
         """A crossing as one spoken sentence."""
         a, b = self.name(crossing.a), self.name(crossing.b)
         what = f"{crossing.about}’s {crossing.key}" if crossing.about and crossing.key else crossing.key or crossing.about
+        if crossing.about and crossing.key and re.search(rf"\b{re.escape(crossing.about.lower())}\b", crossing.key.lower()):
+            what = "the " + re.sub(rf"\b{re.escape(crossing.about)}\b", crossing.about, crossing.key, flags=re.IGNORECASE)     # it names whose it is
         if crossing.kind == "change":
             return f"In {a}, {what} changed from {crossing.left} to {crossing.right}."
         if crossing.kind == "conflict":
@@ -281,7 +283,7 @@ class Braid:
             out = [f"You are on {now.name}{f', and before that {_list([t.name for t in threads[1:4]])}' if len(threads) > 1 else ''}."]
             loud = self.notable(since)
             out += [self.say(c) for c in loud if c.kind in ("conflict", "change")][:3]
-            key = [f for f in now.facts.values() if f.kind != "text"][-3:]
+            key = [f for f in now.facts.values() if f.kind != "text" and f.key != "date"][-3:]
             if key and len(out) < 4:
                 out.append(f"{now.name} says {_list([f'{(f.about + chr(8217) + chr(115) + chr(32)) if f.about else str()}{f.key} is {f.value}' for f in key])}.")
             out += [self.say(c) for c in loud if c.kind in ("agree", "shared")][:1]
