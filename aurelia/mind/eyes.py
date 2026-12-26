@@ -31,7 +31,7 @@ SOURCE = "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/re
 PICTURE = {"seeing.onnx": ("onnx/vision_model_fp16.onnx", 186039516, "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95")}
 WORDS = {"naming.onnx": ("onnx/text_model_quantized.onnx", 283438275, "3a0603d3a00c05a80a6ded4743c16aaac7b1e62cdcc7e362e7ce418659b96400"),
          "tokenizer.json": ("tokenizer.json", 34363039, "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322")}
-SIDE, SURE, LIKELY = 224, 0.112, 0.092
+SIDE, SURE, LIKELY, EXACT = 224, 0.112, 0.092, 0.14
 PEOPLE = {"person", "man", "woman", "child", "baby", "crowd", "face", "hand", "eye", "boy", "girl", "human face"}
 #: Names that say what a picture is made of and not what is in it.
 PLAIN = {"plain colour", "gradient", "abstract pattern", "circle", "triangle", "square", "star shape", "web page", "text document", "screen", "web site", "table of numbers"}
@@ -81,7 +81,9 @@ class Sight:
             return "no"
         other = next((g for g in self.guesses[1:] if g.name.lower() not in KINDS_ONLY), None)
         lead = self.guesses[0].score - (other.score if other else 0)
-        return "sure" if self.guesses[0].score >= SURE and lead >= 0.006 else "likely"
+        # An exact model is easily said and easily wrong: an old flying wing is not a Boeing 747.
+        enough = EXACT if self.guesses[0].sort in ("car", "vehicle") and re.search(r"\d", self.guesses[0].name) else SURE
+        return "sure" if self.guesses[0].score >= enough and lead >= 0.006 else "likely"
 
     def words(self) -> str:
         if self.sure == "no":

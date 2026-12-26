@@ -410,3 +410,17 @@ def test_windows_that_came_by_themselves_go_by_themselves(app, helper, monkeypat
     assert up()                         # the pointer is still on it
     here[:] = [1500, 900]
     assert until(app, lambda: not up(), 5)
+
+
+def test_the_tray_menu_moves_large_files(app, helper, monkeypatch, tmp_path):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QFileDialog, QMenu
+    from aurelia.spatial.__main__ import _assistant_menu
+    assistant = helper[0] if isinstance(helper, tuple) else helper
+    asked = []
+    monkeypatch.setattr(assistant.research, "_store", asked.append)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a: str(tmp_path)))
+    menu = QMenu()
+    _assistant_menu(menu, assistant, QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
+    next(a for a in menu.actions() if a.text().startswith("Put large files")).trigger()
+    assert asked == [str(tmp_path)]

@@ -83,7 +83,7 @@ looks further; move on, and it stops.
   is for you, a developer or the council.
 - **Skin.** *What could this mark be*, over a close picture, shows the warning signs doctors look for and where to read more. It is no
   diagnosis, and nothing is ever said about somebody's looks or health unasked. People are never identified.
-- **Large files** go where you say: *keep your files on F:*.
+- **Large files** go where you say: *keep your files on F:*, or pick a folder in the tray menu.
 - *Stop looking things up*, `--no-research` or the tray menu keeps it off the internet. Else what a thing is called, never the
   picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or adsb.lol.
 

@@ -122,6 +122,16 @@ def _assistant_menu(menu, assistant, settings) -> None:
         choice.triggered.connect(lambda on, order=order: assistant.research.obey(Command(f"{order}_{'on' if on else 'off'}", "")))
         menu.addAction(choice)
     menu.addAction("Check her work", assistant.research.check)
+
+    def elsewhere() -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        from .paths import store_dir
+        where = QFileDialog.getExistingDirectory(None, "Where her large files go: models, picture databases, the record", str(store_dir()))
+        if where:
+            assistant.research.obey(Command("store", where))
+
+    menu.addAction("Put large files on another drive…", elsewhere)
     first = QAction("Before other programs when the computer is busy", menu, checkable=True, checked=assistant.priority.on)
 
     def go_first(on: bool) -> None:
