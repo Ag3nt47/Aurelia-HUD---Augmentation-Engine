@@ -74,7 +74,7 @@ with your approval.
 
 ![The Moon, laid against her map: its seas and craters named, each tied to its place](media/assistant-moon.jpg)
 
-![A lion: what it is, how sure she is, where it lives, and the news](media/assistant-lion.jpg)
+![A car: make and model, then its lamps, tyre, door handle and windshield, each found and named by itself](media/assistant-car.jpg)
 
 ![A safari planned from a mail and two notes](media/assistant-trip.jpg)
 

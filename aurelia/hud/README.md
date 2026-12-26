@@ -58,7 +58,7 @@ others on Windows, so there it is the picture only, unless Aurelia is run as adm
 
 ## What it finds out
 
-![A lion in a full-screen video, with what she found about it](../../media/assistant-video.jpg)
+![A car: make and model, then its parts, each found and named by itself](../../media/assistant-car.jpg)
 
 Rest on a picture, a video or anything a program does not name, and the box says ANALYZING, then what it is. Stay, and it
 looks further; move on, and it stops.
