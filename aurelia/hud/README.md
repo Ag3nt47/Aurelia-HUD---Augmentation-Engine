@@ -85,7 +85,7 @@ looks further; move on, and it stops.
   diagnosis, and nothing is ever said about somebody's looks or health unasked. People are never identified.
 - **Large files** go where you say: *keep your files on F:*.
 - *Stop looking things up*, `--no-research` or the tray menu keeps it off the internet. Else what a thing is called, never the
-  picture, goes to Wikipedia, Wikidata, GBIF, iNaturalist, Google News, adsbdb or adsb.lol.
+  picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or adsb.lol.
 
 The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor.
 With 2,327 names to choose from it named 61% of 168 test photos right at once, and had the right name among its first five for 82%. It says

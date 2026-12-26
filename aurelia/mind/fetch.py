@@ -23,6 +23,7 @@ KEEP_FREE = 2_000_000_000
 log = logging.getLogger("aurelia.mind")
 _turn = threading.Lock()
 _last: dict[str, float] = {}
+_shut: dict[str, float] = {}
 
 
 def here(folder: Path, files: dict[str, tuple[str, int, str]]) -> bool:
@@ -68,6 +69,8 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
     if not url.startswith("https://"):
         raise ValueError("only https")
     host = urllib.parse.urlsplit(url).hostname or ""
+    if (left := _shut.get(host, 0.0) - time.monotonic()) > 0:
+        raise OSError(f"{host} asked for {left:.0f} s of quiet")
     if pause:
         with _turn:
             wait = _last.get(host, 0.0) + pause - time.monotonic()
@@ -81,10 +84,13 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
             break
         except urllib.error.HTTPError as error:
             wait = str(error.headers.get("Retry-After") or "2")
-            if error.code not in (429, 503) or not left or not wait.isdigit() or int(wait) > 8:
+            quiet = min(int(wait), 600) if wait.isdigit() else 30
+            if error.code not in (429, 503) or not left or quiet > 4:
+                if error.code in (429, 503):
+                    _shut[host] = time.monotonic() + quiet          # asking again meanwhile would only make it longer
                 log.info("%s answered %s", host, error.code)
                 raise
-            time.sleep(int(wait) + 0.5)         # asked too often: once more, when it says so
+            time.sleep(quiet + 0.5)         # asked too often: once more, when it says so
     if len(body) > most:
         raise ValueError("the answer is too large")
     return body

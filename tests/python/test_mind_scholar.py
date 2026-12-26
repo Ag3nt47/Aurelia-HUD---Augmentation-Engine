@@ -2,6 +2,7 @@
 
 import json
 import time
+import urllib.error
 from pathlib import Path
 
 import numpy as np
@@ -32,8 +33,13 @@ LION = {"title": "Lion", "index": 2, "extract": "The lion (Panthera leo) is a la
 
 def web(url, params=None, **more):
     params = params or {}
-    if "wikipedia" in url and params.get("titles"):
-        return {"query": {"pages": [LION if params["titles"] == "Lion" else {"title": params["titles"], "missing": True}]}}
+    if "/page/summary/" in url:
+        if not url.endswith("/Lion"):
+            raise urllib.error.HTTPError(url, 404, "no such page", {}, None)
+        return {"type": "standard", "title": LION["title"], "description": LION.get("description", ""), "extract": LION["extract"], "content_urls": {"desktop": {"page": LION["fullurl"]}},
+                "thumbnail": LION.get("thumbnail"), "wikibase_item": (LION.get("pageprops") or {}).get("wikibase_item", "")}
+    if "duckduckgo" in url:
+        return {"AbstractText": ""}
     if "wikipedia" in url and params.get("generator"):
         return {"query": {"pages": [{"title": "Lion (disambiguation)", "index": 1, "pageprops": {"disambiguation": ""}}, LION]}} if "lion" in params["gsrsearch"].lower() else {}
     if "wikipedia" in url:
@@ -395,3 +401,30 @@ def test_a_thing_is_cut_out_of_a_photo():
     assert like_a_photo(photo) and not like_a_photo(np.full((300, 420, 3), 240, np.uint8))
     left, top, wide, tall = thing_at(photo, (1000, 500), 1210, 650).rect
     assert abs(left - 1120) < 12 and abs(top - 590) < 12 and abs(wide - 180) < 20 and abs(tall - 120) < 20
+
+
+def test_a_host_that_asks_for_quiet_gets_it(monkeypatch):
+    from aurelia.mind import fetch
+    asked = []
+
+    def busy(request, timeout):
+        asked.append(1)
+        raise urllib.error.HTTPError(request.full_url, 429, "slower", {"Retry-After": "60"}, None)
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", busy)
+    monkeypatch.setattr(fetch, "_shut", {})
+    for _ in range(3):
+        with pytest.raises(OSError):
+            fetch.get("https://example.com/x")
+    assert len(asked) == 1
+
+
+def test_a_second_source_stands_in_for_the_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("AURELIA_HOME", str(tmp_path))
+
+    def web(url, params=None, **more):
+        if "duckduckgo" in url:
+            return {"AbstractText": "The lion is a large cat.", "Heading": "Lion", "AbstractURL": "https://en.wikipedia.org/wiki/Lion", "AbstractSource": "Wikipedia", "Type": "A",
+                    "Infobox": {"content": [{"data_type": "string", "label": "Family", "value": "Felidae"}]}, "RelatedTopics": [{"Text": "Tiger - A cat"}]}
+        raise OSError("429")
+    found = Lookup(web, raw).about("lion", "animal", news=False)
+    assert found.title == "Lion" and found.facts["Family"] == "Felidae" and found.related == ["Tiger"] and "DuckDuckGo" in found.sources[0]

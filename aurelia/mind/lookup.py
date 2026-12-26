@@ -124,10 +124,15 @@ class Lookup:
                "gsrlimit": 5, "prop": "extracts|pageimages|info|coordinates|description|pageprops", "exintro": 1, "explaintext": 1, "exlimit": 5, "piprop": "thumbnail", "pithumbsize": 640,
                "pilimit": 5, "inprop": "url", "ppprop": "wikibase_item|disambiguation", "redirects": 1}
         if not like and (" " in name or sort not in ("car", "screen", "game")):          # the page of that very name, or where it leads: "ladybug" is a beetle first
-            same = {k: v for k, v in ask.items() if not k.startswith("gsr") and k != "generator"}
-            for page in (self._web(WIKI, {**same, "titles": name[:1].upper() + name[1:]}, pause=0.2).get("query") or {}).get("pages") or []:
-                if "missing" not in page and page.get("extract") and "disambiguation" not in (page.get("pageprops") or {}):
-                    return page
+            try:
+                page = self._web(f"https://en.wikipedia.org/api/rest_v1/page/summary/{quote((name[:1].upper() + name[1:]).replace(' ', '_'), safe='')}", pause=0.2)
+                if page.get("type") == "standard" and page.get("extract"):
+                    spot = page.get("coordinates")
+                    return {"title": page["title"], "description": page.get("description", ""), "extract": page["extract"], "fullurl": page["content_urls"]["desktop"]["page"],
+                            "thumbnail": page.get("thumbnail") or {}, "coordinates": [spot] if spot else [], "pageprops": {"wikibase_item": page.get("wikibase_item", "")}}
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                if getattr(error, "code", 0) != 404:
+                    raise
         pages = sorted((self._web(WIKI, ask, pause=0.2).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
         pages = [p for p in pages if "disambiguation" not in (p.get("pageprops") or {}) and not p.get("title", "").startswith("List of")]
         plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
@@ -141,6 +146,8 @@ class Lookup:
         if held is None:
             held = Found(name, sort, name)
             self._try(lambda: self._article_into(held))
+            if not held.text:
+                self._try(lambda: self._second_into(held))
             if sort in LIVING or sort not in ("car", "screen", "sky", "place", "vehicle", "food", "own", "game"):
                 self._try(lambda: self._range_into(held))
             if not held.empty:
@@ -155,6 +162,24 @@ class Lookup:
             work()
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ET.ParseError):
             pass
+
+    def _second_into(self, found: Found) -> None:
+        """What the encyclopedia says, by way of DuckDuckGo, for when the encyclopedia itself is not to be had."""
+        said = self._web("https://api.duckduckgo.com/", {"q": f"{found.name} {HINT.get(found.sort, '') if found.sort in ('car', 'game') else ''}".strip(), "format": "json", "skip_disambig": 1, "no_html": 1})
+        if not said.get("AbstractText") or said.get("Type") not in ("A", ""):
+            return
+        found.title, found.text, found.page = str(said.get("Heading") or found.name)[:120], said["AbstractText"][:4000], str(said.get("AbstractURL") or "")
+        box = said.get("Infobox")
+        for row in (box.get("content") or [] if isinstance(box, dict) else [])[:14]:
+            if row.get("data_type") == "string" and isinstance(row.get("value"), str) and len(found.facts) < 6 and row.get("label"):
+                found.facts[str(row["label"])[:30]] = row["value"][:90]
+        if str(said.get("Image") or "").startswith("/"):
+            found.picture = self.picture(f"https://duckduckgo.com{said['Image']}")
+        found.sources.append(f"{str(said.get('AbstractSource') or 'the web')[:30]}, by DuckDuckGo")
+        if found.page.startswith("https://"):
+            found.links.append(("Encyclopedia", found.page))
+        found.links.append(("Pictures", f"https://commons.wikimedia.org/w/index.php?search={quote_plus(found.title)}&ns6=1"))
+        found.related = [str(t.get("Text", "")).split(" - ")[0][:60] for t in said.get("RelatedTopics") or [] if t.get("Text")][:5]
 
     def _article_into(self, found: Found) -> None:
         page = self.article(found.name, found.sort)
@@ -305,8 +330,13 @@ class Lookup:
         found.facts = {k: v for k, v in found.facts.items() if v}
         found.text = f"This is a {kind}, registered as {number}. It belongs to {owner}." if known else f"This is a {kind}, registered as {number}. It is {held}."
         found.sources.append("adsbdb")
+        page: dict = {}
+        self._try(lambda: page.update(self.article(re.sub(r"[ -]\d{3,4}[A-Z]*$", "", kind), "vehicle") or {}))
+        found.picture = self.picture((page.get("thumbnail") or {}).get("source", ""))           # one of its type, not this very one
+        if page.get("description"):
+            found.line = f"{kind}: {page['description']}"[:200]
+            found.links.append((f"About the {page['title']}"[:40], page.get("fullurl", "")))
         if known:
-            found.picture = self.picture(str(plane.get("url_photo_thumbnail") or ""))
             found.links.append(("Follow it", f"https://globe.adsb.lol/?icao={plane['mode_s'].lower()}"))
 
     def _flight_into(self, found: Found, number: str) -> None:
@@ -335,7 +365,7 @@ class Lookup:
     def kinds(self, name: str, sort: str = "", most: int = 400) -> list[str]:
         """The names of all known kinds of helicopter, beetle or whatever it is, the best known first."""
         out: list[str] = []
-        for way in ((self._kinds_alive, self._kinds_made) if sort in LIVING else (self._kinds_made, self._kinds_known, *((self._kinds_alive,) if not sort else ()))):
+        for way in ((self._kinds_alive, self._kinds_made) if sort in LIVING else (self._kinds_known, self._kinds_made, *((self._kinds_alive,) if not sort else ()))):
             try:
                 out = way(name, most)
             except (OSError, ValueError, KeyError, TypeError):
@@ -357,11 +387,11 @@ class Lookup:
 
     def _kinds_known(self, name: str, most: int) -> list[str]:
         """Everything Wikidata files under this class, what most languages write about first."""
-        item = (self.article(name) or {}).get("pageprops", {}).get("wikibase_item", "")
-        if not re.fullmatch(r"Q\d+", item):
+        if not re.fullmatch(r"[\w '-]{2,60}", name):
             return []
-        ask = f"""SELECT ?label ?n WHERE {{ {{ ?x wdt:P279+ wd:{item} }} UNION {{ ?x wdt:P31/wdt:P279* wd:{item} }} ?x wikibase:sitelinks ?n . FILTER(?n > 4)
-                  ?x rdfs:label ?label . FILTER(LANG(?label) = "en") }} ORDER BY DESC(?n) LIMIT {int(most)}"""
+        ask = f"""SELECT ?label (MAX(?s) AS ?n) WHERE {{ {{ SELECT ?class WHERE {{ ?class rdfs:label "{name.lower()}"@en ; wikibase:sitelinks ?m . FILTER EXISTS {{ ?class wdt:P279 [] }} }} ORDER BY DESC(?m) LIMIT 1 }}
+                  {{ ?x wdt:P279+ ?class }} UNION {{ ?x wdt:P31 ?class }} UNION {{ ?x wdt:P31/wdt:P279 ?class }} ?x wikibase:sitelinks ?s . FILTER(?s > 4)
+                  ?x rdfs:label ?label . FILTER(LANG(?label) = "en") }} GROUP BY ?label ORDER BY DESC(?n) LIMIT {int(most)}"""
         rows = self._web("https://query.wikidata.org/sparql", {"query": ask, "format": "json"}, pause=1.0, timeout=25.0)["results"]["bindings"]
         return [row["label"]["value"] for row in rows]
 
