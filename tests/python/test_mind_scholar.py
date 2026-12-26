@@ -588,3 +588,20 @@ def test_what_is_spoken_is_short():
     long = "A sports car is a type of automobile that is designed with an emphasis on dynamic performance, such as handling, acceleration, top speed, the thrill of driving, and racing capability on closed tracks."
     assert spoken(long) == "A sports car is a type of automobile that is designed with an emphasis on dynamic performance."
     assert "\u200d" not in sentences("The Moon passes.\u200d\u200d It is dark.")
+
+
+def test_more_pictures_of_a_thing_with_a_full_name_need_no_hint_and_one_bad_one_costs_nothing():
+    import cv2
+    asked, good = [], cv2.imencode(".jpg", STRIPES)[1].tobytes()
+
+    def commons(url, params=None, **more):
+        asked.append(params["gsrsearch"])
+        return {"query": {"pages": {str(n): {"index": n, "imageinfo": [{"thumburl": f"https://x/{n}.jpg"}]} for n in range(4)}}}
+
+    def fetch(url, *a, **k):
+        if url.endswith("/1.jpg"):
+            raise OSError("429")
+        return good
+    look = Lookup(commons, fetch)
+    assert len(look.pictures("Aston Martin DB5", "vehicle")) == 3 and len(look.pictures("jaguar", "car")) == 3
+    assert asked == ['"Aston Martin DB5" filetype:bitmap', '"jaguar" car filetype:bitmap']

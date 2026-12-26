@@ -379,15 +379,20 @@ class Lookup:
         import numpy
         out: list[Any] = []
 
+        # "Aston Martin DB5" says it all, and a word like "vehicle" beside it finds nothing; "jaguar" does need its hint.
+        hint = "" if name[:1].isupper() and " " in name else HINT.get(sort, "")
+
+        def add(page: dict) -> None:
+            picture = cv2.imdecode(numpy.frombuffer(self._raw(page["imageinfo"][0]["thumburl"]), numpy.uint8), cv2.IMREAD_COLOR)
+            if picture is not None and min(picture.shape[:2]) >= 80:
+                out.append(picture)
+
         def work() -> None:
-            pages = self._web("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "generator": "search", "gsrnamespace": 6, "gsrlimit": most + 3, "gsrsearch": f'"{name}" {HINT.get(sort, "")} filetype:bitmap'.strip(),
+            pages = self._web("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "generator": "search", "gsrnamespace": 6, "gsrlimit": most + 3, "gsrsearch": f'"{name}" {hint} filetype:bitmap'.replace("  ", " "),
                                                                            "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 320})["query"]["pages"].values()
             for page in sorted(pages, key=lambda p: p.get("index", 99)):
-                if len(out) >= most:
-                    return
-                picture = cv2.imdecode(numpy.frombuffer(self._raw(page["imageinfo"][0]["thumburl"]), numpy.uint8), cv2.IMREAD_COLOR)
-                if picture is not None and min(picture.shape[:2]) >= 80:
-                    out.append(picture)
+                if len(out) < most:
+                    self._try(lambda: add(page))        # one that cannot be had does not cost the others
         self._try(work)
         return out
 
