@@ -28,6 +28,7 @@ and `libpulse0` for sound.
 | Ctrl+Alt+B | Live storyboard |
 | Ctrl+Alt+R | Reticle off (the system's pointer comes back) and on |
 | Ctrl+Alt+V | Instruments around the edge |
+| **Ctrl+Alt+I** | **Ignore the screen**, for homework, a film or a game: no looking, windows, speech or sounds, and the normal pointer. Once more, and she is back |
 | **Ctrl+Alt+Shift+F12** | **Stop everything** |
 
 When another program has one of these, a spare is used; the tray menu and *help* show the keys that work.
@@ -35,7 +36,7 @@ When another program has one of these, a spare is used; the tray menu and *help*
 Things it understands by itself, with no model: *brief me*, *what is this*, *compare these*, *lock*,
 *wider*, *scan the screen*, *lock on to 14*, *find the save button*, *hide details*, *look away*, *show the storyboard*, *note that …*, *remember that …*, *where is Lisbon*,
 *show me the flight from JFK to Heathrow*, *what is at 48.8584, 2.2945*, *what's next*, *remind me to …*,
-*get me ready for …*, *plan my Kyoto trip*, *open the hotel and train pages*, *use your own voice*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
+*get me ready for …*, *plan my Kyoto trip*, *open the hotel and train pages*, *use your own voice*, *ignore the screen*, *how sure are you*, *clear this up*, *find the tyres in this picture*, *what can you add*, *help*, *ask Consilium …*, *stop*. Anything else is a conversation, which needs a model.
 
 ## What it sees
 
@@ -64,7 +65,15 @@ looks further; move on, and it stops.
 |---|---|
 | A moment | Names it, and for an animal its likely sex and age |
 | 1.6 seconds | Looks it up: an info window, pictures, for an animal a map of where it lives, and what links it to your mails and documents |
-| 4.5 seconds | Digs: the news about it, and each part of the picture by itself, such as the helmet of a cyclist, with where to buy one like it and reviews. Where the maker's name can be read on it, that very make |
+| 4.5 seconds | Digs: the news about it, then each thing in the picture by itself, enlarged at the edge and tied to its place by a line: the helmet of a cyclist with where to buy one like it and reviews, the tyres of a car, its recalls and prices. Where the maker's name can be read on it, that very make |
+| 9 seconds and more | Looks for what belongs to such a thing by name, reads what is written on it, and tells the setting, weather, light and plants. On the Moon and Mars she names the seas and craters in sight |
+
+**What exactly is under the pointer** counts too. Rest on the cyclist's helmet, and the box is about the helmet, while the
+cyclist stays known. **Percentages** say how sure she is, from how often she was right on 665 photos at the same score.
+
+**Too hazy to read?** A number that is not clear comes up in a window of its own. She clears it up in several ways and
+says what it reads only as far as they agree; else she says that it is too hazy. It can bring back no detail that is not in
+the picture.
 
 | | |
 |---|---|
@@ -88,9 +97,25 @@ looks further; move on, and it stops.
   picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or adsb.lol.
 
 The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor. Learning a new kind also
-needs the half that reads names, 565 MB, fetched the first time and kept with the other large files, on another drive if you like.
+needs the half that reads names, 599 MB, fetched the first time and kept with the other large files, on another drive if you like.
 With 2,367 names to choose from, one word of its first guess fitted the label of 76% of 665 test photos, and one of its first five for 92%. It says
 *looks like* when it is not sure.
+
+## What she can add to herself
+
+Little is fetched at the start. She knows what else there is and what each is for, and fetches it the first time it is of use,
+saying so. *What can you add* shows the list; *get clearing pictures* fetches one now.
+
+| | | Size |
+|---|---|---|
+| Recognising pictures | SigLIP 2, Google, Apache-2.0 | 186 MB |
+| Learning new names | The other half of SigLIP 2 | 599 MB |
+| Finding details | D-FINE, Apache-2.0 | 42 MB |
+| Finding by name | OWLv2, Google, Apache-2.0 | 167 MB |
+| Reading lettering | PP-OCRv5, PaddlePaddle, Apache-2.0 | 22 MB |
+| Clearing pictures | Real-ESRGAN, BSD-3-Clause | 5 MB |
+
+Each comes from a fixed version and is checked before use. They run on the processor and leave the memory again when they are not needed.
 
 ## Checking her work
 
@@ -166,6 +191,9 @@ voice speaks. The tray menu under *Voice*, or `--voice system`, goes back to tha
 It is [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai (program MIT, model CC BY 4.0) with the voice *Vera*, from the
 [VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0). It runs on two processor cores, so the graphics card stays free for
 the model that thinks.
+
+**Sounds.** Each kind of action has its own: a lock clicks shut, something found rings, a window breathes open, a warning
+falls. She makes them herself, they are quieter while she speaks, and *Sound effects* in the tray menu, *sounds off* or `--no-sounds` ends them.
 
 ## The reticle
 

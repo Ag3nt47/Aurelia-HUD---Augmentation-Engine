@@ -55,6 +55,9 @@ with your approval.
 | | |
 |---|---|
 | **Knows what it sees** | Rest on a photo, a video or a drawing: ANALYZING, then its name. Stay, and she looks up facts, pictures, where it lives, the news, the parts of the picture with where to buy them, and what links it to your own mails. Meeting something new, she fetches what she lacks and tells you |
+| **Goes deeper the longer you look** | Each thing in a picture is locked on to by itself, enlarged and looked up: tyres, helmet, plants, weather, the seas and craters of the Moon, with how sure she is in percent. Hazy numbers are cleared up first |
+| **Fetches what she lacks** | A small start. She knows what else there is, and gets it when it is of use or when you ask |
+| **Steps aside** | Ctrl+Alt+I and she ignores the screen, for homework, a film or a game, until you press it again |
 | **Reads pages, games and code** | Who wrote an article and what others say, the best move in 2048, what an error means, where a map is and how far from the places in your mail |
 | **Learns, and asks** | Say *this is my bike* and she knows it from then on. She can ask a free AI, a paid one or the council, after showing you what would be sent |
 | **Can be checked** | What she saw and did is on record, on your computer, and [a second program](aurelia/hud/README.md#checking-her-work) goes over it |
