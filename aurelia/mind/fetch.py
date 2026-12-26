@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import shutil
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -18,6 +20,7 @@ from typing import Any, Callable, Optional
 
 AGENT = {"User-Agent": "Aurelia-HUD/0.3 (desktop assistant)"}
 KEEP_FREE = 2_000_000_000
+log = logging.getLogger("aurelia.mind")
 _turn = threading.Lock()
 _last: dict[str, float] = {}
 
@@ -71,8 +74,17 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
             _last[host] = time.monotonic() + max(0.0, wait)
         if wait > 0:
             time.sleep(wait)
-    with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=timeout) as reply:
-        body = reply.read(most + 1)
+    for left in (1, 0):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=timeout) as reply:
+                body = reply.read(most + 1)
+            break
+        except urllib.error.HTTPError as error:
+            wait = str(error.headers.get("Retry-After") or "2")
+            if error.code not in (429, 503) or not left or not wait.isdigit() or int(wait) > 8:
+                log.info("%s answered %s", host, error.code)
+                raise
+            time.sleep(int(wait) + 0.5)         # asked too often: once more, when it says so
     if len(body) > most:
         raise ValueError("the answer is too large")
     return body

@@ -2,18 +2,20 @@
 
 import tempfile
 import time
+import logging
 from pathlib import Path
 
 from aurelia.mind.lookup import Lookup, sentences
 
+logging.basicConfig(level=logging.INFO)
 look = Lookup(folder=Path(tempfile.mkdtemp()))
 for name, sort in (("lion", "animal"), ("2048", "game"), ("Border Collie", "dog")):
     began = time.time()
     f = look.about(name, sort)
     print(f"ABOUT {name}: [{f.title}] {f.line} | {sentences(f.text, 1)[:160]} | facts {f.facts} | picture {len(f.picture)} | spots {len(f.spots)} | news {[(n['title'][:60], n['source']) for n in f.news[:2]]} | related {f.related[:3]} | {f.sources} {time.time() - began:.1f}s", flush=True)
-for name, sort in (("ladybug", "bug"), ("Bell UH-1 Iroquois", "vehicle"), ("lion", "animal"), ("N/A", "x")):
+for name, sort in (("ladybug", "bug"), ("Bell UH-1 Iroquois", "vehicle"), ("lion", "animal"), ("golden retriever", "dog")):
     f = look.about(name, sort, news=False)
-    print("AGAIN", name, f.title, f.facts, len(f.spots))
+    print("AGAIN", name, f.title, f.facts, len(f.spots), [n["title"] for n in look.about(name, sort).news], flush=True)
 for number in ("G-XWBA", "N628TS", "N102UW", "JA873A"):
     f = look.aircraft(number)
     print("AIRCRAFT", number, f.title, f.facts, f.spots, len(f.picture), f.sources, flush=True)

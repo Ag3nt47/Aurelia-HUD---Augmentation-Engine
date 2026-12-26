@@ -31,6 +31,8 @@ WIKI = "https://en.wikipedia.org/w/api.php"
 DAY = 86400.0
 #: What is added to a name so that a jaguar on the road is not looked up as the cat.
 HINT = {"car": "car", "dog": "dog breed", "cat": "cat breed", "bug": "insect", "sky": "astronomy", "screen": "software", "vehicle": "vehicle", "food": "food", "plant": "plant", "game": "video game"}
+NEWS = {"animal": "(wildlife OR zoo OR conservation OR species)", "bird": "(birds OR wildlife)", "bug": "(insect OR insects)", "plant": "(plant OR garden OR species)", "dog": "dog", "cat": "cat", "game": "game", "car": "car",
+        "sky": "(astronomy OR space OR NASA)"}
 LIVING = {"animal", "bug", "plant", "bird"}
 TAIL = re.compile(r"\b(N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}|(?:G|D|F|I)-[A-Z]{4}|(?:C-[FG][A-Z]{3})|(?:VH|EC|EI|PH|OO|OE|HB|LN|SE|OY|OH|TC|SU|9V|HS|VT|JA|HL|B|A6|A7|HZ|ZK|ZS|XA|PP|PR|PT|LV|CC)-?[A-Z0-9]{3,5})\b")
 _PUBLIC = re.compile(r"\b(air ?lines?|airways|air force|air ambulance|cargo|university|college|police|sheriff|coast guard|coastguard|navy|army|marine corps|government|ministry|state of|county of|city of|department of|nasa|federal|hospital|red cross|fire service|forest service|museum|foundation|air methods|lufthansa|klm)\b", re.IGNORECASE)
@@ -144,7 +146,7 @@ class Lookup:
             if not held.empty:
                 self.keep(key, held)
         if news:
-            held.news = self.news(f"{name} {HINT.get(sort, '') if sort == 'car' else ''}".strip())
+            held.news = self.news(f'"{name}" {NEWS.get(sort, "")}'.strip(), only=name)
         return held
 
     @staticmethod
@@ -247,19 +249,19 @@ class Lookup:
             found.links.append(("All sightings", f"https://www.gbif.org/species/{kind['usageKey']}"))
 
     # -- the news
-    def news(self, about: str, most: int = 5) -> list[dict[str, str]]:
+    def news(self, about: str, most: int = 5, only: str = "") -> list[dict[str, str]]:
         """What was written lately. Kept for two hours."""
         key = f"news|{about.lower()}"
         held = self.kept(key, 2 / 24)
         if held:
             return held.news
         found = Found(about)
-        self._try(lambda: self._news_into(found, about, most))
+        self._try(lambda: self._news_into(found, about, most, only))
         if found.news:
             self.keep(key, found)
         return found.news
 
-    def _news_into(self, found: Found, about: str, most: int) -> None:
+    def _news_into(self, found: Found, about: str, most: int, only: str = "") -> None:
         body = self._raw(f"https://news.google.com/rss/search?q={quote(about)}&hl=en-US&gl=US&ceid=US:en")
         if b"<!DOCTYPE" in body[:2000] or b"<!ENTITY" in body[:2000]:
             return
@@ -267,6 +269,9 @@ class Lookup:
         for item in ET.fromstring(body).iter("item"):
             source, title = (item.findtext("source") or "").strip(), html.unescape(item.findtext("title") or "").strip()
             title = title.removesuffix(f" - {source}").strip()
+            # "lion" is not the mountain lion, nor the one in a team's name.
+            if only and not re.search(rf"(?<!mountain )(?<!sea )\b{re.escape(only)}(?:e?s)?\b", title, re.IGNORECASE):
+                continue
             slot = re.sub(r"[^a-z]", "", title.lower())[:40]
             if title and slot not in seen:
                 seen.add(slot)
@@ -292,7 +297,7 @@ class Lookup:
     def _airframe_into(self, found: Found, number: str) -> None:
         plane = self._web(f"https://api.adsbdb.com/v0/aircraft/{quote(number)}")["response"]["aircraft"]
         owner = str(plane.get("registered_owner") or "")
-        known = bool(plane.get("registered_owner_operator_flag_code")) or bool(_PUBLIC.search(owner))
+        known = bool(re.fullmatch(r"[A-Z]{3}", str(plane.get("registered_owner_operator_flag_code") or ""))) or bool(_PUBLIC.search(owner))
         kind = f"{plane.get('manufacturer', '')} {plane.get('type', '')}".strip()
         found.title, found.line = f"{kind} {number}".strip(), kind
         held = "held by a company" if _COMPANY.search(owner) else "privately owned"
@@ -330,7 +335,7 @@ class Lookup:
     def kinds(self, name: str, sort: str = "", most: int = 400) -> list[str]:
         """The names of all known kinds of helicopter, beetle or whatever it is, the best known first."""
         out: list[str] = []
-        for way in ((self._kinds_alive, self._kinds_made) if sort in LIVING else (self._kinds_made, self._kinds_alive)):
+        for way in ((self._kinds_alive, self._kinds_made) if sort in LIVING else (self._kinds_made, self._kinds_known, *((self._kinds_alive,) if not sort else ()))):
             try:
                 out = way(name, most)
             except (OSError, ValueError, KeyError, TypeError):
@@ -349,6 +354,16 @@ class Lookup:
         rows = self._web("https://api.inaturalist.org/v1/observations/species_counts", {"taxon_id": group["id"], "per_page": min(500, most), "verifiable": "true"}, pause=0.5, timeout=20.0)["results"]
         names = [row["taxon"].get("preferred_common_name") or row["taxon"].get("name", "") for row in rows]
         return [n[:1].upper() + n[1:] for n in names if n]
+
+    def _kinds_known(self, name: str, most: int) -> list[str]:
+        """Everything Wikidata files under this class, what most languages write about first."""
+        item = (self.article(name) or {}).get("pageprops", {}).get("wikibase_item", "")
+        if not re.fullmatch(r"Q\d+", item):
+            return []
+        ask = f"""SELECT ?label ?n WHERE {{ {{ ?x wdt:P279+ wd:{item} }} UNION {{ ?x wdt:P31/wdt:P279* wd:{item} }} ?x wikibase:sitelinks ?n . FILTER(?n > 4)
+                  ?x rdfs:label ?label . FILTER(LANG(?label) = "en") }} ORDER BY DESC(?n) LIMIT {int(most)}"""
+        rows = self._web("https://query.wikidata.org/sparql", {"query": ask, "format": "json"}, pause=1.0, timeout=25.0)["results"]["bindings"]
+        return [row["label"]["value"] for row in rows]
 
     def _kinds_made(self, name: str, most: int) -> list[str]:
         """Pages of the encyclopedia whose short description says that they are one, the most linked to first."""

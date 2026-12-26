@@ -155,7 +155,8 @@ def understand(address: str, source: str) -> Page:
             kind = _name(thing.get("@type")).lower()
             if "article" in kind or "posting" in kind:
                 page.kind, page.at, page.by = "article", (str(thing.get("datePublished") or page.at))[:10], (_name(thing.get("author")) or page.by)[:80]
-                page.title = str(thing.get("headline") or page.title)[:200]
+                named = [str(thing.get(k)) for k in ("headline", "name") if thing.get(k)]
+                page.title = next((n for n in named if n.lower()[:40] in f"{reader.title} {' '.join(reader.headings[:2])}".lower()), page.title or (named or [""])[0])[:200]
             elif "product" in kind:
                 offer, rating = thing.get("offers") or {}, thing.get("aggregateRating") or {}
                 offer = offer[0] if isinstance(offer, list) and offer else offer
@@ -168,6 +169,8 @@ def understand(address: str, source: str) -> Page:
                 page.kind = page.kind or {"videoobject": "video"}.get(kind, "recipe" if "recipe" in kind else "event")
     if not page.kind and re.search(r"\bplay\b.{0,80}\bgame|\bgame\b.{0,80}\b(?:play|online|free)\b|\bbrowser game\b", f"{page.title}. {page.about} {' '.join(page.keywords)} {reader.title}", re.IGNORECASE):
         page.kind = "game"
+    if urlsplit(address).path.strip("/") in ("", "news", "international", "en", "us", "uk") and page.kind == "article":
+        page.kind, page.at = "", ""         # a front page
     return page
 
 
