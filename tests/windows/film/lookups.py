@@ -32,3 +32,4 @@ for address in ("https://www.bbc.com/news", "https://www.theguardian.com/interna
         print("PAGE", address, p and (p.title, p.kind, p.site, p.at, p.about[:120], p.topic, p.headings[:3]))
     except Exception as error:
         print("PAGE", address, type(error).__name__, error)
+# checked with every change of the film
