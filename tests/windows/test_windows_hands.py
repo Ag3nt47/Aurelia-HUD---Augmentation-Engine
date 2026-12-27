@@ -6,7 +6,6 @@ The operator is the real one, with NOCA's controllers behind it. Every approval 
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 import pytest
 

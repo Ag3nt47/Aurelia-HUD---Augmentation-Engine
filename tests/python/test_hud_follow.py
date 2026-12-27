@@ -586,3 +586,16 @@ def test_a_ball_that_is_gone_is_not_pinned_to_where_it_was():
     assert not _is_there_yet(box, then, now)
     now[86:110, 108:132] = then[80:104, 100:124]            # in a hand that moves a little
     assert _is_there_yet(box, then, now)
+
+
+def test_the_brackets_go_on_with_the_ball_between_two_pictures():
+    from PySide6.QtCore import QPointF, QRectF
+
+    from aurelia.hud.follow import where_now
+    ball = {"at": 10.0, "rect": QRectF(90, 90, 20, 20), "drift": (100.0, 0.0), "goes": []}
+    assert abs(where_now(ball, 10.1).x() - 111.2) < 0.1
+    assert abs(where_now(ball, 14.0).x() - 115.0) < 0.1         # not known to fly, it is not carried far
+    ball["goes"] = [(100 + 40 * n, 100 + 4 * n * n) for n in range(1, 6)]
+    now = where_now(ball, 10.0 + 0.16 - 0.012)
+    assert abs(now.x() - 180) < 0.5 and abs(now.y() - 116) < 0.5
+    assert where_now(ball, 99.0).x() < 301 and isinstance(now, QPointF)

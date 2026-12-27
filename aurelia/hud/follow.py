@@ -62,22 +62,46 @@ class _Sheet(QWidget):
         self.held: Optional[int] = None                     # the reticle itself is on this one, and draws it
         self.note = ""
         self.ball: Optional[dict[str, Any]] = None          # what flies: where it was when, how fast, the way it came and goes
-        self._clock = QTimer(self)
-        self._clock.setInterval(16)
-        self._clock.timeout.connect(self.update)
+        self.mark: Optional[_Mark] = None
+        self._shown: tuple = ()
+        self._way = QRectF()
 
     def fly(self, ball: Optional[dict[str, Any]]) -> None:
+        """Only its way is drawn on this large sheet, and only where that is. The brackets are a small window of their own."""
         self.ball = ball
-        if bool(ball) != self._clock.isActive():
-            self._clock.start() if ball else self._clock.stop()
+        if ball is None:
+            if self.mark is not None:
+                self.mark.let_go()
+            return
+        if self.mark is None:
+            self.mark = _Mark(self)
+        self.mark.hold(ball)
 
-    def _paint_ball(self, painter: QPainter, small) -> None:
+    def renew(self) -> None:
+        """Paints again what changed. A sheet over the whole screen is dear to paint, and a video goes on under it."""
+        shown = ([(number, text, rect.toRect().getRect()) for number, text, rect in self.things], self.locked, self.held, self.note)
+        before, self._way = self._way, QRectF()
+        if self.ball:
+            points = QPolygonF([QPointF(*point) for point in [*self.ball["came"][-24:], *self.ball["goes"]]])
+            self._way = points.boundingRect().adjusted(-4, -4, 4, 4)
+        if shown != self._shown:
+            self._shown = shown
+            self.update()
+        elif not (before.isNull() and self._way.isNull()):
+            self.update(before.united(self._way).toAlignedRect())
+
+    def close_all(self) -> None:
+        if self.mark is not None:
+            self.mark.let_go()
+            self.mark.deleteLater()
+            self.mark = None
+        self.hide()
+        self.deleteLater()
+
+    def _paint_way(self, painter: QPainter) -> None:
         ball = self.ball
         assert ball is not None
-        since = min(0.15, time.monotonic() - ball["at"] + 0.012)       # the video has gone on since the picture was taken
-        rect = ball["rect"].translated(ball["drift"][0] * since, ball["drift"][1] * since)
-        mine = ball["number"] == self.locked
-        tone = self.tokens["severity"]["warning"] if mine else self.tokens["accent"]
+        tone = self.tokens["severity"]["warning"] if ball["number"] == self.locked else self.tokens["accent"]
         way = [QPointF(*point) for point in ball["came"][-24:]]
         for n in range(1, len(way)):
             painter.setPen(QPen(paint.color(tone, 0.75 * n / len(way)), 2.0))
@@ -85,18 +109,7 @@ class _Sheet(QWidget):
         if ball["goes"]:
             painter.setPen(QPen(paint.color(tone, 0.7), 1.6, Qt.PenStyle.DotLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawPolyline(QPolygonF([rect.center(), *(QPointF(*point) for point in ball["goes"])]))
-        side = max(26.0, 1.7 * rect.width())
-        ring = QRectF(rect.center().x() - side / 2, rect.center().y() - side / 2, side, side)
-        paint.brackets(painter, ring, QPen(paint.color(self.tokens["backing"], 0.8), 4.0), side / 4)
-        paint.brackets(painter, ring, QPen(paint.color(tone), 2.4 if mine else 1.6), side / 4)
-        words = f"{ball['number']} {ball['name']}" + (f"  {self.note}" if mine and self.note else "")
-        tag = QRectF(ring.right() + 6, ring.top() - 4, small.horizontalAdvance(words) + 10, small.height() + 2)
-        tag.moveLeft(max(0.0, min(tag.left(), self.width() - tag.width())))
-        tag.moveTop(max(0.0, tag.top()))
-        painter.fillRect(tag, paint.color(self.tokens["backing"], 0.85))
-        painter.setPen(paint.color(tone))
-        painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
+            painter.drawPolyline(QPolygonF([ball["rect"].center(), *(QPointF(*point) for point in ball["goes"])]))
 
     @paint.safely
     def paintEvent(self, event) -> None:
@@ -120,7 +133,84 @@ class _Sheet(QWidget):
             painter.setPen(tone)
             painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
         if self.ball:
-            self._paint_ball(painter, small)
+            self._paint_way(painter)
+        painter.end()
+
+
+def where_now(ball: dict[str, Any], now: float) -> QPointF:
+    """The middle of what flies, by now: the video has gone on since the picture was taken."""
+    since, middle = max(0.0, now - ball["at"] + 0.012), ball["rect"].center()
+    goes, step = ball["goes"], ball.get("step", 0.08)
+    if not goes:
+        since = min(0.15, since)
+        return middle + QPointF(ball["drift"][0] * since, ball["drift"][1] * since)
+    way = [middle, *(QPointF(*point) for point in goes)]
+    n, rest = divmod(min(since, step * (len(way) - 1.001)) / step, 1.0)
+    return way[int(n)] + (way[int(n) + 1] - way[int(n)]) * rest
+
+
+class _Mark(QWidget):
+    """The brackets on what flies. Moving a small window costs next to nothing, so it keeps up with a ball."""
+
+    def __init__(self, sheet: _Sheet) -> None:
+        super().__init__()
+        glass(self)
+        self.sheet = sheet
+        self.ball: Optional[dict[str, Any]] = None
+        self._look: tuple = ()
+        self._ring = 0.0
+        self._clock = QTimer(self)
+        self._clock.setTimerType(Qt.TimerType.PreciseTimer)
+        self._clock.setInterval(16)
+        self._clock.timeout.connect(self.carry)
+
+    def hold(self, ball: dict[str, Any]) -> None:
+        self.ball = ball
+        mine, tokens = ball["number"] == self.sheet.locked, self.sheet.tokens
+        words = f"{ball['number']} {ball['name']}" + (f"  {self.sheet.note}" if mine and self.sheet.note else "")
+        wish = max(26.0, 1.7 * ball["rect"].width())
+        if not self._ring or abs(wish - self._ring) > 0.15 * self._ring:       # its size is measured anew each time, and trembles
+            self._ring = wish
+        look = (words, mine, round(self._ring))
+        if look != self._look:
+            self._look = look
+            small = paint.metrics(tokens, -2, bold=True)
+            side = round(self._ring) + 8
+            self.resize(side + 6 + small.horizontalAdvance(words) + 10, side)
+            self.update()
+        self.carry()
+        if not self.isVisible():
+            self.show()
+            keep_out_of_captures(self)
+        self._clock.start()
+
+    def let_go(self) -> None:
+        self._clock.stop()
+        self.ball, self._ring = None, 0.0
+        self.hide()
+
+    def carry(self) -> None:
+        if self.ball is not None:
+            at = where_now(self.ball, time.monotonic()) + QPointF(self.sheet.geometry().topLeft())
+            half = (round(self._ring) + 8) / 2
+            self.move(round(at.x() - half), round(at.y() - half))
+
+    @paint.safely
+    def paintEvent(self, event) -> None:
+        words, mine, side = self._look
+        tokens = self.sheet.tokens
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        small = paint.metrics(tokens, -2, bold=True)
+        painter.setFont(paint.font(tokens, -2, bold=True))
+        tone = paint.color(tokens["severity"]["warning"] if mine else tokens["accent"])
+        ring = QRectF(4, 4, side, side)
+        paint.brackets(painter, ring, QPen(paint.color(tokens["backing"], 0.8), 4.0), side / 4)
+        paint.brackets(painter, ring, QPen(tone, 2.4 if mine else 1.6), side / 4)
+        tag = QRectF(ring.right() + 6, 0, small.horizontalAdvance(words) + 10, small.height() + 2)
+        painter.fillRect(tag, paint.color(tokens["backing"], 0.85))
+        painter.setPen(tone)
+        painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
         painter.end()
 
 
@@ -234,8 +324,7 @@ class Follower(QObject):
         if self.sheet is not None:
             if self.sheet.held is not None:
                 self.held.emit(None, None, "")
-            self.sheet.hide()
-            self.sheet.deleteLater()
+            self.sheet.close_all()
             self.sheet = None
 
     def close(self) -> None:
@@ -666,7 +755,7 @@ class Follower(QObject):
             ball = {**ball, "rect": QRectF(x, y, w, h), "drift": tuple(v * ratio for v in ball["drift"]), "came": [(a * ratio, b * ratio) for a, b in ball["came"]],
                     "goes": [(a * ratio, b * ratio) for a, b in ball["goes"]]}
         self.sheet.fly(ball)
-        self.sheet.update()
+        self.sheet.renew()
 
     def _hold(self) -> None:
         """The reticle snaps on to what the pointer is on, and lets go when the pointer leaves it."""

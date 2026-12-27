@@ -87,6 +87,7 @@ def keep(argv: list[str], home: Path, start=None, now=time.monotonic, tell=None)
         began = now()
         with open(log, "ab") as out:
             code = (start or _start)(argv, env, out)
+        _pointer_back()
         tail = last_lines(log)
         if not fell(code, tail):
             return code
@@ -104,6 +105,13 @@ def keep(argv: list[str], home: Path, start=None, now=time.monotonic, tell=None)
 
 def _start(argv: list[str], env: dict, out) -> int:
     return subprocess.Popen([sys.executable, "-X", "faulthandler", "-m", "aurelia.spatial", "--assistant", *argv], env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, **UNSEEN).wait()
+
+
+def _pointer_back() -> None:
+    """The one that watches over the pointer may have been ended together with her."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.SystemParametersInfoW(0x57, 0, None, 0)
 
 
 def _tell(words: str) -> None:

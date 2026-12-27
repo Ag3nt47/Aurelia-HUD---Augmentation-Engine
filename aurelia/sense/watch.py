@@ -52,6 +52,14 @@ class Focus:
     gone: int = 0               # how often what was found in a picture went with it: another one is there now
 
 
+def _tell(words: str, error: Exception) -> None:
+    """There is no picture to be had while an admin prompt or the lock screen is up. That is no fault."""
+    if type(error).__name__ == "ScreenShotError":
+        log.info("%s: %s", words, error)
+    else:
+        log.exception(words)
+
+
 class Watch:
     """``on_focus`` is called on this thread; a Qt signal carries it over."""
 
@@ -173,8 +181,8 @@ class Watch:
                         picture = self._named(finder, eyes, reader, *box)
                     else:
                         picture = None if eyes is None or self.paused else self._picture(finder, eyes, box, longest)
-                except Exception:
-                    log.exception("The screen could not be pictured")
+                except Exception as error:
+                    _tell("The screen could not be pictured", error)
                     picture = None
                 if eyes is not None:
                     eyes.sure = False
@@ -199,8 +207,8 @@ class Watch:
                 began, self._stale, stale, self._ask_anew = time.perf_counter(), stale, False, False
                 try:
                     focus = self._look(finder, eyes, reader, x, y, rested, lead)
-                except Exception:
-                    log.exception("A look at the screen failed")
+                except Exception as error:
+                    _tell("A look at the screen failed", error)
                     focus = Focus(None, point=(x, y))
                 self.pass_ms = (time.perf_counter() - began) * 1000
                 last_seen, seen_point = time.monotonic(), (x, y)
@@ -218,8 +226,8 @@ class Watch:
                     stale = self._films(eyes, seen, here, x, y, rested) or stale
                     stale = stale or (here == region and box is not None and share >= 0.001)
                     region = here
-                except Exception:
-                    log.exception("A glance at the screen failed")
+                except Exception as error:
+                    _tell("A glance at the screen failed", error)
             # At least as long at rest as at work, however slow this computer is.
             rest = max(period, 1.2 * self.pass_ms / 1000 if due else 0)
             self._wake.clear()

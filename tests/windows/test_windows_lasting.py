@@ -159,7 +159,10 @@ def test_a_real_admin_prompt(her):
         for name, value in (("ConsentPromptBehaviorAdmin", 2), ("ConsentPromptBehaviorUser", 1), ("PromptOnSecureDesktop", 1)):
             winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, value)
         try:
-            subprocess.run(["runas", "/trustlevel:0x20000", "powershell -NoProfile -Command Start-Process cmd -Verb RunAs"], capture_output=True, text=True, timeout=30)
+            # A program without admin rights asks for them. A task may be told to run without.
+            for words in (["/create", "/f", "/tn", "ask", "/sc", "once", "/st", "00:00", "/it", "/rl", "LIMITED", "/tr", "powershell -NoProfile -WindowStyle Hidden -Command Start-Process cmd -Verb RunAs"], ["/run", "/tn", "ask"]):
+                done = subprocess.run(["schtasks", *words], capture_output=True, text=True, timeout=30)
+                print("lasting:", (done.stdout + done.stderr).strip())
             asked = until(lambda: "consent.exe" in subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower(), 25)
             if asked is None:
                 pytest.skip("it would not ask")
@@ -198,7 +201,12 @@ def test_she_does_not_grow(her):
         kernel.GetProcessHandleCount(handle, ctypes.byref(count))
         ctypes.WinDLL("psapi").GetProcessMemoryInfo(handle, size, ctypes.sizeof(size))
         return {"drawing": user.GetGuiResources(handle, 0), "windows": user.GetGuiResources(handle, 1), "handles": count.value, "MB": size[2] >> 20}
-    apps = [subprocess.Popen([name]) for name in ("notepad", "write", "mspaint")]
+    apps = []
+    for name in ("notepad", "mspaint", "charmap", "taskmgr"):
+        try:
+            apps.append(subprocess.Popen([name]))
+        except OSError as error:
+            print("lasting:", name, error)
     seen, began, turn = [], time.monotonic(), 0
     while time.monotonic() - began < 330:
         for step in range(60):
