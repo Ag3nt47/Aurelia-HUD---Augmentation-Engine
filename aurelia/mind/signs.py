@@ -39,7 +39,7 @@ _FAR = re.compile(r"\b(\d{1,4}(?:[.,]\d)?)\s?(km|mi|miles?|m)\b", re.IGNORECASE)
 _STREET = re.compile(r"(?:\d{1,4}(?:st|nd|rd|th)?\s+)?[\w'’.-]+(?:\s+[\w'’.-]+){0,3}\s+(?:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Boulevard|Blvd|Way|Square|Sq|Place|Pl|Court|Crescent|Terrace|Parkway|Pkwy|Broadway)\.?(?:\s+[NSEW]{1,2}\d{0,2})?"
                      r"|(?:Rue|Avenue|Boulevard|Place|Quai|Via|Viale|Piazza|Corso|Calle|Avenida|Plaza|Paseo|Rua|Praça|Ulica|Ul\.)\s+[\w'’.-]+(?:\s+[\w'’.-]+){0,4}|[\w-]{3,}(?:stra(?:ß|ss)e|platz|allee|weg|gasse|gatan|gata|straat|plein)", re.IGNORECASE)
 _COMMON = re.compile(r"\W*(open|closed|sale|entrance|exit only|push|pull|welcome|parking|p|wc|toilets?|menu|taxi|bus|ambulance|police|polizei|for rent|to let|no smoking|\d[\d\s:.,-]*)\W*", re.IGNORECASE)
-_KIND = re.compile(r"\b(hotel|inn|hostel|caf[eé]|coffee|restaurant|pizz\w+|bar|pub|bakery|bank|pharmacy|apotheke|museum|theat(?:re|er)|cinema|library|school|university|college|hospital|church|cathedral|station|airport|market|supermarket|store|shop|books?|hall|gallery|clinic|tower|garage)\b", re.IGNORECASE)
+_KIND = re.compile(r"\b(hotel|motel|inn|hostel|diner|grill|kitchen|bistro|barber|salon|laundry|florist|caf[eé]|coffee|restaurant|pizz\w+|bar|pub|bakery|bank|pharmacy|apotheke|museum|theat(?:re|er)|cinema|library|school|university|college|hospital|church|cathedral|station|airport|market|supermarket|store|shop|books?|hall|gallery|clinic|tower|garage|gym|deli|butcher|jewell?ers?|plaza|mall|theater|police|town hall|city hall|post office)\b", re.IGNORECASE)
 
 
 #: Words of road signs that some small town far away has for a name too.
@@ -206,7 +206,7 @@ def said(read: list[Sign]) -> str:
     if out := next((one.rows["Exit"] for one in read if one.rows.get("Exit")), ""):
         return f"This is exit {out}."
     for kind, words in ((STREET, "The sign says {}. That is the name of the street."), (ROAD, "The sign says {}."), (BUILDING, "A sign says {}.")):
-        one = next((s for s in read if s.kind == kind), None)
+        one = next((s for s in read if s.kind == kind and (kind != BUILDING or {'It is a', 'Means'} & s.rows.keys())), None)       # lettering on a shirt, or who took the photo, is only shown
         if one is not None:
             means = one.rows.get("Means", "")
             return words.format(one.text.title() if one.text.isupper() and kind != ROAD else one.text) + (f" It means: {means[:1].lower()}{means[1:]}." if means else "")

@@ -55,3 +55,9 @@ def test_on_one_word_of_a_sign_the_sign_is_meant():
     assert look.rows["Leads to"] == "Holladay" and look.links
     found, look = on_word([row("Holladay", 390, 277, 104), row("season", 480, 277, 60)], (340, 268, 104, 20))
     assert not found and not look.saying                                        # a word somewhere, and no sign
+
+
+def test_lettering_that_is_no_sign_is_shown_and_not_said():
+    assert signs.said([signs.read("Damianmorys")]) == ""
+    shop = signs.read("Black Bear Diner")
+    assert shop.rows.get("It is a") and signs.said([shop]) == "A sign says Black Bear Diner."

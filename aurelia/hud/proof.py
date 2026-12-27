@@ -160,6 +160,15 @@ class Proof(QObject):
         sharp = research.scholar.diver.sharp(look) if research.scholar.diver is not None and look is research.scholar.look and not look.moving else None
         return Subject(look.name or "this picture", sharp.picture if sharp is not None else look.picture, look)
 
+    def _whole(self, subject: Subject) -> Subject:
+        """The photo that the thing pointed at is in."""
+        look, diver = subject.look, self.research.scholar.diver
+        whole = look.whole if look is not None and look.detail is not None else None
+        if whole is None or whole.picture is None or subject.number is not None:
+            return subject
+        sharp = diver.sharp(whole) if diver is not None and not whole.moving else None
+        return Subject(whole.name or "this picture", sharp.picture if sharp is not None else whole.picture, whole)
+
     def _show(self, story: Story) -> None:
         """One answer at a time: the last one makes room."""
         self._up, before = story.id, self._up
@@ -211,6 +220,8 @@ class Proof(QObject):
         if subject is None:
             self.host.say("Rest on a picture first.")
             return True
+        if name != "where_else":                # where it was taken and whether it was changed are about the photo, not the patch of water pointed at
+            subject = self._whole(subject)
         work = {"where_else": self.where_else, "is_it_real": self.is_it_real, "where_taken": self.where_taken, "what_changed": self.what_changed}[name]
         if name == "where_else" and re.search(r"\b(google|lens|bing|tineye|web|internet|online)\b", text, re.IGNORECASE):
             where = next((k for k in SEARCHES if k in text.lower()), "google")

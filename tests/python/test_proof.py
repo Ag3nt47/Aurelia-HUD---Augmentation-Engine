@@ -336,3 +336,17 @@ def test_orders_about_a_video_get_an_answer_without_one(app, helper):  # noqa: F
     for words, answer in (("lock onto the white car", "Nothing is moving"), ("find one for sale", "Lock on to it first"), ("who says so", "Rest on something first")):
         assert research.obey(understand(words)), words
         assert any(answer in said for said in helper.said), (words, helper.said)
+
+
+@pytest.mark.parametrize("words,does", [("where was this taken?", "where_taken"), ("is this real?", "is_it_real")])
+def test_on_a_part_the_question_is_about_the_whole_photo(app, helper, monkeypatch, words, does):  # noqa: F811
+    from types import SimpleNamespace
+    look = looked_at(helper)
+    part = Look(Target("image", (0, 0, 9, 9)), ("c",), 0.0, about="detail", name="lake", record="y")
+    part.whole, part.detail = look, SimpleNamespace(crop=photo(5)[:60, :60])
+    helper.research.scholar.look, helper.research.scholar.diver = part, None
+    asked = []
+    monkeypatch.setattr(helper.research.proof, does, asked.append)
+    helper.hear(words, typed=True)
+    assert until(app, lambda: asked)
+    assert asked[0].picture.shape == look.picture.shape and asked[0].look is look           # the fjord, not the water under the pointer
