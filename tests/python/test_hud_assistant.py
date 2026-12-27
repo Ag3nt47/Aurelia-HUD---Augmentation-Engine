@@ -8,6 +8,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from aurelia.control.operator import Ask
+from aurelia.hud import priority as hud_priority
 from aurelia.hud.ask import AskCard, Asker
 from aurelia.hud.assistant import Assistant, outside_only
 from aurelia.hud.storyboard import Storyboard, weave
@@ -95,6 +96,11 @@ def test_a_provider_cannot_pass_for_aurelia():
 @pytest.fixture
 def helper(app, tmp_path, monkeypatch):
     monkeypatch.setenv("AURELIA_HOME", str(tmp_path))
+    # Full-screen tests exercise the decision to step aside, not the kernel call. If
+    # pytest itself is made nice on Linux, an unprivileged run cannot restore it and
+    # every later scheduler test inherits the altered priority. The real call is
+    # covered on a disposable child process in test_hud_guide.py.
+    monkeypatch.setattr(hud_priority, "take", lambda level, pid=0: True)
     brain = ScriptedBrain([Reply("It is due Friday.")])
     manager = SceneManager("aurelia", journal=Journal(enabled=False), voice=SilentVoice(), motion=False)
     made = Assistant(manager, profile="lite", make_brain=lambda system, tools: brain, listen="off", replace_cursor=False, voice=SilentVoice(), hotkeys=False)
