@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import logging
 import threading
+import time
 from typing import Any, Callable, Iterable, Optional
 
 import numpy as np
@@ -52,6 +53,7 @@ class Eyes:
         self.size = (whole["width"], whole["height"])
         self._clean: Optional[np.ndarray] = None
         self._known: Optional[np.ndarray] = None
+        self._careful_at = 0.0
 
     def forget(self) -> None:
         """What was seen before is out of date: nothing was looked at for a while."""
@@ -60,6 +62,30 @@ class Eyes:
 
     def desktop(self) -> Box:
         return (*self.origin, *self.size)
+
+    def quick(self, box: Box, careful_s: float = 0.5) -> tuple[np.ndarray, tuple[int, int]]:
+        """The same for a playing video, many times a second. What lies under her own windows is worked out only every so
+        often, and shown in between as it was then."""
+        import cv2
+        now = time.monotonic()
+        if self._clean is None or now - self._careful_at >= careful_s:
+            out = self.grab(box)
+            self._careful_at = time.monotonic()
+            return out
+        left, top = max(self.origin[0], int(box[0])), max(self.origin[1], int(box[1]))
+        right, bottom = min(self.origin[0] + self.size[0], int(box[0] + box[2])), min(self.origin[1] + self.size[1], int(box[1] + box[3]))
+        if right <= left or bottom <= top:
+            return np.zeros((0, 0, 3), np.uint8), (left, top)
+        shot = self._grabber.grab({"left": left, "top": top, "width": right - left, "height": bottom - top})
+        fresh = cv2.cvtColor(np.frombuffer(shot.bgra, np.uint8).reshape(shot.height, shot.width, 4), cv2.COLOR_BGRA2RGB)
+        x, y = left - self.origin[0], top - self.origin[1]
+        height, width = fresh.shape[:2]
+        for own in self._own():
+            ox, oy = int(own[0]) - left, int(own[1]) - top
+            a, b, c, d = max(0, ox), max(0, oy), min(width, ox + int(own[2])), min(height, oy + int(own[3]))
+            if c > a and d > b:
+                fresh[b:d, a:c] = self._clean[y + b:y + d, x + a:x + c]
+        return fresh, (left, top)
 
     def grab(self, box: Box) -> tuple[np.ndarray, tuple[int, int]]:
         """An RGB picture of the box (cut to the desktop), and the corner it really starts at."""

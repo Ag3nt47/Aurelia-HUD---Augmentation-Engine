@@ -341,7 +341,8 @@ class Follower(QObject):
             from ..sense.screen import Eyes
             screen = self._screen() if self._screen else Eyes(self._own, open_beneath({os.getpid()}))
             self._beneath = getattr(screen, "_beneath", None)
-            last, checked = None, 0.0
+            take = getattr(screen, "quick", screen.grab)
+            last, checked, told = None, 0.0, 0.0
             while run == self._run and self.area:
                 began = time.monotonic()
                 if began - checked > 0.5:                   # another window came over it, or the page is gone
@@ -349,7 +350,8 @@ class Follower(QObject):
                     if not self._valid():
                         self._over.emit(run)
                         return
-                picture, _ = screen.grab(self.area)
+                picture, _ = take(self.area)
+                taken = time.monotonic()
                 if picture.size == 0:
                     self._over.emit(run)
                     return
@@ -374,6 +376,9 @@ class Follower(QObject):
                     self._newest = (began, picture, full)
                     self._fresh.notify_all()
                 self._drawn.emit((run, shown, locked, ball))
+                if began - told > 3.0:
+                    told = began
+                    log.debug("a picture took %.0f ms to take and %.0f ms to follow; %.1f a second so far", 1000 * (taken - began), 1000 * (time.monotonic() - taken), self.frames / max(0.1, began - self.began))
                 slow = 3.0 if began - self._moved > STILL_S else 1.0
                 rate = max(self.rate, QUICK[self.profile]) if self._watching(began) else self.rate
                 time.sleep(max(0.004, slow / rate - (time.monotonic() - began)))
