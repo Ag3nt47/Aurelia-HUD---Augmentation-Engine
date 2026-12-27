@@ -74,6 +74,23 @@ def _windows(level: str, pid: int) -> bool:
         kernel.CloseHandle(handle)
 
 
+def comes_back() -> bool:
+    """Whether a step behind can be taken back. Linux and macOS let an ordinary user only ever go down."""
+    if sys.platform == "win32":
+        return True
+    if not sys.platform.startswith("linux"):
+        return os.geteuid() == 0
+    try:
+        with open("/proc/self/status", encoding="ascii", errors="replace") as told:
+            if any(line.startswith("CapEff:") and int(line.split()[1], 16) >> 23 & 1 for line in told):      # the right to set any priority
+                return True
+        import resource
+        limit = resource.getrlimit(resource.RLIMIT_NICE)[0]
+        return limit == resource.RLIM_INFINITY or limit >= 20 - _NICE["normal"]
+    except (ImportError, AttributeError, OSError, ValueError):
+        return False
+
+
 class Priority:
     """The HUD and its helper together. ``helper`` gives the helper's process number, or 0."""
 
@@ -84,7 +101,7 @@ class Priority:
 
     def set(self, on: bool, aside: bool) -> None:
         self.on = on
-        level = "behind" if aside else "ahead" if on else "normal"
+        level = ("behind" if comes_back() else "normal") if aside else "ahead" if on else "normal"
         helper = self._helper()
         if (level, helper) == self.level:
             return

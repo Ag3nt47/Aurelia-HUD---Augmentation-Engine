@@ -345,7 +345,7 @@ def test_priority_follows_what_is_in_front():
     try:
         assert priority.take("behind", child.pid)
         assert os.getpriority(os.PRIO_PROCESS, child.pid) == 10
-        if os.geteuid() == 0:
+        if priority.comes_back():
             assert priority.take("ahead", child.pid) and os.getpriority(os.PRIO_PROCESS, child.pid) == -8
     finally:
         child.kill()
@@ -354,6 +354,7 @@ def test_priority_follows_what_is_in_front():
 
 def test_priority_is_only_set_when_something_changed(monkeypatch):
     calls = []
+    monkeypatch.setattr(priority, "comes_back", lambda: True)
     monkeypatch.setattr(priority, "take", lambda level, pid=0: calls.append((level, pid)) or True)
     p = priority.Priority(lambda: 77)
     p.set(True, False)
@@ -361,6 +362,16 @@ def test_priority_is_only_set_when_something_changed(monkeypatch):
     p.set(True, True)
     p.set(False, False)
     assert calls == [("ahead", 0), ("helper", 77), ("behind", 0), ("behind", 77), ("normal", 0), ("normal", 77)]
+
+
+def test_she_never_steps_behind_for_good(monkeypatch):
+    calls = []
+    monkeypatch.setattr(priority, "take", lambda level, pid=0: calls.append(level) or True)
+    monkeypatch.setattr(priority, "comes_back", lambda: False)      # an ordinary user on Linux may only go down
+    p = priority.Priority(lambda: 0)
+    p.set(True, False)
+    p.set(True, True)
+    assert calls == ["ahead", "normal"]
 
 
 # -- updates -------------------------------------------------------------------------------------------------------

@@ -14,7 +14,7 @@ def test_only_the_threads_a_network_brought_are_put_back():
     import numpy
     onnxruntime = pytest.importorskip("onnxruntime")
     assert numpy and threading.get_native_id() in quiet.threads()
-    before = quiet.threads()
+    before, own = quiet.threads(), 0 if sys.platform == "win32" else os.getpriority(os.PRIO_PROCESS, threading.get_native_id())
     def make():
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = 3
@@ -23,8 +23,8 @@ def test_only_the_threads_a_network_brought_are_put_back():
     new = quiet.threads() - before
     assert made is not None and new
     if sys.platform != "win32":
-        assert {os.getpriority(os.PRIO_PROCESS, number) for number in new} == {5}
-        assert os.getpriority(os.PRIO_PROCESS, threading.get_native_id()) == 0
+        assert {os.getpriority(os.PRIO_PROCESS, number) for number in new} == {max(own, 5)}
+        assert os.getpriority(os.PRIO_PROCESS, threading.get_native_id()) == own
 
 
 def test_counting_gives_back_what_it_took_even_when_it_fails(monkeypatch):

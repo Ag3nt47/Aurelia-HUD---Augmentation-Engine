@@ -85,8 +85,9 @@ def workers(make: Callable[[], _T], level: int = LOWEST) -> _T:
                         kernel.SetThreadPriority(handle, level)
                         kernel.CloseHandle(handle)
             else:
+                own = os.getpriority(os.PRIO_PROCESS, 0)       # she may stand behind a game: her counting never runs ahead of her
                 for number in new:
-                    os.setpriority(os.PRIO_PROCESS, number, 5 if level == LOWEST else 2)
+                    os.setpriority(os.PRIO_PROCESS, number, max(own, 5 if level == LOWEST else 2))
         except OSError as error:
             log.info("The threads of a network could not be put back: %s", error)
         return made
