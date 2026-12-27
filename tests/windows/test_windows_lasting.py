@@ -260,3 +260,26 @@ def test_the_command_does_not_hold_the_terminal(tmp_path):
     for pid in pids:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
     assert owner is not None and until(pointer_shows, 5) is not None
+
+
+def test_on_the_real_lock_screen_the_pointer_is_there(tmp_path):
+    """The last one: nobody can unlock this computer again. Windows shows it where it shows admin prompts."""
+    one = Her(tmp_path)
+    try:
+        assert user.LockWorkStation()
+
+        def locked() -> bool:
+            desktop = user.OpenInputDesktop(0, False, 1)
+            if desktop:
+                user.CloseDesktop(P(desktop))
+            return not desktop
+        took = until(locked, 15)
+        if took is None:
+            pytest.skip("it would not lock")
+        back = until(pointer_shows, 5)
+        gone = until(lambda: shown(one.pid) == 0, 5)
+        time.sleep(3)
+        print(f"lasting: really locked after {took} s; the pointer was back {back} s later and her windows gone after {gone} s; still there: {pointer_shows()}")
+        assert back is not None and back < 0.5 and gone is not None and pointer_shows() and one.alive()
+    finally:
+        one.end()

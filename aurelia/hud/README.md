@@ -198,9 +198,9 @@ at a time, and one you close does not come back by itself.
 | **A task** | *Get me ready for …* lists the files and links you read about it. Nothing opens until you say so. *Save this as my coding workspace* keeps what is open now |
 | **A trip** | *Plan my Kyoto trip* sets out the days, the way there on a map, and what cannot be, such as a dinner that begins before you land. Buttons open the pages to book flights, trains and hotels |
 
-![A safari planned from a mail and two notes](../../media/assistant-trip.jpg)
+![A road trip planned from a mail and two notes](../../media/assistant-trip.jpg)
 
-Places are found on this computer, from 34,000 cities and 1,147 large airports. A name counts when the words around it
+Places are found on this computer, from 69,000 towns and 1,147 large airports. A name counts when the words around it
 say so, so Austin the colleague brings up nothing; towns under 100,000 people need their country or a street beside them,
 and some sixty parks, mountains and sights are known besides. The time in the air is worked out from the distance: it is no timetable.
 
@@ -216,7 +216,7 @@ and some sixty parks, mountains and sights are known besides. The time in the ai
 
 ## The instruments
 
-![Aurelia with a map she brought up for a mail about a safari](../../media/assistant-map.jpg)
+![Aurelia with a map she brought up for a mail about a road trip](../../media/assistant-map.jpg)
 
 | | |
 |---|---|
@@ -325,6 +325,16 @@ app, so that it does not slow them. It stays on top of them all the same: it is 
 *Hide while another app is full screen* in the tray menu, or `--step-aside`, hides it instead. On Linux going first needs
 rights most accounts lack; it then runs like any other program. `--priority normal` turns it off.
 
+## When Windows asks, and when something goes wrong
+
+**Prompts.** The question for an administrator, the lock screen and Ctrl+Alt+Del are shown by Windows on a screen of its own, where no
+other program may draw, so the reticle cannot be there. The moment one comes up she pauses: the normal pointer is back, her windows
+are gone, and she stops talking, looking and clicking. When it is gone she is back, and says so if she was cut off.
+
+**If she stops.** On Windows `aurelia` starts her on her own, so the terminal can be closed. If she ends without being asked to, or hangs, the
+normal pointer comes back, she is started again (three times in ten minutes at most), and what happened is written to `crashes` in her folder:
+*Open her folder* in the tray menu. Nothing of it is sent anywhere. `aurelia --here` stays in the terminal and shows the log there.
+
 ## Updates
 
 Twenty seconds after the start and every half hour it asks GitHub for a newer version, fetches it and checks it. It is put in
@@ -388,7 +398,7 @@ folder yet**: it needs a small reader on its side.
 
 **On a real Windows desktop**, a test computer at GitHub, on every push (`tests/windows`): finding buttons, fields, lists, links and the
 taskbar of other programs, a web page in Edge, words and shapes that no program names, the lock, the box, the scan and the
-hotkeys; clicking and typing in other programs; and staying on the screen without flicker, over full-screen apps too. The
+hotkeys; clicking and typing in other programs; and staying on the screen without flicker, over full-screen apps too; letting go at a prompt, coming back after a crash, and six minutes without growing. The
 demo film was made there as well, with a script moving the pointer.
 
 **What she recognises.** On 48 random photos without any text to help, 34 answers matched the key, 7 named something else that is

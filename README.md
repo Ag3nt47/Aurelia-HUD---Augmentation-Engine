@@ -11,13 +11,13 @@
 
 ## See it work
 
-[![Aurelia on a Windows desktop: naming the Moon and its seas, a lion, a car, a tail number, and two notes that disagree](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+[![Aurelia on a Windows desktop: the reticle snaps onto icons, names the Moon and its seas, a car, follows a white car in a video, tracks a flight, and finds two notes that disagree](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
 
-**[Watch it with sound](media/aurelia-demo.mp4)** (92 seconds). Point at anything, and Aurelia says what it is, looks up the rest and links
+**[Watch it with sound](media/aurelia-demo.mp4)** (87 seconds). Point at anything, and Aurelia says what it is, looks up the rest and links
 it to what you read before. The longer you look, the deeper she goes.
 
 *The real program on a real Windows desktop, a test computer at GitHub, with no AI model connected. A script moves the pointer and
-asks the questions, the mail and notes are made up, waits were cut, and her voice was mixed in from her own clips because
+asks the questions, the mail and notes are made up, the scenes come from several recordings, and her voice was mixed in from her own clips because
 that computer has no loudspeaker. Photos: [credits](media/CREDITS.md).*
 
 ```
@@ -57,6 +57,7 @@ with your approval.
 | **Knows what it sees** | Rest on a photo, a video or a drawing: ANALYZING, then its name. Stay, and she looks up facts, pictures, where it lives, the news, the parts of the picture with where to buy them, and what links it to your own mails. Meeting something new, she fetches what she lacks and tells you |
 | **Goes deeper the longer you look** | Each thing in a picture is locked on to by itself, enlarged and looked up: tyres, helmet, plants, weather, the seas and craters of the Moon. How sure she is, she tells where there is real doubt. Hazy numbers are cleared up first |
 | **Fetches what she lacks** | A small start. She knows what else there is, and gets it when it is of use or when you ask |
+| **Lets go at once** | When Windows asks for an administrator, or the screen is locked, she pauses, the normal pointer is back in a blink, and she goes on afterwards. If she ever falls over she comes back by herself and writes down why |
 | **Steps aside** | Ctrl+Alt+I and she ignores the screen, for homework, a film or a game, until you press it again |
 | **Reads pages, games and code** | Who wrote an article and what others say, the best move in 2048, what an error means, where a map is and how far from the places in your mail |
 | **Learns, and asks** | Say *this is my bike* and she knows it from then on. She can ask a free AI, a paid one or the council, after showing you what would be sent |
@@ -78,9 +79,13 @@ with your approval.
 
 ![The Moon, laid against her map: its seas and craters named, each tied to its place](media/assistant-moon.jpg)
 
-![A car: make and model, then its lamps, tyre, door handle and windshield, each found and named by itself](media/assistant-car.jpg)
+![A car: make and model, then its wheel and number plate, each found and named by itself](media/assistant-car.jpg)
 
-![A safari planned from a mail and two notes](media/assistant-trip.jpg)
+![A driving video: locked on to the white car](media/assistant-follow.jpg)
+
+![An airliner, its tail number, whose it is and where it is stationed](media/assistant-planes.jpg)
+
+![A road trip planned from a mail and two notes](media/assistant-trip.jpg)
 
 - **Run it:** see the commands [above](#see-it-work). [The guide](aurelia/hud/README.md) also says what has
   not been tested yet. For free conversation, get a local model first: `ollama pull qwen3:4b`.
