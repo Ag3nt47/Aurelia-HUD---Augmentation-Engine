@@ -123,6 +123,8 @@ class Radar:
         if facts.get("Owner") in (PRIVATE, COMPANY):
             return f"{found.title} is {facts['Owner']}, so I do not follow where it goes."
         way = f", from {facts['From'].split(' (')[0]} to {facts['To'].split(' (')[0]}" if "From" in facts and "To" in facts else ""
+        if way and facts["From"] == facts["To"]:
+            way = f", out of {facts['From'].split(' (')[0]} and back"
         now = facts.get("Now", "")
         said = f"{found.title}{way}: {now}." if now else f"{found.title}{way}."
         if "Stationed at" in facts and "feet" not in now:

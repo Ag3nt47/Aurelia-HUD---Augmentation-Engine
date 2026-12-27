@@ -148,3 +148,12 @@ def test_a_plate_tells_the_country_and_never_the_owner():
 def test_a_percentage_only_where_there_is_doubt():
     assert (doubt(60), doubt(61), doubt(0), doubt(34)) == ("60%", "", "", "34%")
     assert with_doubt("lion", 88) == "lion" and with_doubt("lion", 41) == "lion  41%"
+
+
+def test_how_a_flight_and_a_sky_are_told():
+    from aurelia.hud.radar import Radar
+    from aurelia.mind.lookup import Found
+    there = Found("RUK941", "aircraft", "Flight RUK941", facts={"From": "Frankfurt am Main (FRA)", "To": "Frankfurt am Main (FRA)", "Now": "10,300 feet"})
+    assert Radar.words(there) == "Flight RUK941, out of Frankfurt am Main and back: 10,300 feet."
+    assert Radar.words(Found("London", "sky", "", facts={"In the air": "1 within 90 km"})) == "One aircraft is within 90 kilometres of London."
+    assert Radar.words(Found("London", "sky", "", facts={"In the air": "3 within 90 km"})) == "3 aircraft are within 90 kilometres of London."
