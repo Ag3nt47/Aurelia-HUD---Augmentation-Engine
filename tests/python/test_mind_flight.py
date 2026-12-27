@@ -68,6 +68,23 @@ def test_a_ball_is_followed_also_when_the_camera_turns(how):
     assert np.hypot(goes[-1][0] - x, goes[-1][1] - y) < 60       # the curve of its flight, not a straight line
 
 
+@pytest.mark.parametrize("times", [2, 3])
+def test_a_video_that_stutters_loses_no_ball(times):
+    """The computer is busy, and the video shows the same picture two or three times running."""
+    flights, right, shown = Flights(), 0, 0
+    for n in range(26 * times):
+        real = n // times
+        flights.next(picture(real), n / 30)
+        if n % 6 == 5:
+            confirm(flights, real)
+        if (path := flights.best) is not None and flights.seen(path):
+            flights.kept = path.number
+            x, y, w, h = flights.box(path)
+            shown += 1
+            right += np.hypot(x + w / 2 - place(real)[0], y + h / 2 - place(real)[1]) < 20
+    assert shown >= 14 * times and right >= 0.9 * shown
+
+
 def test_what_the_finder_does_not_confirm_is_never_called_a_ball():
     flights = Flights()
     for n in range(24):

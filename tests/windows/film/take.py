@@ -1028,8 +1028,9 @@ def ball(name="ball", words="Now something fast. A ball, thrown right through th
     if not playing(name, words):
         return
     what = FLYING.get(name, "ball")
-    rest(name, 420, 860, 20, then=1.0)
+    move(420, 860)
     followed()
+    time.sleep(3)
     mark("following", what=what, number=where().get("following"))
     tell(f"lock onto the {what}", 20)
     shot(name)

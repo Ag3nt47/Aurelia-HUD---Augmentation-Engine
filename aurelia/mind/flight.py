@@ -127,6 +127,8 @@ class Flights:
             self._last.append((grey, np.eye(3)))
             self.at = at
             return
+        if at - self.at < GAP_S and int((cv2.absdiff(grey, self._last[-1][0]) > 12).sum()) < 4:
+            return                              # the same picture again, of a video that stutters: between the two nothing moved, and that says nothing
         move = _camera(self._last[-1][0], grey)
         if move is None:                        # another scene
             self.clear()
