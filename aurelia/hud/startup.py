@@ -105,6 +105,7 @@ class Startup(QWidget):
         self._tick()
         self.update()
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         t = self.host.manager.tokens
         painter = QPainter(self)

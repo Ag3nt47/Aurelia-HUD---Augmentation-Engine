@@ -130,3 +130,30 @@ def read(text: str, *, on_road_sign: bool = False, outside: bool = True) -> Opti
         kind = _KIND.search(said)
         return Sign(BUILDING, said, {"It is a": kind[1].lower()} if kind else {}, [("Find it on a map", on_map(said))], said if len(said) < 50 else "")
     return None
+
+
+def plate_said(text: str, around: str = "") -> str:
+    """In one sentence what a number plate tells, or nothing."""
+    rows = plate(text, around).rows
+    land, year = rows.get("Registered in", "").split(",")[0], rows.get("First registered", "")
+    if not land and not year:
+        return ""
+    return f"The number plate{f' is from {_the(land)}' if land else ''}{' and' if land and year else ''}{f' says it was first registered in {year}' if year else ''}. Whose car it is stays private."
+
+
+def said(read: list[Sign]) -> str:
+    """In one sentence what the signs in a picture say, from top to bottom."""
+    towns = list(dict.fromkeys(town for one in read if one.kind == ROAD for town in one.rows.get("Leads to", "").split(", ") if town))
+    if towns:
+        way = next((one.rows["Still to go"] for one in read if one.rows.get("Still to go")), "")
+        return f"This way leads to {' and '.join(filter(None, [', '.join(towns[:3][:-1]), towns[:3][-1]]))}{f', {way} from here' if way else ''}."
+    for kind, words in ((STREET, "The sign says {}. That is the name of the street."), (ROAD, "The sign says {}."), (BUILDING, "On the building it says {}.")):
+        one = next((s for s in read if s.kind == kind), None)
+        if one is not None:
+            means = one.rows.get("Means", "")
+            return words.format(one.text.title() if one.text.isupper() and kind != ROAD else one.text) + (f" It means: {means[:1].lower()}{means[1:]}." if means else "")
+    return ""
+
+
+def _the(land: str) -> str:
+    return f"the {land}" if re.match(r"United|Netherlands|Czech", land) else land

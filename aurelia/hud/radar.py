@@ -10,7 +10,7 @@ from typing import Any, Callable, Optional
 from ..mind.lookup import COMPANY, PRIVATE, Found
 from ..mind.places import Place, distance_km, heading, look_up
 from ..mind.scholar import Look
-from ..mind.skies import where
+from ..mind.skies import called, where
 from ..sense.snap import Target
 from ..spatial.storyteller import Story
 
@@ -33,6 +33,10 @@ class Radar:
     def close(self) -> None:
         self._run += 1
         self._wake.set()
+
+    def rest(self) -> None:
+        """Follows nothing until the next time it is asked. What was on its way is not shown any more."""
+        self.close()
 
     # -- on the window's thread
     def follow(self, words: str) -> None:
@@ -66,8 +70,8 @@ class Radar:
         found = Found(spot.name, "sky", f"In the air around {spot.name}")
         known = [one for one in flying if one.public]
         distance = lambda one: distance_km(spot, Place("it", lat=one.lat, lon=one.lon))
-        found.facts = {"In the air": f"{len(flying)} within 90 km", **{one.call or one.number: f"{one.kind + ', ' if one.kind else ''}{where(one).split(', ')[0]}, {distance(one):.0f} km {heading(spot, Place('it', lat=one.lat, lon=one.lon))}" for one in known[:6]}}
-        found.spots = [{"lat": spot.lat, "lon": spot.lon, "label": spot.name}, *({"lat": one.lat, "lon": one.lon, "label": one.call if one.public else one.kind or "aircraft"} for one in flying[:36])]
+        found.facts = {"In the air": f"{len(flying)} within 90 km", **{one.call or one.number: f"{called(one.kind) + ', ' if one.kind else ''}{where(one).split(', ')[0]}, {distance(one):.0f} km {heading(spot, Place('it', lat=one.lat, lon=one.lon))}" for one in known[:6]}}
+        found.spots = [{"lat": spot.lat, "lon": spot.lon, "label": spot.name}, *({"lat": one.lat, "lon": one.lon, "label": one.call if one.public else called(one.kind) or "aircraft"} for one in flying[:36])]
         found.links = [("Open the live map", f"https://globe.adsb.lol/?lat={spot.lat:.3f}&lon={spot.lon:.3f}&zoom=9")]
         found.sources = [flying[0].who] if flying else ["adsb.lol"]
         return found

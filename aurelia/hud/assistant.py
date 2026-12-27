@@ -656,6 +656,8 @@ class Assistant(QObject):
             self.say("The storyboard is clear.")
         elif name == "clear_marks":
             self.marks.clear()
+        elif name == "clear_windows":
+            self.clear_windows()
         elif name in ("mute", "unmute"):
             self.manager.set_muted(name == "mute")
             self.say("Captions only." if name == "mute" else "I am back.")
@@ -1375,6 +1377,17 @@ class Assistant(QObject):
         elif fresh:
             self.sounds.play("open")
         self._redraw()
+
+    def clear_windows(self) -> None:
+        """Every window of hers goes, whatever it is about, and nothing opens them again by itself. A question that waits for a yes is no card, and stays."""
+        up = [story for story, there in self.manager.stories.items() if there.state == "open"]
+        for story in up:
+            self.manager.take_back(story)
+        self.research.radar.rest()
+        self.research.closeups.clear()
+        self.marks.clear()
+        if up:
+            self.sounds.play("close")
 
     def _take_back(self, story: str) -> None:
         there = self.manager.stories.get(story)

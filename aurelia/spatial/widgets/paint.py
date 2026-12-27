@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import logging
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -223,3 +225,26 @@ def button(painter: QPainter, rect: QRectF, label: str, tokens: dict[str, Any], 
         inner = QRectF(left + 16, inner.top(), wide + 1, inner.height())
     painter.setPen(color(tokens["text"], 0.4 if spent else 1.0))
     text(painter, inner, label, Qt.AlignmentFlag.AlignCenter)
+
+
+def safely(draw):
+    """For a paintEvent: a mistake in it leaves this one picture unfinished, and is told once. An exception that gets
+    out of a paintEvent leaves the painter open, and Qt ends the whole program for that."""
+    told: set[str] = set()
+
+    @functools.wraps(draw)
+    def paint_event(self, event) -> None:
+        try:
+            draw(self, event)
+        except Exception as error:
+            trace = error.__traceback__
+            while trace is not None:
+                for held in list(trace.tb_frame.f_locals.values()):
+                    if isinstance(held, QPainter) and held.isActive():
+                        held.end()
+                trace = trace.tb_next
+            key = f"{type(self).__name__} {type(error).__name__}: {error}"
+            if key not in told:
+                told.add(key)
+                logging.getLogger("aurelia.spatial").exception("%s could not be drawn", type(self).__name__)
+    return paint_event

@@ -98,6 +98,7 @@ class _Piece(QWidget):
     def centre_on(self, x: float, y: float) -> None:
         self.move(round(x - self.width() / 2), round(y - self.height() / 2))
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)

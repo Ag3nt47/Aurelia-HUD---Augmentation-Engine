@@ -135,6 +135,8 @@ On a map of all that flies, those are dots without a name. Who flies an aircraft
 
 ## Getting to the bottom of a picture
 
+*Clear the screen* closes every window of hers at once.
+
 These work on a still picture and on a playing video, where they go by the thing you locked onto or the picture showing now.
 
 | Say | What comes |

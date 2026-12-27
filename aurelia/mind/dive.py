@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any, Callable, Optional
 from urllib.parse import quote, quote_plus
@@ -68,6 +68,7 @@ class Detail:
     sort: str = "thing"
     chance: int = 0                             # percent; 0 where there is none to give
     box: Box = (0, 0, 1, 1)                     # in the picture of the dive
+    _: KW_ONLY
     rect: tuple[float, float, float, float] = (0, 0, 1, 1)     # on the screen
     rows: dict[str, str] = field(default_factory=dict)
     links: list[tuple[str, str]] = field(default_factory=list)
@@ -219,7 +220,7 @@ class Diver:
             for one in self.nets.writing(near.picture, 0.8, 1280):
                 a, b, w, h = one.box
                 if len(one.text) > 1 and a - 6 <= px < a + w + 6 and b - 6 <= py < b + h + 6:
-                    return self._point_out(look, near, Detail(f"“{one.text}”", "words", round(100 * min(0.99, one.score)), one.box, {"Read": one.text}))
+                    return self._point_out(look, near, Detail(f"“{one.text}”", "words", round(100 * min(0.99, one.score)), one.box, rows={"Read": one.text}))
         # The Moon has no parts that a cut-out names, and a shape of one colour none at all: a piece of a red gate is no flag.
         if look.sort == "sky" or look.target.kind == "shape":
             return None
@@ -412,8 +413,10 @@ class Diver:
                     self.clear_up(look, view, one, sign)
                 elif any(d.name == f"{sign} {one.text}" for d in look.details):
                     continue                            # it stands there twice
-                elif self._add(look, view, Detail(f"{sign} {one.text}", "number", round(100 * min(0.99, one.score)), one.box, {"Read": one.text, **self._told_by(look, sign, one.text, everything)}, how="lettering")):
+                elif self._add(look, view, Detail(f"{sign} {one.text}", "number", round(100 * min(0.99, one.score)), one.box, rows={"Read": one.text, **self._told_by(look, sign, one.text, everything)}, how="lettering")):
                     look.deeper[sign] = one.text
+                    if sign == signs.PLATE and (said := signs.plate_said(one.text, everything)):
+                        self.scholar._tell("speak", (look, said))
                     self._follow(look, sign, one.text)
             elif one.score > 0.8 and len(one.text) > 1:
                 board = any(re.search(r"\bsign\b", d.name, re.I) and _holds(d.box, one.middle) for d in look.details)
@@ -438,7 +441,7 @@ class Diver:
         for one, read in sorted(boards, key=lambda b: (b[1].kind == signs.BUILDING, -b[0].size[0] * b[0].size[1]))[:5]:
             if not self.scholar._still(look):
                 return
-            detail = Detail(f"{read.kind} “{read.text}”"[:80], "sign", round(100 * min(0.99, one.score)), one.box, dict(read.rows), list(read.links), how="lettering")
+            detail = Detail(f"{read.kind} “{read.text}”"[:80], "sign", round(100 * min(0.99, one.score)), one.box, rows=dict(read.rows), links=list(read.links), how="lettering")
             if not self._add(look, view, detail):
                 continue
             look.deeper.setdefault(read.kind, f"{read.text}: {read.rows['Means'].lower()}" if "Means" in read.rows else read.text)
@@ -452,6 +455,8 @@ class Diver:
                     if about.spots and look.found is not None and not look.found.spots:
                         look.found.spots = about.spots
                     self.scholar._tell("detail", (look, detail))
+        if said := signs.said([read for _, read in sorted(boards, key=lambda b: b[0].middle[1])]):
+            self.scholar._tell("speak", (look, said))
 
     def _nearer(self, look: "Look", view: View, one: Written, sign: str) -> Written:
         """The same piece of lettering, read from a cut-out around it, as it is and larger."""
@@ -509,7 +514,7 @@ class Diver:
             frame = cut(again)
             if frame.shape == strip.shape and 0.6 < float(np.abs(frame.astype(np.int16) - strip).mean()) < 22:
                 more.append(frame)
-        detail = Detail(f"{sign} …", "number", 0, one.box, {"Status": "CLEARING IT UP"}, how="lettering", cleared=Cleared(before=strip))
+        detail = Detail(f"{sign} …", "number", 0, one.box, rows={"Status": "CLEARING IT UP"}, how="lettering", cleared=Cleared(before=strip))
         self._add(look, view, detail)
 
         def told(way: str, picture: np.ndarray, text: str) -> None:

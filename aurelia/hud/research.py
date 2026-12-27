@@ -19,14 +19,14 @@ from urllib.parse import quote_plus
 from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
-from ..mind import eyes as sight, signs
+from ..mind import eyes as sight, games, signs
 from ..mind.abilities import BY_KEY, Abilities, megabytes
 from ..mind.dive import Diver, View
 from ..mind.nets import Nets
 from ..mind.advisers import Advisers
 from ..mind.brain import BrainError
 from ..mind.commands import Command
-from ..mind.eyes import BODIES, PEOPLE as PERSONS, Eyes, crop, fitting
+from ..mind.eyes import BODIES, KNOWN_KINDS, PEOPLE as PERSONS, Eyes, crop, fitting
 from ..mind.knowledge import Knowledge
 from ..mind.lookup import Lookup, brief
 from ..mind.record import Record
@@ -54,6 +54,18 @@ LEAVE_S = 3.0                   # after the pointer has left a thing, the window
 #: Published warning signs for a mark on the skin (the ABCDE rule). What a picture cannot show is asked.
 SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "The edge is blurred or notched"), ("C", "Several colours", "Brown, black, red, white or blue together"),
         ("D", "Larger than 6 mm", "About the size of a pencil's end"), ("E", "Changing", "In size, shape, colour, or it itches or bleeds"))
+
+
+#: Her own tag on a thing in a video, where the system does not keep her drawing out of the picture.
+_OWN_TAG = re.compile(rf"analy[sz]ing|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
+
+
+def _as_found(seen: Any, kind: str) -> Any:
+    """What moves is blurred and small: that it is a frisbee, which the finder saw, is worth more than what a cut-out of it looks like."""
+    known = kind.lower()
+    if known in KNOWN_KINDS or not seen.best or set(re.findall(r"\w{4,}", seen.best.name.lower())) & set(re.findall(r"\w{4,}", known)) or seen.sure == "sure" and seen.chance >= 75:
+        return seen
+    return replace(seen, guesses=())
 
 
 class Research(QObject):
@@ -91,6 +103,7 @@ class Research(QObject):
                                        *([host.manager.caption.geometry()] if host.manager.caption.isVisible() else [])]
         self.proof, self.radar = Proof(self), Radar(self)
         self._passed: dict[str, signs.Sign] = {}        # the signs a video went by
+        self._read_just_now: dict[str, signs.Sign] = {}
         self._sign.connect(self._sign_came)
         self.asked.connect(lambda name, text: self.proof.obey(Command(name, text)))
         self._turns = 0
@@ -639,7 +652,7 @@ class Research(QObject):
 
     # -- several things at once, in a video
     def _follow(self, area: tuple, target: Any) -> None:
-        if self.host.ignoring or self.host._away or target.private:
+        if self.host.ignoring or self.host._away or target.private or games.known(target.window):      # a game is played along with, not followed
             return
         if self._video is None or self._video.window != target.window:
             self._passed = {}
@@ -650,9 +663,10 @@ class Research(QObject):
 
     def _find_moving(self, picture: Any) -> list:
         """On the finder's thread. The small model for this if she has it, else the thorough one meanwhile."""
-        self._sought += 1
-        if self.follower.wanted and self._sought % 3 == 0 and self.abilities.has("finder"):
-            return self.nets.things(picture, 0.3)       # what was asked for is not seen: a thorough look now and then
+        if self.follower.wanted and self.follower.whole and self.abilities.has("finder"):
+            self._sought += 1
+            if self._sought % 2:
+                return self.nets.things(picture, 0.3)   # what was asked for is not seen: a thorough look every other time
         if self.abilities.want("tracker", "to follow things in a video"):
             return self.nets.moving(picture)
         return self.nets.things(picture, 0.3) if self.abilities.has("finder") else []
@@ -662,19 +676,27 @@ class Research(QObject):
         if not sight.ready():
             return "", 0
         seen = fitting(self.eyes.judge(self.eyes.numbers(crop(picture, (0, 0, picture.shape[1], picture.shape[0]), 0.0)), 24), kind)
-        seen = replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but))
+        seen = _as_found(replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but)), kind)
         return (seen.best.name, seen.chance) if seen.best and seen.sure != "no" and seen.best.name.lower() not in PERSONS else ("", 0)
 
     def _read_signs(self, picture: Any) -> None:
         """Now and then, while a video plays: the signs it goes by. Number plates of what passes are left alone."""
         if not self.abilities.has("reader"):
             return
-        for one in self.nets.writing(picture, 0.85):
-            sign = signs.read(one.text) if one.size[1] >= 12 else None
-            key = re.sub(r"\W", "", sign.text.lower()) if sign else ""
-            if sign and key not in self._passed and len(self._passed) < 40:
+        if self._gone_since:
+            self._read_just_now = {}
+            return
+        # What was read a moment ago is taken now that the video is known to be there still: it may have been a page that came over it.
+        for key, sign in self._read_just_now.items():
+            if key not in self._passed and len(self._passed) < 40:
                 self._passed[key] = sign
                 self._sign.emit(sign)
+        self._read_just_now = {}
+        for one in self.nets.writing(picture, 0.85):
+            if one.size[1] < 12 or _OWN_TAG.search(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
+                continue
+            if sign := signs.read(one.text):
+                self._read_just_now[re.sub(r"\W", "", sign.text.lower())] = sign
 
     def _sign_came(self, sign: signs.Sign) -> None:
         """Its window grows. One that names a place of a mail or a note is said."""
@@ -803,6 +825,7 @@ class Research(QObject):
 
     def _study_one(self, track: Any, pictures: list) -> None:
         """The one that was asked for, from its best views: what it is, and all about it. On a thread of its own."""
+        run = self.follower.run
         import cv2
         import numpy as np
         if track.name.lower() in PEOPLE:        # followed like anything else, but never told who they are
@@ -814,7 +837,7 @@ class Research(QObject):
         numbers = np.mean([self.eyes.numbers(crop(p, (0, 0, p.shape[1], p.shape[0]), 0.0)) for p in pictures], axis=0)
         seen = fitting(self.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), track.name)
         but = self.follower.refused.get(track.number, set())
-        seen = replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but))
+        seen = _as_found(replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but)), track.name)
         best, x, y, w, h = seen.best, *(self.follower.area or (0, 0, 1, 1))
         name = best.name if best and seen.sure != "no" and best.name.lower() not in PERSONS else track.name.lower()
         perhaps = ""
@@ -849,6 +872,8 @@ class Research(QObject):
         look.ties = [tie for tie in self.scholar._ties(look) if "In the video:" not in tie]        # her own note is no connection
         self.host.braid.add(subject_of(look.target.window, look.target.app) or "A video", f"In the video: {name}", kind="seen", app=look.target.app)
         look.state = "ready"
+        if run != self.follower.run:            # the video is gone, and with it what this is about
+            return
         self.scholar.standing = look
         self.scholar._put(look)
 

@@ -103,6 +103,7 @@ class Storyboard(QWidget):
         series = self.tokens["series"]
         return paint.color(series[(int(thread_id[1:]) if thread_id[1:].isdigit() else hash(thread_id)) % len(series)])
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         tokens = self.tokens
         painter = QPainter(self)

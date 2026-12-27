@@ -47,6 +47,7 @@ class Mark(QWidget):
         whole.adjust(-PAD, -PAD, PAD, PAD)
         self.setGeometry(whole.toAlignedRect())
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)

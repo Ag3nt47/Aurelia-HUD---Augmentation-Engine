@@ -64,6 +64,9 @@ class FakeLookup:
     def pictures(self, *a):
         return []
 
+    def about(self, name, sort="", news=True):
+        return Found(name, title="Kastoria", text="A town in the north of Greece.", facts={"Country": "Greece"}, spots=[{"lat": 40.5, "lon": 21.3}])
+
     def car_safety(self, make, model, year):
         return {"Recalls": f"none on file for the {year} model"}
 
@@ -155,6 +158,26 @@ def test_a_tail_number_is_followed_and_a_number_plate_is_not(tmp_path):
     diver, owner, look = made(tmp_path, Nets(writing=[Written("BMT214A", 0.99, (400, 300), (150, 40), 0.0)]), name="Aston Martin DB5", sort="car")
     diver._lettering(look, View(monkey, 100, 50, 1.0))
     assert look.deeper["Number plate"] == "BMT214A" and owner.lookup.asked == [] and "Owner" not in look.deeper
+    plate = next(d for d in look.details if d.how == "lettering")
+    assert plate.rows["Read"] == "BMT214A" and "private" in plate.rows["Whose it is"]       # in the slot where the drawing looks for it
+
+
+def test_signs_in_a_photo_are_things_to_lock_on_to(tmp_path):
+    from aurelia.mind import signs
+    read = [Written("Kastoria", 0.97, (400, 200), (140, 40), 0.0), Written("Germas", 0.97, (400, 260), (120, 40), 0.0), Written("500m", 0.99, (400, 330), (80, 40), 0.0)]
+    diver, owner, look = made(tmp_path, Nets(writing=read), name="highway", sort="place")
+    diver._lettering(look, View(PHOTO, 100, 50, 1.0))
+    boards = [d for d in look.details if d.sort == "sign"]
+    assert len(boards) == 2 and all(isinstance(d.rows, dict) and isinstance(d.links, list) and len(d.rect) == 4 for d in boards)
+    assert signs.said([signs.read("KNOLL DRIVE")]) == "The sign says Knoll Drive. That is the name of the street."
+    assert signs.said([signs.Sign(signs.ROAD, "Kastoria", {"Leads to": "Kastoria"}), signs.Sign(signs.ROAD, "Germas 12 km", {"Leads to": "Germas", "Still to go": "12 km"})]) == "This way leads to Kastoria and Germas, 12 km from here."
+    assert signs.plate_said("LL04 LNW") == "The number plate is from the United Kingdom and says it was first registered in March to August 2004. Whose car it is stays private."
+    assert signs.said([]) == ""
+
+
+def test_a_detail_cannot_be_filled_in_wrongly():
+    with pytest.raises(TypeError):
+        Detail("“EXIT”", "sign", 90, (0, 0, 9, 9), {"Read": "EXIT"}, [])
 
 
 def test_a_hazy_number_is_cleared_up_in_front_of_the_person(tmp_path):

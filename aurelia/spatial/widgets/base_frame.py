@@ -118,6 +118,7 @@ class SceneContent(QWidget):
         if key is not None and event.button() == Qt.MouseButton.LeftButton:
             self.key_clicked.emit(key)
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -257,6 +258,7 @@ class BaseFrame(QWidget):
         self._drag = None
 
     # -- drawing -----------------------------------------------------------------------------
+    @paint.safely
     def paintEvent(self, event) -> None:
         tokens = self.tokens
         painter = QPainter(self)

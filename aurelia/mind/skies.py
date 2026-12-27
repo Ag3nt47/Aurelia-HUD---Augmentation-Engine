@@ -75,6 +75,23 @@ class Aloft:
         return self.shown and bool(self.flags & MILITARY or AIRLINE.fullmatch(self.call))
 
 
+#: What the most common ones are called. The trackers give a type by its code.
+CALLED = {"A20N": "Airbus A320neo", "A21N": "Airbus A321neo", "BCS1": "Airbus A220", "BCS3": "Airbus A220", "A332": "Airbus A330", "A333": "Airbus A330", "A339": "Airbus A330neo", "A359": "Airbus A350",
+          "A35K": "Airbus A350", "A388": "Airbus A380", "B38M": "Boeing 737 MAX 8", "B39M": "Boeing 737 MAX 9", "B77W": "Boeing 777", "B77L": "Boeing 777", "B772": "Boeing 777", "B744": "Boeing 747", "B748": "Boeing 747",
+          "B752": "Boeing 757", "B763": "Boeing 767", "B788": "Boeing 787", "B789": "Boeing 787", "B78X": "Boeing 787", "AT76": "ATR 72", "DH8D": "Dash 8", "EC45": "Airbus helicopter", "C172": "Cessna 172"}
+
+
+def called(code: str) -> str:
+    """ "B738" is a Boeing 737-800."""
+    if code in CALLED:
+        return CALLED[code]
+    if m := re.fullmatch(r"B73(\d)", code):
+        return f"Boeing 737-{m[1]}00"
+    if m := re.fullmatch(r"A3(18|19|20|21)", code):
+        return f"Airbus A3{m[1]}"
+    return f"Embraer {code[1:]}" if re.fullmatch(r"E1[79]\d", code) else code
+
+
 def designators(name: str) -> list[str]:
     return next((codes for pattern, codes in _TYPES if pattern.search(name)), [])
 

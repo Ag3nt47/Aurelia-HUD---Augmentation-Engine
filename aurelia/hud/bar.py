@@ -91,6 +91,7 @@ class CommandBar(QWidget):
         else:
             super().keyPressEvent(event)
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         tokens = self.tokens
         painter = QPainter(self)

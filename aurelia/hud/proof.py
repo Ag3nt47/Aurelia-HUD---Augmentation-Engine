@@ -116,6 +116,11 @@ const all=new DataTransfer();all.items.add(new File([bytes],"picture.jpg",{{type
 <script>{put}document.getElementById("go").submit();</script>"""
 
 
+def _plain(value: str) -> str:
+    """As it is said: without "by the look of it" twice in one sentence."""
+    return value.replace(", by the look of it", "")
+
+
 class Proof(QObject):
     _open_file = Signal(str)
 
@@ -467,9 +472,9 @@ class Proof(QObject):
         for label, x, y in rows:
             m, n = evidence.number_in(x), evidence.number_in(y)
             if m and n and m != n and "–" not in (x, y) and re.sub(r"[\d.,\s-]", "", x) == re.sub(r"[\d.,\s-]", "", y):
-                return f"{said} {label}: {x} against {y}."
+                return f"{said} {label}: {_plain(x)} against {_plain(y)}."
         apart_in = next((r for r in rows if "–" not in r[1:] and r[1] != r[2]), None)
-        return f"{said} {apart_in[0]}: {apart_in[1]} against {apart_in[2]}."[:300] if apart_in else said + (f" They look {alike} percent alike." if alike else "")
+        return f"{said} {apart_in[0]}: {_plain(apart_in[1])} against {_plain(apart_in[2])}."[:300] if apart_in else said + (f" They look {alike} percent alike." if alike else "")
 
     def _texts(self) -> Optional[tuple]:
         """The two pages or notes that were read last."""

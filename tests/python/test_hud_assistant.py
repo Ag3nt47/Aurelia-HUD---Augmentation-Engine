@@ -527,14 +527,14 @@ def test_a_detail_gets_brackets_and_an_enlarged_picture(app, helper):
     helper.research.scholar.look = look
     given = []
     helper.senses.give = lambda inside, targets: given.append(targets)
-    hat = Detail("Giro bicycle helmet", "thing", 82, (10, 10, 80, 60), (70, 70, 80, 60), {"Made by": "Giro, read off it"}, crop=numpy.zeros((60, 80, 3), numpy.uint8))
+    hat = Detail("Giro bicycle helmet", "thing", 82, (10, 10, 80, 60), rect=(70, 70, 80, 60), rows={"Made by": "Giro, read off it"}, crop=numpy.zeros((60, 80, 3), numpy.uint8))
     look.details = [hat]
     helper.research._on_told("detail", (look, hat))
     closeups = helper.research.closeups
     assert closeups.isVisible() and len(closeups._insets) == 1
     assert given[-1][0].label == "Giro bicycle helmet" and given[-1][0].extra == {"detail": 0, "of": "aurelia-found-9"}
     assert not closeups.grab().isNull()
-    number = Detail("Tail number PH-KZR", "number", 91, (10, 100, 60, 14), (70, 160, 60, 14), {"Read": "PH-KZR", "How sure": "91%, 7 of 8 ways agree"}, how="lettering", crop=hat.crop)
+    number = Detail("Tail number PH-KZR", "number", 91, (10, 100, 60, 14), rect=(70, 160, 60, 14), rows={"Read": "PH-KZR", "How sure": "91%, 7 of 8 ways agree"}, how="lettering", crop=hat.crop)
     number.cleared = Cleared("PH-KZR", 0.91, hat.crop, hat.crop, [("Enlarged", "PH-KZR"), ("Sharpened", "PH-KZR")])
     look.details.append(number)
     helper.research._on_told("clearing", (look, number))
@@ -630,3 +630,22 @@ def test_her_voice_changes_when_asked(app, helper, monkeypatch):
     helper.hear("speak a bit slower", typed=True)
     helper.hear("use another voice", typed=True)
     assert natural.style.name == "anna" and natural.style.pace == pytest.approx(1.2) and kept["voice_name"] == "anna"
+
+
+def test_clear_the_screen_closes_every_window_of_hers(app, helper):
+    from aurelia.mind.commands import understand
+    from aurelia.spatial.storyteller import Story
+    for words in ("clear the screen", "close all the windows", "close everything", "clean up", "close all your cards", "dismiss it all"):
+        assert understand(words).name == "clear_windows", words
+    for words in ("close the door", "clear this up", "clear the marks", "what is on the screen"):
+        assert (understand(words) or understand("clear the marks")).name != "clear_windows", words
+    for name in ("one", "two"):
+        story = Story(name, name)
+        story.entity("e", "A thing", "generic", "A thing", {"Is": "here"}, slot="secondary_right")
+        helper._on_scene(story.build())
+    app.processEvents()
+    assert {"one", "two"} <= set(helper.manager.stories)
+    run = helper.research.radar._run
+    helper.hear("clear the screen", typed=True)
+    app.processEvents()
+    assert not [s for s, there in helper.manager.stories.items() if there.state == "open"] and helper.research.radar._run > run

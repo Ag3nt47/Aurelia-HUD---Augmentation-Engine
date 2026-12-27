@@ -35,6 +35,7 @@ class _Select(QComboBox):
     def wheelEvent(self, event) -> None:
         event.ignore()  # the wheel scrolls the form; it does not change an answer the pointer happens to be over
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
         # The mark that says this box opens a list, drawn here so it is there in every style.

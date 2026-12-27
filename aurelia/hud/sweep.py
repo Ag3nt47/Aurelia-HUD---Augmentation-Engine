@@ -41,6 +41,7 @@ class _Sheet(QWidget):
         self.setGeometry(place.adjusted(0, 0, 0, -2))       # never quite a whole screen: a HUD is no full-screen app
         self.tokens, self.things, self.down = tokens, things, 1.0
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         tones = {"control": self.tokens["accent"], "field": self.tokens["severity"]["warning"], "link": self.tokens["link"]["same"]}

@@ -255,12 +255,18 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
     from aurelia.mind.nets import Written
     research = helper.research
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0)])
+    research.nets = SimpleNamespace(writing=lambda picture, least: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0),
+                                                                             Written("157 white sedan", 0.9, (300, 90), (60, 14), 0.0), Written("Black Bear Diner", 0.9, (500, 90), (90, 14), 0.0), Written("Search", 0.9, (300, 355), (60, 14), 0.0)])
     research.follower.area = (0, 0, 640, 360)
+    research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    research._gone_since = 1.0                              # what was read there was a page that came over it
+    research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    research._gone_since = 0.0
+    assert not research._passed
     for _ in range(2):
         research._read_signs(np.zeros((360, 640, 3), np.uint8))
     app.processEvents()
-    assert [s.text for s in research._passed.values()] == ["EXIT 12", "STOP"]       # each once, and no plate of who passes
+    assert [s.text for s in research._passed.values()] == ["EXIT 12", "STOP", "Black Bear Diner"]       # each once, and no plate of who passes
     assert "aurelia-found-signs" in helper.manager.stories
     research.follower.area = None
 
@@ -303,3 +309,60 @@ def test_unlock_lets_go_of_the_one_in_the_video(app, helper):
     helper.research.follower = SimpleNamespace(on=True, locked=track(), unlock=lambda: gone.append(True), close=lambda: None)
     helper.hear("unlock", typed=True)
     assert gone == [True] and any("Let go" in said for said in helper.said)
+
+
+class Held(Film):
+    """Somebody holds a frisbee and does not throw it."""
+
+    def places(self):
+        return [("Person", (200, 60, 80, 200), (20, 40, 200)), ("Frisbee", (270, 150, 60, 30), (120, 250, 40))]
+
+
+def test_a_frisbee_in_the_hand_is_locked_too_and_stays_a_frisbee(app, helper, monkeypatch):
+    made, studied = Held(), []
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda track, pictures: studied.append(track.name), profile="balanced", screen=lambda: made)
+    try:
+        follower.start((0, 0, 640, 360))
+        follower.lock("the frisbee")
+        assert until(app, lambda: follower.locked is not None and follower.locked.name == "Frisbee", 12)
+        assert until(app, lambda: studied == ["Frisbee"], 12)
+    finally:
+        follower.close()
+    from aurelia.hud import research
+    monkeypatch.setattr(research.sight, "ready", lambda: True)
+    helper.research.eyes = StillEyes(Guess("traffic sign", "thing", 0.108), Guess("stop sign", "thing", 0.102))
+    helper.research._study_one(track("Frisbee", "green"), [np.full((80, 160, 3), 200, np.uint8)])
+    assert helper.research.scholar.standing.name == "frisbee"
+
+
+def test_a_game_is_played_along_with_and_not_followed(app, helper):
+    helper.research._follow((0, 0, 640, 360), Target("image", (0, 0, 640, 360), window="2048 - Play the Free Online Game - Google Chrome", app="chrome"))
+    assert not helper.research.follower.on
+
+
+def test_a_drawing_that_fails_does_not_end_her(app, caplog):
+    from PySide6.QtGui import QPainter
+    from PySide6.QtWidgets import QWidget
+    from aurelia.spatial.widgets import paint
+
+    class Broken(QWidget):
+        tries = 0
+
+        @paint.safely
+        def paintEvent(self, event):
+            painter = QPainter(self)
+            painter.save()
+            Broken.tries += 1
+            raise AttributeError("'list' object has no attribute 'items'")
+    widget = Broken()
+    widget.resize(40, 40)
+    for _ in range(3):
+        widget.grab()
+    assert Broken.tries == 3 and sum("could not be drawn" in r.message for r in caplog.records) == 1
+
+
+@pytest.mark.parametrize("said, name, text", [("track flight RYR12XK", "track_flight", "RYR12XK"), ("where is N78008", "track_flight", "N78008"), ("track the car 2", "follow_one", "car 2"), ("follow bus 12", "follow_one", "bus 12")])
+def test_a_flight_is_told_from_a_car(said, name, text):
+    from aurelia.mind.commands import understand
+    order = understand(said)
+    assert (order.name, order.text) == (name, text)

@@ -96,6 +96,7 @@ class _Sheet(QWidget):
         painter.setPen(paint.color(tone))
         painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -133,6 +134,7 @@ class Follower(QObject):
         super().__init__(parent)
         self.tokens, self._find, self._study, self._own, self._valid, self._screen = tokens, find, study, own, valid, screen
         self._name, self._pointer, self._read = name, pointer, read
+        self.whole = False                      # whether the finder is given the whole picture, not a sheet of cut-outs
         self._kept: dict[tuple, tuple[Counter, float]] = {}         # what came by in a video, for when it is seen again
         self._read_at = 0.0
         self._names: dict[int, tuple[str, int, float, int]] = {}     # number -> what it is, how sure, how large it was then, and how often it was looked at
@@ -162,6 +164,11 @@ class Follower(QObject):
         self.looks, self.frames, self.began = 0, 0, 0.0
         self._drawn.connect(self._draw)
         self._over.connect(lambda run: self.stop() if run == self._run else None)
+
+    @property
+    def run(self) -> int:
+        """Another number for each video."""
+        return self._run
 
     @property
     def wanted(self) -> str:
@@ -374,8 +381,12 @@ class Follower(QObject):
         ball = self.ball
         ball.box, ball.at, ball.lost, ball.score, ball.hits = box, at, False, min(1.0, path.known), ball.hits + 1
         ball.names[path.name or "Sports ball"] += 1
+        held = self.tracker.track(self.tracker.locked)
         if flies(self._wanted):
             self._take(ball)
+        elif held is not None and held.name.lower() in FLIES and path.flight > 0.2:
+            self.tracker.locked = ball.number       # it left the hand
+            self._told_of = ball.number if self._told_of == held.number else self._told_of
         came, goes = self.flights.way(path)
         return {"number": ball.number, "name": self.words(ball), "box": box, "at": path.at, "drift": self.flights.drift(path), "came": came, "goes": goes if path.flight > 0.2 else []}
 
@@ -396,7 +407,9 @@ class Follower(QObject):
                     with self._fresh:
                         self._fresh.wait_for(lambda: run != self._run, timeout=took * (1 / max(self.share, 0.85) - 1))
                     continue
+                self.whole = True
                 seen = self._in_front(self._find(picture))
+                self.whole = False
                 took = time.monotonic() - began
                 with self._lock:
                     if run != self._run:
@@ -406,7 +419,12 @@ class Follower(QObject):
                         if max(one.score for one in balls) >= 0.2:
                             self._ball_at = time.monotonic()
                         self.flights.told([(one.name, one.score, one.box) for one in balls])
-                    self.tracker.found([one for one in seen if one not in balls] if self._watching(began) else seen, seen_at)
+                    # One that was asked for may as well be in somebody's hand: it need not fly to be locked on to.
+                    plain = [one for one in balls if flies(self._wanted) and one.score >= 0.5] if self.ball is None or self.ball.lost else []
+                    held = self.tracker.track(self.tracker.locked)
+                    if held is not None and held.name.lower() in FLIES:
+                        plain = balls
+                    self.tracker.found([one for one in seen if one not in balls or one in plain] if self._watching(began) else seen, seen_at)
                     self.looks += 1
                     for track in self.tracker.shown:
                         if track.hits >= STAYED and track.number not in self._met:     # a glimpse of something is not yet one that came by

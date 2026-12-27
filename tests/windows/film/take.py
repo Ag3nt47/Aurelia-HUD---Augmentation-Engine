@@ -187,6 +187,8 @@ def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
     got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {
         "action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrsearch": f"filetype:{kind} {search}", "gsrlimit": 12 if order == "relevance" else 6,
         "gsrsort": order, "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 1280, "iiextmetadatafilter": "LicenseShortName|Artist"}) or b"{}")
+    if not got.get("query"):
+        print("COMMONS has nothing for", search, str(got)[:200], flush=True)
     out = []
     for page in sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99)):
         info = page["imageinfo"][0]
@@ -323,7 +325,8 @@ def edited(body):
 
 def from_commons(name, *searches):
     """The first photo that a search on Wikimedia Commons gives."""
-    for search in searches:
+    for turn, search in enumerate([*searches, *searches, *searches]):
+        time.sleep(0 if turn < len(searches) else 12)               # five parts of the film ask at once, and it wants quiet between
         for url, title, credit, _ in commons(search):
             body = fetch(url)
             if len(body) > 40_000:
@@ -340,10 +343,8 @@ def pictures():
         from_commons("puffin", "Atlantic puffin Fratercula arctica", "puffin")
     if wanted & {"d", "place"}:
         from_commons("fjord", "Norway road fjord village", "Geirangerfjord Norway")
-    for turn in range(3):
-        if wanted & {"d", "real"} and not (SITE / "made.jpg").is_file():
-            time.sleep(20 * turn)
-            from_commons("made", 'incategory:"AI-generated images" landscape', 'incategory:"AI-generated images"', "Stable Diffusion generated landscape", "AI-generated image")
+    if wanted & {"d", "real"}:
+        from_commons("made", 'incategory:"AI-generated images" landscape', 'incategory:"AI-generated images"', "Stable Diffusion generated landscape", "AI-generated image")
     for name in THINGS[1:]:
         body, credit = plane() if name == "plane" else (photo(PHOTOS["album"][name][0]), PHOTOS["album"][name][1])
         if body:
@@ -684,6 +685,7 @@ def browse(address, wait=5.0):
 
 def shut():
     keys("ctrl", "shift", "w")
+    say("clear", wait=False)                # hers, too: the next scene begins with nothing over it
     time.sleep(1.2)
 
 
@@ -731,7 +733,7 @@ def desktop():
     stroll((47, 55), (47, 146), (47, 237), (47, 328), (47, 420), (47, 237))
     rest("chrome", 47, 237, 9, then=1.5)
     say("Watch the reticle. It snaps on, and it lets go.", wait=False)
-    on_and_off((1344, 252), (1240, 640), (930, 720), (800, 862), (47, 146))
+    on_and_off((1344, 252), (1240, 640), (930, 720), (47, 146), (47, 420), empty=((640, 330), (1010, 300), (560, 560)))
     rest("moon", 1344, 252, 14, then=5.0)
     rest("gate", 1240, 640, 18, then=3.0)
     rest("words", 800, 862, 9, then=3.0)
@@ -812,6 +814,7 @@ def trip():
 
 def one_photo(name, wait=4.0):
     AT.clear()
+    move(1560, 980)                         # off the last one, so that she lets go of it
     if not (SITE / f"{name}.jpg").is_file():
         return mark("no picture", name=name)
     browse(f"http://127.0.0.1:{PORT}/{name}.html", wait)
@@ -1127,7 +1130,7 @@ def skies():
     p = one_photo("airliner")
     if p:
         say("A plane! Let's see whose it is, and where it is right now.", wait=False)
-        rest("airliner", p[0], p[1], 32, then=12.0)
+        rest("airliner", p[0], p[1], 60, then=40.0)
         shot("airliner")
         tell(f"where is {TOLD['airliner']['tail']}", 9, 40)
         shot("airliner-now")
@@ -1141,10 +1144,12 @@ def skies():
             if "From" in found.facts and "Now" in found.facts:
                 call = one.call
                 break
+    shut()
     mark("flight", call=call)
     if call:
         tell(f"track flight {call}", 30, 40)            # long enough to see it move on twice
         shot("flight")
+        shut()
 
 
 def signposts():

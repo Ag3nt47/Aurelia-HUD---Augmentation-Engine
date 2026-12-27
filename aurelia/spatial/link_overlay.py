@@ -171,6 +171,7 @@ class LinkOverlay(QWidget):
     def _local(self, point: QPointF) -> QPointF:
         return point - QPointF(self.geometry().topLeft())
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         tokens = self.tokens
         painter = QPainter(self)

@@ -133,6 +133,7 @@ class Closeups(QWidget):
         return next((p for p in places if fits(p) and free(p)), None) or next((p for p in places if fits(p)), places[-1])
 
     # -- how
+    @paint.safely
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)

@@ -174,7 +174,9 @@ class Scholar:
         """The reticle locked on to this, or left."""
         with self._wake:
             key = (*target.key(), target.extra.get("turn", 0)) if target else None
-            if self.look and self.look.key == key:
+            moved_on = bool(self.look and address and self.look.address and self.look.about == "picture" and not self.look.moving
+                            and re.split(r"[?#]", address)[0] != re.split(r"[?#]", self.look.address)[0])       # another page, with a photo of the same size in the same place
+            if self.look and self.look.key == key and not moved_on:
                 return
             if self.look and key and self.look.moving and self.look.key[:-1] == key[:-1]:
                 self.look.key = key             # the same video, further on
@@ -182,7 +184,7 @@ class Scholar:
             self._next = (target, address) if target and not target.private else None
             self._count += 1
             whole = self.look.whole or self.look if self.look else None
-            before = next((l for l in self._dived if l.key == key and time.monotonic() - l.began < 300), None)
+            before = next((l for l in self._dived if l.key == key and time.monotonic() - l.began < 300 and not moved_on), None)
             self.look = None
             if self._next:
                 self.look = before or Look(target, key, time.monotonic(), address=address, frame=frame, story=f"{STORY}-{self._count}")
@@ -851,7 +853,8 @@ class Scholar:
                 story.say(sentence, window, beat) if beat else story.say(sentence, window)
         picture = found.picture if found and found.picture else ""
         guess = 0 < look.chance < 60                    # then nothing is built on it: no lecture, and no news
-        said = f"{'This is' if look.sure != 'likely' else 'This looks like'} {_an(name, look.sort)}" + (f", {look.trait}" if look.trait else "") + "."
+        many = look.sort == "thing" and _PLURAL.search(name) is not None and name[1:].islower()
+        said = f"{('These are' if many else 'This is') if look.sure != 'likely' else 'These look like' if many else 'This looks like'} {name.lower() if many else _an(name, look.sort)}" + (f", {look.trait}" if look.trait else "") + "."
         if doubt(look.chance) and look.detail is None:
             said += f" I am {look.chance} percent sure."
         if look.sort == "words" and look.detail is not None:
@@ -894,7 +897,7 @@ class Scholar:
             if look.rows.get("Around here"):
                 said += f" Around it: {_and(look.rows['Around here'].split(', ')[:2])}."
         if look.about == "page":
-            said = f"I read the page. {look.page.site} wrote this{f' on {look.page.at}' if look.page.at else ''}." if look.page.kind == "article" else f"I read the page: {name}."[:300]
+            said = f"I read the page. {look.page.site} wrote this{f' on {_day(look.page.at)}' if look.page.at else ''}." if look.page.kind == "article" else f"I read the page: {name}."[:300]
         elif look.about == "error":
             said = f"That is a {name}. {look.rows.get('Means', '')}".strip()
         elif look.about == "code":
@@ -1073,6 +1076,10 @@ class Scholar:
 def _clip(text: str, most: int = 158) -> str:
     """As much of it as a card's row takes, ending with a word."""
     return text if len(text) <= most else text[:most].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
+#: Earrings, trousers or an overskirt. Not a lens, a bus or a cactus.
+_PLURAL = re.compile(r"^(?!.*\b(?:lens|gas|bus|canvas|atlas|chess|tennis|christmas|news)\b)(?:[\w-]+ )*[\w-]+(?<![sui])s(?: or .*)?$", re.IGNORECASE)
 
 
 def _an(name: str, sort: str = "") -> str:

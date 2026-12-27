@@ -333,7 +333,7 @@ def test_an_article_is_tied_to_a_mail_and_to_what_others_wrote(tmp_path, monkeyp
     made.on(line, NEWS)
     until(lambda: shown)
     said = " ".join(b["say"] for b in shown[0]["briefing"]["beats"])
-    assert "I read the page. The Herald wrote this on 2026-12-25." in said and "Kyoto trip" in said and "Lion cubs" in said
+    assert "I read the page. The Herald wrote this on 25 December 2026." in said and "Kyoto trip" in said and "Lion cubs" in said
     made.on(None)
     made.on(Target("line", (0, 40, 300, 20), label="Another line", window=line.window, app="chrome"), NEWS)
     time.sleep(0.4)
@@ -700,3 +700,25 @@ def test_a_photo_without_a_name_is_what_the_largest_thing_in_it_is(tmp_path, mon
 def test_a_bench_is_no_bench_press():
     from aurelia.mind.lookup import _more_than
     assert _more_than("bench", "Bench press") and not _more_than("bench", "Bench (furniture)") and not _more_than("puffin", "Puffin") and not _more_than("torii gate", "Torii gate tax")
+
+
+def test_an_edited_photo_on_another_page_is_looked_at_anew(tmp_path):
+    """Same window, same size, same place, and all but the same picture: only the address tells."""
+    from types import SimpleNamespace
+    scholar = Scholar.__new__(Scholar)
+    import threading
+    scholar._wake, scholar.look, scholar._next, scholar._count, scholar._dived, scholar._thread = threading.Condition(), None, None, 0, [], object()
+    photo = Target("image", (40, 107, 1024, 680), window="Photo - Google Chrome", app="chrome")
+    scholar.on(photo, "http://a.example/beetle.html")
+    first = scholar.look
+    first.about = "picture"
+    scholar._dived = [first]
+    scholar.on(photo, "http://a.example/beetle.html#zoom")
+    assert scholar.look is first
+    scholar.on(photo, "http://a.example/edited.html")
+    assert scholar.look is not first and scholar.look.address.endswith("edited.html")
+
+
+def test_more_than_one_are_these():
+    from aurelia.mind.scholar import _PLURAL
+    assert all(_PLURAL.search(w) for w in ("earrings", "trousers", "trousers or overskirt", "car keys")) and not any(_PLURAL.search(w) for w in ("camera lens", "bus", "glass", "cactus", "waffle iron", "tennis", "axis"))

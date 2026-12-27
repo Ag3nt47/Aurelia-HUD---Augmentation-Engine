@@ -109,6 +109,7 @@ class Piece(QWidget):
             self._dim = dim
             self.setWindowOpacity(DIMMED if dim else 1.0)
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         if self._shown is None:
             return

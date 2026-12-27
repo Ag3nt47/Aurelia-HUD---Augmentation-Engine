@@ -134,6 +134,9 @@ _ALIVE = {"dog": {"dog"}, "cat": {"cat"}, **dict.fromkeys(("bird", "horse", "she
 BODIES = {"sedan", "hatchback", "suv", "minivan", "station wagon", "convertible", "sports car", "coupe", "coupé", "passenger car", "van", "pickup truck", "race car", "limousine"}
 
 
+KNOWN_KINDS = frozenset((*_FITS, *_ALIVE))
+
+
 def fitting(seen: Sight, known: str) -> Sight:
     """The guesses that can be true of something already known to be a car, a dog, a bus."""
     known = known.lower()

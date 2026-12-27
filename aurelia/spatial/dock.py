@@ -114,6 +114,7 @@ class EdgeDock(QWidget):
         elif event.button() == Qt.MouseButton.LeftButton:
             self.pill_clicked.emit(pill.storyline_id)
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         tokens = self.tokens
         painter = QPainter(self)
@@ -236,6 +237,7 @@ class CaptionBar(QWidget):
                 self.control.emit(name)
                 return
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         tokens = self.tokens
         painter = QPainter(self)

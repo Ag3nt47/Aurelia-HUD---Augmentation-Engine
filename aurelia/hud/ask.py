@@ -115,6 +115,7 @@ class AskCard(QWidget):
         else:
             super().keyPressEvent(event)
 
+    @paint.safely
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
