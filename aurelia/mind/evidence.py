@@ -166,6 +166,9 @@ def differences(a: np.ndarray, b: np.ndarray, most: int = 8) -> Compared:
         x, y = two[:, :, c][both], one[:, :, c][both]
         gain = float(np.clip(y.std() / max(1e-3, x.std()), 0.6, 1.6))
         two[:, :, c] = (two[:, :, c] - np.median(x)) * gain + np.median(y)
+    if way is not None and not _alike(cv2.GaussianBlur(cv2.cvtColor(np.clip(one, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY), (0, 0), 6).astype(np.float32),
+                                      cv2.GaussianBlur(cv2.cvtColor(np.clip(two, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY), (0, 0), 6).astype(np.float32), both) > 0.6:
+        return Compared(False)                  # laid over each other, light is not where light was
     edge = cv2.dilate(np.abs(cv2.Laplacian(cv2.GaussianBlur(ga, (0, 0), 1.4).astype(np.float32), cv2.CV_32F)), np.ones((3, 3), np.uint8))
     off = np.abs(one - two).max(axis=2) - 1.5 * edge            # an edge that lies half a dot further is no difference either
     usual = float(np.median(off[both]))

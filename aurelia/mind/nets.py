@@ -66,7 +66,8 @@ class Nets:
                 options.intra_op_num_threads = self.threads
                 options.add_session_config_entry("session.intra_op.allow_spinning", "0")
                 options.log_severity_level = 3
-                self._held[key, name] = quiet.workers(lambda: onnxruntime.InferenceSession(str(self.abilities.file(key, name)), options, providers=["CPUExecutionProvider"]))
+                self._held[key, name] = quiet.workers(lambda: onnxruntime.InferenceSession(str(self.abilities.file(key, name)), options, providers=["CPUExecutionProvider"]),
+                                                          quiet.SOON if key == "tracker" else quiet.LOWEST)
             return self._held[key, name]
 
     def rest(self, after_s: Optional[float] = None) -> None:
@@ -82,14 +83,14 @@ class Nets:
 
     def moving(self, picture: np.ndarray, least: float = 0.18) -> list[Seen]:
         """The same, several times a second, for what plays: it knows 80 kinds of things and takes a third of the time."""
-        return self._find(self._net("tracker", "tracker.onnx"), _COMMON, picture, least)
+        return self._find(self._net("tracker", "tracker.onnx"), _COMMON, picture, least, quiet.SOON)
 
     @staticmethod
-    def _find(net: Any, called: tuple[str, ...], picture: np.ndarray, least: float) -> list[Seen]:
+    def _find(net: Any, called: tuple[str, ...], picture: np.ndarray, least: float, level: int = quiet.LOWEST) -> list[Seen]:
         import cv2
         height, width = picture.shape[:2]
         given = cv2.resize(picture, (640, 640))[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
-        with quiet.counting():
+        with quiet.counting(level):
             logits, boxes = net.run(["logits", "pred_boxes"], {net.get_inputs()[0].name: given})
         scores = 1 / (1 + np.exp(-logits[0]))
         names, best = scores.argmax(1), scores.max(1)

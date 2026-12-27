@@ -3,6 +3,7 @@
 import json
 import time
 import urllib.error
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -385,6 +386,33 @@ def test_what_comes_by_in_a_video_is_noted(tmp_path, monkeypatch):
     made.on(PICTURE)
     until(lambda: "In the video" in made.look.rows and "elephant" in made.look.rows["In the video"], 8)
     assert made.look.rows["In the video"] == "lion → zebra → elephant"
+    made.close()
+
+
+def test_back_on_a_video_it_goes_on_and_is_not_named_again(tmp_path, monkeypatch):
+    eyes = FakeEyes(tmp_path, [("street", "place", 0.15)])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch)
+    frames = iter(range(10 ** 6))
+    made._see = lambda rect: (STRIPES + np.uint8(next(frames) * 40 % 256), b"\xff\xd8jpeg")
+    made.on(PICTURE)
+    until(lambda: made.look.moving, 8)
+    first = made.look
+    made.on(None)
+    made.on(replace(PICTURE, extra={"turn": 4}))
+    assert made.look is first
+    made.close()
+
+
+def test_a_correction_on_a_part_names_the_whole(tmp_path, monkeypatch):
+    eyes = FakeEyes(tmp_path, [("car", "vehicle", 0.15)])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch)
+    made.on(PICTURE)
+    until(lambda: made.look.sight is not None and made.look.name)
+    whole = made.look
+    part = type(whole)(PICTURE, ("part",), 0.0, about="detail", name="door handle")
+    part.whole = whole
+    made.look = made.standing = part
+    assert made.call_it("BMW M6") and whole.name == "BMW M6"
     made.close()
 
 

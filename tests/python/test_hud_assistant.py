@@ -526,7 +526,7 @@ def test_a_detail_gets_brackets_and_an_enlarged_picture(app, helper):
     look = Look(Target("image", (60, 60, 400, 300)), ("p",), 0.0, about="picture", name="cyclist", sort="scene", sure="sure", state="ready", story="aurelia-found-9")
     helper.research.scholar.look = look
     given = []
-    helper.senses.give = lambda inside, targets: given.append(targets)
+    helper.senses.give = lambda inside, targets, turn=None: given.append(targets)
     hat = Detail("Giro bicycle helmet", "thing", 82, (10, 10, 80, 60), rect=(70, 70, 80, 60), rows={"Made by": "Giro, read off it"}, crop=numpy.zeros((60, 80, 3), numpy.uint8))
     look.details = [hat]
     helper.research._on_told("detail", (look, hat))

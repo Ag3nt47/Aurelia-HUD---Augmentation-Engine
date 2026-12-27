@@ -171,7 +171,7 @@ def videos():
         CREDITS.append(old[0][1])
     best, began, tried = None, time.time(), 0
     for path, credit in film("ball", FRISBEES[-1:]):
-        best = _flies(path, credit, "frisbee", best)
+        best = (99, path, credit, 40, "frisbee")            # looked through before: from here on it is in the air most of the time
     for what, search in (*MORE[:2], ("frisbee", ""), *MORE[2:]):
         if best and best[0] >= 40:
             break
@@ -675,9 +675,9 @@ def say(text, wait=True):
 CHROME = next((p for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe") if os.path.exists(p)), "chrome")
 
 
-def front(cls="Chrome_WidgetWin_1", most=12):
+def front(cls="Chrome_WidgetWin_1", most=45):
     """Sees to it that the browser is there to be seen: Windows starts some programs behind the others."""
-    ends = time.time() + most
+    ends, turns = time.time() + most, 0
     while time.time() < ends:
         found, name = [], ctypes.create_unicode_buffer(80)
 
@@ -693,6 +693,10 @@ def front(cls="Chrome_WidgetWin_1", most=12):
                 return True
             user.keybd_event(0x87, 0, 0, 0)         # a key that means nothing: only who had the last one may come to the front
             user.keybd_event(0x87, 0, 2, 0)
+            turns += 1
+            if turns % 4 == 0:                      # Windows only lets it blink on the taskbar: away and back is always allowed
+                user.ShowWindow(found[0], 6)
+                time.sleep(0.3)
             user.ShowWindow(found[0], 3)
             user.SetForegroundWindow(found[0])
         time.sleep(0.4)
@@ -1173,12 +1177,13 @@ def skies():
 
 def signposts():
     """What stands on signs and plates: where a road leads, a street on the map, where a car comes from. Never whose it is."""
-    for name, words, spot in (("road", "Road signs. I read where they lead.", 26), ("corner", "And this corner has a name.", 24), ("british", "A number plate tells a country, and sometimes a year. Whose car it is stays private.", 24)):
+    for name, words, spot, (dx, dy) in (("road", "Road signs. I read where they lead.", 26, (0.11, -0.2)), ("corner", "And this corner has a name.", 24, (0, -0.16)),
+                                       ("british", "A number plate tells a country, and sometimes a year. Whose car it is stays private.", 24, (0, 0))):
         p = one_photo(name)
         if not p:
             continue
         say(words, wait=False)
-        rest(name, p[0], p[1], spot, then=9.0)
+        rest(name, p[0] + dx * p[2], p[1] + dy * p[3], spot, then=18.0)
         for label, at_ in list((where().get("details") or {}).items())[:12]:
             if at_ and re.search(r"sign|plate", label, re.I):
                 rest(f"{name}: {label}", *at_, 9, then=3.5)
@@ -1240,6 +1245,22 @@ def send(path, name):
     print("\n".join(f"PIC {name} {text[i:i + 16000]}" for i in range(0, len(text), 16000)), flush=True)
 
 
+def load():
+    """Who uses the processor, every five seconds: told in the log."""
+    import psutil
+    before, at_ = {}, 0.0
+    while True:
+        now, used = time.time(), {}
+        for one in psutil.process_iter(["pid", "name", "cpu_times"]):
+            if one.info["cpu_times"] and one.info["pid"]:
+                used[one.info["pid"], one.info["name"]] = sum(one.info["cpu_times"][:2])
+        if before:
+            most = sorted(((used[k] - before[k]) / max(0.1, now - at_), k[1], k[0]) for k in used if k in before)[::-1][:6]
+            print(f"BUSY {now - BEGAN:6.1f}", *(f"{name}:{pid} {100 * share:.0f}%" for share, name, pid in most), flush=True)
+        before, at_ = used, now
+        time.sleep(5)
+
+
 def main():
     import imageio_ffmpeg
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
@@ -1275,6 +1296,7 @@ def main():
             subprocess.run(["taskkill", "/F", "/IM", "SystemPropertiesPerformance.exe"], capture_output=True)
             time.sleep(4)
     threading.Thread(target=tidy, daemon=True).start()
+    threading.Thread(target=load, daemon=True).start()
     time.sleep(3)                           # how she wakes is part of it
     mark("scene", name="wakes")
     app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--voice", "natural", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)

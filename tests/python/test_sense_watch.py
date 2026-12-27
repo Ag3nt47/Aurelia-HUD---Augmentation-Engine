@@ -249,6 +249,23 @@ def test_another_picture_in_the_same_place_is_another_picture(scene):
     assert until(lambda: seen[-1].target.extra.get("turn", 0) > first)
 
 
+def test_what_was_found_in_the_last_picture_is_not_put_into_the_next(scene):
+    """She takes seconds to find the details of a picture, and by then another one may be there."""
+    desk, watch, seen = scene
+    frame = Target("image", (20, 20, 560, 360), app="demo", source="access")
+    desk.picture, desk.at = a_photo(1), lambda x, y: [WINDOW, frame]
+    watch.point(300, 205)
+    assert until(lambda: seen and seen[-1].locked)
+    desk.picture = a_photo(2)
+    assert until(lambda: seen[-1].target and seen[-1].target.extra.get("turn", 0) > 0)
+    wheel = Target("image", (250, 150, 120, 120), "wheel", source="vision", extra={"detail": 0, "of": "one"})
+    watch.give((20, 20, 560, 360), [wheel], 0)
+    time.sleep(0.5)
+    assert seen[-1].target.label != "wheel"
+    watch.give((20, 20, 560, 360), [wheel], seen[-1].target.extra["turn"])
+    assert until(lambda: seen[-1].target.label == "wheel")
+
+
 def test_a_photo_that_an_app_names_is_not_taken_apart_into_scraps(scene):
     desk, watch, seen = scene
     desk.picture, desk.at = a_photo(4), lambda x, y: [WINDOW, Target("image", (20, 20, 560, 360), "A garden", app="demo", source="access")]

@@ -408,6 +408,8 @@ class Proof(QObject):
                 self.host.say("There is nothing before this to lay beside it. Rest on the other one first.")
                 return True
             other = Subject(before.name, before.picture, before)
+            if here is not None and here.detail is not None and here.whole is not None and here.whole.picture is not None:
+                subject = Subject(here.whole.name or "this picture", here.whole.picture, here.whole)      # photo with photo, and not one door handle with a car
         if subject is None:
             return False
         self.host.reticle.set_state("think")
@@ -435,6 +437,9 @@ class Proof(QObject):
         story = Story(f"{STORY}-beside", "Side by side", ttl_seconds=300)
         marks = [_region(f"{side}{n}", str(n + 1), (box[0] * way[0] + way[1], box[1] * way[0] + way[2], box[2] * way[0], box[3] * way[0]), size, "warning") for side, way, boxes in (("a", a, apart.first), ("b", b, apart.second)) for n, box in enumerate(boxes)]
         alike = self._alike(one, two)
+        if apart.same and 0 < alike < 40:
+            apart = evidence.Compared(False)            # some spots fit by chance, but nobody would take these for one scene
+            marks = []
         names = (first(one.name)[:34] or "This one", first(two.name)[:34] or "The other")
         caption = f"{len(apart.first)} places differ, marked in both" if apart.first else "The same scene: nothing differs" if apart.same else f"Two different pictures, {alike}% alike" if alike else "Two different pictures"
         story.card("both", "image_canvas", f"{names[0]} | {names[1]}"[:110], {"alt": f"{names[0]} beside {names[1]}"[:110], "image": _uri(_jpeg(sheet, 1500)), "caption": caption, "regions": marks[:24]}, slot="primary_left")

@@ -144,6 +144,7 @@ class Scholar:
     def __init__(self, *, eyes: Eyes, lookup: Lookup, knowledge: Knowledge, braid: Braid, record: Record, see: Callable[[tuple], Optional[tuple[Any, bytes]]],
                  tell: Callable[[str, Any], None], show: Callable[[dict], None], online: bool = True, rest: tuple[float, float] = (REST_S, DIG_S), projects: Callable[[], list[str]] = list) -> None:
         self.eyes, self.lookup, self.knowledge, self.braid, self.record = eyes, lookup, knowledge, braid, record
+        self.followed: Callable[[], bool] = lambda: False           # whether the things in this video are followed one by one
         self._see, self._tell, self._show, self.online, self._projects = see, tell, show, online, projects
         self.rest_s, self.dig_s = rest
         self.look: Optional[Look] = None
@@ -174,8 +175,9 @@ class Scholar:
         """The reticle locked on to this, or left."""
         with self._wake:
             key = (*target.key(), target.extra.get("turn", 0)) if target else None
-            moved_on = bool(self.look and address and self.look.address and self.look.about == "picture" and not self.look.moving
-                            and re.split(r"[?#]", address)[0] != re.split(r"[?#]", self.look.address)[0])       # another page, with a photo of the same size in the same place
+            def elsewhere(look: Look) -> bool:          # another page, with a photo of the same size in the same place
+                return bool(address and look.address and look.about == "picture" and not look.moving and re.split(r"[?#]", address)[0] != re.split(r"[?#]", look.address)[0])
+            moved_on = self.look is not None and elsewhere(self.look)
             if self.look and self.look.key == key and not moved_on:
                 return
             if self.look and key and self.look.moving and self.look.key[:-1] == key[:-1]:
@@ -184,7 +186,7 @@ class Scholar:
             self._next = (target, address) if target and not target.private else None
             self._count += 1
             whole = self.look.whole or self.look if self.look else None
-            before = next((l for l in self._dived if l.key == key and time.monotonic() - l.began < 300 and not moved_on), None)
+            before = next((l for l in self._dived if (l.key == key or key and l.moving and l.key[:-1] == key[:-1]) and time.monotonic() - l.began < 300 and not moved_on and not elsewhere(l)), None)
             self.look = None
             if self._next:
                 self.look = before or Look(target, key, time.monotonic(), address=address, frame=frame, story=f"{STORY}-{self._count}")
@@ -277,6 +279,10 @@ class Scholar:
                     self.diver.stay(look)
                 continue
             try:
+                if look.moving and look.name and look.picture is not None:      # back on a video: it goes on
+                    self._state(look, "ready" if look.found else "named")
+                    self._watch_it(look)
+                    continue
                 self._study(look, address)
             except Exception as error:      # a study that fails must not end the thread
                 log.exception("A study failed")
@@ -775,7 +781,7 @@ class Scholar:
         last, seen, still, moves = small(look.picture), [look.name], 0, 0
         while still < 4 and len(seen) < 12:
             with self._wake:
-                self._wake.wait(1.3)
+                self._wake.wait(6.0 if self.followed() else 1.3)      # where each thing in it is followed, that comes first
             got = self._see(look.area) if self._still(look) else None
             if got is None or not self._still(look):
                 return
@@ -979,7 +985,8 @@ class Scholar:
     # -- learning from the person
     def call_it(self, name: str) -> bool:
         """The person says what this is. It is known by that name from now on."""
-        look = self.look if self.look and self.look.sight else self.standing
+        # On the door handle of a car "that is a BMW" names the car.
+        look = next((l for l in (self.look, self.look.whole if self.look else None, self.standing, self.standing.whole if self.standing else None) if l is not None and l.sight), None)
         if look is None or look.sight is None or look.sight.numbers is None:
             return False
         self.eyes.learn(name, look.sight.numbers)

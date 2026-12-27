@@ -247,8 +247,10 @@ def test_streets_ask_for_nothing_until_they_are_allowed(app, tmp_path):
     s.locate("1 High Street", found.append)
     until(app, lambda: len(found) == 2)
     assert found[1] == (38.7, -9.1)
+    before = len(asked)
     s.locate("1 High Street", found.append)           # known now, and not asked again
-    assert [path.split("?")[0] for path, _ in asked] == ["/3/1/2.png", "/search"] and "Aurelia" in asked[0][1]
+    assert len(found) == 3 and len(asked) == before
+    assert list(dict.fromkeys(path.split("?")[0] for path, _ in asked)) == ["/3/1/2.png", "/search"] and "Aurelia" in asked[0][1]
     assert list(tmp_path.glob("*.png"))
     s.forget()
     assert not list(tmp_path.glob("*.png")) and not s.on

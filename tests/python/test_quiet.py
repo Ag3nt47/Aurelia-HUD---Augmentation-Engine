@@ -33,7 +33,9 @@ def test_counting_gives_back_what_it_took_even_when_it_fails(monkeypatch):
     with pytest.raises(ValueError):
         with quiet.counting():
             raise ValueError
-    assert levels == [quiet.LOWEST, quiet.NORMAL]
+    with quiet.counting(quiet.SOON):
+        pass
+    assert levels == [quiet.LOWEST, quiet.NORMAL, quiet.SOON, quiet.NORMAL]
 
 
 def _tiny() -> bytes:

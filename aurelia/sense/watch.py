@@ -114,7 +114,10 @@ class Watch:
         self._moved_at, self._lead, self._keys_on = time.monotonic(), None, None
         self._wake.set()
 
-    def give(self, inside: tuple, targets: list) -> None:
+    def give(self, inside: tuple, targets: list, turn: Optional[int] = None) -> None:
+        """``turn`` is the number the picture had that these were found in: with another one there now they are nothing."""
+        if turn is not None and turn != self._turn:
+            return
         if tuple(inside) != self._given[0]:
             self._given_as = None
         self._given, self._ask_anew = (tuple(inside), list(targets)), True
@@ -403,7 +406,7 @@ class Watch:
             return False
         now = self._looks_like(eyes, self._given[0])
         if self._given_as is None:              # they were found a moment ago, in what was there when the reticle came
-            self._given_as = self._pictured[1] if self._pictured[0] == self._given[0] and self._pictured[1] else now
+            self._given_as = self._pictured[1] if self._pictured[0] and self._pictured[1] and overlap(self._pictured[0], self._given[0]) > 0.85 else now
         return self._another(self._given_as, now)
 
     def _with_turn(self, eyes, target: Optional[Target]) -> Optional[Target]:
@@ -421,6 +424,8 @@ class Watch:
             self._pictured, self._turned = (box, now), [*(t for t in self._turned if at - t < 6), at]
             if len(self._turned) < 3:
                 self._turn, self._gone = self._turn + 1, self._gone + 1
+                if "detail" in target.extra:        # it was found in the picture before this one
+                    self._given, self._ask_anew = NOTHING_GIVEN, True
         return replace(target, extra={**target.extra, "turn": self._turn}) if self._turn else target
 
     def _is_a_photo(self, eyes, found, x: int, y: int) -> bool:

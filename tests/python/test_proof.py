@@ -210,6 +210,18 @@ def test_two_pictures_come_up_side_by_side(app, helper):  # noqa: F811
     assert until(app, lambda: any("Length: 70 metres against 73 metres" in said for said in helper.said))
 
 
+def test_on_a_part_the_whole_photos_are_compared(app, helper):  # noqa: F811
+    look = looked_at(helper)
+    before = Look(Target("image", (0, 0, 9, 9)), ("b",), 0.0, about="picture", name="Airbus A380", picture=photo(4), rows={}, record="x")
+    from types import SimpleNamespace
+    part = Look(Target("image", (0, 0, 9, 9)), ("c",), 0.0, about="detail", name="door handle", record="y")
+    part.whole, part.detail = look, SimpleNamespace(crop=photo(5)[:60, :60])
+    helper.research.scholar._dived, helper.research.scholar.look = [before], part
+    helper.research.obey(understand("compare this with the last one"))
+    shown(app, helper, "aurelia-proof-beside")
+    assert until(app, lambda: any(said.startswith("Boeing 747 on the left, Airbus A380") for said in helper.said)), helper.said
+
+
 def test_what_was_checked_is_told_with_how_much_it_tells(app, helper):  # noqa: F811
     look = looked_at(helper)
     changed = photo(3)

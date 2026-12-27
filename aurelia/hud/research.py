@@ -57,7 +57,7 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 
 
 #: Her own tag on a thing in a video, where the system does not keep her drawing out of the picture.
-_OWN_TAG = re.compile(rf"analy[sz]ing|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
+_OWN_TAG = re.compile(rf"analy[sz]ing|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
 
 def _as_found(seen: Any, kind: str) -> Any:
@@ -96,6 +96,7 @@ class Research(QObject):
         self._sought = 0
         self._gone_since = 0.0
         self._named.connect(self.follower.called)
+        self.scholar.followed = lambda: self.follower.on
         self.follower.met.connect(self._came_by)
         self.follower.held.connect(self._holds)
         self._pointed_out: set[str] = set()
@@ -262,7 +263,7 @@ class Research(QObject):
 
     def _give(self, look: Look) -> None:
         """What she found can be locked on to like anything else on the screen."""
-        self.host.senses.give(tuple(look.area), [Target("image", tuple(d.rect), label=d.name, role=d.sort, source="vision", extra={"detail": n, "of": look.story}) for n, d in enumerate(look.details)])
+        self.host.senses.give(tuple(look.area), [Target("image", tuple(d.rect), label=d.name, role=d.sort, source="vision", extra={"detail": n, "of": look.story}) for n, d in enumerate(look.details)], look.key[-1] if len(look.key) > 1 and look.key[0] != "asked" else None)
 
     def _details_go(self) -> None:
         self.proof.moved()

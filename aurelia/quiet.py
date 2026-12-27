@@ -17,7 +17,7 @@ from typing import Any, Callable, Iterator, TypeVar
 log = logging.getLogger("aurelia.quiet")
 _T = TypeVar("_T")
 _making = threading.Lock()
-LOWEST, NORMAL, HIGHEST = -2, 0, 2
+LOWEST, SOON, NORMAL, HIGHEST = -2, -1, 0, 2          # ``SOON``: what is waited for in the same moment, such as where the ball is now
 
 
 def _kernel() -> Any:
@@ -67,7 +67,7 @@ def mine(level: int) -> None:
         kernel.SetThreadPriority(kernel.GetCurrentThread(), level)
 
 
-def workers(make: Callable[[], _T]) -> _T:
+def workers(make: Callable[[], _T], level: int = LOWEST) -> _T:
     """Makes a network, and puts the threads it brought along behind the rest for good."""
     with _making:
         try:
@@ -82,20 +82,20 @@ def workers(make: Callable[[], _T]) -> _T:
                 for number in new:
                     handle = kernel.OpenThread(0x0020, False, number)
                     if handle:
-                        kernel.SetThreadPriority(handle, LOWEST)
+                        kernel.SetThreadPriority(handle, level)
                         kernel.CloseHandle(handle)
             else:
                 for number in new:
-                    os.setpriority(os.PRIO_PROCESS, number, 5)
+                    os.setpriority(os.PRIO_PROCESS, number, 5 if level == LOWEST else 2)
         except OSError as error:
             log.info("The threads of a network could not be put back: %s", error)
         return made
 
 
 @contextlib.contextmanager
-def counting() -> Iterator[None]:
+def counting(level: int = LOWEST) -> Iterator[None]:
     """Around the counting itself, which leaves Python's lock alone."""
-    mine(LOWEST)
+    mine(level)
     try:
         yield
     finally:

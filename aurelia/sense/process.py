@@ -86,9 +86,9 @@ class Senses:
             self._told = boxes
             self._child.send(("own", boxes))
 
-    def give(self, inside: tuple, targets: list) -> None:
+    def give(self, inside: tuple, targets: list, turn: Optional[int] = None) -> None:
         """Things in a picture that no app tells of: from now on the reticle finds them too, for as long as the pointer stays inside."""
-        self._child.send(("given", inside, targets))
+        self._child.send(("given", inside, targets, turn))
 
     def clicked(self) -> None:
         self._child.send(("clicked",))
