@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from collections import Counter, deque
 from dataclasses import dataclass, field
-from typing import Iterable, Optional, Sequence
+from typing import Callable, Iterable, Optional, Sequence
 
 import numpy as np
 
@@ -176,6 +176,18 @@ def carry(before: np.ndarray, after: np.ndarray, boxes: Sequence[Place], scale: 
     return out
 
 
+def carry_along(before: np.ndarray, after: np.ndarray, boxes: Sequence[Place], scale: float, keen: Sequence[bool]) -> list[Optional[Place]]:
+    """As ``carry``. A small thing that is blurred, such as a frisbee in a hand, goes where what is around it goes, if it is a keen one."""
+    out = carry(before, after, boxes, scale)
+    gone = [n for n, box in enumerate(out) if box is None and keen[n]]
+    around = [(x - w * 0.8, y - h * 0.8, w * 2.6, h * 2.6) for x, y, w, h in (boxes[n] for n in gone)]
+    for n, was, now in zip(gone, around, carry(before, after, around, scale)):
+        if now is not None:
+            x, y, w, h = boxes[n]
+            out[n] = (x + now[0] + now[2] / 2 - was[0] - was[2] / 2, y + now[1] + now[3] / 2 - was[1] - was[3] / 2, w, h)
+    return out
+
+
 class Tracker:
     """Give it every picture with ``next``, and what the finder saw, whenever it is done, with ``found``."""
 
@@ -183,6 +195,7 @@ class Tracker:
         self.most = most
         self.tracks: list[Track] = []
         self.locked: Optional[int] = None                   # the one that was asked for, which is never dropped to make room
+        self.keen: Callable[[str], bool] = lambda name: False           # whether something of this name is being looked for
         self._number = 0
         self._past: deque[tuple[float, np.ndarray, np.ndarray]] = deque(maxlen=60)     # when, grey, in colour
         self._scale, self._size = 1.0, (0, 0)
@@ -210,7 +223,7 @@ class Tracker:
                 cut = True
             else:
                 live = [track for track in self.tracks if not track.lost]
-                for track, box in zip(live, carry(last, small, [track.box for track in live], self._scale)):
+                for track, box in zip(live, carry_along(last, small, [track.box for track in live], self._scale, [track.number == self.locked for track in live])):
                     self._move(track, box, at - when, colours)
         self._past.append((at, small, colours))
         self.tracks = [track for track in self.tracks if at - track.at <= KEEP_S * (3 if track.number == self.locked else 1)]
@@ -250,7 +263,7 @@ class Tracker:
         named = [colour_of(then, box, self._scale) for box in boxes]    # type: ignore[arg-type]
         for before, after in zip(since, since[1:]):         # bring them up to now
             still = [n for n, box in enumerate(boxes) if box is not None]
-            for n, box in zip(still, carry(before, after, [boxes[n] for n in still], self._scale)):    # type: ignore[misc]
+            for n, box in zip(still, carry_along(before, after, [boxes[n] for n in still], self._scale, [found[n].score >= SURE for n in still])):    # type: ignore[misc]
                 boxes[n] = box
         now = self._past[-1][0]
         pairs = sorted(((self._alike(track, one, box, looks[n], now), t, n) for t, track in enumerate(self.tracks)
@@ -277,7 +290,7 @@ class Tracker:
         for n, one in enumerate(found):
             if n in used or one.score < NEW or boxes[n] is None or len(self.tracks) >= self.most:
                 continue
-            if any(not track.lost and _same(track.box, boxes[n], track.name == one.name) for track in self.tracks):    # type: ignore[arg-type]
+            if any(not track.lost and _same(track.box, boxes[n], track.name == one.name) and not (self.keen(one.name) and track.name != one.name) for track in self.tracks):    # type: ignore[arg-type]
                 continue                                    # a second name for one that is followed already
             self._number += 1
             track = Track(self._number, boxes[n], now, one.score, names=Counter({one.name: one.score}),    # type: ignore[arg-type]
@@ -310,11 +323,14 @@ class Tracker:
         """Two that have come to lie on one thing are one: the one asked for stays, else the one known longer."""
         kept: list[Track] = []
         for track in sorted(self.tracks, key=lambda track: (track.number != self.locked, track.lost, -track.at, track.number)):
-            if track.lost or not any(not other.lost and _same(track.box, other.box, track.name == other.name) for other in kept):
+            if track.lost or not any(not other.lost and _same(track.box, other.box, track.name == other.name)
+                                     and not (track.name != other.name and (self.keen(track.name) or self.keen(other.name) or other.number == self.locked and "Person" in (track.name, other.name))) for other in kept):
                 kept.append(track)
         self.tracks = sorted(kept, key=lambda track: track.number)
 
     def _alike(self, track: Track, one: Seen, box: Place, looks: Optional[np.ndarray], now: float) -> float:
+        if one.name not in track.names and (track.number == self.locked and "Person" in (one.name, track.name) or self.keen(one.name)):
+            return 0.0                                      # who sits on the horse is not the horse
         same = alike(track.looks, looks)
         where = track.box
         if track.lost:                                      # where it would be by now, had it gone on
@@ -364,31 +380,37 @@ def is_one(words: str) -> bool:
     return bool(re.search(r"\d", said)) or any(re.search(rf"\b{re.escape(name)}s?\b", said) for name in names)
 
 
+def fits(words: str, name: str) -> bool:
+    """Whether a thing of this name can be what was asked for: "a white horse" and Horse."""
+    plain = " ".join(words.lower().replace("-", " ").split())
+    singular = {word[:-1] if word.endswith("s") and not word.endswith("ss") else word for word in plain.split()} | set(plain.split())
+    return any(one in singular or " " in one and one in plain for one in KINDS.get(name.lower(), {name.lower()}))
+
+
 def meant(words: str, tracks: Sequence[Track], width: float, at: Optional[tuple[float, float]] = None) -> Optional[Track]:
     """Which of these "the white car on the left" is. ``at`` is where the pointer is, for "that one"."""
     said = words.lower().replace("-", " ").split()
-    plain = " ".join(said)
     if (number := next((int(word.strip("#")) for word in said if word.strip("#").isdigit()), None)) is not None:
         return next((track for track in tracks if track.number == number), None)
     colour = next((COLOURS[word] for word in said if word in COLOURS), "")
     singular = {word[:-1] if word.endswith("s") and not word.endswith("ss") else word for word in said} | set(said)
-    fits = [track for track in tracks if any(name in singular or " " in name and name in plain for name in KINDS.get(track.name.lower(), {track.name.lower()}))]
-    if not fits:
+    those = [track for track in tracks if fits(words, track.name)]
+    if not those:
         if singular - {"that", "this", "it", "one", "thing", "the", "object", "left", "right", "on", "in", "middle", "nearest", "closest", "biggest", "largest", "front", "of", "us"} - set(COLOURS):
             return None                                     # something else was named, and it is not there
-        fits = list(tracks)
+        those = list(tracks)
     if colour:
-        fits = [track for track in fits if track.colour == colour] or [track for track in fits if track.colour in NEAR.get(colour, set())]
-    if not fits:
+        those = [track for track in those if track.colour == colour] or [track for track in those if track.colour in NEAR.get(colour, set())]
+    if not those:
         return None
     if at is not None and singular & {"that", "this", "it"} and not colour:
-        under = [track for track in fits if track.box[0] <= at[0] <= track.box[0] + track.box[2] and track.box[1] <= at[1] <= track.box[1] + track.box[3]]
+        under = [track for track in those if track.box[0] <= at[0] <= track.box[0] + track.box[2] and track.box[1] <= at[1] <= track.box[1] + track.box[3]]
         if under:
             return min(under, key=lambda track: track.box[2] * track.box[3])
     if "left" in singular:
-        return min(fits, key=lambda track: track.middle[0])
+        return min(those, key=lambda track: track.middle[0])
     if "right" in singular:
-        return max(fits, key=lambda track: track.middle[0])
+        return max(those, key=lambda track: track.middle[0])
     if "middle" in singular:
-        return min(fits, key=lambda track: abs(track.middle[0] - width / 2))
-    return max(fits, key=lambda track: track.box[2] * track.box[3])
+        return min(those, key=lambda track: abs(track.middle[0] - width / 2))
+    return max(those, key=lambda track: track.box[2] * track.box[3])

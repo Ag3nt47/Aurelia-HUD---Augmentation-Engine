@@ -57,7 +57,7 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 
 
 #: Her own tag on a thing in a video, where the system does not keep her drawing out of the picture.
-_OWN_TAG = re.compile(rf"analy[sz]ing|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
+_OWN_TAG = re.compile(rf"analy[sz]ing|\bgoogle chrome\b|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
 
 def _as_found(seen: Any, kind: str) -> Any:
@@ -91,9 +91,8 @@ class Research(QObject):
         self.scholar.is_up = self._is_up
         self.closeups = Closeups(host.manager.tokens, host._redraw)
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
-                                 name=self._name_moving, read=self._read_signs, pointer=lambda: self.scholar.point)
+                                 name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point)
         self._video: Any = None                 # the window it plays in
-        self._sought = 0
         self._gone_since = 0.0
         self._named.connect(self.follower.called)
         self.scholar.followed = lambda: self.follower.on
@@ -665,13 +664,13 @@ class Research(QObject):
 
     def _find_moving(self, picture: Any) -> list:
         """On the finder's thread. The small model for this if she has it, else the thorough one meanwhile."""
-        if self.follower.wanted and self.follower.whole and self.abilities.has("finder"):
-            self._sought += 1
-            if self._sought % 2:
-                return self.nets.things(picture, 0.3)   # what was asked for is not seen: a thorough look every other time
         if self.abilities.want("tracker", "to follow things in a video"):
             return self.nets.moving(picture)
         return self.nets.things(picture, 0.3) if self.abilities.has("finder") else []
+
+    def _find_closely(self, picture: Any) -> list:
+        """The thorough one, for what was asked for and is not seen."""
+        return self.nets.things(picture.copy(), 0.3) if self.abilities.has("finder") else self._find_moving(picture.copy())
 
     def _name_moving(self, picture: Any, kind: str, but: frozenset = frozenset()) -> tuple[str, int]:
         """Which car, which dog. On the finder's thread. ``but``: what it was said not to be."""
@@ -830,13 +829,18 @@ class Research(QObject):
                 return True
             if about.sort in ("animal", "bird", "insect", "fish", "dog", "cat"):
                 return False
-            wanted = re.split(r" or |, ", about.name)[0]
+            wanted, links = re.split(r" or |, ", about.name)[0], dict(links)
+            kind = about.target.extra.get("kind", "").lower()
+            if doubt(about.chance) and wanted.lower() not in BODIES and kind in KNOWN_KINDS:
+                wanted = kind                       # a white car for certain, a taxi perhaps: the shops are asked for what is certain
+                links.pop("Where to buy", None)
+            unsure = wanted == re.split(r" or |, ", about.name)[0] and doubt(about.chance)
             if wanted.lower() in BODIES | {"car", "truck", "motorcycle", "bicycle"} and about.rows.get("Colour"):
                 wanted = f"{about.rows['Colour']} {wanted}"
             # Several sellers beside each other, near ones too. One shop alone is on its button.
             address = links.get("Where to buy") or f"https://www.bing.com/search?q={quote_plus(wanted + ' for sale')}"
             self.record.add("opened", what="For sale", address=address, of=about.record)
-            self.host.say(f"Looking for {_an(wanted, about.sort)} for sale." + (f" I am only {about.chance} percent sure that is what it is." if doubt(about.chance) else ""))
+            self.host.say(f"Looking for {_an(wanted, about.sort)} for sale." + (f" I am only {about.chance} percent sure that is what it is." if unsure else ""))
             self.host.guide._open([address])
         return True
 

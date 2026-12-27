@@ -399,7 +399,9 @@ class Proof(QObject):
         other: Optional[Subject] = None
         if vague:
             here = subject.look if subject else None
-            before = next((l for l in [*reversed(research.scholar._dived), *self._were()] if l is not here and l.picture is not None and l.name and l.detail is None and (here is None or l.record != here.record)), None)
+            now = (here.whole or here) if here is not None else None
+            before = next((l for l in [*reversed(research.scholar._dived), *self._were()] if l is not here and l.picture is not None and l.name and l.detail is None
+                           and (now is None or l.record != now.record and not self._one_photo(l, now))), None)
             if before is None:
                 words = self._texts()
                 if words:
@@ -416,6 +418,19 @@ class Proof(QObject):
         self.host.sounds.play("scan")
         research._on_scholar(lambda: self._compare(subject, other, named))
         return True
+
+    @staticmethod
+    def _one_photo(one: Look, two: Look) -> bool:
+        """The same photo in the same place, looked at once more: that is not "the last one"."""
+        import cv2
+        import numpy as np
+        if one.picture is None or two.picture is None or max(abs(a - b) for a, b in zip(one.target.rect, two.target.rect)) > 25:
+            return False
+        small = [cv2.resize(cv2.cvtColor(p[..., :3], cv2.COLOR_BGR2GRAY), (32, 32), interpolation=cv2.INTER_AREA).astype(np.float32) for p in (one.picture, two.picture)]
+        if float(np.median(np.abs(small[0] - small[1]))) > 3:
+            return False
+        apart = evidence.differences(one.picture, two.picture)          # one that was edited is another one
+        return apart.same and not apart.first
 
     def _were(self) -> list[Look]:
         standing = self.research.scholar.standing

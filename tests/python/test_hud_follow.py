@@ -1,7 +1,9 @@
 """Following things in a video: over a made-up one, with a made-up finder."""
 
 import re
+import threading
 import time
+from collections import Counter
 
 import cv2
 import numpy as np
@@ -10,7 +12,7 @@ import pytest
 from aurelia.hud.follow import Follower
 from aurelia.mind.eyes import Guess, Sight, fitting
 from aurelia.mind.nets import Seen
-from aurelia.mind.tracks import Track
+from aurelia.mind.tracks import Track, Tracker
 from aurelia.sense.snap import Target
 from aurelia.spatial import themes
 from test_hud_assistant import app, helper, until  # noqa: F401 - fixtures
@@ -101,7 +103,6 @@ def test_a_part_is_not_the_thing():
 
 
 def track(name="Car", colour="white", number=4):
-    from collections import Counter
     return Track(number, (10, 10, 90, 50), 0.0, 0.9, 8, names=Counter({name: 1.0}), colours=Counter([colour]))
 
 
@@ -250,13 +251,27 @@ def test_a_guess_is_not_said_to_be_the_car(app, helper, monkeypatch):
     assert "white+sedan+for+sale" in opened[0]
 
 
+def test_the_shops_are_asked_for_what_is_certain(app, helper, monkeypatch):
+    """A white car that may be a taxi: a white car is looked for, not a taxi."""
+    from aurelia.hud import research
+    monkeypatch.setattr(research.sight, "ready", lambda: True)
+    helper.research.eyes = StillEyes(Guess("taxi", "vehicle", 0.108), Guess("van", "vehicle", 0.106))
+    opened = []
+    helper.guide._open = lambda pages: opened.extend(pages)
+    helper.research._study_one(track(), [np.full((80, 160, 3), 200, np.uint8)])
+    helper.research.scholar.standing.links = [("Where to buy", "https://example.org/taxi")]
+    assert helper.research.scholar.standing.chance <= 60
+    helper.hear("find one for sale", typed=True)
+    assert "white+car+for+sale" in opened[0]
+
+
 def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
     from types import SimpleNamespace
     from aurelia.mind.nets import Written
     research = helper.research
     research.abilities = SimpleNamespace(has=lambda key: True)
     research.nets = SimpleNamespace(writing=lambda picture, least: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0),
-                                                                             Written("157 white sedan", 0.9, (300, 90), (60, 14), 0.0), Written("Black Bear Diner", 0.9, (500, 90), (90, 14), 0.0), Written("Search", 0.9, (300, 355), (60, 14), 0.0)])
+                                                                             Written("157 white sedan", 0.9, (300, 90), (60, 14), 0.0), Written("Black Bear Diner", 0.9, (500, 90), (90, 14), 0.0), Written("Search", 0.9, (300, 355), (60, 14), 0.0), Written("Video - Google Chrome", 0.9, (300, 200), (90, 14), 0.0)])
     research.follower.area = (0, 0, 640, 360)
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
     research._gone_since = 1.0                              # what was read there was a page that came over it
@@ -400,3 +415,63 @@ def test_what_lies_under_another_window_is_not_the_videos(app, film):
     film._beneath, film._pid = Beneath(), 2
     its_own = film.place_check()
     assert its_own(20, 20) and its_own(400, 150) and not its_own(150, 150)
+
+
+class Glimpses(Film):
+    """A horse with its rider. The quick finder calls the two a person; only the thorough one, close by, sees the horse."""
+
+    asked: list = []
+
+    def grab(self, box):
+        x = 150 + (time.monotonic() - self.began) * 20
+        picture = BACK.copy()
+        cv2.rectangle(picture, (int(x), 140), (int(x + 110), 230), (40, 70, 130), -1)
+        cv2.rectangle(picture, (int(x) + 14, 160), (int(x) + 50, 190), (230, 230, 230), -1)
+        return picture, (box[0], box[1])
+
+    def place(self, picture):
+        brown = (np.abs(picture[..., :3].astype(int) - (40, 70, 130)).max(axis=2) < 12).astype(np.uint8)
+        brown = brown if brown.sum() > 300 else (np.abs(picture[..., :3].astype(int) - (130, 70, 40)).max(axis=2) < 12).astype(np.uint8)
+        x, y, w, h = cv2.boundingRect(brown)
+        return (x, y, w, h) if w > 20 else None
+
+    def find(self, picture):
+        time.sleep(0.02)
+        box = self.place(picture)
+        return [Seen("Person", 0.8, box)] if box else []
+
+    def close(self, picture):
+        time.sleep(0.03)
+        box = self.place(picture)
+        self.asked.append(picture.shape[:2])
+        return [Seen("Horse", 0.7, box), Seen("Dog", 0.6, box)] if box else []
+
+
+def test_what_was_asked_for_is_looked_for_closely_and_kept(app):
+    made = Glimpses()
+    follower = Follower(themes.resolve(None), app, find=made.find, close=made.close, study=lambda track, pictures: None, profile="lite", screen=lambda: made)
+    try:
+        follower.start((0, 0, 640, 360))
+        assert until(app, lambda: follower.summary() == "1 person")             # not known to be a horse
+        assert not made.asked                                                   # nobody asked: no slow looks
+        assert follower.lock("the horse") is None
+        assert until(app, lambda: follower.locked is not None, 6)
+        assert follower.locked.name == "Horse"
+        assert not until(app, lambda: follower.locked is None or follower.locked.name != "Horse", 1.5)      # and it is not taken for its rider
+    finally:
+        follower.close()
+
+
+def test_what_is_looked_for_is_searched_piece_by_piece():
+    follower = Follower.__new__(Follower)
+    follower._lock, follower.tracker, follower.ball, follower._newest, follower._scale = threading.RLock(), Tracker(), None, (5.0, None, None), 0.5
+    follower._wanted = ""
+    assert [follower._piece(n, 1920, 1080) for n in range(4)] == [None] * 4
+    follower._wanted = "the horse"
+    spots = [follower._piece(n, 1920, 1080) for n in range(8)]
+    assert spots == [(0, 0, 1920, 1080), None, (0, 0, 960, 1080), None, (960, 0, 960, 1080), None, (480, 0, 960, 1080), None]
+    follower._wanted = ""
+    follower.tracker.tracks = [Track(4, (400, 200, 60, 40), 4.0, 0.9, 8, names=Counter({"Horse": 1.0}))]
+    follower.tracker.locked = 4                             # held, and not seen for a second: right there
+    left, top, wide, tall = follower._piece(2, 1920, 1080)
+    assert (wide, tall) == (360, 360) and left <= 800 and left + wide >= 920 and top <= 400 and top + tall >= 480

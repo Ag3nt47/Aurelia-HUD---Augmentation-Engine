@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import quote_plus
 
 from .places import Place, country_name, look_up
@@ -40,6 +40,10 @@ _STREET = re.compile(r"(?:\d{1,4}(?:st|nd|rd|th)?\s+)?[\w'’.-]+(?:\s+[\w'’.-
                      r"|(?:Rue|Avenue|Boulevard|Place|Quai|Via|Viale|Piazza|Corso|Calle|Avenida|Plaza|Paseo|Rua|Praça|Ulica|Ul\.)\s+[\w'’.-]+(?:\s+[\w'’.-]+){0,4}|[\w-]{3,}(?:stra(?:ß|ss)e|platz|allee|weg|gasse|gatan|gata|straat|plein)", re.IGNORECASE)
 _COMMON = re.compile(r"\W*(open|closed|sale|entrance|exit only|push|pull|welcome|parking|p|wc|toilets?|menu|taxi|bus|ambulance|police|polizei|for rent|to let|no smoking|\d[\d\s:.,-]*)\W*", re.IGNORECASE)
 _KIND = re.compile(r"\b(hotel|inn|hostel|caf[eé]|coffee|restaurant|pizz\w+|bar|pub|bakery|bank|pharmacy|apotheke|museum|theat(?:re|er)|cinema|library|school|university|college|hospital|church|cathedral|station|airport|market|supermarket|store|shop|books?|hall|gallery|clinic|tower|garage)\b", re.IGNORECASE)
+
+
+#: Words of road signs that some small town far away has for a name too.
+_NO_TOWN = re.compile(r"(?:\d+ )?(?:miles?|next|exits?|only|left|right|lanes?|hospital|airport|belt route|route|centre|center|city|town|beach|park|bus|cat|cars?|trucks?|ahead|to|jct|local|express|university|business|bypass|toll)(?: \d+)?", re.IGNORECASE)
 
 
 @dataclass
@@ -81,7 +85,7 @@ def _towns(said: str) -> list[Place]:
     """The towns on a road sign, which are named there without any sentence around them."""
     rest = _FAR.sub("/", _EXIT.sub("/", _ROUTE.sub("/", said)))
     names = [part.strip(" .:-→←↑↗↖") for part in re.split(r"[/,|·\n]|\b(?:North|South|East|West)\b", rest)]
-    return [place for name in names if len(name) > 2 and (place := look_up(name.title() if name.isupper() else name)) is not None][:3]
+    return [place for name in names if len(name) > 2 and not _NO_TOWN.fullmatch(name) and (place := look_up(name.title() if name.isupper() else name)) is not None][:3]
 
 
 def road(text: str) -> Optional[Sign]:
@@ -132,6 +136,57 @@ def read(text: str, *, on_road_sign: bool = False, outside: bool = True) -> Opti
     return None
 
 
+#: Read without the gap: KNOLLDRIVE.
+_GLUED = re.compile(r"\b(?!RAIL|OFF|CROSS|OVER|HARD|TEST|FLASH|DISK)([A-Z]{3,}?)(STREET|DRIVE|ROAD|AVENUE|LANE|SQUARE|CRESCENT|TERRACE)\b")
+
+
+def sound(one: Any) -> bool:
+    """Whether a piece of lettering was read well enough to belong to a sign. The number of an exit is a single digit at times."""
+    return one.score > 0.8 and len(one.text) > 1 or one.score > 0.6 and one.text.isdigit()
+
+
+def whole(written: list[Any]) -> list[list[list[Any]]]:
+    """Lettering that stands on one sign, as rows from top to bottom: a town and how far it is are two pieces, and one message."""
+    left = sorted((one for one in written if one.size[1] > 0), key=lambda one: one.middle[1])
+    rows: list[list[Any]] = []
+    for one in sorted(left, key=lambda one: one.middle[0]):
+        x, y, w, h = one.box
+        on = next((row for row in rows if abs(row[-1].middle[1] - one.middle[1]) < 0.45 * min(h, row[-1].box[3]) and 0.6 < h / max(1, row[-1].box[3]) < 1.7
+                   and -h < x - row[-1].box[0] - row[-1].box[2] < 1.1 * h), None)
+        on.append(one) if on is not None else rows.append([one])
+    edges = lambda row: (min(o.box[0] for o in row), min(o.box[1] for o in row), max(o.box[0] + o.box[2] for o in row), max(o.box[1] + o.box[3] for o in row))
+    boards: list[list[list[Any]]] = []
+    for row in sorted(rows, key=lambda row: edges(row)[1]):
+        a, top, b, bottom = edges(row)
+        for board in boards:
+            c, over, d, end = edges(board[-1])
+            tall = max(bottom - top, end - over)
+            if -0.5 * tall < top - end < 1.3 * tall and min(b, d) - max(a, c) > 0.5 * min(b - a, d - c) and max(b - a, d - c) < 9 * tall * 2:
+                board.append(row)
+                break
+        else:
+            boards.append([row])
+    return boards
+
+
+def read_whole(board: list[list[Any]], *, on_road_sign: bool = False) -> Optional[Sign]:
+    """What one sign says with all its rows: the name of a street, or where a road leads and how far it is."""
+    rows = [" ".join(one.text for one in row).strip(" '\"‘’“”") for row in board]
+    rows = [_GLUED.sub(r"\1 \2", text) for text in rows if text]
+    for text in rows:
+        if _STREET.fullmatch(text) and len(text) > 5 and not re.match(r"\d+ (?:street|st|road|rd|way|place)\b", text, re.IGNORECASE):
+            return Sign(STREET, text, {"Street": text.title() if text.isupper() else text}, [("The street on a map", on_map(text))])
+    if sign := next((s for s in map(road, rows) if s and "Means" in s.rows), None) if len(rows) < 3 else None:
+        return sign
+    sign = road(" / ".join(rows))
+    if sign is None and on_road_sign and (towns := _towns(" / ".join(rows))):
+        sign = Sign(ROAD, "", {"Leads to": ", ".join(p.name for p in towns)}, [(f"{towns[0].name} on a map", on_map(towns[0].full))])
+    if sign is not None and (sign.rows.keys() & {"Exit", "Leads to"} or on_road_sign):
+        sign.text = ", ".join(rows)[:70]
+        return sign
+    return None
+
+
 def plate_said(text: str, around: str = "") -> str:
     """In one sentence what a number plate tells, or nothing."""
     rows = plate(text, around).rows
@@ -145,8 +200,11 @@ def said(read: list[Sign]) -> str:
     """In one sentence what the signs in a picture say, from top to bottom."""
     towns = list(dict.fromkeys(town for one in read if one.kind == ROAD for town in one.rows.get("Leads to", "").split(", ") if town))
     if towns:
-        way = next((one.rows["Still to go"] for one in read if one.rows.get("Still to go")), "")
-        return f"This way leads to {' and '.join(filter(None, [', '.join(towns[:3][:-1]), towns[:3][-1]]))}{f', {way} from here' if way else ''}."
+        way = next((re.sub(r"\bMILE", "mile", re.sub(r"\bMILES\b", "miles", one.rows["Still to go"])) for one in read if one.rows.get("Still to go")), "")
+        out = next((one.rows["Exit"] for one in read if one.rows.get("Leads to") and one.rows.get("Exit")), "")
+        return f"{f'Exit {out}' if out else 'This way'} leads to {' and '.join(filter(None, [', '.join(towns[:3][:-1]), towns[:3][-1]]))}{f', {way} from here' if way else ''}."
+    if out := next((one.rows["Exit"] for one in read if one.rows.get("Exit")), ""):
+        return f"This is exit {out}."
     for kind, words in ((STREET, "The sign says {}. That is the name of the street."), (ROAD, "The sign says {}."), (BUILDING, "A sign says {}.")):
         one = next((s for s in read if s.kind == kind), None)
         if one is not None:

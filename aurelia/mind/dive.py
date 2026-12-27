@@ -107,6 +107,10 @@ class Diver:
     def __init__(self, scholar: "Scholar", abilities: Abilities, nets: Nets, view: Callable[[tuple, int], Optional[View]], atlas: Optional[Atlas] = None) -> None:
         self.scholar, self.abilities, self.nets, self._view, self.atlas = scholar, abilities, nets, view, atlas or Atlas()
 
+    def around(self, rect: tuple) -> Optional[View]:
+        """A close look at any place on the screen."""
+        return self._view(rect, 1280)
+
     # -- the picture itself
     def keep(self, look: "Look") -> None:
         """At once, while nothing of hers lies over it: what comes up later may cover it, and would be read as part of it."""
@@ -424,6 +428,16 @@ class Diver:
                     boards.append((one, read))
                 if len(one.text) > 2:
                     others.append(one.text)
+        # The rows of one sign belong together: "Exit 5", "Holladay" and "1 mile" are one message.
+        on_sign = lambda one: any(re.search(r"\bsign\b", d.name, re.I) and _holds(d.box, one.middle) for d in look.details)
+        if outside or any(re.search(r"\bsign\b", d.name, re.I) for d in look.details) or re.search(r"\bsign\b", look.name, re.I):
+            for rows in signs.whole([one for one in found if signs.sound(one) and not kinds.get(id(one))]):
+                pieces = [one for row in rows for one in row]
+                if len(pieces) > 1 and (read := signs.read_whole(rows, on_road_sign=any(map(on_sign, pieces)))):
+                    boards = [b for b in boards if b[0] not in pieces]
+                    x, y = min(o.box[0] for o in pieces), min(o.box[1] for o in pieces)
+                    w, h = max(o.box[0] + o.box[2] for o in pieces) - x, max(o.box[1] + o.box[3] for o in pieces) - y
+                    boards.append((Written(read.text, min(o.score for o in pieces), (x + w / 2, y + h / 2), (w, h), 0.0), read))
         self._boards(look, view, boards)
         if others:
             look.deeper["Written on it"] = ", ".join(dict.fromkeys(others))[:150]

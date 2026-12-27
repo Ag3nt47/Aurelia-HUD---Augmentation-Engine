@@ -168,7 +168,9 @@ def test_signs_in_a_photo_are_things_to_lock_on_to(tmp_path):
     diver, owner, look = made(tmp_path, Nets(writing=read), name="highway", sort="place")
     diver._lettering(look, View(PHOTO, 100, 50, 1.0))
     boards = [d for d in look.details if d.sort == "sign"]
-    assert len(boards) == 2 and all(isinstance(d.rows, dict) and isinstance(d.links, list) and len(d.rect) == 4 for d in boards)
+    # Two towns and a distance on one sign are one thing, and one message.
+    assert [(d.name, d.rows["Leads to"], d.rows["Still to go"]) for d in boards] == [("Road sign “Kastoria, Germas, 500m”", "Kastoria", "500m")]
+    assert all(isinstance(d.rows, dict) and isinstance(d.links, list) and len(d.rect) == 4 for d in boards)
     assert signs.said([signs.read("KNOLL DRIVE")]) == "The sign says Knoll Drive. That is the name of the street."
     assert signs.said([signs.Sign(signs.ROAD, "Kastoria", {"Leads to": "Kastoria"}), signs.Sign(signs.ROAD, "Germas 12 km", {"Leads to": "Germas", "Still to go": "12 km"})]) == "This way leads to Kastoria and Germas, 12 km from here."
     assert signs.plate_said("LL04 LNW") == "The number plate is from the United Kingdom and says it was first registered in March to August 2004. Whose car it is stays private."

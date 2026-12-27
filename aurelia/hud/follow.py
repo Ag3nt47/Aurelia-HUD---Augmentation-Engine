@@ -20,7 +20,8 @@ from PySide6.QtGui import QCursor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from ..mind.flight import FLIES, Flights, flies
-from ..mind.tracks import Track, Tracker, meant
+from ..mind.nets import Seen
+from ..mind.tracks import Track, Tracker, fits, meant
 from ..reticle import space
 from ..reticle.window import glass, keep_out_of_captures
 from ..spatial.comfort import no_full_screen_app
@@ -134,12 +135,12 @@ class Follower(QObject):
     def __init__(self, tokens: dict[str, Any], parent: QObject, *, find: Callable[[Any], list], study: Callable[[Track, list], None], profile: str = "balanced",
                  own: Callable[[], list] = list, valid: Callable[[], bool] = lambda: True, screen: Optional[Callable[[], Any]] = None,
                  name: Optional[Callable[[Any, str, frozenset], tuple[str, int]]] = None, pointer: Optional[Callable[[], tuple[float, float, float]]] = None,
-                 read: Optional[Callable[[Any], None]] = None) -> None:
+                 read: Optional[Callable[[Any], None]] = None, close: Optional[Callable[[Any], list]] = None) -> None:
         super().__init__(parent)
         self.tokens, self._find, self._study, self._own, self._valid, self._screen = tokens, find, study, own, valid, screen
         self._name, self._pointer, self._read = name, pointer, read
+        self._close = close                     # the thorough finder, for a piece of the picture at a time
         self.riding = True                      # whether the reticle takes hold of what moves
-        self.whole = False                      # whether the finder is given the whole picture, not a sheet of cut-outs
         self._kept: dict[tuple, tuple[Counter, float]] = {}         # what came by in a video, for when it is seen again
         self._read_at = 0.0
         self._names: dict[int, tuple[str, int, float, int]] = {}     # number -> what it is, how sure, how large it was then, and how often it was looked at
@@ -196,6 +197,7 @@ class Follower(QObject):
         self._met, self._names, self.refused, self._left_alone = set(), {}, {}, None
         if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
             self.counted = before[0]
+        self.tracker.keen = lambda name: bool(words := self._looked_for) and fits(words, name)
         self.flights, self.ball, self._ball_at = Flights(), None, 0.0
         self._scale = min(1.0, WIDEST / max(area[2], area[3], 1))
         self.sheet = _Sheet(self.tokens, space.from_pixels(area))
@@ -391,7 +393,7 @@ class Follower(QObject):
         held = self.tracker.track(self.tracker.locked)
         if flies(self._wanted):
             self._take(ball)
-        elif held is not None and held.name.lower() in FLIES and path.flight > 0.2:
+        elif held is not None and held.name.lower() in FLIES and path.flight > 0.2 and (held.lost or _apart(held.box, box) > 1.6):
             self.tracker.locked = ball.number       # it left the hand
             self._told_of = ball.number if self._told_of == held.number else self._told_of
         came, goes = self.flights.way(path)
@@ -399,7 +401,7 @@ class Follower(QObject):
 
     def _seek(self, run: int) -> None:
         """Looks what is there, as often as it may."""
-        seen_at, turn = 0.0, 0
+        seen_at, turn, pieces, glimpse = 0.0, 0, 0, None
         try:
             while run == self._run:
                 with self._fresh:
@@ -409,14 +411,22 @@ class Follower(QObject):
                     seen_at, picture, full = self._newest
                 began, turn = time.monotonic(), turn + 1
                 hunting = self._watching(began)
-                if hunting and turn % (4 if flies(self._wanted) or self.locked is self.ball else 2):    # most looks are close ones at what flies
+                in_the_air = self.ball is not None and not self.ball.lost
+                if hunting and (glimpse is None or turn % 3 == 0) and turn % (4 if in_the_air and (flies(self._wanted) or self.locked is self.ball) else 2):    # most looks are close ones at what flies
                     took = self._look_closer(full, run)
                     with self._fresh:
                         self._fresh.wait_for(lambda: run != self._run, timeout=took * (1 / max(self.share, 0.85) - 1))
                     continue
-                self.whole = True
-                seen = self._in_front(self._find(picture))
-                self.whole = False
+                if glimpse is not None:                     # it was there a moment ago: right after it, before it is somewhere else
+                    held = self.locked
+                    if held is not None and held is not self.ball and not held.lost:
+                        glimpse = held.box                  # it has been carried on since
+                    seen = self._in_front(self._look_at(full, self._around(glimpse, full.shape[1], full.shape[0], 420.0, 5.0), quick=True))
+                else:
+                    pieces += 1
+                    spot = self._piece(pieces, full.shape[1], full.shape[0]) if self._close is not None else None
+                    seen = self._in_front(self._look_at(full, spot) if spot else self._find(picture))
+                sought, again = self._looked_for, glimpse is not None
                 took = time.monotonic() - began
                 with self._lock:
                     if run != self._run:
@@ -427,7 +437,7 @@ class Follower(QObject):
                             self._ball_at = time.monotonic()
                         self.flights.told([(one.name, one.score, one.box) for one in balls])
                     # One that was asked for may as well be in somebody's hand: it need not fly to be locked on to.
-                    plain = [one for one in balls if flies(self._wanted) and one.score >= 0.5] if self.ball is None or self.ball.lost else []
+                    plain = [one for one in balls if (flies(self._wanted) or self.ball is not None and self.tracker.locked == self.ball.number) and one.score >= 0.5] if self.ball is None or self.ball.lost else []
                     held = self.tracker.track(self.tracker.locked)
                     if held is not None and held.name.lower() in FLIES:
                         plain = balls
@@ -440,25 +450,77 @@ class Follower(QObject):
                             self.met.emit(track)
                     if self._wanted and (track := self._meant(self._wanted, picture.shape[1], self._asked_at)):
                         self._take(track)
+                    if plain and self.ball is not None and self.tracker.locked == self.ball.number:     # it was caught, and is in somebody's hand now
+                        if caught := next((t for t in self.tracker.shown if t.name.lower() in FLIES), None):
+                            self._told_of = caught.number if self._told_of == self.ball.number else self._told_of
+                            self.tracker.locked = caught.number
                     if self.tracker.locked is None and not self._wanted and (under := self._pointed_at()):
                         self._take(under)
                     mine = self.locked
+                    if sought and self._looked_for:
+                        glimpse = None if again else next((one.box for one in seen if one.score >= 0.4 and fits(sought, one.name)), None)
+                    else:                                   # small, and in a hand that moves: only looks in quick succession stay on it
+                        glimpse = mine.box if mine is not None and mine is not self.ball and mine.name.lower() in FLIES and self._newest is not None and self._newest[0] - mine.at < (0.6 if mine.lost else 1.5) else None
                     ready = self._keep_view(mine, seen, full) if mine and mine is not self.ball else None
                 if ready:
                     self._told_of = mine.number
                     threading.Thread(target=self._study, args=(mine, ready), name="aurelia-study", daemon=True).start()
+                if glimpse is not None:
+                    continue
                 took += self._name_one(full, run)
                 if self._read is not None and time.monotonic() - self._read_at > READ_S and not self._watching(began) and began - self._moved < STILL_S:
                     begun = time.monotonic()
                     self._read(full[..., ::-1].copy())
                     self._read_at = time.monotonic()
                     took += self._read_at - begun
-                rest = took * (1 / self.share - 1) + (0.8 if began - self._moved > STILL_S else 0.0)
+                rest = took * (1 / (max(self.share, 0.85) if self._looked_for else self.share) - 1) + (0.8 if began - self._moved > STILL_S else 0.0)
                 with self._fresh:
                     self._fresh.wait_for(lambda: run != self._run, timeout=rest)
         except Exception:
             log.exception("The finder stopped")
             self._over.emit(run)
+
+    @property
+    def _looked_for(self) -> str:
+        """What is wanted and not in sight: what was asked for, or the ball she stays on, which somebody may have caught."""
+        ball = self.ball
+        return self._wanted or (" and ".join(sorted(FLIES)) if ball is not None and ball.lost and self.tracker.locked == ball.number else "")
+
+    def _piece(self, turn: int, width: int, height: int) -> Optional[tuple[int, int, int, int]]:
+        """What to look at closely this time, in the video's own pixels, or None to look at all of it as always. What was asked for
+        and is not seen is looked for in one part after the other, and one held that has got hard to see right where it is."""
+        if turn % 2:
+            return None
+        with self._lock:
+            mine = self.locked
+            if mine is not None and mine is not self.ball and self._newest is not None and self._newest[0] - mine.at > 0.7:
+                return self._around(mine.box, width, height, 360.0, 3.0)
+        if not self._looked_for:
+            return None
+        if max(width, height) < 700:
+            return 0, 0, width, height
+        along = (None, 0.0, 0.5, 0.25)[turn // 2 % 4]
+        if along is None:
+            return 0, 0, width, height
+        return (round(width * along), 0, width // 2, height) if width >= height else (0, round(height * along), width, height // 2)
+
+    def _around(self, box: tuple, width: int, height: int, least: float, times: float) -> tuple[int, int, int, int]:
+        """A square with this box in its middle, in the video's own pixels."""
+        x, y, w, h = (v / self._scale for v in box)
+        side = max(least, times * max(w, h))
+        left, top = max(0.0, min(width - side, x + w / 2 - side / 2)), max(0.0, min(height - side, y + h / 2 - side / 2))
+        return round(left), round(top), round(min(side, width)), round(min(side, height))
+
+    def _look_at(self, full: Any, spot: tuple[int, int, int, int], quick: bool = False) -> list:
+        """One piece, with the thorough finder unless it is to be ``quick``. Only what was asked for, or is held, is taken from it: it has
+        other names for the rest."""
+        left, top, wide, tall = spot
+        piece = full[top:top + tall, left:left + wide, ::-1]
+        seen = self._find(piece) if quick or self._close is None else self._close(piece)
+        mine = self.locked
+        words, held = self._looked_for, set(mine.names) if mine is not None else set()
+        return [Seen(one.name, one.score, tuple(v * self._scale for v in (one.box[0] + left, one.box[1] + top, one.box[2], one.box[3])))    # type: ignore[arg-type]
+                for one in seen if (words and fits(words, one.name)) or one.name in held]
 
     def _in_front(self, seen: list) -> list:
         """Without what is in another program's window that lies over a part of the video."""
@@ -587,6 +649,11 @@ class Follower(QObject):
         elif sheet.held is not None:
             sheet.held = None
             self.held.emit(None, None, "")
+
+
+def _apart(a: tuple, b: tuple) -> float:
+    """How far the middles of two boxes are from each other, in sizes of the larger one."""
+    return max(abs(a[0] + a[2] / 2 - b[0] - b[2] / 2), abs(a[1] + a[3] / 2 - b[1] - b[3] / 2)) / max(*a[2:], *b[2:], 1.0)
 
 
 def _in_common(a: tuple, b: tuple) -> float:

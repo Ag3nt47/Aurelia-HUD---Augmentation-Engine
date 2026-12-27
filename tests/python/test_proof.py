@@ -210,6 +210,22 @@ def test_two_pictures_come_up_side_by_side(app, helper):  # noqa: F811
     assert until(app, lambda: any("Length: 70 metres against 73 metres" in said for said in helper.said))
 
 
+def test_the_last_one_is_another_photo(app, helper):  # noqa: F811
+    """Looked at twice, or called something else meanwhile, a photo is still the same one."""
+    look = looked_at(helper)
+    where = Target("image", tuple(look.target.rect))
+    again = Look(where, ("c",), 0.0, about="picture", name="car", picture=look.picture.copy(), record="z")
+    edited = look.picture.copy()
+    edited[260:350, 420:530] = edited[60:150, 100:210].copy()
+    assert helper.research.proof._one_photo(again, look)
+    assert not helper.research.proof._one_photo(Look(where, ("d",), 0.0, about="picture", name=look.name, picture=edited, record="w"), look)
+    before = Look(Target("image", (0, 0, 9, 9)), ("b",), 0.0, about="picture", name="Airbus A380", picture=photo(4), record="x")
+    helper.research.scholar._dived = [before, again]
+    helper.research.obey(understand("compare this with the last one"))
+    shown(app, helper, "aurelia-proof-beside")
+    assert until(app, lambda: any(said.startswith("Boeing 747 on the left, Airbus A380") for said in helper.said)), helper.said
+
+
 def test_on_a_part_the_whole_photos_are_compared(app, helper):  # noqa: F811
     look = looked_at(helper)
     before = Look(Target("image", (0, 0, 9, 9)), ("b",), 0.0, about="picture", name="Airbus A380", picture=photo(4), rows={}, record="x")

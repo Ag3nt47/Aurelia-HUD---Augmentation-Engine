@@ -323,11 +323,15 @@ def outside():
 
     if titled("airliner", "United Airlines Boeing 777-200ER (N78008) landing at Milan Malpensa Airport"):
         TOLD["airliner"] = {"tail": "N78008", "facts": look.aircraft("N78008").facts}
-    for name, title in (("road", "A29 Motorway, Greece - Section Vogatsiko-Neo Kostarazi - Vogatsiko Exit - 01"), ("corner", "Interesting old street name sign for Knoll Drive - geograph.org.uk - 3670009"),
+    for name, title in (("corner", "Interesting old street name sign for Knoll Drive - geograph.org.uk - 3670009"),
                         ("british", "Vauxhall Corsa 23082019 152956 Front")):
         if titled(name, title):
             TOLD[name] = title
     TOLD["airliner"] = TOLD.get("airliner") or chosen("airliner", airliner, "Boeing 787 British Airways landing Heathrow", "Airbus A350 landing registration", "Boeing 777 United landing", "Airbus A320 easyJet landing")
+    if body := photo("dae81f70ddcef155"):
+        (SITE / "road.jpg").write_bytes(body)
+        CREDITS.append("Southbound I-215 at 3900 South (Garrett, CC BY 2.0)")
+        TOLD["road"] = "I-215"
     TOLD["road"] = TOLD.get("road") or chosen("road", says(signs.ROAD, "Leads to"), "motorway direction sign exit", "Autobahn Ausfahrt sign", "interstate guide sign exit", "highway sign distance km")
     TOLD["corner"] = TOLD.get("corner") or chosen("corner", says(signs.STREET), "street name sign London", "street sign Paris rue plaque", "street sign New York avenue")
     TOLD["british"] = TOLD.get("british") or chosen("british", british, "car United Kingdom registration plate front 2015", "Mini hatch UK front", "Vauxhall Corsa front")
@@ -1177,7 +1181,7 @@ def skies():
 
 def signposts():
     """What stands on signs and plates: where a road leads, a street on the map, where a car comes from. Never whose it is."""
-    for name, words, spot, (dx, dy) in (("road", "Road signs. I read where they lead.", 26, (0.11, -0.2)), ("corner", "And this corner has a name.", 24, (0, -0.16)),
+    for name, words, spot, (dx, dy) in (("road", "Road signs. I read where they lead.", 26, (-0.013, 0.02)), ("corner", "And this corner has a name.", 24, (0, -0.16)),
                                        ("british", "A number plate tells a country, and sometimes a year. Whose car it is stays private.", 24, (0, 0))):
         p = one_photo(name)
         if not p:
@@ -1245,11 +1249,14 @@ def send(path, name):
     print("\n".join(f"PIC {name} {text[i:i + 16000]}" for i in range(0, len(text), 16000)), flush=True)
 
 
+SENDING = threading.Event()
+
+
 def load():
     """Who uses the processor, every five seconds: told in the log."""
     import psutil
     before, at_ = {}, 0.0
-    while True:
+    while not SENDING.is_set():                 # a line of it within a file that is sent would spoil the file
         now, used = time.time(), {}
         for one in psutil.process_iter(["pid", "name", "cpu_times"]):
             if one.info["cpu_times"] and one.info["pid"]:
@@ -1258,7 +1265,7 @@ def load():
             most = sorted(((used[k] - before[k]) / max(0.1, now - at_), k[1], k[0]) for k in used if k in before)[::-1][:6]
             print(f"BUSY {now - BEGAN:6.1f}", *(f"{name}:{pid} {100 * share:.0f}%" for share, name, pid in most), flush=True)
         before, at_ = used, now
-        time.sleep(5)
+        SENDING.wait(5)
 
 
 def main():
@@ -1335,6 +1342,8 @@ def main():
         for path in [*OUT.glob("*.pcm"), *OUT.glob("*.jsonl"), *OUT.glob("shot-*.jpg"), OUT / "ffmpeg.log", OUT / "app.log", *SITE.glob("*.jpg"), *(HOME.rglob("record*/**/*.jsonl"))]:
             box.write(path, path.relative_to(OUT))
     (OUT / "credits.json").write_text(json.dumps({"credits": CREDITS, "key": key}, ensure_ascii=False), encoding="utf-8")
+    SENDING.set()
+    time.sleep(6)
     send(OUT / "credits.json", "credits.json")
     send(OUT / "voice.zip", "voice.zip")
     send(OUT / "take.mp4", "take.mp4")

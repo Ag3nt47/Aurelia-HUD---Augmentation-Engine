@@ -27,7 +27,7 @@ from ..sense.snap import Target, overlap
 from ..spatial.storyteller import Story
 from .braid import Braid
 from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sight, fitting, ready
-from . import code, games, pages
+from . import code, games, pages, signs
 from .knowledge import Knowledge
 from .origins import age, footnotes
 from .lookup import TAIL, Found, Lookup, brief, same_story, sentences, shop_links, spoken, spot_in_address
@@ -106,6 +106,7 @@ class Look:
     track: Optional[int] = None                                 # its number in a playing video
     file: dict[str, str] = field(default_factory=dict)          # what the file says about itself, which she did not see
     why_file: str = ""
+    saying: str = ""                                            # what is said of it, where "this is a …" would not do
 
     @property
     def chance(self) -> int:
@@ -416,6 +417,8 @@ class Scholar:
             look.about, look.name, look.sure = "", "", "sure"
         if picture_like(target) and ready():
             return self._picture(look, label)
+        if target.kind in ("word", "line") and target.source == "ocr" and self._on_a_sign(look):
+            return True
         number = TAIL.search(label) if len(label) < 80 else None
         if number and re.search(r"\d", number.group()) and target.kind in ("word", "line", "link"):
             look.about, look.name, look.sort, look.sure = "aircraft", number.group(), "aircraft", "likely"
@@ -436,6 +439,25 @@ class Scholar:
         if address and target.kind != "control" and pages.public(address):
             look.about, look.name, look.sort, look.sure = "page", target.window, "page", "sure"
             return True
+        return False
+
+    def _on_a_sign(self, look: Look) -> bool:
+        """The pointer is on one word of a sign in a photo: all that the sign says is meant."""
+        if self.nets is None or self.diver is None:
+            return False
+        x, y, w, h = look.target.rect
+        reach = max(w * 1.3, h * 6), h * 5
+        view = self.diver.around((max(0.0, x + w / 2 - reach[0]), max(0.0, y + h / 2 - reach[1]), 2 * reach[0], 2 * reach[1]))
+        if view is None:
+            return False
+        middle = (x + w / 2 - view.left) / view.scale, (y + h / 2 - view.top) / view.scale
+        for rows in signs.whole([one for one in self.nets.writing(view.picture, 0.5) if signs.sound(one)]):
+            near = any(one.box[0] - 4 <= middle[0] <= one.box[0] + one.box[2] + 4 and one.box[1] - 4 <= middle[1] <= one.box[1] + one.box[3] + 4 for row in rows for one in row)
+            if near and (read := signs.read_whole(rows)) is not None:
+                name = read.rows.get("Street") or (f"exit {read.rows['Exit']}" if "Exit" in read.rows else f"road sign to {read.rows['Leads to']}" if "Leads to" in read.rows else f"road sign “{read.text}”")
+                look.about, look.name, look.sort, look.sure, look.rows, look.links = "sign", name, "sign", "sure", {read.kind: read.text, **read.rows}, list(read.links)
+                look.saying = signs.said([read])
+                return True
         return False
 
     def _picture(self, look: Look, label: str, got: Optional[tuple] = None) -> bool:
@@ -719,7 +741,7 @@ class Scholar:
     # -- 2: looking it up
     def _research(self, look: Look) -> None:
         known = self.knowledge.get(look.name)
-        if look.about in ("page", "error", "code"):
+        if look.about in ("page", "error", "code", "sign"):
             pass
         elif look.about == "app":
             look.links = [("Its page", f"https://www.google.com/search?q={look.name.replace(' ', '+')}+official+site"), ("What is new", f"https://www.google.com/search?q={look.name.replace(' ', '+')}+release+notes")]
@@ -867,6 +889,8 @@ class Scholar:
             said = f"It says {name.strip('“”')}."
         elif look.about == "words":
             said = f"Here is what I have on {_an(name, look.sort)}."
+        elif look.saying:
+            said = look.saying
         elif "Now" in look.rows:
             said = f"It is {look.rows['Now']}."
         elif look.about == "file":

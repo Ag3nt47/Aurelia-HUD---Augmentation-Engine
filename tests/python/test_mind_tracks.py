@@ -111,3 +111,18 @@ def test_which_one_is_meant():
 def test_orders_for_a_video(text, name):
     from aurelia.mind.commands import understand
     assert understand(text).name == name
+
+
+def test_a_small_blurred_thing_goes_where_the_hand_goes():
+    from aurelia.mind.tracks import carry, carry_along
+    hand = cv2.GaussianBlur(np.random.default_rng(3).integers(0, 255, (160, 160), np.uint8), (5, 5), 0)
+    def scene(x):
+        picture = np.full((240, 400), 90, np.uint8)
+        picture[40:200, x:x + 160] = hand
+        picture[90:150, x + 50:x + 110] = 200               # the disc in it: so plain that no point of it can be made out
+        return picture
+    before, after, box = scene(80), scene(86), (130.0, 90.0, 60.0, 60.0)
+    assert carry(before, after, [box], 1.0) == [None]
+    moved, = carry_along(before, after, [box], 1.0, [True])
+    assert moved is not None and abs(moved[0] - 136) < 1.5 and abs(moved[1] - 90) < 1.5
+    assert carry_along(before, after, [box], 1.0, [False]) == [None]
