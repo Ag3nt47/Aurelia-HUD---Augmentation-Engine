@@ -101,6 +101,7 @@ class Flights:
         self.kept: Optional[int] = None         # the one that is locked on to
         self.picture: Optional[np.ndarray] = None       # the newest, which ``closer`` cuts from
         self.looks: list[tuple[np.ndarray, float]] = []         # colour and size of what was surely the ball: the next throw is known by it
+        self.seen_at = -1e9                     # when the finder last saw it for certain
         self._before: list[tuple[float, list]] = []             # the loose pieces of the two pictures before, as seen from here
         self._last: deque = deque(maxlen=2)     # (grey, colour), the pictures before
         self._numbers = count(1)
@@ -327,6 +328,8 @@ class Flights:
                 if name.lower() in FLIES and off < max(0.6 * max(w, h), 12) and max(w, h) < 5 * path.size * much and score >= 0.15:
                     path.known = min(2.0, path.known + score)
                     path.name, path.missed = name, 0
+                    if score >= 0.3:
+                        self.seen_at = self.at
                     if score >= 0.3 and path.colour is not None:
                         self.looks = [*self.looks[-5:], (path.colour.copy(), path.size)]
                     break
@@ -342,6 +345,7 @@ class Flights:
             near = min(self.paths, key=lambda p: min(np.hypot(q[1] - x - w / 2, q[2] - y - h / 2) for q in list(p.points)[-8:]), default=None)
             if near is not None and min(np.hypot(q[1] - x - w / 2, q[2] - y - h / 2) for q in list(near.points)[-8:]) < max(10.0, 1.2 * max(w, h)):
                 near.known, near.name = min(2.0, near.known + score), name
+                self.seen_at = self.at if score >= 0.3 else self.seen_at
 
     # -- what comes of it
     def seen(self, path: Path) -> bool:
@@ -352,7 +356,7 @@ class Flights:
     def best(self) -> Optional[Path]:
         kept = next((p for p in self.paths if p.number == self.kept and p.known > 0.12), None)
         for path in self.paths:
-            if path.known <= 0.3 and path.missed < 3 and path.at == self.at and self._like_before(path):
+            if path.known <= 0.3 and path.missed < 3 and path.at == self.at and self.at - self.seen_at < 6.0 and self._like_before(path):      # long after it, whatever has its colour is not it
                 path.known = 0.45
         most = max((p for p in self.paths if self.at - p.at < 0.2 and p.known > 0.3 and p.flight > 0), key=lambda p: p.sure, default=None)
         if most is not None and most.sure < 0.55:

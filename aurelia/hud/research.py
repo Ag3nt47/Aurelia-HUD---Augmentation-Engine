@@ -670,7 +670,7 @@ class Research(QObject):
 
     def _find_closely(self, picture: Any) -> list:
         """The thorough one, for what was asked for and is not seen."""
-        return self.nets.things(picture.copy(), 0.3) if self.abilities.has("finder") else self._find_moving(picture.copy())
+        return self.nets.things(picture.copy(), 0.3, soon=True) if self.abilities.has("finder") else self._find_moving(picture.copy())
 
     def _name_moving(self, picture: Any, kind: str, but: frozenset = frozenset()) -> tuple[str, int]:
         """Which car, which dog. On the finder's thread. ``but``: what it was said not to be."""
@@ -687,16 +687,19 @@ class Research(QObject):
         if self._gone_since:
             self._read_just_now = {}
             return
+        its_own, run = self.follower.place_check(), self.follower.run
+        written = self.nets.writing(picture, 0.85)
+        if run != self.follower.run:
+            return                              # that video is gone
+        if len(written) > 24 or sum(len(one.text.split()) > 5 for one in written) >= 4:
+            self._read_just_now = {}
+            return                              # sentences, and many: a page of text lies there, no street
         # What was read a moment ago is taken now that the video is known to be there still: it may have been a page that came over it.
         for key, sign in self._read_just_now.items():
             if key not in self._passed and len(self._passed) < 40:
                 self._passed[key] = sign
                 self._sign.emit(sign)
         self._read_just_now = {}
-        its_own, run = self.follower.place_check(), self.follower.run
-        written = self.nets.writing(picture, 0.85)
-        if run != self.follower.run:
-            return                              # that video is gone
         for one in written:
             if its_own is not None and not its_own(*one.middle):
                 continue                        # a page or the desktop, seen beside the video or over it
@@ -822,7 +825,9 @@ class Research(QObject):
             read = [f"“{s.text}”" for s in list(self._passed.values())[-3:]]
             self.host.say(f"So far I have seen about {came}." + (f" The last signs said {' and '.join(read)}." if read else ""))
         else:
-            about = self.scholar.standing
+            about, held = self.scholar.standing, self.follower.locked
+            if held is not None and held.name.lower() in KNOWN_KINDS and (about is None or about.track != held.number):
+                about = Look(Target("image", (0, 0, 1, 1)), ("asked",), 0.0, about="picture", name=held.name.lower(), sort="vehicle", rows={"Colour": held.colour} if held.colour else {})     # not studied yet, and it is what is meant
             links = dict(about.links) if about else {}
             if about is None or not about.name:
                 self.host.say("Lock on to it first, and I look for one for sale.")

@@ -1050,7 +1050,7 @@ def ball():
     while time.time() < ends and not where().get("following"):
         time.sleep(0.3)
     mark("following", what=what, number=where().get("following"))
-    tell(f"lock onto the {what}", 16)
+    tell(f"lock onto the {what}", 22)
     shot("ball")
     time.sleep(6)
     shot("ball2")
@@ -1064,7 +1064,7 @@ def old():
         return
     rest("old", 960, 640, 12, then=8.0)
     shot("old")
-    tell("lock onto a horse", 16)
+    tell("lock onto a horse", 30)
     shot("horse")
     keys("f11")
     shut()

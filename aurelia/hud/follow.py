@@ -162,6 +162,7 @@ class Follower(QObject):
         self._run, self._scale = 0, 1.0
         self._pid, self._beneath = 0, None                  # the program it plays in, and what tells whose window is where
         self._wanted = ""
+        self._throws = ""                                   # the ball that was asked for: it goes out of the picture and comes back
         self._asked_at: Optional[tuple[float, float]] = None
         self._shots_since = 0.0
         self._shots: list[tuple[float, Any]] = []           # the best views of the one asked for
@@ -213,7 +214,7 @@ class Follower(QObject):
         self._run += 1
         if self.area is not None and self.counted:
             self._kept = {**{k: v for k, v in self._kept.items() if time.monotonic() - v[1] < AGAIN_S}, self.area: (self.counted, time.monotonic())}
-        self.area, self._wanted = None, ""
+        self.area, self._wanted, self._throws = None, "", ""
         with self._fresh:
             self._fresh.notify_all()
         if self.sheet is not None:
@@ -236,7 +237,8 @@ class Follower(QObject):
             return None
         at = ((pointer[0] - self.area[0]) * self._scale, (pointer[1] - self.area[1]) * self._scale) if pointer else None
         with self._lock:
-            if flies(words):
+            self._throws = words if flies(words) else ""
+            if self._throws:
                 self._ball_at = time.monotonic()
             track = self._meant(words, self.area[2] * self._scale, at)
             self._wanted, self._asked_at = ("" if track else words), at
@@ -252,7 +254,7 @@ class Follower(QObject):
     def unlock(self) -> None:
         with self._lock:
             self._left_alone = self.tracker.locked
-            self.tracker.locked, self._wanted, self._told_of, self._shots = None, "", None, []
+            self.tracker.locked, self._wanted, self._throws, self._told_of, self._shots = None, "", "", None, []
         if self.sheet:
             self.sheet.note = ""
 
@@ -393,11 +395,17 @@ class Follower(QObject):
         held = self.tracker.track(self.tracker.locked)
         if flies(self._wanted):
             self._take(ball)
-        elif held is not None and held.name.lower() in FLIES and path.flight > 0.2 and (held.lost or _apart(held.box, box) > 1.6):
+        elif held is not None and held.name.lower() in FLIES and path.flight > 0.2 and (held.lost or _apart(held.box, box) > 1.6) and (path.known > 0.6 or self._left_from(path, held.box)):
             self.tracker.locked = ball.number       # it left the hand
             self._told_of = ball.number if self._told_of == held.number else self._told_of
         came, goes = self.flights.way(path)
         return {"number": ball.number, "name": self.words(ball), "box": box, "at": path.at, "drift": self.flights.drift(path), "came": came, "goes": goes if path.flight > 0.2 else []}
+
+    def _left_from(self, path: Any, box: tuple) -> bool:
+        """Whether it set out from where the hand was. A speck somewhere else is no frisbee that was thrown."""
+        _, x, y, _ = path.points[0]
+        scale = self.flights._scale
+        return max(abs(x / scale - box[0] - box[2] / 2), abs(y / scale - box[1] - box[3] / 2)) < 2.0 * max(box[2], box[3])
 
     def _seek(self, run: int) -> None:
         """Looks what is there, as often as it may."""
@@ -425,7 +433,7 @@ class Follower(QObject):
                 else:
                     pieces += 1
                     spot = self._piece(pieces, full.shape[1], full.shape[0]) if self._close is not None else None
-                    seen = self._in_front(self._look_at(full, spot) if spot else self._find(picture))
+                    seen = self._in_front(self._look_at(full, spot, quick=flies(self._looked_for)) if spot else self._find(picture))
                 sought, again = self._looked_for, glimpse is not None
                 took = time.monotonic() - began
                 with self._lock:
@@ -448,6 +456,8 @@ class Follower(QObject):
                             self._met.add(track.number)
                             self.counted[track.name] += 1
                             self.met.emit(track)
+                    if self._throws and not self._wanted and self.locked is None:
+                        self.tracker.locked, self._wanted = None, self._throws      # gone for longer: it is taken again when it comes back
                     if self._wanted and (track := self._meant(self._wanted, picture.shape[1], self._asked_at)):
                         self._take(track)
                     if plain and self.ball is not None and self.tracker.locked == self.ball.number:     # it was caught, and is in somebody's hand now
@@ -483,8 +493,8 @@ class Follower(QObject):
     @property
     def _looked_for(self) -> str:
         """What is wanted and not in sight: what was asked for, or the ball she stays on, which somebody may have caught."""
-        ball = self.ball
-        return self._wanted or (" and ".join(sorted(FLIES)) if ball is not None and ball.lost and self.tracker.locked == ball.number else "")
+        held = self.locked
+        return self._wanted or (" and ".join(sorted(FLIES)) if held is not None and held.lost and (held is self.ball or held.name.lower() in FLIES) else "")
 
     def _piece(self, turn: int, width: int, height: int) -> Optional[tuple[int, int, int, int]]:
         """What to look at closely this time, in the video's own pixels, or None to look at all of it as always. What was asked for

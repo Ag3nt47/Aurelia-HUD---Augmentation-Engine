@@ -119,7 +119,7 @@ class Radar:
         facts = found.facts
         if "In the air" in facts:
             near = next(((k, v) for k, v in facts.items() if k != "In the air"), None)
-            return f"{facts['In the air'].split()[0]} aircraft are within 90 kilometres of {found.name}." + (f" The nearest airliner is {near[0]}: {near[1]}." if near else "")
+            return f"{'One aircraft is' if facts['In the air'].split()[0] == '1' else facts['In the air'].split()[0] + ' aircraft are'} within 90 kilometres of {found.name}." + (f" The nearest airliner is {near[0]}: {near[1]}." if near else "")
         if facts.get("Owner") in (PRIVATE, COMPANY):
             return f"{found.title} is {facts['Owner']}, so I do not follow where it goes."
         way = f", from {facts['From'].split(' (')[0]} to {facts['To'].split(' (')[0]}" if "From" in facts and "To" in facts else ""

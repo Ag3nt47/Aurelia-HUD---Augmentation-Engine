@@ -54,21 +54,21 @@ class Nets:
 
     def __init__(self, abilities: Abilities, threads: int = 2) -> None:
         self.abilities, self.threads = abilities, threads
-        self._held: dict[tuple[str, str], Any] = {}
+        self._held: dict[tuple[str, str, bool], Any] = {}
         self._lock, self._used = threading.RLock(), 0.0
 
-    def _net(self, key: str, name: str) -> Any:
+    def _net(self, key: str, name: str, soon: bool = False) -> Any:
         import onnxruntime
         with self._lock:
             self._used = time.monotonic()
-            if (key, name) not in self._held:
+            if (key, name, soon) not in self._held:
                 options = onnxruntime.SessionOptions()
                 options.intra_op_num_threads = self.threads
                 options.add_session_config_entry("session.intra_op.allow_spinning", "0")
                 options.log_severity_level = 3
-                self._held[key, name] = quiet.workers(lambda: onnxruntime.InferenceSession(str(self.abilities.file(key, name)), options, providers=["CPUExecutionProvider"]),
-                                                          quiet.SOON if key == "tracker" else quiet.LOWEST)
-            return self._held[key, name]
+                self._held[key, name, soon] = quiet.workers(lambda: onnxruntime.InferenceSession(str(self.abilities.file(key, name)), options, providers=["CPUExecutionProvider"]),
+                                                          quiet.SOON if soon else quiet.LOWEST)
+            return self._held[key, name, soon]
 
     def rest(self, after_s: Optional[float] = None) -> None:
         """Gives the memory back when nothing was asked for a while."""
@@ -77,13 +77,13 @@ class Nets:
                 self._held.clear()
 
     # -- each thing in a picture
-    def things(self, picture: np.ndarray, least: float = 0.4) -> list[Seen]:
-        """Where things are, the surest first. The names are rough: a lion may be called a bear."""
-        return self._find(self._net("finder", "finder.onnx"), _OBJECTS, picture, least)
+    def things(self, picture: np.ndarray, least: float = 0.4, soon: bool = False) -> list[Seen]:
+        """Where things are, the surest first. The names are rough: a lion may be called a bear. ``soon``: it goes by and will be gone."""
+        return self._find(self._net("finder", "finder.onnx", soon), _OBJECTS, picture, least, quiet.SOON if soon else quiet.LOWEST)
 
     def moving(self, picture: np.ndarray, least: float = 0.18) -> list[Seen]:
         """The same, several times a second, for what plays: it knows 80 kinds of things and takes a third of the time."""
-        return self._find(self._net("tracker", "tracker.onnx"), _COMMON, picture, least, quiet.SOON)
+        return self._find(self._net("tracker", "tracker.onnx", True), _COMMON, picture, least, quiet.SOON)
 
     @staticmethod
     def _find(net: Any, called: tuple[str, ...], picture: np.ndarray, least: float, level: int = quiet.LOWEST) -> list[Seen]:

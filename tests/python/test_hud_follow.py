@@ -283,6 +283,11 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
     app.processEvents()
     assert [s.text for s in research._passed.values()] == ["EXIT 12", "STOP", "Black Bear Diner"]       # each once, and no plate of who passes
     assert "aurelia-found-signs" in helper.manager.stories
+    page = [Written(f"Pre owned cars number {n} at low prices near you", 0.95, (300, 20 + 30 * n), (400, 16), 0.0) for n in range(5)]
+    research.nets.writing = lambda picture, least: [Written("Vehicles for sale", 0.95, (300, 200), (90, 16), 0.0), *page]
+    for _ in range(3):
+        research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    assert len(research._passed) == 3                       # a page full of sentences came over it: that is no street
     research.follower.area = None
 
 
@@ -475,3 +480,41 @@ def test_what_is_looked_for_is_searched_piece_by_piece():
     follower.tracker.locked = 4                             # held, and not seen for a second: right there
     left, top, wide, tall = follower._piece(2, 1920, 1080)
     assert (wide, tall) == (360, 360) and left <= 800 and left + wide >= 920 and top <= 400 and top + tall >= 480
+
+
+def test_the_one_that_is_locked_is_looked_for_though_it_was_not_studied_yet(app, helper, monkeypatch):
+    """The black car was studied. Now the white one is locked: a white car is meant."""
+    from aurelia.hud import research
+    monkeypatch.setattr(research.sight, "ready", lambda: True)
+    helper.research.eyes = StillEyes(Guess("sedan", "car", 0.14))
+    opened = []
+    helper.guide._open = lambda pages: opened.extend(pages)
+    helper.research._study_one(track(colour="black", number=4), [np.full((80, 160, 3), 20, np.uint8)])
+    helper.research.follower.tracker.tracks = [track(colour="white", number=9)]
+    helper.research.follower.tracker.locked = 9
+    helper.hear("find one for sale", typed=True)
+    assert "white+car+for+sale" in opened[0] and any("white car for sale" in line for line in helper.said)
+    helper.research.follower.tracker.clear()
+
+
+
+
+def test_a_ball_that_was_asked_for_is_taken_again_when_it_comes_back():
+    from collections import deque
+    from types import SimpleNamespace
+    follower = Follower.__new__(Follower)
+    follower.flights = SimpleNamespace(_scale=0.5)
+    speck = SimpleNamespace(points=deque([(0.0, 300.0, 300.0, 4.0), (0.1, 320.0, 300.0, 4.0)]))
+    thrown = SimpleNamespace(points=deque([(0.0, 105.0, 104.0, 4.0), (0.1, 130.0, 100.0, 4.0)]))
+    assert not follower._left_from(speck, (180, 190, 40, 40)) and follower._left_from(thrown, (180, 190, 40, 40))
+    follower._lock, follower.tracker, follower.ball, follower._wanted, follower.area, follower.sheet, follower._scale = threading.RLock(), Tracker(), None, "", (0, 0, 640, 360), None, 1.0
+    follower._ball_at, follower._asked_at, follower._told_of, follower._shots, follower._left_alone, follower._throws = 0.0, None, None, [], None, ""
+    assert follower.lock("the ball") is None and follower._throws == "the ball" and follower._looked_for == "the ball"
+    held = Track(4, (10, 10, 30, 30), 0.0, names=Counter({"Sports ball": 1.0}))
+    follower.tracker.tracks, follower.tracker.locked, follower._wanted = [held], 4, ""
+    assert follower._looked_for == ""
+    held.lost = True
+    assert "ball" in follower._looked_for                   # out of sight: looked for closely at once
+    follower.unlock()
+    assert not follower._throws and not follower._looked_for
+    assert follower.lock("the red car") is None and not follower._throws      # another red car later on is not the one that was meant
