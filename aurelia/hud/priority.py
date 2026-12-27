@@ -1,7 +1,7 @@
 """Aurelia before other programs, while she is in use.
 
-She draws the pointer, so a busy computer must not make her wait. On Windows she runs at high
-priority, her eyes above normal, both free of the power saving Windows puts background programs
+She draws the pointer, so a busy computer must not make her wait. On Windows she runs above normal
+priority with the drawing first of all, and what only counts one step back (see ``quiet``), all free of the power saving Windows puts background programs
 under. Linux lets a program step forward only where it has been given that right. While a full-screen
 game is in front it is the other way round: she steps back behind it.
 """
@@ -12,10 +12,12 @@ import logging
 import os
 import sys
 
+from .. import quiet
+
 log = logging.getLogger("aurelia.hud")
 #: Linux and macOS: niceness, where less is more.
 _NICE = {"ahead": -8, "helper": -4, "normal": 0, "behind": 10}
-_CLASS = {"ahead": 0x80, "helper": 0x8000, "normal": 0x20, "behind": 0x4000}  # high, above normal, normal, below normal
+_CLASS = {"ahead": 0x8000, "helper": 0x8000, "normal": 0x20, "behind": 0x4000}  # above normal twice, normal, below normal
 
 
 def take(level: str, pid: int = 0) -> bool:
@@ -88,5 +90,6 @@ class Priority:
             return
         self.level = (level, helper)
         self.allowed = take(level)
+        quiet.mine(quiet.HIGHEST if level == "ahead" else quiet.NORMAL)     # this is the thread that draws
         if helper:
             take("helper" if level == "ahead" else level, helper)

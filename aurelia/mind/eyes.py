@@ -25,6 +25,7 @@ from typing import Callable, Iterable, Optional
 
 import numpy as np
 
+from .. import quiet
 from ..spatial.paths import store_dir
 from . import fetch
 
@@ -217,7 +218,7 @@ class Eyes:
         options.intra_op_num_threads = self.threads
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")     # an idle core stays idle
         options.log_severity_level = 3
-        return onnxruntime.InferenceSession(str(self.folder / name), options, providers=["CPUExecutionProvider"])
+        return quiet.workers(lambda: onnxruntime.InferenceSession(str(self.folder / name), options, providers=["CPUExecutionProvider"]))
 
     def rest(self) -> None:
         """Gives the memory back after a while without pictures."""
@@ -235,7 +236,8 @@ class Eyes:
             if self._net is None:
                 self._net = self._session("seeing.onnx")
             self._used = time.monotonic()
-            found = self._net.run(["pooler_output"], {"pixel_values": given})[0][0].astype(np.float32)
+            with quiet.counting():
+                found = self._net.run(["pooler_output"], {"pixel_values": given})[0][0].astype(np.float32)
         return found / np.linalg.norm(found)
 
     def see(self, picture: np.ndarray, most: int = 5) -> Sight:
@@ -431,6 +433,7 @@ class Eyes:
             if self._words is None:
                 self._words = self._session("naming.onnx")
             self._used = time.monotonic()
-        rows = np.concatenate([self._words.run(["pooler_output"], {"input_ids": given[at:at + 16]})[0] for at in range(0, len(given), 16)]).astype(np.float32)
+        with quiet.counting():
+            rows = np.concatenate([self._words.run(["pooler_output"], {"input_ids": given[at:at + 16]})[0] for at in range(0, len(given), 16)]).astype(np.float32)
         self._words = None          # large, and rarely wanted
         return rows / np.linalg.norm(rows, axis=1, keepdims=True)

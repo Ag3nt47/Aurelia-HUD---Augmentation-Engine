@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("numpy")
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QRectF, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from aurelia.reticle.cursor import NoCursor  # noqa: E402
@@ -262,3 +262,38 @@ def test_the_tag_stays_near_the_reticle_in_something_tall(bench):
     b.on(Target("window", (10, 10, 600, 560), "Notes", app="demo"))
     b.run(90)
     assert 0 < 500 - b.reticle.tag.geometry().bottom() < 60
+
+
+def test_it_snaps_to_what_moves_in_a_video_and_lets_go(bench):
+    """On to a car, along with it, off it: each of these is seen on the reticle itself."""
+    one = bench()
+    video = Target("image", (0, 0, 780, 780), "Video", app="demo")
+    one.on(video)
+    one.run(30)
+    corner = one.reticle.corners[0]
+    far = corner.x()
+    one.reticle.ride(7, QRectF(260, 280, 90, 50), "7 white car")
+    one.run(30)
+    assert corner.x() > far + 200 and one.reticle.tag.words == "7 white car" and one.reticle.locked
+    one.on(video)                                               # the senses still see the video there
+    one.reticle.ride(7, QRectF(300, 280, 90, 50), "7 white car")
+    one.run(30)
+    assert abs(corner.x() - 300) < 20 and one.reticle.tag.words == "7 white car"
+    one.reticle.ride(None)
+    one.run(30)
+    assert abs(corner.x() - far) < 4 and one.reticle.tag.words == "Video"
+    one.reticle.ride(8, QRectF(260, 280, 90, 50), "8 bus")
+    one.reticle.show_focus(Focus(None))                          # one of her own windows is there now
+    one.run(5)
+    assert "Corner" not in one.shown()
+
+
+def test_over_a_video_the_ring_stays_easy_to_see(bench):
+    one = bench()
+    screen = one.app.primaryScreen().geometry()
+    one.on(Target("image", (0, 0, screen.width(), screen.height()), "Video", app="demo"))
+    one.run(120)
+    assert one.reticle.calm >= 0.75
+    one.on(BUTTON)
+    one.run(120)
+    assert one.reticle.calm == one.reticle.timing.calm

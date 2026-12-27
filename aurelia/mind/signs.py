@@ -147,7 +147,7 @@ def said(read: list[Sign]) -> str:
     if towns:
         way = next((one.rows["Still to go"] for one in read if one.rows.get("Still to go")), "")
         return f"This way leads to {' and '.join(filter(None, [', '.join(towns[:3][:-1]), towns[:3][-1]]))}{f', {way} from here' if way else ''}."
-    for kind, words in ((STREET, "The sign says {}. That is the name of the street."), (ROAD, "The sign says {}."), (BUILDING, "On the building it says {}.")):
+    for kind, words in ((STREET, "The sign says {}. That is the name of the street."), (ROAD, "The sign says {}."), (BUILDING, "A sign says {}.")):
         one = next((s for s in read if s.kind == kind), None)
         if one is not None:
             means = one.rows.get("Means", "")

@@ -57,7 +57,7 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 
 
 #: Her own tag on a thing in a video, where the system does not keep her drawing out of the picture.
-_OWN_TAG = re.compile(rf"analy[sz]ing|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
+_OWN_TAG = re.compile(rf"analy[sz]ing|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
 
 def _as_found(seen: Any, kind: str) -> Any:
@@ -97,6 +97,7 @@ class Research(QObject):
         self._gone_since = 0.0
         self._named.connect(self.follower.called)
         self.follower.met.connect(self._came_by)
+        self.follower.held.connect(self._holds)
         self._pointed_out: set[str] = set()
         self._vain_of: Any = None
         self.closeups.avoid = lambda: [*([host.visor.card.geometry()] if host.visor.card.isVisible() else []), *(QRect(*box) for box in self._windows()),
@@ -692,7 +693,13 @@ class Research(QObject):
                 self._passed[key] = sign
                 self._sign.emit(sign)
         self._read_just_now = {}
-        for one in self.nets.writing(picture, 0.85):
+        its_own, run = self.follower.place_check(), self.follower.run
+        written = self.nets.writing(picture, 0.85)
+        if run != self.follower.run:
+            return                              # that video is gone
+        for one in written:
+            if its_own is not None and not its_own(*one.middle):
+                continue                        # a page or the desktop, seen beside the video or over it
             if one.size[1] < 12 or _OWN_TAG.search(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
                 continue
             if sign := signs.read(one.text):
@@ -727,6 +734,15 @@ class Research(QObject):
             return True
         self._gone_since = self._gone_since or time.monotonic()
         return time.monotonic() - self._gone_since < 6.0
+
+    def _holds(self, number: Any, rect: Any, words: str) -> None:
+        reticle = self.host.reticle
+        if number is not None and reticle.on and not (self.host._on and self.host._on.pinned) and not self.host._covered(space.to_pixels(reticle._at)):
+            if reticle._rides != number:
+                self.host.sounds.play("lock")
+            reticle.ride(number, rect, words)
+        else:
+            reticle.ride(None)
 
     def _came_by(self, track: Any) -> None:
         """Her own reasons: what came by was spoken of somewhere else. A car alone is no coincidence, a white car is."""

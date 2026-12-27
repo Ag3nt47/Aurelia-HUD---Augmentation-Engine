@@ -338,6 +338,7 @@ class Reticle(QObject):
         self._where: tuple = ()
         self.calm = 1.0        # how much of the ring and the tether shows
         self._calm_from = 0.0  # when the pointer came to rest, or the target was locked
+        self._rides: Any = None  # what moves in a video and has the reticle on it, by its number
         self._led: Optional[tuple[float, float]] = None  # where the keyboard took the reticle
         self._stirred = True   # something was changed from outside since the last frame
         self.ghosts = [_Ghost(self, index) for index in range(timing.ghosts)]
@@ -462,6 +463,7 @@ class Reticle(QObject):
             ghost.appear(self.motion and not self.touch)
 
     def _let_go(self) -> None:
+        self._rides = None
         self.sequence.leave()
         self._goal = self._box = None
         for piece in (*self.corners, *self.edges, self.scan, self.tether, self.tag):
@@ -479,6 +481,10 @@ class Reticle(QObject):
         now = self._clock()
         before, self.focus = self.focus.target if self.focus else None, focus
         target = focus.target
+        if self._rides is not None:
+            if target is not None and not target.private and not focus.pinned:
+                return                          # it is on something that moves there, and stays on it
+            self._rides, before = None, None
         self._led = None
         if target is None:
             self.private = False
@@ -507,6 +513,35 @@ class Reticle(QObject):
             self._place(now)
             self._look()
 
+    def ride(self, number: Any, rect: Optional[QRectF] = None, words: str = "") -> None:
+        """Snaps on to something that moves in a video and goes with it. ``None`` lets go: back to what lies there."""
+        if number is None:
+            if self._rides is not None:
+                self._rides, focus, self.focus = None, self.focus, None
+                self._let_go()
+                if focus is not None and self.on:
+                    self.show_focus(focus)
+            return
+        now = self._clock()
+        assert rect is not None
+        self._goal = QRectF(rect)
+        if number != self._rides:
+            self._rides, self.private, self._led = number, False, None
+            self.scan.hide(), self.tether.hide(), self.tag.hide()
+            self.sequence.enter(True, now)
+            self._box, self._speed = QRectF(rect), [0.0] * 4
+        if not self.motion:
+            self._box = QRectF(rect)
+        self._calm_from = now                   # what moves is looked at, not read: the ring stays as it is
+        self.tag.name("VID", words)
+        self.arm = max(4.0, min(ARM - ELBOW - 6.0, min(rect.width(), rect.height()) * 0.42 + 2))
+        self._stirred = True
+
+    def _wide(self) -> bool:
+        """The target is most of the screen, a video or a page. Its corners are far away, and only the ring shows where the pointer is."""
+        screen = QGuiApplication.primaryScreen().geometry() if self._goal is not None else None
+        return screen is not None and self._goal.width() * self._goal.height() > 0.4 * screen.width() * screen.height()
+
     # -- motion --------------------------------------------------------------------------------------
     def _tick(self) -> None:
         now = self._clock()
@@ -532,6 +567,8 @@ class Reticle(QObject):
         calm = calmed(now - self._calm_from, self.timing) if self.sequence.phase is Phase.LOCKED and self.state == "seek" else 1.0
         if not self.motion:
             calm = self.timing.calm if calm < 1 else 1.0
+        if calm < 0.75 and self._wide():
+            calm = 0.75
         if not (self._stirred or busy or turning or self.grip != grip or calm != self.calm or not self.follower.still):
             self._pace(busy, now)
             return  # nothing moves: a frame at rest costs a look at the pointer and no more

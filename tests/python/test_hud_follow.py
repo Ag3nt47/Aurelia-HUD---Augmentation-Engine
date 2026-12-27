@@ -366,3 +366,37 @@ def test_a_flight_is_told_from_a_car(said, name, text):
     from aurelia.mind.commands import understand
     order = understand(said)
     assert (order.name, order.text) == (name, text)
+
+
+def test_the_reticle_takes_hold_of_what_the_pointer_is_on(app, film, monkeypatch):
+    from PySide6.QtCore import QPoint
+    from aurelia.hud import follow
+    at, told = [QPoint(5, 5)], []
+    monkeypatch.setattr(follow.QCursor, "pos", staticmethod(lambda: at[0]))
+    film.held.connect(lambda number, rect, words: told.append((number, rect, words)))
+    assert until(app, lambda: film.sheet and len(film.sheet.things) == 3)
+    assert not told
+    def on_white():
+        car = next((t for t in film.sheet.things if t[1] == "white car"), None)
+        if car:
+            at[0] = car[2].center().toPoint()
+        return told and told[-1][0] is not None
+    assert until(app, on_white)
+    number, rect, words = told[-1]
+    assert "white car" in words and rect.width() > 60 and film.sheet.held == number
+    at[0] = QPoint(5, 5)
+    assert until(app, lambda: told[-1][0] is None) and film.sheet.held is None
+
+
+def test_what_lies_under_another_window_is_not_the_videos(app, film):
+    assert until(app, lambda: film.sheet)
+    assert film.place_check() is None                           # nothing is known about windows here
+
+    class Beneath:
+        places = {9: (1, (100, 100, 200, 100)), 5: (2, (0, 0, 640, 360))}       # a page, and the video behind it
+        def windows(self): return list(self.places)
+        def pid(self, handle): return self.places[handle][0]
+        def seen(self, handle): return self.places[handle][1]
+    film._beneath, film._pid = Beneath(), 2
+    its_own = film.place_check()
+    assert its_own(20, 20) and its_own(400, 150) and not its_own(150, 150)

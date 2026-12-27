@@ -17,6 +17,7 @@ from typing import Any, Iterable, Optional
 
 import numpy as np
 
+from .. import quiet
 from .abilities import Abilities
 
 Box = tuple[int, int, int, int]                 # left, top, width, height
@@ -65,7 +66,7 @@ class Nets:
                 options.intra_op_num_threads = self.threads
                 options.add_session_config_entry("session.intra_op.allow_spinning", "0")
                 options.log_severity_level = 3
-                self._held[key, name] = onnxruntime.InferenceSession(str(self.abilities.file(key, name)), options, providers=["CPUExecutionProvider"])
+                self._held[key, name] = quiet.workers(lambda: onnxruntime.InferenceSession(str(self.abilities.file(key, name)), options, providers=["CPUExecutionProvider"]))
             return self._held[key, name]
 
     def rest(self, after_s: Optional[float] = None) -> None:
@@ -88,7 +89,8 @@ class Nets:
         import cv2
         height, width = picture.shape[:2]
         given = cv2.resize(picture, (640, 640))[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
-        logits, boxes = net.run(["logits", "pred_boxes"], {net.get_inputs()[0].name: given})
+        with quiet.counting():
+            logits, boxes = net.run(["logits", "pred_boxes"], {net.get_inputs()[0].name: given})
         scores = 1 / (1 + np.exp(-logits[0]))
         names, best = scores.argmax(1), scores.max(1)
         out: list[Seen] = []
@@ -119,7 +121,8 @@ class Nets:
         for row, name in enumerate(names):
             found = [i for i in words.encode(f"a photo of a {name}").ids if i][:16]
             ids[row, :len(found)], mask[row, :len(found)] = found, 1
-        logits, boxes = self._net("seeker", "seeker.onnx").run(["logits", "pred_boxes"], {"input_ids": ids, "attention_mask": mask, "pixel_values": given})
+        with quiet.counting():
+            logits, boxes = self._net("seeker", "seeker.onnx").run(["logits", "pred_boxes"], {"input_ids": ids, "attention_mask": mask, "pixel_values": given})
         scores, out = 1 / (1 + np.exp(-logits[0].astype(np.float32))), []
         for column, name in enumerate(names):
             kept: list[Seen] = []
@@ -142,7 +145,8 @@ class Nets:
         scale = min(longest / max(height, width), 4.0)
         tall, wide = (max(32, round(v * scale / 32) * 32) for v in (height, width))
         given = (cv2.resize(picture[..., :3], (wide, tall), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC).astype(np.float32) / 255 - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
-        chart = self._net("reader", "where.onnx").run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
+        with quiet.counting():
+            chart = self._net("reader", "where.onnx").run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
         out = []
         for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
             if len(outline) < 4:
@@ -172,7 +176,8 @@ class Nets:
         for piece in (strip, cv2.rotate(strip, cv2.ROTATE_180)) if turned else (strip,):
             wide = max(48, min(1200, round(48 * piece.shape[1] / piece.shape[0])))
             given = (cv2.resize(piece[..., :3], (wide, 48), interpolation=cv2.INTER_AREA if piece.shape[0] > 48 else cv2.INTER_CUBIC).astype(np.float32) / 255 - 0.5) / 0.5
-            said = self._net("reader", "what.onnx").run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0]
+            with quiet.counting():
+                said = self._net("reader", "what.onnx").run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0]
             signs, sure = said.argmax(1), said.max(1)
             at = [n for n in range(len(signs)) if signs[n] and (n == 0 or signs[n] != signs[n - 1])]
             letters = _signs(self.abilities.file("reader", "signs.yml"))
@@ -191,7 +196,8 @@ class Nets:
             scale = largest / max(height, width)
             picture = cv2.resize(picture, (max(8, round(width * scale)), max(8, round(height * scale))), interpolation=cv2.INTER_AREA)
         given = picture[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
-        out = self._net("sharpener", "sharpener.onnx").run(None, {"input": given})[0][0]
+        with quiet.counting():
+            out = self._net("sharpener", "sharpener.onnx").run(None, {"input": given})[0][0]
         return (np.clip(out, 0, 1) * 255).round().astype(np.uint8).transpose(1, 2, 0)[..., ::-1].copy()
 
 

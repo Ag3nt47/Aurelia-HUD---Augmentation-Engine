@@ -176,7 +176,10 @@ class WindowsCursor(NoCursor):
         return bool(self._user.GetAsyncKeyState(1) & 0x8000)
 
     def touch(self) -> bool:
-        """Windows puts the pointer away while a finger or a pen is used, and says that it did."""
+        """Windows puts the pointer away while a finger or a pen is used, and says that it did. It says the same where
+        no mouse is plugged in, as over a remote connection: so there has to be something to touch, too."""
+        if not self._user.GetSystemMetrics(94) & 0x0F:      # SM_DIGITIZER: no touch screen and no pen
+            return False
         info = self._info
         info.cbSize = self._ctypes.sizeof(info)
         return bool(self._user.GetCursorInfo(self._ctypes.byref(info))) and bool(info.flags & 0x2)  # CURSOR_SUPPRESSED

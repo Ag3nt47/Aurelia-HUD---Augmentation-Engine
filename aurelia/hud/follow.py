@@ -16,7 +16,7 @@ from collections import Counter
 from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter, QPen, QPolygonF
+from PySide6.QtGui import QCursor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from ..mind.flight import FLIES, Flights, flies
@@ -58,6 +58,7 @@ class _Sheet(QWidget):
         self.tokens = tokens
         self.things: list[tuple[int, str, QRectF]] = []
         self.locked: Optional[int] = None
+        self.held: Optional[int] = None                     # the reticle itself is on this one, and draws it
         self.note = ""
         self.ball: Optional[dict[str, Any]] = None          # what flies: where it was when, how fast, the way it came and goes
         self._clock = QTimer(self)
@@ -104,6 +105,8 @@ class _Sheet(QWidget):
         painter.setFont(paint.font(self.tokens, -2, bold=True))
         accent, amber = self.tokens["accent"], self.tokens["severity"]["warning"]
         for number, text, rect in self.things:
+            if number == self.held:
+                continue
             mine = number == self.locked
             tone = paint.color(amber if mine else accent, 1.0 if mine or self.locked is None else 0.45)
             paint.brackets(painter, rect, QPen(paint.color(self.tokens["backing"], 0.8), 4.0 if mine else 3.0), min(16, rect.height() / 3))
@@ -125,6 +128,7 @@ class Follower(QObject):
 
     _drawn = Signal(object)
     _over = Signal(int)
+    held = Signal(object, object, str)      # its number, where it is on the desktop, and what to call it; or None where the pointer is on nothing that moves
     met = Signal(object)                    # something came by, and stayed long enough to be sure of it
 
     def __init__(self, tokens: dict[str, Any], parent: QObject, *, find: Callable[[Any], list], study: Callable[[Track, list], None], profile: str = "balanced",
@@ -134,6 +138,7 @@ class Follower(QObject):
         super().__init__(parent)
         self.tokens, self._find, self._study, self._own, self._valid, self._screen = tokens, find, study, own, valid, screen
         self._name, self._pointer, self._read = name, pointer, read
+        self.riding = True                      # whether the reticle takes hold of what moves
         self.whole = False                      # whether the finder is given the whole picture, not a sheet of cut-outs
         self._kept: dict[tuple, tuple[Counter, float]] = {}         # what came by in a video, for when it is seen again
         self._read_at = 0.0
@@ -210,6 +215,8 @@ class Follower(QObject):
         with self._fresh:
             self._fresh.notify_all()
         if self.sheet is not None:
+            if self.sheet.held is not None:
+                self.held.emit(None, None, "")
             self.sheet.hide()
             self.sheet.deleteLater()
             self.sheet = None
@@ -455,16 +462,22 @@ class Follower(QObject):
 
     def _in_front(self, seen: list) -> list:
         """Without what is in another program's window that lies over a part of the video."""
-        if not seen or not self._pid or self._beneath is None or self.area is None:
-            return seen
+        its_own = self.place_check() if seen else None
+        return [one for one in seen if its_own((one.box[0] + one.box[2] / 2) / self._scale, (one.box[1] + one.box[3] / 2) / self._scale)] if its_own else seen
+
+    def place_check(self) -> Optional[Callable[[float, float], bool]]:
+        """Tells whether a place in the video, in its own pixels, is not hidden behind another program's window. None where that cannot be known."""
+        if not self._pid or self._beneath is None or self.area is None:
+            return None
+        area = self.area
         try:
             windows = [(self._beneath.pid(handle), self._beneath.seen(handle)) for handle in self._beneath.windows()]
         except Exception:
-            return seen
-        def its_own(box: tuple) -> bool:
-            x, y = self.area[0] + (box[0] + box[2] / 2) / self._scale, self.area[1] + (box[1] + box[3] / 2) / self._scale
+            return None
+        def its_own(x: float, y: float) -> bool:
+            x, y = area[0] + x, area[1] + y
             return next((pid for pid, (a, b, w, h) in windows if a <= x < a + w and b <= y < b + h), self._pid) == self._pid
-        return [one for one in seen if its_own(one.box)]
+        return its_own
 
     def _look_closer(self, full: Any, run: int) -> float:
         """Asks the finder which of the things that fly is a ball. Returns how long it took."""
@@ -550,12 +563,30 @@ class Follower(QObject):
         ratio = self.sheet.width() / max(1.0, self.area[2] * self._scale)
         self.sheet.things = [(number, text, QRectF(x * ratio, y * ratio, w * ratio, h * ratio)) for number, text, (x, y, w, h) in shown]
         self.sheet.locked = locked
+        self._hold()
         if ball:
             x, y, w, h = (v * ratio for v in ball["box"])
             ball = {**ball, "rect": QRectF(x, y, w, h), "drift": tuple(v * ratio for v in ball["drift"]), "came": [(a * ratio, b * ratio) for a, b in ball["came"]],
                     "goes": [(a * ratio, b * ratio) for a, b in ball["goes"]]}
         self.sheet.fly(ball)
         self.sheet.update()
+
+    def _hold(self) -> None:
+        """The reticle snaps on to what the pointer is on, and lets go when the pointer leaves it."""
+        sheet = self.sheet
+        assert sheet is not None
+        at = QPointF(QCursor.pos()) - QPointF(sheet.geometry().topLeft())
+        def on(rect: QRectF, number: int) -> bool:
+            room = 14 if number == sheet.held else 2        # it is held a little longer than it is taken
+            return rect.adjusted(-room, -room, room, room).contains(at)
+        under = [one for one in sheet.things if one[0] != self._left_alone and on(one[2], one[0])] if self.riding else []
+        one = next((t for t in under if t[0] == sheet.held), None) or min(under, key=lambda t: t[2].width() * t[2].height(), default=None)
+        if one is not None:
+            sheet.held = one[0]
+            self.held.emit(one[0], one[2].translated(QPointF(sheet.geometry().topLeft())), f"{one[1]}{'  ' + sheet.note if one[0] == sheet.locked and sheet.note else ''}")
+        elif sheet.held is not None:
+            sheet.held = None
+            self.held.emit(None, None, "")
 
 
 def _in_common(a: tuple, b: tuple) -> float:

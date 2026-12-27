@@ -62,6 +62,23 @@ def fetch(url, params=None):
 CREDITS = []
 
 
+def titled(name, title):
+    """A photo from Wikimedia Commons that was chosen before, by its title: no search is asked for."""
+    got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "titles": "|".join(f"File:{title}{end}" for end in (".jpg", ".JPG", ".png", ".jpeg")),
+                                                                          "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 1280, "iiextmetadatafilter": "LicenseShortName|Artist"}) or b"{}")
+    for page in (got.get("query") or {}).get("pages") or []:
+        for info in page.get("imageinfo") or []:
+            body = fetch(info.get("thumburl") or info["url"])
+            if len(body) > 40_000:
+                extra = info.get("extmetadata") or {}
+                (SITE / f"{name}.jpg").write_bytes(body)
+                CREDITS.append(f"{title} (" + re.sub(r"<[^>]+>", "", (extra.get("Artist") or {}).get("value", "")).strip()[:80] + ", " + (extra.get("LicenseShortName") or {}).get("value", "") + ")")
+                print("TITLED", name, title, len(body), flush=True)
+                return True
+    print("TITLED has nothing for", name, str(got)[:200], flush=True)
+    return False
+
+
 def film(name, titles):
     """Videos from Wikimedia Commons by their titles, in a size that a browser without a graphics card can play."""
     out = []
@@ -153,7 +170,11 @@ def videos():
         cut(old[0][0], "old", 210, 40)
         CREDITS.append(old[0][1])
     best, began, tried = None, time.time(), 0
+    for path, credit in film("ball", FRISBEES[-1:]):
+        best = _flies(path, credit, "frisbee", best)
     for what, search in (*MORE[:2], ("frisbee", ""), *MORE[2:]):
+        if best and best[0] >= 40:
+            break
         for path, credit in film(f"ball{tried}-", titles(search) if search else FRISBEES[-1:] + FRISBEES[:1]):
             best = _flies(path, credit, what, best)
         tried += 1
@@ -300,10 +321,16 @@ def outside():
     def british(picture):
         return next((o.text for o in nets.writing(picture, 0.88) if o.size[1] > 20 and "First registered" in signs.plate(o.text).rows), None)
 
-    TOLD["airliner"] = chosen("airliner", airliner, "Boeing 787 British Airways landing Heathrow", "Airbus A350 landing registration", "Boeing 777 United landing", "Airbus A320 easyJet landing")
-    TOLD["road"] = chosen("road", says(signs.ROAD, "Leads to"), "motorway direction sign exit", "Autobahn Ausfahrt sign", "interstate guide sign exit", "highway sign distance km")
-    TOLD["corner"] = chosen("corner", says(signs.STREET), "street name sign London", "street sign Paris rue plaque", "street sign New York avenue")
-    TOLD["british"] = chosen("british", british, "car United Kingdom registration plate front 2015", "Mini hatch UK front", "Vauxhall Corsa front")
+    if titled("airliner", "United Airlines Boeing 777-200ER (N78008) landing at Milan Malpensa Airport"):
+        TOLD["airliner"] = {"tail": "N78008", "facts": look.aircraft("N78008").facts}
+    for name, title in (("road", "A29 Motorway, Greece - Section Vogatsiko-Neo Kostarazi - Vogatsiko Exit - 01"), ("corner", "Interesting old street name sign for Knoll Drive - geograph.org.uk - 3670009"),
+                        ("british", "Vauxhall Corsa 23082019 152956 Front")):
+        if titled(name, title):
+            TOLD[name] = title
+    TOLD["airliner"] = TOLD.get("airliner") or chosen("airliner", airliner, "Boeing 787 British Airways landing Heathrow", "Airbus A350 landing registration", "Boeing 777 United landing", "Airbus A320 easyJet landing")
+    TOLD["road"] = TOLD.get("road") or chosen("road", says(signs.ROAD, "Leads to"), "motorway direction sign exit", "Autobahn Ausfahrt sign", "interstate guide sign exit", "highway sign distance km")
+    TOLD["corner"] = TOLD.get("corner") or chosen("corner", says(signs.STREET), "street name sign London", "street sign Paris rue plaque", "street sign New York avenue")
+    TOLD["british"] = TOLD.get("british") or chosen("british", british, "car United Kingdom registration plate front 2015", "Mini hatch UK front", "Vauxhall Corsa front")
     print("OUTSIDE", TOLD, flush=True)
 
 
@@ -339,12 +366,10 @@ def pictures():
     key = {}
     wanted = set(sys.argv[2:]) or set(PARTS)
     # Only what this part of the film shows: Commons answers those who ask for much more and more slowly.
-    if wanted & {"b", "album"}:
+    if wanted & {"b", "album"} and not titled("puffin", "Puffin (Fratercula arctica)"):
         from_commons("puffin", "Atlantic puffin Fratercula arctica", "puffin")
-    if wanted & {"d", "place"}:
+    if wanted & {"d", "place"} and not titled("fjord", "Geirangerfjord from Ørnesvingen, 2013 June"):
         from_commons("fjord", "Norway road fjord village", "Geirangerfjord Norway")
-    if wanted & {"d", "real"}:
-        from_commons("made", 'incategory:"AI-generated images" landscape', 'incategory:"AI-generated images"', "Stable Diffusion generated landscape", "AI-generated image")
     for name in THINGS[1:]:
         body, credit = plane() if name == "plane" else (photo(PHOTOS["album"][name][0]), PHOTOS["album"][name][1])
         if body:
@@ -899,7 +924,7 @@ def search():
 
 
 def news():
-    browse("https://www.bbc.com/news", 7)
+    browse("https://www.bbc.com/news/science_and_environment", 7)
     shot("news")
     stroll((480, 420), (900, 470), (1350, 430))
     wheel(-3)
@@ -1073,12 +1098,12 @@ def compare():
     if not p:
         return
     say("Two cars, side by side. First this one.", wait=False)
-    rest("first car", p[0], p[1] + 0.1 * p[3], 14, then=7.0)
+    rest("first car", p[0] - 0.02 * p[2], p[1] - 0.06 * p[3], 14, then=7.0)
     hush(18)
     p = one_photo("second", 2.5)
     if not p:
         return
-    rest("second car", p[0], p[1] + 0.05 * p[3], 14, then=5.0)
+    rest("second car", p[0] - 0.02 * p[2], p[1] + 0.14 * p[3], 14, then=5.0)
     hush(18)
     tell("no, that is a BMW M6", 5)
     shot("wrong")
@@ -1088,7 +1113,7 @@ def compare():
 
 
 def real():
-    """One photo as it was taken, the same with something put in, and a picture that no camera took."""
+    """One photo as it was taken, and the same with something put in."""
     p = one_photo("beetle")
     if not p:
         return
@@ -1099,15 +1124,9 @@ def real():
     say("And here is the same photo, after somebody changed it. Do you see where?", wait=False)
     rest("edited", p[0], p[1], 12, then=2.0)
     hush(14)
-    tell("is this picture real", 7, 30)
     shot("edited")
     tell("compare this with the last one", 7, 30)
     shot("differs")
-    p = one_photo("made", 2.5)
-    if p:
-        rest("made", p[0], p[1], 12, then=2.0)
-        tell("is this picture real", 7, 30)
-        shot("made")
     shut()
 
 
@@ -1246,8 +1265,10 @@ def main():
     time.sleep(2)
     errors = open(OUT / "app.log", "w", encoding="utf-8")
     move(960, 640, 0.2)
+    print("DIGITIZER", user.GetSystemMetrics(94), "MOUSE", user.GetSystemMetrics(19), flush=True)
     told = open(OUT / "ffmpeg.log", "w")
     camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "take.mkv")],
+                              creationflags=subprocess.HIGH_PRIORITY_CLASS,         # what is filmed may wait, the camera may not
                               stdin=subprocess.PIPE, stdout=told, stderr=told)
     def tidy():                             # Windows wants to talk about its paging file
         while camera.poll() is None:
@@ -1256,7 +1277,7 @@ def main():
     threading.Thread(target=tidy, daemon=True).start()
     time.sleep(3)                           # how she wakes is part of it
     mark("scene", name="wakes")
-    app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--voice", "natural", "--verbose"], env=env, stdout=errors, stderr=errors)
+    app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--voice", "natural", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
     ends = time.time() + 90
     while time.time() < ends and not (OUT / "where.json").is_file():
         time.sleep(0.5)

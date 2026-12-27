@@ -21,6 +21,7 @@ from typing import Callable, Iterator, Optional
 
 from PySide6.QtCore import QIODevice, QObject, QTimer, Signal
 
+from .. import quiet
 from ..spatial.paths import store_dir
 from . import fetch as web
 
@@ -225,7 +226,7 @@ class Synth:
         style = np.fromfile(folder() / "emma.bin", np.float32).reshape(-1, 1, 256)
         shelf = folder() / "voices.npz"         # the library wants one, and gets the only voice there is
         np.savez(shelf, emma=style)
-        return Kokoro.from_session(onnxruntime.InferenceSession(str(folder() / "kokoro.onnx"), options, providers=["CPUExecutionProvider"]), str(shelf)), style
+        return Kokoro.from_session(quiet.workers(lambda: onnxruntime.InferenceSession(str(folder() / "kokoro.onnx"), options, providers=["CPUExecutionProvider"])), str(shelf)), style
 
 
 def load_vera(threads: int = 2):
@@ -244,7 +245,7 @@ def load_vera(threads: int = 2):
     torch.set_num_threads(threads)
     model = TTSModel.load_model(temp=VOICES[style.name][1])
     try:
-        voice = model.get_state_for_audio_prompt(style.name)
+        voice = quiet.workers(lambda: model.get_state_for_audio_prompt(style.name))        # its helpers step back for good
         (folder() / f"{style.name}.ready").touch()
     except Exception as error:
         if not here:
