@@ -439,11 +439,13 @@ class Follower(QObject):
                 with self._lock:
                     if run != self._run:
                         return
+                    log.debug("a look took %.1f s and saw %d things, %d of them balls", took, len(seen), len([one for one in seen if one.name.lower() in FLIES]))
+                    self.flights.patience = min(20.0, max(6.0, 6.0 * took))
                     balls = [one for one in seen if one.name.lower() in FLIES]
                     if balls:
                         if max(one.score for one in balls) >= 0.2:
                             self._ball_at = time.monotonic()
-                        self.flights.told([(one.name, one.score, one.box) for one in balls])
+                        self.flights.told([(one.name, one.score, one.box) for one in balls], seen_at)
                     # One that was asked for may as well be in somebody's hand: it need not fly to be locked on to.
                     plain = [one for one in balls if (flies(self._wanted) or self.ball is not None and self.tracker.locked == self.ball.number) and one.score >= 0.5] if self.ball is None or self.ball.lost else []
                     held = self.tracker.track(self.tracker.locked)
@@ -564,6 +566,8 @@ class Follower(QObject):
             if run != self._run:
                 return 0.0
             self.flights.answered(where, [(one.name, one.score, one.box) for one in seen])
+            log.debug("a close look at %d that fly took %.1f s and saw %s; %.1f pictures a second so far", len(where), time.monotonic() - began,
+                      ", ".join(f"{one.name} {one.score:.2f}" for one in seen[:4]) or "nothing", self.frames / max(0.1, time.monotonic() - self.began))
             mine = self.locked
             if mine is not None and mine is self.ball and not mine.lost and self._told_of != mine.number:
                 x, y, w, h = (v / self._scale for v in mine.box)

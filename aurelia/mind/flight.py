@@ -102,6 +102,8 @@ class Flights:
         self.picture: Optional[np.ndarray] = None       # the newest, which ``closer`` cuts from
         self.looks: list[tuple[np.ndarray, float]] = []         # colour and size of what was surely the ball: the next throw is known by it
         self.seen_at = -1e9                     # when the finder last saw it for certain
+        self.patience = 6.0                     # so long after that a thing that flies and looks like it is taken for it
+        self._gone: list[Path] = []             # what flew a moment ago: a slow finder speaks of it when it is over
         self._before: list[tuple[float, list]] = []             # the loose pieces of the two pictures before, as seen from here
         self._last: deque = deque(maxlen=2)     # (grey, colour), the pictures before
         self._numbers = count(1)
@@ -109,7 +111,7 @@ class Flights:
         self.at = 0.0
 
     def clear(self) -> None:
-        self.paths, self.kept, self._before = [], None, []
+        self.paths, self.kept, self._before, self._gone = [], None, [], []
         self._last.clear()
 
     # -- every picture
@@ -135,7 +137,7 @@ class Flights:
             self._last.append((grey, np.eye(3)))
             self.at = at
             return
-        for path in self.paths:                 # the way behind it, as it is seen from here
+        for path in [*self.paths, *self._gone]: # the way behind it, as it is seen from here
             path.points = deque(((t, *(move @ (x, y, 1.0))[:2], side) for t, x, y, side in path.points), maxlen=40)
         self._before = [(t, [(*(move @ (q[0], q[1], 1.0))[:2], q[2], q[3]) for q in part]) for t, part in self._before]
         loose = self._loose(grey, colour, move)
@@ -146,7 +148,9 @@ class Flights:
                 path.where.append((at, path.points[-1][1], path.points[-1][2]))
         self._last.append((grey, move))
         self.at = at
-        self.paths = [p for p in self.paths if at - p.at <= GAP_S * (1.4 if p.number == self.kept else 1)]
+        there = [p for p in self.paths if at - p.at <= GAP_S * (1.4 if p.number == self.kept else 1)]
+        self._gone = [p for p in [*self._gone, *(q for q in self.paths if q not in there and q.flight > 0.3)] if at - p.at < 5.0][-12:]
+        self.paths = there
 
     def _loose(self, grey: np.ndarray, colour: np.ndarray, move: np.ndarray) -> list[tuple[float, float, float, np.ndarray]]:
         """The small pieces that move by themselves: what differs from the picture before, and from the one before that."""
@@ -338,16 +342,23 @@ class Flights:
             if path.missed >= 3:
                 path.known *= 0.5
 
-    def told(self, seen: Sequence[tuple[str, float, Place]]) -> None:
-        """What the finder took for a ball or a frisbee, in the picture of a moment ago."""
+    def told(self, seen: Sequence[tuple[str, float, Place]], when: Optional[float] = None) -> None:
+        """What the finder took for a ball or a frisbee, in the picture of that moment. On a slow computer the throw may be
+        over by then: what it looked like is remembered all the same, and the next one is known by it."""
         for name, score, box in seen:
             if name.lower() not in FLIES:
                 continue
             x, y, w, h = (v * self._scale for v in box)
-            near = min(self.paths, key=lambda p: min(np.hypot(q[1] - x - w / 2, q[2] - y - h / 2) for q in list(p.points)[-8:]), default=None)
-            if near is not None and min(np.hypot(q[1] - x - w / 2, q[2] - y - h / 2) for q in list(near.points)[-8:]) < max(10.0, 1.2 * max(w, h)):
+            def off(path: Path) -> float:
+                part = list(path.points)[-8:] if when is None else [q for q in path.points if abs(q[0] - when) < 0.25]
+                return min((float(np.hypot(q[1] - x - w / 2, q[2] - y - h / 2)) for q in part), default=1e9)
+            near = min([*self.paths, *(self._gone if when is not None else [])], key=off, default=None)
+            if near is not None and off(near) < max(10.0, 1.2 * max(w, h)):
                 near.known, near.name = min(2.0, near.known + score), name
-                self.seen_at = self.at if score >= 0.3 else self.seen_at
+                if score >= 0.3:
+                    self.seen_at = self.at
+                    if near.colour is not None and near.flight > 0.3:
+                        self.looks = [*self.looks[-5:], (near.colour.copy(), near.size)]
 
     # -- what comes of it
     def seen(self, path: Path) -> bool:
@@ -358,7 +369,7 @@ class Flights:
     def best(self) -> Optional[Path]:
         kept = next((p for p in self.paths if p.number == self.kept and p.known > 0.12), None)
         for path in self.paths:
-            if path.known <= 0.3 and path.missed < 3 and path.at == self.at and self.at - self.seen_at < 6.0 and self._like_before(path):      # long after it, whatever has its colour is not it
+            if path.known <= 0.3 and path.missed < 3 and path.at == self.at and self.at - self.seen_at < self.patience and self._like_before(path):      # long after it, whatever has its colour is not it
                 path.known = 0.45
         most = max((p for p in self.paths if self.at - p.at < 0.2 and p.known > 0.3 and p.flight > 0), key=lambda p: p.sure, default=None)
         if most is not None and most.sure < 0.55:

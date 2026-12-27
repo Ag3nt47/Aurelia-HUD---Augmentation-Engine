@@ -85,6 +85,23 @@ def test_a_video_that_stutters_loses_no_ball(times):
     assert shown >= 14 * times and right >= 0.9 * shown
 
 
+def test_a_slow_finder_knows_the_next_throw_by_the_last():
+    """Its answer comes when the ball is gone. The one that is thrown after that looks the same."""
+    flights, shown = Flights(), 0
+    for n in range(26):
+        flights.next(picture(n), n / 18)
+    for n in range(26, 52):                     # it is out of the picture
+        flights.next(picture(n, ball=False), n / 18)
+    assert not flights.paths or flights.best is None
+    x, y = place(12)
+    flights.told([("Sports ball", 0.6, (x - 8, y - 8, 16, 16))], 12 / 18)
+    assert flights.best is None                 # nothing flies now
+    for n in range(26):
+        flights.next(picture(n), (52 + n) / 18)
+        shown += flights.best is not None and np.hypot(*(np.array(flights.box(flights.best)[:2]) + np.array(flights.box(flights.best)[2:]) / 2 - place(n))) < 20
+    assert shown >= 12
+
+
 def test_what_the_finder_does_not_confirm_is_never_called_a_ball():
     flights = Flights()
     for n in range(24):

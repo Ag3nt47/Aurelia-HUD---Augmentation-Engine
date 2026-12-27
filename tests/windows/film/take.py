@@ -1025,6 +1025,7 @@ def street():
 
 
 def ball(name="ball", words="Now something fast. A ball, thrown right through the picture!"):
+    """The clip is made of two photos: no free one of a throw was at hand."""
     if not playing(name, words):
         return
     what = FLYING.get(name, "ball")
