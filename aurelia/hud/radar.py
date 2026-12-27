@@ -16,7 +16,7 @@ from ..spatial.storyteller import Story
 
 STORY = "aurelia-radar"
 EACH_S, LONGEST_S = 12.0, 15 * 60       # what these networks ask of their guests, and long enough for a landing
-FOLLOWED = ("Now", "Flight", "From", "To", "Last seen", "Type", "Owner", "Number", "Stationed at")
+FOLLOWED = ("Now", "Flight", "From", "To", "Type", "Owner", "Number", "Stationed at")
 
 
 class Radar:
@@ -61,6 +61,8 @@ class Radar:
     # -- on its own thread
     def _around(self, spot: Place) -> Found:
         flying = self.lookup.skies.near(spot.lat, spot.lon)
+        if not flying and not self.lookup.skies.answered:
+            return Found(spot.name)
         found = Found(spot.name, "sky", f"In the air around {spot.name}")
         known = [one for one in flying if one.public]
         distance = lambda one: distance_km(spot, Place("it", lat=one.lat, lon=one.lon))
@@ -71,17 +73,20 @@ class Radar:
         return found
 
     def _go(self, run: int, ask: Callable[[], Optional[Found]], name: str, wake: threading.Event) -> None:
-        began, first = time.monotonic(), True
+        began, first, missed = time.monotonic(), True, 0
         while run == self._run and time.monotonic() - began < LONGEST_S:
             found = ask()
             if run != self._run:
                 return
             if found is None or found.empty:
                 if first:
-                    self.research._say.emit(f"No tracker knows {name}.")
+                    self.research._say.emit("The trackers do not answer just now. Ask me again in a minute." if not self.lookup.skies.answered else f"No tracker knows {name}.")
                     self._calm()
                     return
+            elif not first and not self._moving(found) and "on the ground" not in found.facts.get("Now", "") and missed < 5:
+                missed += 1                             # out of earshot for a moment: what was last heard stays
             else:
+                missed = 0
                 self.host._scene.emit(self.scene(found, first))
                 if first:
                     self.research.record.add("tracking", name=name, sources=found.sources, now=found.facts.get("Now", found.facts.get("In the air", "")))
@@ -99,7 +104,7 @@ class Radar:
 
     @staticmethod
     def _moving(found: Found) -> bool:
-        return "In the air" in found.facts or bool(re.search(r"feet|km/h", found.facts.get("Now", "")))
+        return "In the air" in found.facts or bool(re.search(r"feet|km/h|above the ground", found.facts.get("Now", "")))
 
     def _is_up(self) -> bool:
         held = self.host.manager.stories.get(STORY)
@@ -116,8 +121,6 @@ class Radar:
         way = f", from {facts['From'].split(' (')[0]} to {facts['To'].split(' (')[0]}" if "From" in facts and "To" in facts else ""
         now = facts.get("Now", "")
         said = f"{found.title}{way}: {now}." if now else f"{found.title}{way}."
-        if "Last seen" in facts:
-            said += f" It was last seen {facts['Last seen']}."
         if "Stationed at" in facts and "feet" not in now:
             said += f" It is stationed at {facts['Stationed at'].split(', ')[0]}."
         return said[:300]

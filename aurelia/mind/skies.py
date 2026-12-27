@@ -110,7 +110,7 @@ def where(one: Aloft) -> str:
     if one.ground:
         port = port_at(one.lat, one.lon)
         return f"on the ground{f' at {port.name}' if port else ''}"
-    parts = [f"{one.feet:,.0f} feet" if one.feet is not None else "", f"{one.kmh:,.0f} km/h" if one.kmh else "",
+    parts = ["just above the ground" if one.feet is not None and one.feet < 150 else f"{one.feet:,.0f} feet" if one.feet is not None else "", f"{one.kmh:,.0f} km/h" if one.kmh else "",
              "climbing" if one.climb > 400 else "descending" if one.climb < -400 else "", f"heading {compass(one.way)}" if one.way is not None else ""]
     town = nearest(one.lat, one.lon)
     if town is not None:
@@ -137,12 +137,12 @@ class Skies:
 
     def _ask(self, how: str, *what: Any) -> tuple[list[Aloft], bool]:
         """Everyone who may know, until one does. And whether anybody answered at all."""
-        answered = False
+        self.answered = answered = False
         for who, address in _WAYS[how]:
             try:
                 said = self._web(address.format(*(quote(str(w)) for w in what)))
                 rows = said.get("ac") or said.get("aircraft") or []
-                answered = True
+                self.answered = answered = True
                 found = [_read(row, who) for row in rows if isinstance(row, dict)]
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
@@ -190,16 +190,3 @@ class Skies:
         here = Place("here", lat=lat, lon=lon)
         found = [one for one in self._ask("near", f"{lat:.4f}", f"{lon:.4f}", max(5, min(250, round(km / 1.852))))[0] if one.shown and one.lat is not None and not one.ground]
         return sorted(found, key=lambda one: distance_km(here, Place("it", lat=one.lat, lon=one.lon)))
-
-    def last_seen(self, hex: str) -> Optional[tuple[float, float, bool, float]]:
-        """Where it was when it was last heard today: position, whether on the ground, and how many seconds ago."""
-        for kind in ("recent", "full"):
-            try:
-                said = self._web(f"https://globe.adsb.lol/data/traces/{hex[-2:].lower()}/trace_{kind}_{hex.lower()}.json")
-                points = [p for p in said.get("trace") or [] if _number(p[1]) is not None]
-                if points:
-                    last = points[-1]
-                    return float(last[1]), float(last[2]), last[3] == "ground", max(0.0, time.time() - float(said["timestamp"]) - float(last[0]))
-            except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
-                continue
-        return None

@@ -119,7 +119,7 @@ With 2,367 names to choose from, one word of its first guess fitted the label of
 
 | Say, or rest on | What comes |
 |---|---|
-| A tail number on a photo or in a text | The type, whose it is, and where it is now; for airlines and public services also where they are stationed and where it was last seen |
+| A tail number on a photo or in a text | The type, whose it is, and where it is now; for airlines and public services also where they are stationed |
 | *Track flight BA117*, *where is G-XWBA* | A map with the aircraft, its way, height and speed, asked again every 12 seconds until you close it, for a quarter of an hour at most |
 | *What is flying over Boston?* | All that flies within 90 km, airliners by their flight |
 | A picture of a type of aircraft | How many of them are in the air now, and over which countries |

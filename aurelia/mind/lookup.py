@@ -29,7 +29,7 @@ from ..spatial.paths import store_dir
 from .fetch import get, get_json
 from .eyes import FLIES
 from .places import Place, country_name, distance_km, nearest
-from .skies import AIRLINE, Skies, ago, designators, port_at, where
+from .skies import AIRLINE, Skies, designators, where
 
 WIKI = "https://en.wikipedia.org/w/api.php"
 DAY = 86400.0
@@ -513,9 +513,16 @@ class Lookup:
     def _stationed_into(self, found: Found, owner: str) -> None:
         """An airline's hubs, or where a public service has its seat."""
         name = re.sub(r"\b(ltd|limited|inc|plc|corp(oration)?|co|llc|gmbh|ag|sa)\b\.?", "", owner, flags=re.IGNORECASE).strip(" ,.")
-        page = self.article(name.title() if name.isupper() else name)
-        item = ((page or {}).get("pageprops") or {}).get("wikibase_item")
-        if not item or not set(re.findall(r"\w{4,}", name.lower())) & set(re.findall(r"\w{4,}", page["title"].lower())):
+        name = name.title() if name.isupper() else name
+        try:
+            page = self.article(name)
+        except (OSError, ValueError, KeyError, TypeError):
+            page = None
+        item, title = ((page or {}).get("pageprops") or {}).get("wikibase_item"), (page or {}).get("title", "")
+        if not item:                                    # the encyclopedia is not to be had just now, but what it is drawn from is
+            rows = self._web("https://www.wikidata.org/w/api.php", {"action": "wbsearchentities", "search": name, "language": "en", "limit": 5, "format": "json"}, pause=0.2).get("search") or []
+            item, title = next(((r["id"], r.get("label", "")) for r in rows if re.search(r"airline|agency|police|force|carrier|service|company", r.get("description", ""), re.IGNORECASE)), ("", ""))
+        if not item or not set(re.findall(r"\w{4,}", name.lower())) & set(re.findall(r"\w{4,}", title.lower())):
             return
         ask = lambda ids, props: self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": ids, "props": props, "languages": "en", "format": "json"}, pause=0.2)["entities"]
         claims = ask(item, "claims")[item]["claims"]
@@ -530,18 +537,12 @@ class Lookup:
 
     def _flight_into(self, found: Found, number: str) -> None:
         found.spots = []
-        for label in ("Now", "Flight", "From", "To", "Last seen"):       # of a moment ago, or of nothing
+        for label in ("Now", "Flight", "From", "To"):       # of a moment ago, or of nothing
             found.facts.pop(label, None)
             found.origins.pop(label, None)
         now, answered = self.skies.one(number, found.code)
         if now is None or now.shown is False:
             found.facts["Now"] = "its owner asked not to be shown" if now is not None else "not in the air, or out of reach of the receivers" if answered else "no tracker answered"
-            if now is None and found.code and (last := self.skies.last_seen(found.code)):
-                lat, lon, ground, seconds = last
-                port = port_at(lat, lon) if ground else None
-                town = nearest(lat, lon)
-                found.facts["Last seen"] = f"{f'on the ground at {port.name}' if port else f'near {town.name}' if town else 'out at sea'}, {ago(seconds)}"
-                found.spots.append({"lat": lat, "lon": lon, "label": f"{number}, last seen"})
             found.says("adsb.lol")
             return
         found.code = found.code or now.hex

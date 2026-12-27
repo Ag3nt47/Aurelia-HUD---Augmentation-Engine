@@ -58,11 +58,9 @@ def test_where_it_is_in_words():
     assert "does not say" in where(Aloft()) and ago(7300) == "2 hours ago" and ago(20) == "just now"
 
 
-def test_an_airliner_that_stands_still_was_last_seen_somewhere(tmp_path):
-    trace = {"timestamp": 0, "trace": [[0, 45.0, 4.0, 9000], [10, 51.471, -0.46, "ground"]]}
-    found = Lookup(Web(**{"adsbdb": plane("British Airways", "BAW"), "api.adsb.lol": {"ac": []}, "globe.adsb.lol/data/traces/01/trace_recent_400f01": trace}), raw, tmp_path).aircraft("G-EUUU")
-    assert found.facts["Now"].startswith("not in the air") and found.facts["Last seen"].startswith("on the ground at London Heathrow")
-    assert found.spots[0]["label"] == "G-EUUU, last seen"
+def test_an_airliner_that_nobody_hears(tmp_path):
+    found = Lookup(Web(**{"adsbdb": plane("British Airways", "BAW"), "api.adsb.lol": {"ac": []}}), raw, tmp_path).aircraft("G-EUUU")
+    assert found.facts["Now"].startswith("not in the air") and found.spots == []
 
 
 def test_where_an_airline_is_stationed(tmp_path):
@@ -72,21 +70,30 @@ def test_where_an_airline_is_stationed(tmp_path):
     def web(url, params=None, **more):
         if "adsbdb.com/v0/aircraft" in url:
             return plane("British Airways", "BAW")
-        if "summary/British_Airways" in url:
+        if "summary/British_Airways" in url and page:
             return page
+        if "wikidata" in url and params["action"] == "wbsearchentities":
+            return {"search": [{"id": "Q1", "label": "British Airways Museum", "description": "museum"}, {"id": "Q8766", "label": "British Airways", "description": "flag carrier airline"}]}
         if "wikidata" in url and params["props"] == "claims":
             return {"entities": {"Q8766": {"claims": {"P113": [item("Q1"), {**item("Q3"), "qualifiers": {"P582": []}}, item("Q2")]}}}}
         if "wikidata" in url:
             return {"entities": {"Q1": {"labels": {"en": {"value": "Heathrow Airport"}}}, "Q2": {"labels": {"en": {"value": "Gatwick Airport"}}}}}
         raise OSError(url)
-    assert Lookup(web, raw, tmp_path).aircraft("G-EUUU").facts["Stationed at"] == "Heathrow Airport, Gatwick Airport"
+    assert Lookup(web, raw, tmp_path / "a").aircraft("G-EUUU").facts["Stationed at"] == "Heathrow Airport, Gatwick Airport"
+    page.clear()                                        # the encyclopedia asks for quiet
+    assert Lookup(web, raw, tmp_path / "b").aircraft("G-EUUU").facts["Stationed at"] == "Heathrow Airport, Gatwick Airport"
+
+
+def test_a_plane_that_lands_is_not_under_the_ground():
+    from aurelia.mind.skies import Aloft, where
+    assert where(Aloft("4010eb", "EZY19JF", "G-EZBW", "A319", 51.14, -0.2, -25.0, 206, 260, 0.0, False, 0, 0.0, "adsb.lol")).startswith("just above the ground, 206 km/h")
 
 
 @pytest.mark.parametrize("owner, flags, now, spots", [("Jordan Example", 0, "not followed", 0), ("Falcon Rest LLC", 0, "not followed", 0), ("County Sheriff Department", 0, "35,000 feet", 1), ("County Sheriff Department", 8, "asked not to be shown", 0), ("County Sheriff Department", 4, "asked not to be shown", 0)])
 def test_whose_is_followed(tmp_path, owner, flags, now, spots):
     web = Web(**{"adsbdb.com/v0/aircraft": plane(owner), "api.adsb.lol": {"ac": [{**FLYING, "flight": "N628TS", "dbFlags": flags}]}, "trace": {"timestamp": 0, "trace": [[0, 45.0, 4.0, 9000]]}})
     found = Lookup(web, raw, tmp_path).aircraft("N628TS")
-    assert now in found.facts["Now"] and len(found.spots) == spots and "Stationed at" not in found.facts and "Last seen" not in found.facts
+    assert now in found.facts["Now"] and len(found.spots) == spots and "Stationed at" not in found.facts
     kept = "".join(p.read_text() for p in tmp_path.rglob("*.json")) + json.dumps(found.__dict__)
     assert not any("traces" in url for url in web.asked)
     if "Sheriff" not in owner:
