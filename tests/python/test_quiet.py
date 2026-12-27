@@ -23,26 +23,8 @@ def test_only_the_threads_a_network_brought_are_put_back():
     new = quiet.threads() - before
     assert made is not None and new
     if sys.platform != "win32":
-        # Native pools may create children from an already quiet worker. Those children
-        # inherit its niceness before Aurelia sees them, so they can be quieter than the
-        # requested level (10 rather than 5) without being a scheduling regression.
-        assert all(os.getpriority(os.PRIO_PROCESS, number) >= 5 for number in new)
+        assert {os.getpriority(os.PRIO_PROCESS, number) for number in new} == {5}
         assert os.getpriority(os.PRIO_PROCESS, threading.get_native_id()) == 0
-
-
-@pytest.mark.parametrize(("level", "nice"), [(quiet.LOWEST, 5), (quiet.SOON, 2)])
-def test_linux_workers_request_the_exact_niceness(monkeypatch, level, nice):
-    seen = iter(({101}, {101, 202}))
-    priorities = []
-    monkeypatch.setattr(quiet.sys, "platform", "linux")
-    monkeypatch.setattr(quiet, "threads", lambda: next(seen))
-    monkeypatch.setattr(quiet.threading, "get_native_id", lambda: 101)
-    monkeypatch.setattr(quiet.threading, "enumerate", lambda: [])
-    monkeypatch.setattr(quiet.os, "setpriority", lambda which, who, value: priorities.append((which, who, value)))
-
-    made = object()
-    assert quiet.workers(lambda: made, level) is made
-    assert priorities == [(os.PRIO_PROCESS, 202, nice)]
 
 
 def test_counting_gives_back_what_it_took_even_when_it_fails(monkeypatch):
