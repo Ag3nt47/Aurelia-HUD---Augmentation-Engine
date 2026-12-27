@@ -341,7 +341,7 @@ class Follower(QObject):
             from ..sense.screen import Eyes
             screen = self._screen() if self._screen else Eyes(self._own, open_beneath({os.getpid()}))
             self._beneath = getattr(screen, "_beneath", None)
-            take = getattr(screen, "quick", screen.grab)
+            take = getattr(screen, "quick", lambda area, _: screen.grab(area))
             last, checked, told = None, 0.0, 0.0
             while run == self._run and self.area:
                 began = time.monotonic()
@@ -350,7 +350,7 @@ class Follower(QObject):
                     if not self._valid():
                         self._over.emit(run)
                         return
-                picture, _ = take(self.area)
+                picture, _ = take(self.area, 20.0 if self._watching(began) else 0.5)      # a careful one takes long enough to lose a ball
                 taken = time.monotonic()
                 if picture.size == 0:
                     self._over.emit(run)

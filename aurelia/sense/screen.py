@@ -53,7 +53,7 @@ class Eyes:
         self.size = (whole["width"], whole["height"])
         self._clean: Optional[np.ndarray] = None
         self._known: Optional[np.ndarray] = None
-        self._careful_at = 0.0
+        self._careful_at, self._careful_took = 0.0, 0.0
 
     def forget(self) -> None:
         """What was seen before is out of date: nothing was looked at for a while."""
@@ -65,12 +65,13 @@ class Eyes:
 
     def quick(self, box: Box, careful_s: float = 0.5) -> tuple[np.ndarray, tuple[int, int]]:
         """The same for a playing video, many times a second. What lies under her own windows is worked out only every so
-        often, and shown in between as it was then."""
+        often, and never for more than a tenth of the time; in between it is shown as it was then."""
         import cv2
         now = time.monotonic()
-        if self._clean is None or now - self._careful_at >= careful_s:
+        if self._clean is None or now - self._careful_at >= max(careful_s, 9 * self._careful_took):
             out = self.grab(box)
             self._careful_at = time.monotonic()
+            self._careful_took = self._careful_at - now
             return out
         left, top = max(self.origin[0], int(box[0])), max(self.origin[1], int(box[1]))
         right, bottom = min(self.origin[0] + self.size[0], int(box[0] + box[2])), min(self.origin[1] + self.size[1], int(box[1] + box[3]))

@@ -44,6 +44,7 @@ def test_what_moves_is_always_new_and_what_she_hides_is_looked_up_now_and_then()
     eyes = Eyes.__new__(Eyes)
     eyes._grabber, eyes._own, eyes._beneath = desktop, lambda: [(0, 0, 80, 40)], Beneath(desktop)
     eyes.origin, eyes.size, eyes._clean, eyes._known, eyes._careful_at = (0, 0), (WIDE, TALL), None, None, 0.0
+    eyes._careful_took = 0.0
     desktop.video[:] = 50
     first, corner = eyes.quick((0, 0, WIDE, TALL), 60)
     assert corner == (0, 0) and (first == 50).all()
@@ -53,6 +54,10 @@ def test_what_moves_is_always_new_and_what_she_hides_is_looked_up_now_and_then()
         assert (now[60:, 100:] == value).all()              # the video, as it is now
         assert (now[:40, :80] == 50).all()                  # under her window as it was, and never her window itself
     assert eyes._beneath.asked == 1
+    eyes._careful_took = 1.0                    # a slow computer: not again so soon
+    eyes.quick((0, 0, WIDE, TALL), 0)
+    assert eyes._beneath.asked == 1
+    eyes._careful_took = 0.0
     now, _ = eyes.quick((0, 0, WIDE, TALL), 0)
     assert (now == 130).all() and eyes._beneath.asked == 2
     part, corner = eyes.quick((40, 20, 100, 100), 60)

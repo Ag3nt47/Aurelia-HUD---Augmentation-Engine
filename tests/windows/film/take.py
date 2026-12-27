@@ -1035,7 +1035,7 @@ def ball(name="ball", words="Now something fast. A ball, thrown right through th
     mark("following", what=what, number=where().get("following"))
     tell(f"lock onto the {what}", 20)
     shot(name)
-    time.sleep(10)
+    time.sleep(16)
     shot(f"{name}-later")
     keys("f11")
     shut()
