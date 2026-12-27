@@ -305,7 +305,8 @@ def test_a_flight_is_followed_in_a_window_until_it_is_closed(app, helper, monkey
     helper.research.scholar.online = True
     helper.research.scholar.lookup.flight = flight
     helper.hear("track flight BA117", typed=True)
-    assert until(app, lambda: len(asked) >= 3) and set(asked) == {"BA117"}
+    assert until(app, lambda: len(asked) >= 3 and any("from London to Rome" in said for said in helper.said)) and set(asked) == {"BA117"}
+    app.processEvents()
     assert helper.manager.stories["aurelia-radar"].state == "open"
     assert sum("from London to Rome" in said for said in helper.said) == 1          # said once, shown again and again
     helper.research.radar.close()
