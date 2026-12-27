@@ -23,7 +23,7 @@ import shutil
 import subprocess
 import sys
 
-SUPPORTED_VERSIONS = ("0.0.1",)
+SUPPORTED_VERSIONS = ("0.0.1", "0.0.2")
 MAX_REQUEST = 64 * 1024
 MAX_REPLY = 1024 * 1024
 MAX_QUERY = 8000
