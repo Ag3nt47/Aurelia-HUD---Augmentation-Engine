@@ -291,6 +291,32 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
     research.follower.area = None
 
 
+def test_an_advert_that_moves_does_not_make_a_page_a_video(app, helper):
+    from types import SimpleNamespace
+    from aurelia.mind.nets import Written
+    from aurelia.sense.snap import Target
+    research = helper.research
+    began = []
+    research.follower.start = lambda area, pid=0: (began.append(area), setattr(research.follower, "area", area))
+    page = [Written(f"Mistletoe claims world record for its genome {n}", 0.95, (300, 20 + 30 * n), (400, 16), 0.0) for n in range(6)]
+    research.abilities = SimpleNamespace(has=lambda key: True)
+    research.nets = SimpleNamespace(writing=lambda picture, least: page)
+    news, street = Target("image", (0, 0, 640, 360), window="News - Browser"), Target("image", (0, 0, 640, 360), window="Street - Browser")
+    research._follow(news.rect, news)
+    research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    assert not research._still_there() and not research._passed
+    research._follow(news.rect, news)
+    assert len(began) == 1                                  # it is a page to read, and stays one
+    research._follow(street.rect, street)
+    research.nets.writing = lambda picture, least: []
+    research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    research.nets.writing = lambda picture, least: page     # a shop's page comes over the street
+    research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    research._follow(street.rect, street)
+    assert len(began) == 3                                  # and the street is still a video when one comes back to it
+    research.follower.area = None
+
+
 def test_a_flight_is_followed_in_a_window_until_it_is_closed(app, helper, monkeypatch):
     from aurelia.hud import radar
     from aurelia.mind.lookup import Found

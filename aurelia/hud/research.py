@@ -94,6 +94,7 @@ class Research(QObject):
                                  name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point)
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
+        self._scenery, self._no_video = False, ("", 0.0)      # whether it was seen to be more than text; and the window that only seemed to play one
         self._named.connect(self.follower.called)
         self.scholar.followed = lambda: self.follower.on
         self.follower.met.connect(self._came_by)
@@ -655,8 +656,10 @@ class Research(QObject):
     def _follow(self, area: tuple, target: Any) -> None:
         if self.host.ignoring or self.host._away or target.private or games.known(target.window):      # a game is played along with, not followed
             return
+        if self._no_video[0] == target.window and time.monotonic() - self._no_video[1] < 120.0:
+            return                              # an advert that moves on a page to read
         if self._video is None or self._video.window != target.window:
-            self._passed = {}
+            self._passed, self._scenery = {}, False
         self._video, self._gone_since, self._pointed_out = target, 0.0, set()
         self.follower.start(tuple(round(v) for v in area), target.pid)
         self.host.sounds.play("scan")
@@ -693,7 +696,10 @@ class Research(QObject):
             return                              # that video is gone
         if len(written) > 24 or sum(len(one.text.split()) > 5 for one in written) >= 4:
             self._read_just_now = {}
+            if not self._scenery and self._video is not None:
+                self._no_video = self._video.window, time.monotonic()       # it never was anything else: it is read, not followed
             return                              # sentences, and many: a page of text lies there, no street
+        self._scenery = True
         # What was read a moment ago is taken now that the video is known to be there still: it may have been a page that came over it.
         for key, sign in self._read_just_now.items():
             if key not in self._passed and len(self._passed) < 40:
@@ -725,7 +731,7 @@ class Research(QObject):
     def _still_there(self) -> bool:
         """Whether the video is still what is seen there. On the follower's thread."""
         host, area = self.host, self.follower.area
-        if area is None or host.ignoring or host._away or host.aside:
+        if area is None or host.ignoring or host._away or host.aside or self._video is not None and self._no_video[0] == self._video.window and not self._scenery:
             return False
         x, y, _ = self.scholar.point
         inside = area[0] <= x <= area[0] + area[2] and area[1] <= y <= area[1] + area[3]
