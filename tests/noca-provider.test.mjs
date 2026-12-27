@@ -22,7 +22,7 @@ function call(request, env = {}) {
 }
 
 // A stand-in for the NOCA CLI that records its arguments. It is a script, so not on Windows.
-function fakeNoca(t, { version = "0.0.1", runtime = "native", reply = '{"status":"running"}' } = {}) {
+function fakeNoca(t, { version = "0.0.2", runtime = "native", reply = '{"status":"running"}' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "noca-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, "noca");
@@ -81,7 +81,9 @@ test("reads label NOCA output as untrusted and reject unchecked versions", posix
   const reply = call({ operation: "status", ...base }, fakeNoca(t).env);
   assert.deepEqual(reply.data, { untrusted: true, noca: { status: "running" } });
   assert.equal(call({ operation: "status", ...base }, fakeNoca(t, { reply: "oops" }).env).error.code, "invalid_reply");
-  const newer = fakeNoca(t, { version: "0.2.0" });
-  assert.deepEqual(call({ operation: "health" }, newer.env).data, { version: "0.2.0", supported: false });
+  assert.deepEqual(call({ operation: "health" }, fakeNoca(t, { version: "0.0.1" }).env).data,
+    { version: "0.0.1", supported: true });
+  const newer = fakeNoca(t, { version: "0.0.3" });
+  assert.deepEqual(call({ operation: "health" }, newer.env).data, { version: "0.0.3", supported: false });
   assert.equal(call({ operation: "status", ...base }, newer.env).error.code, "unsupported_version");
 });
