@@ -42,7 +42,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [a, b, c, d, e, f]
+        # "[film f]" in the commit message films that part alone
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[film f]') && '["f"]' || '["a", "b", "c", "d", "e", "f"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

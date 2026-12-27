@@ -101,12 +101,9 @@ def film(name, titles):
     return out
 
 
-#: Seconds of a frisbee in flight, found by her own finder, decide which of these is shown, and from where.
-FRISBEES = ("Frisbee.ogv", "Frisbeeatyorkuniversity.ogv", "Chambord-Concours-Frisbee.webm", "Frisbee.webmhd.webm", "Tempelhoferfeld - gardens and Frisbee players, 2024.webm")
-
-
-#: Where none of them shows enough of it, others are looked for: what flies is what is called for then.
-MORE = (("frisbee", "frisbee dog catch"), ("frisbee", "frisbee throw"), ("ball", "juggling balls"), ("ball", "football juggling"), ("ball", "volleyball rally"), ("ball", "basketball shot"), ("ball", "tennis rally"))
+#: What flies, and how to look for a video of it. How much of it her own finder sees in flight decides which are shown, and from where.
+MORE = (("ball", "basketball shooting"), ("ball", "juggling balls"), ("frisbee", "frisbee dog"), ("ball", "football freestyle juggling"), ("ball", "tennis serve"), ("ball", "basketball free throw"),
+        ("ball", "ball throw catch"), ("ball", "volleyball serve"), ("ball", "contact juggling"), ("frisbee", "ultimate frisbee"))
 
 
 def titles(search, most=2):
@@ -169,39 +166,44 @@ def videos():
     if old:
         cut(old[0][0], "old", 210, 40)
         CREDITS.append(old[0][1])
-    best, began, tried = None, time.time(), 0
-    for path, credit in film("ball", FRISBEES[-1:]):
-        best = (99, path, credit, 40, "frisbee")            # looked through before: from here on it is in the air most of the time
-    for what, search in (*MORE[:2], ("frisbee", ""), *MORE[2:]):
-        if best and best[0] >= 40:
+    if not sys.argv[2:] or {"f", "ball", "ball1", "ball2"} & set(sys.argv[2:]):
+        balls()
+
+
+#: What flies, by the file it is shown from.
+FLYING = {}
+
+
+def balls():
+    """Three videos in which something small flies, the ones with the most of it that she can see."""
+    found, began, had = [], time.time(), set()
+    for n, (what, search) in enumerate(MORE):
+        if time.time() - began > 900:
             break
-        for path, credit in film(f"ball{tried}-", titles(search) if search else FRISBEES[-1:] + FRISBEES[:1]):
-            best = _flies(path, credit, what, best)
-        tried += 1
-        if time.time() - began > 540 or best and best[0] >= 60:
+        for path, credit in film(f"flies{n}-", [t for t in titles(search, 3) if t not in had]):
+            had.add(credit.split(" (")[0])
+            if (one := _flies(path, credit, what)) is not None:
+                found.append(one)
+    for name, (much, path, credit, start, what) in zip(("ball", "ball1", "ball2"), sorted(found, key=lambda one: -one[0])):
+        if much < 20:
             break
-    if best and best[0]:
-        cut(best[1], "ball", best[3], 20)
-        CREDITS.append(best[2])
-        FLYING.append(best[4])
+        cut(path, name, start, 20)
+        CREDITS.append(credit)
+        FLYING[name] = what
+        print("SHOWN", name, what, much, credit, flush=True)
 
 
-FLYING = []
-
-
-def _flies(path, credit, what, best):
+def _flies(path, credit, what):
     try:
         seen, long = flights(path)
     except Exception:
         traceback.print_exc()
-        return best
+        return None
     # The twenty seconds with the most flight in them.
     start = max(range(0, max(1, int(long) - 8), 2), key=lambda a: sum(a <= t < a + 20 for t in seen))
     much = sum(start <= t < start + 20 for t in seen)
     print("FLIES", path.name, credit, "for", much, "pictures from", start, "of", round(long), flush=True)
-    if best is None or much > best[0]:
-        best = (much, path, credit, start, what)
-    return best
+    return much, path, credit, start, what
 
 
 def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
@@ -422,7 +424,7 @@ def pages(key):
 addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The answer key says: '+key[n];if(e.key=='n'){{n++;go()}}}})</script></body></html>""", encoding="utf-8")
     for name in ALONE:
         (SITE / f"{name}.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photo</title></head><body style="{DARK};background:#000;overflow:hidden"><img id=p src="{name}.jpg" style="position:absolute;left:40px;top:20px;max-height:calc(100vh - 70px);max-width:1120px">{SPOTS}</body></html>', encoding="utf-8")
-    for name in ("street", "ball", "old"):
+    for name in ("street", "ball", "ball1", "ball2", "old"):
         (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{DARK};background:#000;overflow:hidden"><video src="{name}.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -1059,19 +1061,27 @@ def street():
     shut()
 
 
-def ball():
-    if not playing("ball", "Now something small and fast."):
+def ball(name="ball", words="Now something small and fast."):
+    if not playing(name, words):
         return
-    what = FLYING[0] if FLYING else "ball"
-    rest("ball", 960, 640, 20, then=1.0)
+    what = FLYING.get(name, "ball")
+    rest(name, 420, 860, 20, then=1.0)
     followed()
     mark("following", what=what, number=where().get("following"))
-    tell(f"lock onto the {what}", 22)
-    shot("ball")
-    time.sleep(6)
-    shot("ball2")
+    tell(f"lock onto the {what}", 16)
+    shot(name)
+    time.sleep(4)
+    shot(f"{name}-later")
     keys("f11")
     shut()
+
+
+def ball1():
+    ball("ball1", "Another one. I stay on it.")
+
+
+def ball2():
+    ball("ball2", "And this one, too.")
 
 
 def old():
@@ -1257,7 +1267,7 @@ def shot(name):
     Image.frombytes("RGB", raw.size, raw.rgb).resize((960, 540)).save(OUT / f"shot-{name}.jpg", quality=70)
 
 
-PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, game, ignore], "d": [news, compare, real, place, blind, abilities, scan], "e": [skies, signposts], "f": [ball, old]}
+PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, game, ignore], "d": [news, compare, real, place, blind, abilities, scan], "e": [skies, signposts], "f": [ball, ball1, ball2, old]}
 SCENES = [scene for part in PARTS.values() for scene in part]
 
 
@@ -1303,7 +1313,7 @@ def main():
     os.environ.update(env)
     if {"e", "skies", "signposts"} & set(sys.argv[2:]) or not sys.argv[2:]:
         outside()
-    if not sys.argv[2:] or {"c", "f", "street", "ball", "old"} & set(sys.argv[2:]):
+    if not sys.argv[2:] or {"c", "f", "street", "ball", "ball1", "ball2", "old"} & set(sys.argv[2:]):
         videos()
     print("ALL", json.dumps(CREDITS, ensure_ascii=False), sorted(f.name for f in SITE.iterdir()))
     pages(key)
