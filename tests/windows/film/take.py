@@ -101,54 +101,6 @@ def film(name, titles):
     return out
 
 
-#: What flies, and how to look for a video of it. How much of it her own finder sees in flight decides which are shown, and from where.
-MORE = (("ball", "basketball shooting"), ("ball", "juggling balls"), ("frisbee", "frisbee dog"), ("ball", "football freestyle juggling"), ("ball", "tennis serve"), ("ball", "basketball free throw"),
-        ("ball", "ball throw catch"), ("ball", "volleyball serve"), ("ball", "contact juggling"), ("frisbee", "ultimate frisbee"))
-
-
-def titles(search, most=2):
-    """Short videos on Wikimedia Commons that a search gives."""
-    got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrlimit": 15,
-                                                                        "gsrsearch": f"filetype:video {search}", "prop": "videoinfo", "viprop": "size"}) or b"{}")
-    out = []
-    for page in sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99)):
-        info = (page.get("videoinfo") or [{}])[0]
-        if 6 <= (info.get("duration") or 0) <= 150 and (info.get("height") or 0) >= 480 and (info.get("width") or 0) > (info.get("height") or 0):
-            out.append(page["title"][5:])
-    return out[:most]
-
-
-def flights(path, most=45):
-    """When something is seen to fly in a video: a second at a time."""
-    import cv2
-    from aurelia.mind.abilities import Abilities
-    from aurelia.mind.flight import Flights
-    from aurelia.mind.nets import Nets
-    nets, sky, seen, n, turn, still = Nets(Abilities(), 4), Flights(), [], 0, 0, []
-    video = cv2.VideoCapture(str(path))
-    rate, began = video.get(cv2.CAP_PROP_FPS) or 30, time.time()
-    while time.time() - began < most:
-        for _ in range(max(1, round(rate / 15))):
-            ok, picture = video.read()
-            n += 1
-        if not ok:
-            break
-        small = cv2.resize(picture, (1280, 720), interpolation=cv2.INTER_AREA)
-        sky.next(small, n / rate, still)
-        turn += 1
-        if turn % 4 == 0:                       # just as she does: the whole picture and the close look in turns
-            all_there = nets.moving(small, 0.15)
-            still = [t.box for t in all_there if t.name == "Person" and t.score > 0.35]
-            sky.told([(t.name, t.score, t.box) for t in all_there])
-        elif turn % 4 == 2:
-            sheet, parts = sky.closer()
-            if sheet is not None:
-                sky.answered(parts, [(t.name, t.score, t.box) for t in nets.moving(sheet, 0.15)])
-        if sky.best is not None and sky.seen(sky.best) and sky.best.known >= 0.3 and sky.best.size >= 9:      # surely one, and large enough to be seen in a film
-            seen.append(n / rate)
-    return seen, n / rate
-
-
 def cut(source, name, start, long):
     """The seconds that are shown, as a file of their own, so that the page can play them round and round."""
     import imageio_ffmpeg
@@ -166,44 +118,55 @@ def videos():
     if old:
         cut(old[0][0], "old", 210, 40)
         CREDITS.append(old[0][1])
-    if not sys.argv[2:] or {"f", "ball", "ball1", "ball2"} & set(sys.argv[2:]):
+    if not sys.argv[2:] or {"f", "ball"} & set(sys.argv[2:]):
         balls()
 
 
-#: What flies, by the file it is shown from.
 FLYING = {}
 
 
 def balls():
-    """Three videos in which something small flies, the ones with the most of it that she can see."""
-    found, began, had = [], time.time(), set()
-    for n, (what, search) in enumerate(MORE):
-        if time.time() - began > 900:
-            break
-        for path, credit in film(f"flies{n}-", [t for t in titles(search, 3) if t not in had]):
-            had.add(credit.split(" (")[0])
-            if (one := _flies(path, credit, what)) is not None:
-                found.append(one)
-    for name, (much, path, credit, start, what) in zip(("ball", "ball1", "ball2"), sorted(found, key=lambda one: -one[0])):
-        if much < 20:
-            break
-        cut(path, name, start, 20)
-        CREDITS.append(credit)
-        FLYING[name] = what
-        print("SHOWN", name, what, much, credit, flush=True)
-
-
-def _flies(path, credit, what):
-    try:
-        seen, long = flights(path)
-    except Exception:
-        traceback.print_exc()
-        return None
-    # The twenty seconds with the most flight in them.
-    start = max(range(0, max(1, int(long) - 8), 2), key=lambda a: sum(a <= t < a + 20 for t in seen))
-    much = sum(start <= t < start + 20 for t in seen)
-    print("FLIES", path.name, credit, "for", much, "pictures from", start, "of", round(long), flush=True)
-    return much, path, credit, start, what
+    """A ball that is thrown through a picture: the photo of a ball, moved over the photo of a playground. No free video
+    of a throw was steady enough. She is told nothing about it: she sees what is on the screen, as with any video."""
+    import cv2
+    import imageio_ffmpeg
+    import numpy as np
+    def photo(number):
+        return cv2.imdecode(np.frombuffer(fetch(f"https://s3.amazonaws.com/open-images-dataset/validation/{number}.jpg"), np.uint8), 1)
+    ball, ground = photo("e4e41dce40d8337a"), photo("02d5304a3856b43e")
+    CREDITS.extend(["IMG_0035, the ball (Kevin Gong, CC BY 2.0), cut out and animated for the film", "IMG_0763, the playground (Brad.K, CC BY 2.0), with the ball put into it"])
+    high, wide = ball.shape[:2]
+    x, y, x2, y2 = (round(a * b) for a, b in zip((0.3245, 0.2854, 0.7552, 0.9027), (wide, high, wide, high)))
+    ball = cv2.convertScaleAbs(cv2.resize(ball[y:y2, x:x2], (256, 256), interpolation=cv2.INTER_AREA), alpha=1.08, beta=8)
+    mask = np.zeros((256, 256), np.uint8)
+    cv2.circle(mask, (128, 128), 122, 255, -1, cv2.LINE_AA)
+    times = max(1280 / ground.shape[1], 720 / ground.shape[0])
+    ground = cv2.resize(ground, None, fx=times, fy=times, interpolation=cv2.INTER_CUBIC)
+    top = (ground.shape[0] - 720) * 2 // 3
+    ground, turned = ground[top:top + 720, :1280], 0.0
+    to = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "1280x720", "-r", "30", "-i", "-", "-an", "-c:v", "libx264",
+                           "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(SITE / "ball.mp4")], stdin=subprocess.PIPE)
+    for start, end, rise, long in ((-60, 1340, 430, 2.9), (1340, -60, 500, 3.2), (-60, 1340, 360, 2.8), (1340, -60, 470, 3.1)):
+        steps = round(long * 30)
+        for step in range(steps):
+            seen = np.zeros((720, 1280, 3))
+            for part in (0, 0.17, 0.34):                # what a shutter leaves of something fast
+                u = (step + part) / steps
+                at_x, at_y = start + (end - start) * u, 540 - rise * 3.6 * u * (1 - u)
+                shade = np.zeros((720, 1280))
+                cv2.ellipse(shade, (round(at_x), 620), (38, 10), 0, 0, 360, 0.38, -1, cv2.LINE_AA)
+                under_it = ground * (1 - cv2.GaussianBlur(shade, (0, 0), 6))[..., None]
+                move_ = cv2.getRotationMatrix2D((128, 128), turned, 46 / 128)
+                move_[:, 2] += at_x - 128, at_y - 128
+                thick = cv2.warpAffine(mask, move_, (1280, 720), flags=cv2.INTER_AREA)[..., None] / 255
+                seen += under_it * (1 - thick) + cv2.warpAffine(ball, move_, (1280, 720), flags=cv2.INTER_AREA) * thick
+            turned += 6 if start > end else -6
+            to.stdin.write((seen / 3).clip(0, 255).astype(np.uint8).tobytes())
+        for _ in range(11):
+            to.stdin.write(ground.tobytes())
+    to.stdin.close()
+    to.wait()
+    FLYING["ball"] = "ball"
 
 
 def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
@@ -424,7 +387,7 @@ def pages(key):
 addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The answer key says: '+key[n];if(e.key=='n'){{n++;go()}}}})</script></body></html>""", encoding="utf-8")
     for name in ALONE:
         (SITE / f"{name}.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photo</title></head><body style="{DARK};background:#000;overflow:hidden"><img id=p src="{name}.jpg" style="position:absolute;left:40px;top:20px;max-height:calc(100vh - 70px);max-width:1120px">{SPOTS}</body></html>', encoding="utf-8")
-    for name in ("street", "ball", "ball1", "ball2", "old"):
+    for name in ("street", "ball", "old"):
         (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{DARK};background:#000;overflow:hidden"><video src="{name}.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -1061,27 +1024,19 @@ def street():
     shut()
 
 
-def ball(name="ball", words="Now something small and fast."):
+def ball(name="ball", words="Now something fast. A ball, thrown right through the picture!"):
     if not playing(name, words):
         return
     what = FLYING.get(name, "ball")
     rest(name, 420, 860, 20, then=1.0)
     followed()
     mark("following", what=what, number=where().get("following"))
-    tell(f"lock onto the {what}", 16)
+    tell(f"lock onto the {what}", 20)
     shot(name)
-    time.sleep(4)
+    time.sleep(10)
     shot(f"{name}-later")
     keys("f11")
     shut()
-
-
-def ball1():
-    ball("ball1", "Another one. I stay on it.")
-
-
-def ball2():
-    ball("ball2", "And this one, too.")
 
 
 def old():
@@ -1267,7 +1222,7 @@ def shot(name):
     Image.frombytes("RGB", raw.size, raw.rgb).resize((960, 540)).save(OUT / f"shot-{name}.jpg", quality=70)
 
 
-PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, game, ignore], "d": [news, compare, real, place, blind, abilities, scan], "e": [skies, signposts], "f": [ball, ball1, ball2, old]}
+PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, game, ignore], "d": [news, compare, real, place, blind, abilities, scan], "e": [skies, signposts], "f": [ball]}
 SCENES = [scene for part in PARTS.values() for scene in part]
 
 
@@ -1313,7 +1268,7 @@ def main():
     os.environ.update(env)
     if {"e", "skies", "signposts"} & set(sys.argv[2:]) or not sys.argv[2:]:
         outside()
-    if not sys.argv[2:] or {"c", "f", "street", "ball", "ball1", "ball2", "old"} & set(sys.argv[2:]):
+    if not sys.argv[2:] or {"c", "f", "street", "ball", "old"} & set(sys.argv[2:]):
         videos()
     print("ALL", json.dumps(CREDITS, ensure_ascii=False), sorted(f.name for f in SITE.iterdir()))
     pages(key)
