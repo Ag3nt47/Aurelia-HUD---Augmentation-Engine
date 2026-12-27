@@ -1004,10 +1004,28 @@ def playing(name, words, wait=3):
         mark("no video", name=name)
         return False
     browse(f"http://127.0.0.1:{PORT}/{name}.html", wait)
-    keys("f11")
-    time.sleep(1.5)
+    for _ in range(3):
+        keys("f11")
+        box, ends = wintypes.RECT(), time.time() + 6
+        while time.time() < ends:
+            time.sleep(0.3)
+            user.GetWindowRect(user.GetForegroundWindow(), ctypes.byref(box))
+            if box.top == 0 and box.bottom == user.GetSystemMetrics(1):
+                break
+        if box.top == 0 and box.bottom == user.GetSystemMetrics(1):
+            time.sleep(1.2)
+            break
+        front()                                 # it was busy, or something lay over it
+        time.sleep(1.5)
     say(words, wait=False)
     return True
+
+
+def followed(most=30):
+    """Waits until she goes along with what plays."""
+    ends = time.time() + most
+    while time.time() < ends and not where().get("following"):
+        time.sleep(0.3)
 
 
 def street():
@@ -1046,9 +1064,7 @@ def ball():
         return
     what = FLYING[0] if FLYING else "ball"
     rest("ball", 960, 640, 20, then=1.0)
-    ends = time.time() + 25
-    while time.time() < ends and not where().get("following"):
-        time.sleep(0.3)
+    followed()
     mark("following", what=what, number=where().get("following"))
     tell(f"lock onto the {what}", 22)
     shot("ball")
@@ -1062,7 +1078,9 @@ def old():
     """San Francisco in 1906: people, horses, trams and the first cars."""
     if not playing("old", "And this street was filmed in 1906."):
         return
-    rest("old", 960, 640, 12, then=8.0)
+    rest("old", 960, 640, 12, then=5.0)
+    followed()
+    time.sleep(3)
     shot("old")
     tell("lock onto a horse", 30)
     shot("horse")
@@ -1239,7 +1257,7 @@ def shot(name):
     Image.frombytes("RGB", raw.size, raw.rgb).resize((960, 540)).save(OUT / f"shot-{name}.jpg", quality=70)
 
 
-PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, ball, old, game, ignore], "d": [news, compare, real, place, blind, abilities, scan], "e": [skies, signposts]}
+PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, game, ignore], "d": [news, compare, real, place, blind, abilities, scan], "e": [skies, signposts], "f": [ball, old]}
 SCENES = [scene for part in PARTS.values() for scene in part]
 
 
@@ -1285,7 +1303,7 @@ def main():
     os.environ.update(env)
     if {"e", "skies", "signposts"} & set(sys.argv[2:]) or not sys.argv[2:]:
         outside()
-    if not sys.argv[2:] or {"c", "street", "ball", "old"} & set(sys.argv[2:]):
+    if not sys.argv[2:] or {"c", "f", "street", "ball", "old"} & set(sys.argv[2:]):
         videos()
     print("ALL", json.dumps(CREDITS, ensure_ascii=False), sorted(f.name for f in SITE.iterdir()))
     pages(key)

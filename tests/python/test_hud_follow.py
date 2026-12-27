@@ -545,3 +545,18 @@ def test_a_ball_that_was_asked_for_is_taken_again_when_it_comes_back():
     follower.unlock()
     assert not follower._throws and not follower._looked_for
     assert follower.lock("the red car") is None and not follower._throws      # another red car later on is not the one that was meant
+
+
+def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
+    """Where her windows cannot be kept out of a picture of the screen, what they say is left out."""
+    from types import SimpleNamespace
+    from aurelia.mind.nets import Written
+    research, seen = helper.research, []
+    research.abilities = SimpleNamespace(has=lambda key: True)
+    research.nets = SimpleNamespace(writing=lambda picture, least: (seen.append(picture.copy()), [])[1])
+    research.follower.area, helper._boxes = (100, 50, 640, 360), [(500, 60, 200, 80), (100, 50, 640, 360)]
+    research._read_signs(np.full((360, 640, 3), 200, np.uint8))
+    assert not seen[0][20:80, 410:590].any() and seen[0][200:].all() and seen[0][:, :390].all()      # the panel is blank, the street is not
+    research.nets.writing = lambda picture, least: [Written(t, 0.95, (50, 20 * n), (60, 14), 0.0) for n, t in enumerate(("white", "car", "ANALYZING", "Police"))]
+    assert research._written_on([np.zeros((80, 160, 3), np.uint8)]) == {"Written on it": "Police"}
+    research.follower.area = None

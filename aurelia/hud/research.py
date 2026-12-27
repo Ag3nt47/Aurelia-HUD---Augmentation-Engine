@@ -59,6 +59,8 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 #: Her own tag on a thing in a video, where the system does not keep her drawing out of the picture.
 _OWN_TAG = re.compile(rf"analy[sz]ing|\bgoogle chrome\b|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
+_OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
+
 
 def _as_found(seen: Any, kind: str) -> Any:
     """What moves is blurred and small: that it is a frisbee, which the finder saw, is worth more than what a cut-out of it looks like."""
@@ -690,7 +692,11 @@ class Research(QObject):
         if self._gone_since:
             self._read_just_now = {}
             return
-        its_own, run = self.follower.place_check(), self.follower.run
+        its_own, run, area = self.follower.place_check(), self.follower.run, self.follower.area
+        for x, y, w, h in list(self.host._boxes) if area else ():       # her own windows and labels, where they cannot be kept out of the picture
+            if w * h < 0.9 * area[2] * area[3]:
+                left, top = int(x - area[0]), int(y - area[1])
+                picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
         written = self.nets.writing(picture, 0.85)
         if run != self.follower.run:
             return                              # that video is gone
@@ -919,7 +925,7 @@ class Research(QObject):
         words = " ".join(best)
         plate = max((o for o in best.values() if o.score >= 0.85 and re.search(r"\d", o.text) and re.search(r"[A-Za-z]", o.text) and 4 <= len(re.sub(r"\W", "", o.text)) <= 9 and o.size[0] > 1.6 * o.size[1]), key=lambda o: o.score, default=None)
         rows = {} if plate is None else {"Number plate": plate.text, **signs.plate(plate.text, words).rows}
-        rest = [t for t, o in best.items() if o is not plate and o.score > 0.85 and len(t) > 2][:4]
+        rest = [t for t, o in best.items() if o is not plate and o.score > 0.85 and len(t) > 2 and t.lower().strip(" .") not in _OWN_WORDS and not _OWN_TAG.search(t)][:4]
         return rows | ({"Written on it": ", ".join(rest)[:120]} if rest else {})
 
     # -- advisers
