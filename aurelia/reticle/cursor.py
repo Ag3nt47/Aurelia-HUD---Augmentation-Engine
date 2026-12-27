@@ -6,6 +6,9 @@ back when the reticle is turned off, when Aurelia quits, and when Aurelia crashe
 
 - **Windows** changes the picture for the whole session, so a tiny second process waits for this
   one to end, however it ends, and puts the pointers back.
+  It does the same when this one no longer answers.
+- **An admin prompt, the lock screen**: Windows shows them on a desktop of its own, where no other
+  program may draw. The pointer is given back for as long as that is in front.
 - **X11** ties the hiding to the connection that asked for it, and shows the pointer again by
   itself when that connection is gone.
 """
@@ -19,11 +22,14 @@ import os
 import struct
 import subprocess
 import sys
+import threading
+import time
 
 log = logging.getLogger("aurelia.reticle")
 
 
 SIZE = 64
+SILENT_S = 4.0                  # not heard of for this long, she is stuck and the pointer is given back
 
 
 def reticle_cursor() -> bytes:
@@ -62,6 +68,13 @@ class NoCursor:
 
     def stand_in(self, on: bool) -> None:
         """The pointer itself looks like the reticle, where the reticle cannot be drawn."""
+
+    def away(self) -> bool:
+        """Whether the computer shows a desktop that is not ours, where nothing can be drawn."""
+        return False
+
+    def beat(self) -> None:
+        """Told now and then, for as long as she answers."""
 
     def pressed(self) -> bool:
         return False
@@ -109,6 +122,7 @@ class WindowsCursor(NoCursor):
     #: Every pointer picture Windows lets a program replace.
     IDS = (32512, 32513, 32514, 32515, 32516, 32640, 32641, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651)
     SPI_SETCURSORS = 0x57
+    PROMPTS = ("Credential Dialog Xaml Host", "$$$Secure UAP Background Window")
 
     def __init__(self) -> None:
         import ctypes
@@ -124,6 +138,14 @@ class WindowsCursor(NoCursor):
             _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hCursor", ctypes.c_void_p), ("ptScreenPos", wintypes.POINT)]
 
         self._info = CursorInfo()
+        self._user.OpenInputDesktop.restype, self._user.OpenInputDesktop.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        self._user.CloseDesktop.argtypes = [wintypes.HANDLE]
+        self._user.GetThreadDesktop.restype, self._user.GetThreadDesktop.argtypes = wintypes.HANDLE, [wintypes.DWORD]
+        self._user.GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+        self._ours = self._name(self._user.GetThreadDesktop(ctypes.windll.kernel32.GetCurrentThreadId()))
+        self._user.GetForegroundWindow.restype = wintypes.HWND
+        self._user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        self._beat_at = 0.0
         atexit.register(self.show)
 
     def hide(self) -> bool:
@@ -131,7 +153,7 @@ class WindowsCursor(NoCursor):
             return True
         if self._guard is None or self._guard.poll() is not None:
             # Before the pointer goes, not after: nothing is hidden without something to bring it back.
-            self._guard = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), str(os.getpid())], stdin=subprocess.DEVNULL,
+            self._guard = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), str(os.getpid())], stdin=subprocess.PIPE,
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                            creationflags=0x08000000 | 0x00000008 | 0x00000200)  # no window, detached, own group
         self._dress(lambda: self._user.CreateCursor(None, 0, 0, 32, 32, b"\xff" * 128, b"\x00" * 128))
@@ -167,6 +189,39 @@ class WindowsCursor(NoCursor):
                 os.unlink(path)
             except OSError:
                 pass
+
+    def _name(self, desktop) -> str:
+        name = self._ctypes.create_unicode_buffer(256)
+        return name.value if desktop and self._user.GetUserObjectInformationW(desktop, 2, name, 512, None) else ""
+
+    def away(self) -> bool:
+        desktop = self._user.OpenInputDesktop(0, False, 0x0001)
+        if not desktop:
+            return True             # the one for admin prompts and the lock screen may not even be opened
+        try:
+            name = self._name(desktop)
+        finally:
+            self._user.CloseDesktop(desktop)
+        if name and self._ours and name != self._ours:
+            return True
+        # With the screen not dimmed the prompt is on this desktop. So are those for a password, a PIN or a fingerprint.
+        kind = self._ctypes.create_unicode_buffer(64)
+        front = self._user.GetForegroundWindow()
+        return bool(front and self._user.GetClassNameW(front, kind, 64)) and kind.value in self.PROMPTS
+
+    def beat(self) -> None:
+        now = time.monotonic()
+        if now - self._beat_at < 0.5 or self._guard is None:
+            return
+        late, self._beat_at = self._beat_at and now - self._beat_at > SILENT_S - 0.6, now
+        try:
+            self._guard.stdin.write(b".")
+            self._guard.stdin.flush()
+        except OSError:
+            pass
+        if late and self.hidden:            # the other one took her for stuck, and gave the pointer back
+            self.hidden = False
+            self.hide()
 
     def show(self) -> None:
         self._user.SystemParametersInfoW(self.SPI_SETCURSORS, 0, None, 0)
@@ -204,9 +259,19 @@ def _guard(pid: int) -> None:
     kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     handle = kernel.OpenProcess(0x00100000, False, pid)
-    if handle:
-        kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
+    heard, stuck = [time.monotonic()], False
+
+    def listen() -> None:
+        while sys.stdin and sys.stdin.buffer.raw.read(64):
+            heard[0] = time.monotonic()
+    threading.Thread(target=listen, daemon=True).start()
+    while handle and kernel.WaitForSingleObject(handle, 500) == 0x102:      # still running
+        silent = time.monotonic() - heard[0] > SILENT_S
+        if silent and not stuck:
+            ctypes.windll.user32.SystemParametersInfoW(WindowsCursor.SPI_SETCURSORS, 0, None, 0)
+        stuck = silent
     ctypes.windll.user32.SystemParametersInfoW(WindowsCursor.SPI_SETCURSORS, 0, None, 0)
+    os._exit(0)
 
 
 if __name__ == "__main__" and sys.platform == "win32":

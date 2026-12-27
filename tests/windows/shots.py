@@ -24,8 +24,8 @@ window.keep_out_of_captures = lambda widget: None
 import aurelia.reticle.annotate, aurelia.hud.visor, aurelia.hud.sweep
 for module in (aurelia.reticle.annotate, aurelia.hud.visor, aurelia.hud.sweep):
     module.keep_out_of_captures = window.keep_out_of_captures
-from aurelia.spatial.__main__ import assistant_main
-sys.exit(assistant_main())
+from aurelia.spatial.__main__ import main
+sys.exit(main(["--assistant", *sys.argv[1:]]))
 """
 
 

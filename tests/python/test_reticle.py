@@ -17,7 +17,7 @@ from aurelia.spatial import themes  # noqa: E402
 
 
 class Cursor(NoCursor):
-    finger = False
+    finger = elsewhere = False
 
     def hide(self):
         self.hidden = True
@@ -28,6 +28,9 @@ class Cursor(NoCursor):
 
     def touch(self):
         return self.finger
+
+    def away(self):
+        return self.elsewhere
 
 
 class Bench:
@@ -297,3 +300,28 @@ def test_over_a_video_the_ring_stays_easy_to_see(bench):
     one.on(BUTTON)
     one.run(120)
     assert one.reticle.calm == one.reticle.timing.calm
+
+
+def test_an_admin_prompt_gives_the_pointer_back_at_once_and_after_it_all_goes_on(bench):
+    """Windows shows it on a desktop of its own: nothing can be drawn there, and there was no pointer at all."""
+    bench = bench()
+    reticle, told = bench.reticle, []
+    reticle.elsewhere.connect(told.append)
+    bench.run(10)
+    assert bench.cursor.hidden and reticle.dot.isVisible()
+    bench.cursor.elsewhere = True
+    reticle.look_out()
+    assert not bench.cursor.hidden and not any(piece.isVisible() for piece in reticle.pieces()) and told == [True]
+    bench.on(BUTTON)           # one that was still on its way
+    reticle.look_out()
+    assert not bench.cursor.hidden and not any(piece.isVisible() for piece in reticle.pieces()) and told == [True]
+    bench.cursor.elsewhere = False
+    reticle.look_out()
+    bench.run(10)
+    assert bench.cursor.hidden and reticle.dot.isVisible() and told == [True, False]
+    bench.cursor.elsewhere = True               # turned off during a prompt, it stays off after it
+    reticle.look_out()
+    reticle.stop()
+    bench.cursor.elsewhere = False
+    reticle.look_out()
+    assert not bench.cursor.hidden and not reticle.dot.isVisible()

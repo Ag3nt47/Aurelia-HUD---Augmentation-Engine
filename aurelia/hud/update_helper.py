@@ -96,6 +96,14 @@ def start(plan, receipt=""):
         return subprocess.Popen(plan["start"], cwd=plan["folder"], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, **APART)
 
 
+def end(child):
+    """Ends it with all it started: on Windows that is one that keeps her running, and she herself."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(child.pid)], capture_output=True, timeout=20, **QUIET)
+    if child.poll() is None:
+        child.terminate()
+
+
 def report(plan, went, why=""):
     draft = plan["result"] + ".new"
     with open(draft, "w", encoding="utf-8") as out:
@@ -126,7 +134,7 @@ def main(path):
             if child.poll() is not None:
                 raise RuntimeError("the new version ended at once")
             if time.monotonic() > ends:
-                child.terminate()
+                end(child)
                 try:
                     child.wait(15)
                 except subprocess.TimeoutExpired:

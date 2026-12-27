@@ -164,6 +164,6 @@ def started(self, *a, **k):
 
 
 assistant.Assistant.start = started
-from aurelia.spatial.__main__ import assistant_main  # noqa: E402
+from aurelia.spatial.__main__ import main  # noqa: E402
 
-sys.exit(assistant_main())
+sys.exit(main(["--assistant", *sys.argv[1:]]))

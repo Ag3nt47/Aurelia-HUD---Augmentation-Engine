@@ -655,3 +655,24 @@ def test_clear_the_screen_closes_every_window_of_hers(app, helper):
     helper.hear("clear the screen", typed=True)
     app.processEvents()
     assert not [s for s, there in helper.manager.stories.items() if there.state == "open"] and helper.research.radar._run > run
+
+
+def test_at_an_admin_prompt_she_waits_and_then_goes_on(app, helper):
+    """It comes unasked, so nobody can tell her beforehand."""
+    helper.senses.pause = lambda on: setattr(helper.senses, "paused", on)
+    stopped = []
+    helper.talk.stop = lambda: stopped.append(1)
+    helper.reticle.start()
+    helper.show_visor(True)
+    away = [True]
+    helper.reticle.cursor.away = lambda: away[0]
+    helper.reticle.look_out()
+    said = len(helper.said)
+    assert helper.prompted and helper.senses.paused and stopped and not helper.visor.on
+    helper.say("The dentist is in ten minutes.")
+    helper._mind_games()
+    assert len(helper.said) == said
+    away[0] = False
+    helper.reticle.look_out()
+    assert not helper.prompted and not helper.senses.paused and helper.visor.on and helper.reticle.on
+    assert until(app, lambda: "The dentist is in ten minutes." in helper.said)

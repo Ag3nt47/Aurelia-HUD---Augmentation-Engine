@@ -1,0 +1,254 @@
+"""Does she last? The real program: an admin prompt comes up, she gets stuck, she falls over, she runs for a while."""
+
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+
+if sys.platform != "win32":
+    pytest.skip("needs a Windows desktop", allow_module_level=True)
+
+from ctypes import wintypes  # noqa: E402
+
+from test_windows_staying import owner, shown  # noqa: E402
+
+user, gdi = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("gdi32")
+kernel, nt = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("ntdll")
+for name in ("CreateDesktopW", "OpenInputDesktop", "GetThreadDesktop", "LoadCursorW", "GetDC", "CreateCompatibleDC"):
+    getattr(user if name != "CreateCompatibleDC" else gdi, name).restype = ctypes.c_void_p
+kernel.OpenProcess.restype = ctypes.c_void_p
+gdi.CreateDIBSection.restype = gdi.SelectObject.restype = ctypes.c_void_p
+P = ctypes.c_void_p
+WORDS = ["--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--no-research", "--voice", "system"]
+
+
+def pointer_shows() -> bool:
+    """Whether the arrow has a picture: drawn on black and on white, something of it is there."""
+    arrow = P(user.LoadCursorW(None, P(32512)))
+    head = (ctypes.c_int32 * 10)(40, 64, -64, 1 | 32 << 16, 0, 0, 0, 0, 0, 0)
+    dc, bits = P(gdi.CreateCompatibleDC(None)), P()
+    bitmap = P(gdi.CreateDIBSection(dc, head, 0, ctypes.byref(bits), None, 0))
+    before = P(gdi.SelectObject(dc, bitmap))
+    changed = False
+    for ground in (0, 255):
+        ctypes.memset(bits, ground, 64 * 64 * 4)
+        user.DrawIconEx(dc, 0, 0, arrow, 0, 0, 0, None, 3)
+        gdi.GdiFlush()
+        got = ctypes.string_at(bits, 64 * 64 * 4)
+        changed |= any(value != ground for index, value in enumerate(got) if index % 4 != 3)
+    gdi.SelectObject(dc, before)
+    gdi.DeleteObject(bitmap)
+    gdi.DeleteDC(dc)
+    return changed
+
+
+def until(check, seconds: float):
+    """How long it took, or None."""
+    began = time.monotonic()
+    while time.monotonic() - began < seconds:
+        if check():
+            return round(time.monotonic() - began, 2)
+        time.sleep(0.02)
+    return None
+
+
+class Her:
+    def __init__(self, home, keeper=False, *more):
+        self.home, module = home, "aurelia.keeper" if keeper else "aurelia.spatial"
+        self.log = open(home / "test.log", "ab")
+        self.top = subprocess.Popen([sys.executable, "-X", "faulthandler", "-m", module, *([] if keeper else ["--assistant"]), *WORDS, *more],
+                                    env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=self.log, stderr=self.log)
+        self.pid = self.top.pid
+        if keeper:
+            assert until(lambda: self.inner(), 60) is not None, self.words()
+            self.pid = self.inner()
+        assert until(lambda: shown(self.pid) >= 5, 90) is not None, self.words()
+        assert until(lambda: not pointer_shows(), 10) is not None, "the pointer was never hidden"
+
+    def inner(self) -> int:
+        """She herself, below the one that keeps her."""
+        found = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)|$($_.ParentProcessId)|$($_.CommandLine)\" }"], capture_output=True, text=True).stdout
+        rows = [line.split("|", 2) for line in found.splitlines() if line.count("|") >= 2]
+        return next((int(pid) for pid, parent, line in rows if "aurelia.spatial" in line and int(parent) == self.top.pid), 0)
+
+    def words(self) -> str:
+        self.log.flush()
+        return "".join(path.read_text(errors="replace")[-6000:] for path in (self.home / "test.log", self.home / "last-run.log") if path.exists())
+
+    def alive(self, pid=0) -> bool:
+        handle = kernel.OpenProcess(0x00100000, False, pid or self.pid)
+        if not handle:
+            return False
+        try:
+            return kernel.WaitForSingleObject(P(handle), 0) == 0x102
+        finally:
+            kernel.CloseHandle(P(handle))
+
+    def end(self):
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.top.pid)], capture_output=True)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.pid)], capture_output=True)
+        until(pointer_shows, 5)
+        print(self.words())
+
+
+@pytest.fixture(scope="module")
+def her(tmp_path_factory):
+    one = Her(tmp_path_factory.mktemp("home"), False, "--demo", "story")
+    yield one
+    one.end()
+
+
+@pytest.fixture
+def other_desktop():
+    """What Windows does for an admin prompt: another desktop comes to the front."""
+    ours = P(user.GetThreadDesktop(kernel.GetCurrentThreadId()))
+    theirs = P(user.CreateDesktopW("prompt", None, None, 0, 0x10000000, None))
+    assert theirs.value, ctypes.get_last_error()
+    yield lambda on: user.SwitchDesktop(theirs if on else ours)
+    user.SwitchDesktop(ours)
+    user.CloseDesktop(theirs)
+
+
+def test_a_prompt_gives_the_pointer_back_at_once_and_she_goes_on_after_it(her, other_desktop):
+    time.sleep(4)
+    before = shown(her.pid)
+    assert not pointer_shows()
+    assert other_desktop(True)
+    back = until(pointer_shows, 5)
+    gone = until(lambda: shown(her.pid) == 0, 5)
+    print(f"lasting: the pointer was back after {back} s and her windows gone after {gone} s")
+    time.sleep(2)
+    still = pointer_shows()
+    assert other_desktop(False)
+    hidden = until(lambda: not pointer_shows(), 5)
+    here = until(lambda: shown(her.pid) >= 5, 10)
+    print(f"lasting: after it the reticle had the pointer again after {hidden} s; her windows {before} before, {shown(her.pid)} after {here} s")
+    assert back is not None and back < 0.5 and gone is not None and still
+    assert hidden is not None and here is not None and her.alive()
+
+
+def test_many_prompts_do_not_make_her_fall_over(her, other_desktop):
+    for turn in range(30):
+        other_desktop(True)
+        time.sleep(0.05 + turn % 5 * 0.12)
+        other_desktop(False)
+        time.sleep(0.05 + turn % 4 * 0.15)
+        assert her.alive(), her.words()
+    assert until(lambda: not pointer_shows(), 5) is not None
+    assert until(lambda: shown(her.pid) >= 5, 10) is not None
+
+
+def test_a_real_admin_prompt(her):
+    """Only where this computer asks at all."""
+    import winreg
+    place = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, place, 0, winreg.KEY_ALL_ACCESS) as key:
+        had = {}
+        for name in ("EnableLUA", "ConsentPromptBehaviorAdmin", "ConsentPromptBehaviorUser", "PromptOnSecureDesktop"):
+            try:
+                had[name] = winreg.QueryValueEx(key, name)[0]
+            except OSError:
+                pass
+        print("lasting: how Windows asks here:", had)
+        if not had.get("EnableLUA"):
+            pytest.skip("Windows never asks on this computer")
+        for name, value in (("ConsentPromptBehaviorAdmin", 2), ("ConsentPromptBehaviorUser", 1), ("PromptOnSecureDesktop", 1)):
+            winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, value)
+        try:
+            subprocess.run(["runas", "/trustlevel:0x20000", "powershell -NoProfile -Command Start-Process cmd -Verb RunAs"], capture_output=True, text=True, timeout=30)
+            asked = until(lambda: "consent.exe" in subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower(), 25)
+            if asked is None:
+                pytest.skip("it would not ask")
+            back = until(pointer_shows, 8)
+            print(f"lasting: a real prompt; the pointer was back after {back} s; her windows {shown(her.pid)}")
+            time.sleep(1)
+            still = pointer_shows()
+        finally:
+            subprocess.run(["taskkill", "/F", "/IM", "consent.exe"], capture_output=True)
+            for name, value in had.items():
+                winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, value)
+    assert back is not None and still
+    print("lasting: the reticle came back after", until(lambda: not pointer_shows(), 15))
+    assert her.alive()
+
+
+def test_stuck_she_does_not_keep_the_pointer(her):
+    handle = P(kernel.OpenProcess(0x1F0FFF, False, her.pid))
+    nt.NtSuspendProcess(handle)
+    back = until(pointer_shows, 12)
+    nt.NtResumeProcess(handle)
+    again = until(lambda: not pointer_shows(), 8)
+    kernel.CloseHandle(handle)
+    print(f"lasting: stuck, the pointer was back after {back} s, and hidden {again} s after she went on")
+    assert back is not None and again is not None and her.alive()
+
+
+def test_she_does_not_grow(her):
+    """Windows ends a program that holds ten thousand drawing objects."""
+    handle = P(kernel.OpenProcess(0x1F0FFF, False, her.pid))
+    size = (ctypes.c_size_t * 10)()
+    ctypes.WinDLL("psapi").GetProcessMemoryInfo.argtypes = [P, P, wintypes.DWORD]
+
+    def now() -> dict:
+        count = wintypes.DWORD()
+        kernel.GetProcessHandleCount(handle, ctypes.byref(count))
+        ctypes.WinDLL("psapi").GetProcessMemoryInfo(handle, size, ctypes.sizeof(size))
+        return {"drawing": user.GetGuiResources(handle, 0), "windows": user.GetGuiResources(handle, 1), "handles": count.value, "MB": size[2] >> 20}
+    apps = [subprocess.Popen([name]) for name in ("notepad", "write", "mspaint")]
+    seen, began, turn = [], time.monotonic(), 0
+    while time.monotonic() - began < 330:
+        for step in range(60):
+            user.SetCursorPos(100 + (turn * 173 + step * 11) % 1400, 80 + (turn * 97 + step * 5) % 850)
+            time.sleep(0.03)
+        turn += 1
+        time.sleep(1.2)
+        assert her.alive(), her.words()
+        if turn % 12 == 0:
+            seen.append(now())
+            print("lasting:", round(time.monotonic() - began), "s", json.dumps(seen[-1]))
+    for app in apps:
+        app.kill()
+    kernel.CloseHandle(handle)
+    first, last = seen[len(seen) // 3], seen[-1]
+    assert last["drawing"] < first["drawing"] + 150 and last["windows"] < first["windows"] + 150 and last["handles"] < first["handles"] + 400
+    assert last["MB"] < first["MB"] + 250
+
+
+def test_when_she_falls_over_she_is_back_and_it_is_written_down(tmp_path):
+    subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True)
+    one = Her(tmp_path, True)
+    try:
+        env = {**os.environ, "LOCALAPPDATA": str(tmp_path), "AURELIA_HOME": str(tmp_path)}
+        second = subprocess.run([sys.executable, "-c", "import sys; from aurelia.keeper import launch; sys.exit(launch([]))"], env=env, capture_output=True, text=True, timeout=60)
+        print("lasting: started twice:", second.stdout.split("\n")[1:2])
+        assert "already running" in second.stdout
+        kernel.TerminateProcess(P(kernel.OpenProcess(1, False, one.pid)), 0xC0000005)
+        back = until(pointer_shows, 5)
+        came = until(lambda: one.inner() not in (0, one.pid), 30)
+        first, one.pid = one.pid, one.inner()
+        up = until(lambda: shown(one.pid) >= 5, 60)
+        print(f"lasting: fallen over, the pointer was back after {back} s, she herself after {came} s, up after {up} s")
+        assert back is not None and came is not None and up is not None and first != one.pid
+        note = next((tmp_path / "crashes").glob("*.txt")).read_text(encoding="utf-8")
+        assert "memory that was not its own" in note
+    finally:
+        one.end()
+
+
+def test_the_command_does_not_hold_the_terminal(tmp_path):
+    env = {**os.environ, "LOCALAPPDATA": str(tmp_path), "AURELIA_HOME": str(tmp_path)}
+    done = subprocess.run(["aurelia", *WORDS], env=env, capture_output=True, text=True, timeout=60)
+    print("lasting:", done.stdout, done.stderr)
+    assert done.returncode == 0 and "You can close this window" in done.stdout
+    pids = [int(line) for line in subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*aurelia.spatial --assistant*' -and $_.Name -like 'python*' }).ProcessId"], capture_output=True, text=True).stdout.split()]
+    assert any(until(lambda pid=pid: shown(pid) >= 5, 60) is not None for pid in pids[:2])
+    wrong = subprocess.run(["aurelia", "--no-such-thing"], env={**env, "AURELIA_HOME": str(tmp_path / "b")}, capture_output=True, text=True, timeout=60)
+    print("lasting: wrong words:", wrong.returncode, wrong.stderr[-300:])
+    assert wrong.returncode == 2 and "--no-such-thing" in wrong.stderr
+    for pid in pids:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+    assert owner is not None and until(pointer_shows, 5) is not None

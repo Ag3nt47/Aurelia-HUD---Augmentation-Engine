@@ -162,6 +162,8 @@ class Assistant(QObject):
         self.aside = 0                          # the full-screen window it has made way for
         self._stay_with = 0                     # the one it was called back over
         self._was_on = self._board_was = False
+        self.prompted = False                   # Windows asks something on a screen of its own, and she waits
+        self._cut_off = False
         self.ignoring = False                   # asked to leave the person alone, until asked back
         self._rang: Optional[tuple] = None      # what last made a sound when it was locked on to
         self.wakes = wakes                      # shows how she wakes up
@@ -210,6 +212,7 @@ class Assistant(QObject):
         self.reticle.moved.connect(self._on_moved)
         self.reticle.placed.connect(self._drawn)
         self.reticle.clicked.connect(self.senses.clicked)
+        self.reticle.elsewhere.connect(self.make_room)
         on_motion_change(lambda: self._set_motion(manager.motion and not less_motion()))
         self._set_motion(manager.motion and not less_motion())
         self.bar.said.connect(self._typed)
@@ -257,6 +260,8 @@ class Assistant(QObject):
         self.changed.emit()
         if self.listen == "open":
             self.set_listening("open")
+        if os.environ.pop("AURELIA_FELL", ""):
+            self.say("I stopped without meaning to and came back. What happened is written down in my folder, under crashes.")
         lost = self.operator.ledger.unfinished
         if lost:
             self.say(f"I was cut off last time while I was about to {lost[-1]['kind'].replace('_', ' ')} something. I do not know whether it happened, so please check.")
@@ -368,7 +373,7 @@ class Assistant(QObject):
 
     # -- saying ----------------------------------------------------------------------------------------------
     def say(self, sentence: str) -> None:
-        if self.ignoring:
+        if self.ignoring or self.prompted:
             if sentence not in self._missed:
                 self._missed = [*self._missed, sentence][-40:]
             return
@@ -767,7 +772,7 @@ class Assistant(QObject):
     # -- out of the way --------------------------------------------------------------------------------------
     def _mind_games(self) -> None:
         """Stays above whatever comes to the front or, when the person wants that, makes way for a full-screen app."""
-        if self.ignoring:
+        if self.ignoring or self.prompted:
             return
         self._stay_above()
         front = self.fullscreen.window() if self.step_aside else 0
@@ -794,10 +799,30 @@ class Assistant(QObject):
             self._front = front
             over_everything([w for w in QApplication.topLevelWidgets() if w.isVisible() and w.windowFlags() & Qt.WindowType.WindowStaysOnTopHint])
 
-    def make_way(self, window: int) -> None:
-        """No reticle, no looking, and the graphics card's memory back. Its keys still work."""
-        self.aside, self._was_on = window, self.reticle.on
-        self.reticle.stop()
+    def make_room(self, on: bool) -> None:
+        """An admin prompt, a password or the lock screen. The reticle has given the pointer back; everything else waits,
+        her hands too, and goes on when it is over."""
+        if on == self.prompted or self.aside or self.ignoring:
+            return
+        self.prompted = on
+        if on:
+            self._cut_off = self.talk.busy
+            self.talk.stop()
+            self.speaker.stop()
+            self.manager.director.stop()
+            self.bar.hide()
+            self._clear_out()
+            self.changed.emit()
+            return
+        self._back_in()
+        missed, self._missed = self._missed, []
+        if self._cut_off:
+            self.say("I stopped what I was doing for that prompt. Tell me if I should go on.")
+        for sentence in missed[-2:]:
+            self.say(sentence)
+        self.changed.emit()
+
+    def _clear_out(self) -> None:
         self.senses.pause(True)
         self._board_was = self.board.isVisible()
         self.board.hide()
@@ -806,6 +831,22 @@ class Assistant(QObject):
         self.sweep.clear()
         self.research.follower.stop()
         self.manager.tuck(True)
+
+    def _back_in(self) -> None:
+        self.manager.tuck(False)
+        if self._wants_visor:
+            self.visor.start()
+        if self._board_was:
+            self.board.show_board()
+        self._redraw()
+        self.senses.pause(self._away)
+
+    def make_way(self, window: int) -> None:
+        """No reticle, no looking, and the graphics card's memory back. Its keys still work."""
+        self.prompted = False
+        self.aside, self._was_on = window, self.reticle.on
+        self.reticle.stop()
+        self._clear_out()
         self.priority.set(self.priority.on, True)
         self._on_focus(Focus(None))
         self._redraw()
@@ -815,16 +856,10 @@ class Assistant(QObject):
 
     def come_back(self, stay: bool = False) -> None:
         self._stay_with, self.aside = self.aside if stay else 0, 0
-        self.manager.tuck(False)
         self.priority.set(self.priority.on, False)
-        if self._wants_visor:
-            self.visor.start()
-        if self._board_was:
-            self.board.show_board()
         if self._was_on:
             self.reticle.start()
-        self._redraw()
-        self.senses.pause(self._away)
+        self._back_in()
         self.changed.emit()
 
     def ignore_screen(self, on: bool, quiet: bool = False) -> None:
@@ -1148,7 +1183,7 @@ class Assistant(QObject):
 
     def _idle(self) -> bool:
         """Nothing is going on that a restart would cut short."""
-        return (not self.talk.busy and self.speaker.current is None and self.asker.card is None and not self.bar.isVisible() and not self.aside
+        return (not self.talk.busy and self.speaker.current is None and not self.prompted and self.asker.card is None and not self.bar.isVisible() and not self.aside
                 and not self.manager.director.active and not any(story.state == "open" for story in self.manager.stories.values())
                 and time.monotonic() - self._stirred > 60)
 

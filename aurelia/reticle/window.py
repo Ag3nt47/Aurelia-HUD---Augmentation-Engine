@@ -310,6 +310,7 @@ class Reticle(QObject):
     placed = Signal()
     #: A mouse button went down or up.
     clicked = Signal()
+    elsewhere = Signal(bool)     # an admin prompt or the lock screen came up (True), or went
 
     def __init__(self, tokens: dict[str, Any], *, hz: int = 60, motion: bool = True, replace_cursor: bool = True, touch: str = "auto",
                  timing: Timing = Timing(), cursor=None, pointer=None, clock: Optional[Callable[[], float]] = None, parent: Optional[QObject] = None) -> None:
@@ -353,6 +354,9 @@ class Reticle(QObject):
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._tick)
+        self.away = False
+        self._sentry = QTimer(self, interval=50)
+        self._sentry.timeout.connect(self.look_out)
         self.on = False
 
     # -- what it shows ----------------------------------------------------------------------------
@@ -385,6 +389,24 @@ class Reticle(QObject):
         if self.on:
             return
         self.on = True
+        self._sentry.start()
+        if not self.away:
+            self._come_up()
+
+    def look_out(self) -> None:
+        """An admin prompt may come up at any moment. The computer's own pointer is back at once, and she is out of the way."""
+        self.cursor.beat()
+        away = self.cursor.away()
+        if away == self.away:
+            return
+        self.away = away
+        if away:
+            self._go_away()
+        elif self.on:
+            self._come_up()
+        self.elsewhere.emit(away)
+
+    def _come_up(self) -> None:
         self._at = QPointF(-1, -1)
         self._last = self._calm_from = self._clock()
         self.follower.jump((float(self._pointer().x()), float(self._pointer().y())), self._last)
@@ -396,9 +418,13 @@ class Reticle(QObject):
 
     def stop(self) -> None:
         """No timer, no window and no hidden pointer is left behind."""
-        self.on = False
+        self.on = self.away = False
+        self._sentry.stop()
+        self._go_away()
+
+    def _go_away(self) -> None:
+        self.cursor.show()                      # first of all
         self._timer.stop()
-        self.cursor.show()
         self._let_go()
         for piece in self.pieces():
             piece.hide()
@@ -431,7 +457,7 @@ class Reticle(QObject):
             self.sequence = Sequence(self.timing, still=not on)
             focus, self.focus = self.focus, None
             self._let_go()
-            if self.on:
+            if self.on and not self.away:
                 self._dress()
                 if focus is not None:
                     self.show_focus(focus)
@@ -509,7 +535,7 @@ class Reticle(QObject):
             self.tag.name(target.tag, ("PINNED · " if focus.pinned else "") + " ".join(words.split())[:80])
             self.arm = max(4.0, min(ARM - ELBOW - 6.0, min(self._goal.width(), self._goal.height()) * 0.42 + 2))
         self._stirred = True
-        if self.on:
+        if self.on and not self.away:
             self._place(now)
             self._look()
 

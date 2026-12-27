@@ -113,7 +113,7 @@ def press(*codes: int) -> None:
 
 def run(tmp_path_factory, *more: str):
     home = tmp_path_factory.mktemp("home")
-    code = "import sys; from aurelia.spatial.__main__ import assistant_main; sys.exit(assistant_main())"
+    code = "import sys; from aurelia.spatial.__main__ import main; sys.exit(main(['--assistant', *sys.argv[1:]]))"
     with open(home / "log", "w") as log:
         app = subprocess.Popen([sys.executable, "-c", code, "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--no-research", "--voice", "system", *more],
                                env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=log, stderr=log)

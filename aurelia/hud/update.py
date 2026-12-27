@@ -68,6 +68,14 @@ class Ready:
     news: list[str] = field(default_factory=list)
 
 
+def again() -> list[str]:
+    """What starts her again with the same words."""
+    words = [word for word in sys.argv[1:] if word != "--assistant"]
+    if sys.platform == "win32" and "--here" not in words:
+        return [sys.executable, "-m", "aurelia.keeper", *words]
+    return [sys.executable, "-m", "aurelia.spatial", "--assistant", *words]
+
+
 def numbers(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"\d+", version.split("+")[0])[:3])
 
@@ -250,7 +258,7 @@ class Updater(QObject):
                  source: Any = None, every_s: float = EVERY_S, quiet_s: float = QUIET_S) -> None:
         super().__init__(parent)
         self.folder, self._idle, self._quit, self.automatic = folder, idle, quit, automatic
-        self._start = start or [sys.executable, "-m", "aurelia.spatial", "--assistant", *sys.argv[1:]]
+        self._start = start or again()
         self._every, self._quiet = every_s, quiet_s
         self.source = source or Clone.here() or Package(folder)
         self.state, self.version, self.why = "idle", "", ""       # idle, checking, downloading, ready, blocked, installing
@@ -359,7 +367,7 @@ class Updater(QObject):
         (folder / "start.log").unlink(missing_ok=True)
         helper = folder / "helper.py"
         shutil.copyfile(update_helper.__file__, helper)
-        env = {name: value for name, value in os.environ.items() if name != "AURELIA_RECEIPT"}
+        env = {name: value for name, value in os.environ.items() if name not in ("AURELIA_RECEIPT", "AURELIA_KEPT", "AURELIA_FELL")}
         try:
             subprocess.Popen([sys.executable, "-I", str(helper), str(folder / "plan.json")], cwd=str(folder), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **update_helper.APART)
         except OSError as error:

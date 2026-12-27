@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import signal
 import sys
 from datetime import time as clock_time
@@ -132,6 +133,15 @@ def _assistant_menu(menu, assistant, settings) -> None:
     menu.addAction("What she can add to herself", lambda: assistant.research.obey(Command("abilities", "")))
     menu.addAction("Check her work", assistant.research.check)
 
+    def folder() -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        from .paths import data_dir
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir())))
+
+    menu.addAction("Open her folder (logs and crashes)", folder)
+
     def elsewhere() -> None:
         from PySide6.QtWidgets import QFileDialog
 
@@ -230,9 +240,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     helper.add_argument("--no-updates", action="store_true", help="do not ask GitHub whether there is a newer version")
     helper.add_argument("--stay", action="store_true", help="stay over full-screen apps, whatever was chosen in the menu (the usual way)")
     helper.add_argument("--step-aside", action="store_true", help="hide while another app fills the screen, and give it the graphics card")
+    helper.add_argument("--here", action="store_true", help="stay in this terminal and end with it (on Windows she otherwise runs apart from it)")
     helper.add_argument("--keep-pointer", action="store_true", help="show the system's pointer together with the reticle")
     options = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(name)s: %(message)s")
+    kept = bool(os.environ.get("AURELIA_KEPT"))         # someone reads this later, so it says when
+    logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(asctime)s %(name)s: %(message)s" if kept else "%(name)s: %(message)s")
 
     try:
         from PySide6.QtCore import QSettings, QTimer
@@ -372,8 +384,14 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 def assistant_main() -> int:
     """The ``aurelia`` command."""
+    if sys.platform == "win32" and not {"--here", "-h", "--help", "--verbose"} & set(sys.argv[1:]):
+        from ..keeper import launch
+        return launch(sys.argv[1:])
     return main(["--assistant", *sys.argv[1:]])
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32" and sys.argv[1:2] == ["--assistant"] and os.environ.get("AURELIA_RECEIPT") and not os.environ.get("AURELIA_KEPT"):
+        from ..keeper import main as keep       # put in by an update from a version that knew of no keeper
+        sys.exit(keep(sys.argv[2:]))
     sys.exit(main())

@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [desktop, hands, staying, tests]
+        part: [desktop, hands, staying, lasting, update, tests]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -36,6 +36,14 @@ jobs:
         if: matrix.part == 'hands'
         env: {PYTHONUTF8: "1"}
         run: python -m pytest tests/windows/test_windows_hands.py -q -s -rA
+      - name: Prompts, crashes and a long run
+        if: matrix.part == 'lasting'
+        env: {PYTHONUTF8: "1"}
+        run: python -m pytest tests/windows/test_windows_lasting.py -q -s -rA
+      - name: An older release puts in the newest one
+        if: matrix.part == 'update'
+        env: {PYTHONUTF8: "1", GITHUB_TOKEN: "${{ github.token }}"}
+        run: python tests/windows/real_update.py ${{ runner.temp }}/real
       - name: Does she stay on the screen
         # Windows notices full-screen apps only an hour after the first login, so the clock is put forward.
         if: matrix.part == 'staying'
