@@ -944,7 +944,7 @@ class Scholar:
         if found and found.spots:
             pins = [{"id": f"p{n}", "label": str(s["label"])[:60], "lat": s["lat"], "lon": s["lon"], "severity": "warning"} for n, s in enumerate(found.spots[:36])]
             routes = [{"from_pin": "p1", "to_pin": "p2", "label": ""}] if look.about == "aircraft" and len(pins) == 3 else []
-            title = "Where it is" if look.about == "aircraft" else "Where it lives" if len(pins) > 1 else "Where it is"
+            title = "Where it lives" if found.facts.get("Seen in") else "In the air now" if found.facts.get("In the air now") else "Where it is"
             story.card("where", "map_pin", title, {"pins": pins, "region": found.facts.get("Seen in", "")[:200], **({"routes": routes} if routes else {})}, slot="primary_left")
             if found.facts.get("Seen in"):
                 tell(f"It has been seen in {_and(found.facts['Seen in'].split(', ')[:3])}.", "where")
