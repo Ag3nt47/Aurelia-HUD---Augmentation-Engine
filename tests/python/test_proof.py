@@ -220,7 +220,9 @@ def test_the_last_one_is_another_photo(app, helper):  # noqa: F811
     assert helper.research.proof._one_photo(again, look)
     assert not helper.research.proof._one_photo(Look(where, ("d",), 0.0, about="picture", name=look.name, picture=edited, record="w"), look)
     before = Look(Target("image", (0, 0, 9, 9)), ("b",), 0.0, about="picture", name="Airbus A380", picture=photo(4), record="x")
-    helper.research.scholar._dived = [before, again]
+    before.settled = True
+    passed_by = Look(Target("image", (0, 0, 9, 9)), ("e",), 0.0, about="picture", name="BMW M5", picture=photo(5), record="v")
+    helper.research.scholar._dived = [before, passed_by, again]
     helper.research.obey(understand("compare this with the last one"))
     shown(app, helper, "aurelia-proof-beside")
     assert until(app, lambda: any(said.startswith("Boeing 747 on the left, Airbus A380") for said in helper.said)), helper.said

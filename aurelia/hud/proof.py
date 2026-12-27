@@ -411,8 +411,9 @@ class Proof(QObject):
         if vague:
             here = subject.look if subject else None
             now = (here.whole or here) if here is not None else None
-            before = next((l for l in [*reversed(research.scholar._dived), *self._were()] if l is not here and l.picture is not None and l.name and l.detail is None
-                           and (now is None or l.record != now.record and not self._one_photo(l, now))), None)
+            earlier = [l for l in [*reversed(research.scholar._dived), *self._were()] if l is not here and l.picture is not None and l.name and l.detail is None
+                       and (now is None or l.record != now.record and not self._one_photo(l, now))]
+            before = next((l for l in earlier if l.found is not None or l.settled), earlier[0] if earlier else None)     # one that was looked at, rather than passed by
             if before is None:
                 words = self._texts()
                 if words:

@@ -57,7 +57,19 @@ WARES = {"thing", "vehicle", "car"}
 SHOWN = {"car": "Car", "dog": "Dog", "cat": "Cat", "bug": "Insect or spider", "animal": "Animal", "sky": "Sky", "place": "Place", "vehicle": "Vehicle", "food": "Food", "plant": "Plant", "thing": "Object", "screen": "Icon or screen", "own": "Yours"}
 
 
-@dataclass
+#: The thread of the storyboard with what she did herself. That she opened a page about something is no news of it.
+OWN_DEEDS = "What I did"
+
+
+def alike(one: Any, two: Any) -> bool:
+    """Whether two looks at one spot show the same photo, though a window may lie over some of it now."""
+    import cv2
+    import numpy as np
+    small = [cv2.resize(cv2.cvtColor(p[..., :3], cv2.COLOR_BGR2GRAY), (24, 24), interpolation=cv2.INTER_AREA).astype(np.int16) for p in (one, two)]
+    return float((np.abs(small[0] - small[1]) > 20).mean()) < 0.45
+
+
+@dataclass(eq=False)
 class Look:
     """One thing being looked at, and what has come of it."""
 
@@ -251,7 +263,16 @@ class Scholar:
             self._wake.wait(seconds)
 
     def _still(self, look: Look) -> bool:
-        return self._open and self.look is look
+        if not self._open or self.look is not look:
+            return False
+        if self._next is not None and threading.current_thread() is self._thread:
+            with self._wake:                    # it was left and come back to in the middle of this: it goes on, if it is the same one still
+                back, self._next = self._next, None
+            if back is not None and self._replaced(look) and self._anew(look, *back) is not None:
+                with self._wake:
+                    self._next = self._next or back
+                return False
+        return self.look is look
 
     def _wait(self, look: Look, seconds: float) -> bool:
         """Until the pointer has rested so long. False when it went on."""
@@ -274,6 +295,10 @@ class Scholar:
                 look = self.look
             if look is None or look.target is not target:
                 continue
+            if look in self._dived and self._replaced(look):
+                look = self._anew(look, target, address)
+                if look is None:
+                    continue
             if look.settled:                    # back on it: all is there still
                 self._state(look, "ready")
                 if self.diver is not None and look.picture is not None:
@@ -288,6 +313,24 @@ class Scholar:
             except Exception as error:      # a study that fails must not end the thread
                 log.exception("A study failed")
                 self.record.add("error", where="scholar", error=f"{type(error).__name__}: {error}", of=look.record)
+
+    def _replaced(self, look: Look) -> bool:
+        """Back at the same spot, but another photo is there now: the next one in a viewer, or on another tab."""
+        if look.picture is None or look.moving or look.detail is not None or look.about != "picture" or look.around is not None:
+            return False
+        got = self._see(look.target.rect)
+        return got is not None and not alike(look.picture, got[0])
+
+    def _anew(self, old: Look, target: Target, address: str) -> Optional[Look]:
+        """What was known of the photo that was there stays with that photo."""
+        with self._wake:
+            if self.look is not old:
+                return None
+            self._count += 1
+            fresh = Look(target, old.key, time.monotonic(), address=address, frame=old.frame, story=f"{STORY}-{self._count}")
+            old.key = ("replaced", *old.key)
+            self.look = fresh
+            return fresh
 
     def _state(self, look: Look, state: str) -> None:
         look.state = state
@@ -717,7 +760,7 @@ class Scholar:
         note = self.knowledge.get(first)
         with self.braid._lock:
             for thread in self.braid.threads.values():
-                if thread.name in here or tells_nothing(thread.name):
+                if thread.name in here or tells_nothing(thread.name) or thread.name == OWN_DEEDS:
                     continue
                 said = next((b.text for b in reversed(thread.beads) if re.search(rf"\b{re.escape(first)}s?\b", b.text, re.IGNORECASE)), "")
                 if said or first.casefold() in (n.casefold() for n in thread.names):
@@ -730,7 +773,7 @@ class Scholar:
         """What was read before is about this part of the world: which of it, and how far from here."""
         here, out = Place("here", lat=look.spot[0], lon=look.spot[1]), []
         with self.braid._lock:
-            said = [(thread.name, " ".join(b.text for b in thread.beads)[:8000]) for thread in self.braid.threads.values() if thread.name not in look.target.window and not tells_nothing(thread.name)]
+            said = [(thread.name, " ".join(b.text for b in thread.beads)[:8000]) for thread in self.braid.threads.values() if thread.name not in look.target.window and not tells_nothing(thread.name) and thread.name != OWN_DEEDS]
         for name, text in said:
             near = sorted((distance_km(here, place), place) for place in find(text))[:1] if text else []
             if near and near[0][0] < 800:

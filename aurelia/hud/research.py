@@ -30,7 +30,7 @@ from ..mind.eyes import BODIES, KNOWN_KINDS, PEOPLE as PERSONS, Eyes, crop, fitt
 from ..mind.knowledge import Knowledge
 from ..mind.lookup import Lookup, brief
 from ..mind.record import Record
-from ..mind.scholar import STORY, Look, Scholar, _an
+from ..mind.scholar import OWN_DEEDS, STORY, Look, Scholar, _an
 from ..mind.sureness import doubt, with_doubt
 from ..mind.tracks import COLOURS, KINDS, is_one
 from ..mind.understanding import subject_of
@@ -102,6 +102,7 @@ class Research(QObject):
         self.follower.met.connect(self._came_by)
         self.follower.held.connect(self._holds)
         self._pointed_out: set[str] = set()
+        self._searched: list[str] = []                 # what she looked for herself
         self._vain_of: Any = None
         self.closeups.avoid = lambda: [*([host.visor.card.geometry()] if host.visor.card.isVisible() else []), *(QRect(*box) for box in self._windows()),
                                        *([host.manager.caption.geometry()] if host.manager.caption.isVisible() else [])]
@@ -775,8 +776,8 @@ class Research(QObject):
         here = self._video.window if self._video else ""
         with self.host.braid._lock:
             for thread in self.host.braid.threads.values():
-                if thread.name in here or thread.name == subject_of(here, ""):
-                    continue
+                if thread.name in here or thread.name in (subject_of(here, ""), OWN_DEEDS) or any(words in thread.name.lower() for words in self._searched):
+                    continue                    # and what she opened herself is no coincidence
                 said = next((found.group() for bead in reversed(thread.beads) if (found := re.search(wanted, bead.text, re.IGNORECASE))), "")
                 if said:
                     break
@@ -793,6 +794,8 @@ class Research(QObject):
         """"Lock on to the white car". """
         point = self.scholar.point
         track = self.follower.lock(words, (int(point[0]), int(point[1])))
+        if track is not None:
+            self._pointed_out.add(track.name.lower())       # the person knows of it: nothing left to point out
         if track is None:
             if words.strip().isdigit():
                 self.host.say(f"There is no number {words.strip()} now.")
@@ -857,6 +860,7 @@ class Research(QObject):
             # Several sellers beside each other, near ones too. One shop alone is on its button.
             address = links.get("Where to buy") or f"https://www.bing.com/search?q={quote_plus(wanted + ' for sale')}"
             self.record.add("opened", what="For sale", address=address, of=about.record)
+            self._searched.append(wanted.lower())
             self.host.say(f"Looking for {_an(wanted, about.sort)} for sale." + (f" I am only {about.chance} percent sure that is what it is." if unsure else ""))
             self.host.guide._open([address])
         return True

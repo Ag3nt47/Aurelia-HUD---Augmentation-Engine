@@ -762,3 +762,34 @@ def test_others_on_a_story_are_about_the_same_thing():
     assert not same_story("Russian strikes kill at least 5, injure 20 in Ukraine after Christmas ceasefire expires", dog)
     assert same_story("Firefighter saves dog stuck on a roof", dog) and not same_story("New year, new roof: what it costs", dog)
     assert not same_story("", dog)
+
+
+def test_another_photo_at_the_same_spot_starts_anew(tmp_path, monkeypatch):
+    """The next photo in a viewer, of the same size: nothing of the one before is told of it."""
+    eyes = FakeEyes(tmp_path, [("lion", "animal", 0.15), ("tiger", "animal", 0.11)])
+    made, _, shown = scholar(tmp_path, eyes, monkeypatch)
+    made.on(PICTURE)
+    until(lambda: len(shown) == 2)
+    lion = made.look
+    made.on(None)
+    made.on(PICTURE)                                        # back on it: it is the same one, and all is there still
+    until(lambda: made.look.state == "ready")
+    assert made.look is lion and len(shown) == 2
+    made.on(None)
+    eyes.given = [("ladybird", "insect", 0.15), ("beetle", "insect", 0.11)]
+    made._see = lambda rect: (255 - STRIPES, b"\xff\xd8jpeg")
+    made.on(PICTURE)
+    until(lambda: made.look is not lion and made.look.name == "ladybird")
+    assert "Scientific name" in lion.rows and lion.name == "lion" and "Panthera leo" not in made.look.rows.values()
+    made._see = lambda rect: (STRIPES, b"\xff\xd8jpeg")
+    made.close()
+
+
+def test_what_she_did_herself_is_no_news(tmp_path, monkeypatch):
+    from aurelia.mind.scholar import Look
+    made, _, _ = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch)
+    made.braid.add("What I did", "Open https://www.bing.com/search?q=lion", kind="did")
+    look = Look(PICTURE, ("a",), 0.0, name="lion")
+    assert made._ties(look) == []
+    made.braid.add("Mail from Sam", "The lion exhibit opens on Friday.")
+    assert len(made._ties(look)) == 1

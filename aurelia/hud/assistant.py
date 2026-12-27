@@ -30,6 +30,7 @@ from ..mind.places import distance_km, far
 from ..mind.consilium import Answer, Consilium
 from ..mind.conversation import SMALL_SYSTEM, SYSTEM, Conversation
 from ..mind.tools import ESSENTIAL, Hands, Memory, definitions
+from ..mind.scholar import OWN_DEEDS
 from ..mind.understanding import Attention, attend
 from ..mind.voice import Hearing, Microphone, Speaker, open_ear
 from ..reticle import space
@@ -1301,7 +1302,7 @@ class Assistant(QObject):
                 self.sounds.play("fail")
             self.research.record.add("acted", text=more["text"], ok=more["ok"])
         if what == "acted" and more["ok"]:
-            self.braid.add("What I did", more["text"], kind="did")
+            self.braid.add(OWN_DEEDS, more["text"], kind="did")
 
     def _glide(self, x: int, y: int, milliseconds: int) -> None:
         """Moves the pointer where the next click goes, on a path a person can follow."""

@@ -153,6 +153,22 @@ def test_what_was_spoken_of_is_locked_on_to_by_herself(app, helper, monkeypatch)
     assert locked == ["4"]                      # once is enough
 
 
+def test_what_she_opened_herself_is_no_coincidence(app, helper, monkeypatch):
+    work, locked = helper.research, []
+    monkeypatch.setattr(type(work.follower), "on", property(lambda self: True))
+    monkeypatch.setattr(work.follower, "lock", lambda words, pointer=None: locked.append(words) or track())
+    work._video = Target("image", (0, 0, 640, 360), window="Road film - Player")
+    helper.braid.add("white sedan for sale - Search", "Used white sedan for sale near you", kind="seen", app="Edge")
+    helper.braid.add("What I did", "Looked for a white car", kind="did")
+    work._searched.append("white sedan")
+    work._came_by(track())
+    assert not locked
+    helper.braid.add("Mail from Dana", "The buyer drives a white Honda car.", kind="seen", app="Mail")
+    work.follow_one("the white car")
+    work._came_by(track())
+    assert locked == ["the white car"]          # the person locked on to it: there is nothing to point out
+
+
 def test_words_about_a_video_without_one(app, helper):
     from aurelia.mind.commands import understand
     assert helper.research.obey(understand("stop following")) is False
