@@ -1324,7 +1324,7 @@ def main():
     subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-i", str(OUT / "take.mkv"), "-c:v", "libx264", "-preset", "veryfast", "-crf", os.environ.get("FILM_CRF", "23"), "-g", "60", "-pix_fmt", "yuv420p", str(OUT / "take.mp4")])
     import zipfile
     with zipfile.ZipFile(OUT / "voice.zip", "w", zipfile.ZIP_DEFLATED) as box:
-        for path in [*OUT.glob("*.pcm"), *OUT.glob("*.jsonl"), *OUT.glob("shot-*.jpg"), OUT / "ffmpeg.log", OUT / "app.log", *SITE.glob("*.jpg"), *(HOME.rglob("record*/**/*.jsonl"))]:
+        for path in [*OUT.glob("*.pcm"), *OUT.glob("*.jsonl"), *OUT.glob("shot-*.jpg"), OUT / "ffmpeg.log", OUT / "app.log", *OUT.glob("flight.*"), *SITE.glob("*.jpg"), *(HOME.rglob("record*/**/*.jsonl"))]:
             box.write(path, path.relative_to(OUT))
     (OUT / "credits.json").write_text(json.dumps({"credits": CREDITS, "key": key}, ensure_ascii=False), encoding="utf-8")
     SENDING.set()

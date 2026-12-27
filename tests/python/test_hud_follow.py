@@ -576,3 +576,13 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
     research.nets.writing = lambda picture, least: [Written(t, 0.95, (50, 20 * n), (60, 14), 0.0) for n, t in enumerate(("white", "car", "ANALYZING", "Police"))]
     assert research._written_on([np.zeros((80, 160, 3), np.uint8)]) == {"Written on it": "Police"}
     research.follower.area = None
+
+
+def test_a_ball_that_is_gone_is_not_pinned_to_where_it_was():
+    from aurelia.hud.follow import _is_there_yet
+    then = np.random.default_rng(1).integers(0, 80, (200, 300, 3), np.uint8)
+    now, box = then.copy(), (100, 80, 24, 24)
+    then[80:104, 100:124] = np.random.default_rng(2).integers(150, 255, (24, 24, 3), np.uint8)
+    assert not _is_there_yet(box, then, now)
+    now[86:110, 108:132] = then[80:104, 100:124]            # in a hand that moves a little
+    assert _is_there_yet(box, then, now)

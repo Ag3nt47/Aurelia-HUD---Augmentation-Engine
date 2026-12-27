@@ -102,6 +102,50 @@ def test_a_slow_finder_knows_the_next_throw_by_the_last():
     assert shown >= 12
 
 
+def test_who_asks_for_the_ball_is_believed_until_the_finder_says_no():
+    flights, taken = Flights(), 0
+    flights.asked_for, flights.patience = True, 12.0            # a slow computer
+    for n in range(20):
+        flights.next(picture(n), n / 18)
+        taken += flights.best is not None
+    assert taken >= 8
+    for _ in range(4):                          # it looked, and knows no ball there
+        flights.answered([(path, 0.0, 0.0, 1.0) for path in flights.paths], [])
+    assert flights.best is None
+
+
+def test_what_goes_along_under_a_ball_is_its_shadow():
+    """Both fly smoothly, side by side. With a slow finder and somebody who speaks of a ball the upper one is taken."""
+    from aurelia.mind.flight import Path
+    flights = Flights()
+    def path(number, x, y, size, rise):
+        points = [(n / 12, x + 24.0 * n, y - rise * n + 0.5 * n * n, size) for n in range(12)]
+        out = Path(number, seen=12, clear=0.5, size=size, at=11 / 12)
+        out.points.extend(points)
+        out.where.extend(p[:3] for p in points[-5:])
+        return out
+    ball, shadow = path(1, 50, 200, 30, 12), path(2, 52, 310, 14, 5.5)
+    flights.paths, flights.at = [shadow, ball], 11 / 12
+    assert flights.best is None                 # nobody spoke of one
+    flights.asked_for = True
+    assert flights.best is None                 # and a quick finder is waited for
+    flights.patience = 12.0
+    assert flights.best is ball and shadow.known == 0
+
+
+def test_the_ball_is_remembered_as_it_was_when_it_was_looked_at():
+    """While the finder looked, the path went over to something else: that thing's colour is not the ball's."""
+    flights = Flights()
+    for n in range(10):
+        flights.next(picture(n), n / 15)
+    sheet, where = flights.closer(1)
+    path, x, y, much = where[0]
+    before = path.colour.copy()
+    path.colour = np.zeros(3)
+    flights.answered(where, [("Sports ball", 0.6, (x - 10, y - 10, 20, 20))])
+    assert np.allclose(flights.looks[-1][0], before)
+
+
 def test_what_the_finder_does_not_confirm_is_never_called_a_ball():
     flights = Flights()
     for n in range(24):

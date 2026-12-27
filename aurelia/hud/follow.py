@@ -124,6 +124,20 @@ class _Sheet(QWidget):
         painter.end()
 
 
+def _is_there_yet(box: tuple, then: Any, now: Any) -> bool:
+    """Whether what was seen in one picture is still about there in a later one. A ball in the air is gone by then, and what is
+    behind its old place is no ball."""
+    import cv2
+    x, y, w, h = (int(round(v)) for v in box)
+    x, y = max(0, x), max(0, y)
+    piece = then[y:y + h, x:x + w]
+    left, top = max(0, x - w), max(0, y - h)
+    there = now[top:y + 2 * h, left:x + 2 * w]
+    if min(piece.shape[:2]) < 4 or then.shape != now.shape:
+        return False
+    return cv2.minMaxLoc(cv2.matchTemplate(there, piece, cv2.TM_CCOEFF_NORMED))[1] > 0.55
+
+
 class Follower(QObject):
     """``find(picture)`` is the quick finder. ``study(track, pictures)`` is told of the one that was asked for."""
 
@@ -378,6 +392,7 @@ class Follower(QObject):
                 self.flights.clear()
             return None
         self.flights.next(picture, at, [t.box for t in self.tracker.shown if t.name.lower() in PEOPLE])
+        self.flights.asked_for = flies(self._wanted) or bool(self._throws)
         path = self.flights.best
         if path is None or not self.flights.seen(path):
             if self.ball:
@@ -451,6 +466,7 @@ class Follower(QObject):
                     held = self.tracker.track(self.tracker.locked)
                     if held is not None and held.name.lower() in FLIES:
                         plain = balls
+                    plain = [one for one in plain if _is_there_yet(one.box, picture, self._newest[1])] if self._newest is not None else []
                     self.tracker.found([one for one in seen if one not in balls or one in plain] if self._watching(began) else seen, seen_at)
                     self.looks += 1
                     for track in self.tracker.shown:

@@ -78,6 +78,37 @@ class FilmVoice(natural.NaturalVoice):
 natural.NaturalVoice = FilmVoice
 import aurelia.hud.assistant as assistant  # noqa: E402
 
+import logging  # noqa: E402
+
+import cv2  # noqa: E402
+
+import aurelia.mind.flight as flight  # noqa: E402
+
+logging.getLogger("aurelia.follow").setLevel(logging.DEBUG)
+FILE, seen_flight = None, []
+next_picture = flight.Flights.next
+
+
+def saved(self, picture, at, still=()):
+    """What she looks for a ball in, kept for a closer look at why she did not find it."""
+    global FILE
+    began = time.perf_counter()
+    next_picture(self, picture, at, still)
+    took = time.perf_counter() - began
+    if len(seen_flight) < 700:
+        small = cv2.resize(picture, (640, 360), interpolation=cv2.INTER_AREA)
+        FILE = FILE or cv2.VideoWriter(str(OUT / "flight.avi"), cv2.VideoWriter_fourcc(*"XVID"), 15, (640, 360))
+        FILE.write(small)
+        best = self.best
+        seen_flight.append((round(at, 3), round(took * 1000), len(self.paths), [[round(p.flight, 2), round(p.known, 2), round(p.clear, 2), len(p.points), round(p.points[-1][1]), round(p.points[-1][2])]
+                            for p in sorted(self.paths, key=lambda p: -p.flight - p.known)[:3]], best and best.number))
+        if len(seen_flight) % 50 == 0:
+            (OUT / "flight.json").write_text(json.dumps(seen_flight), encoding="utf-8")
+        if len(seen_flight) == 700:
+            FILE.release()
+
+
+flight.Flights.next = saved
 begin = assistant.Assistant.start
 
 

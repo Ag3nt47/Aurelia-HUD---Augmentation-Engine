@@ -22,6 +22,8 @@ WIDE = 640
 FLIES = {"frisbee": {"frisbee", "disc", "disk"}, "sports ball": {"ball", "football", "soccer ball", "basketball", "tennis ball", "baseball", "volleyball", "golf ball", "puck", "shuttlecock"}}
 #: How long it may be out of sight, in seconds.
 GAP_S = 0.45
+#: Where the finder is slow and somebody speaks of a ball: how well a thing must fly, and stand out, to be taken for it.
+LEAST, CLEAR = 0.6, 0.25
 
 
 @dataclass
@@ -40,6 +42,7 @@ class Path:
     held: int = 0                       # how many pictures running it was only found by its looks
     missed: int = 0                     # how many close looks running did not know it
     asked: int = 0                      # how often the finder had a close look at it
+    then: Optional[tuple[np.ndarray, float]] = None     # its colour and size in the picture that the finder looks at now
 
     def ahead(self, at: float) -> tuple[float, float]:
         """Where it is by then, going on as it went."""
@@ -85,7 +88,7 @@ class Path:
         rough = np.sqrt(off) / max(2.0, float(np.median(steps)))
         if far < max(14.0, 2.0 * self.size) or far < 0.55 * went or rough > 0.7:
             return 0.0
-        return min(1.0, far / (8 * self.size + 40)) * (1 - rough) * min(1.0, self.seen / 6)
+        return min(1.0, far / (min(8 * self.size, 100 + 2 * self.size) + 40)) * (1 - rough) * min(1.0, self.seen / 6)
 
     @property
     def sure(self) -> float:
@@ -102,6 +105,7 @@ class Flights:
         self.picture: Optional[np.ndarray] = None       # the newest, which ``closer`` cuts from
         self.looks: list[tuple[np.ndarray, float]] = []         # colour and size of what was surely the ball: the next throw is known by it
         self.seen_at = -1e9                     # when the finder last saw it for certain
+        self.asked_for = False                  # somebody says that there is a ball
         self.patience = 6.0                     # so long after that a thing that flies and looks like it is taken for it
         self._gone: list[Path] = []             # what flew a moment ago: a slow finder speaks of it when it is over
         self._before: list[tuple[float, list]] = []             # the loose pieces of the two pictures before, as seen from here
@@ -130,6 +134,10 @@ class Flights:
             self.at = at
             return
         if at - self.at < GAP_S and int((cv2.absdiff(grey, self._last[-1][0]) > 12).sum()) < 4:
+            for path in self.paths:
+                x, y = path.ahead(at)
+                if not (0 <= x < grey.shape[1] and 0 <= y < grey.shape[0]):
+                    path.held = 99              # it has flown out of it meanwhile
             return                              # the same picture again, of a video that stutters: between the two nothing moved, and that says nothing
         move = _camera(self._last[-1][0], grey)
         if move is None:                        # another scene
@@ -176,6 +184,17 @@ class Flights:
                 continue
             piece = marks[y:y + h, x:x + w] == n
             out.append((float(middles[n][0]), float(middles[n][1]), float(np.sqrt(w * h)), colour[y:y + h, x:x + w][piece].mean(axis=0)))
+        # A large ball with a pattern falls to pieces: what lies close together is tried as one thing as well.
+        near = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)))
+        number, marks, boxes, _ = cv2.connectedComponentsWithStats(near, connectivity=8)
+        for n in (np.argsort(-boxes[1:, 4])[:40] + 1 if number > 1 else []):
+            x, y, w, h, area = (int(v) for v in boxes[n])
+            if not 12 <= max(w, h) <= 0.14 * width or max(w, h) > 1.7 * min(w, h) or area < 0.5 * w * h:
+                continue
+            if any(abs(a - x - w / 2) < 0.12 * w and abs(b - y - h / 2) < 0.12 * h and side > 0.8 * np.sqrt(w * h) for a, b, side, _ in out):
+                continue
+            piece = marks[y:y + h, x:x + w] == n
+            out.append((x + w / 2, y + h / 2, float(np.sqrt(w * h)), colour[y:y + h, x:x + w][piece].mean(axis=0)))
         return out
 
     def _join(self, loose: list, colour: np.ndarray, grey: np.ndarray, at: float, inside: Sequence[Place]) -> None:
@@ -312,8 +331,13 @@ class Flights:
         half = 320
         sheet = np.zeros((2 * half, 2 * half, 3), np.uint8)
         where = []
-        for n, path in enumerate(now[:most]):
+        chosen: list[Path] = []
+        for path in now:                        # what lies in the same close look is seen in it anyway
+            if len(chosen) < most and not any(np.hypot(path.points[-1][1] - one.points[-1][1], path.points[-1][2] - one.points[-1][2]) < 2.5 * max(4.0, min(path.size, one.size)) for one in chosen):
+                chosen.append(path)
+        for n, path in enumerate(chosen):
             _, x, y, _ = path.points[-1]
+            path.then = (path.colour.copy(), path.size) if path.colour is not None else None
             wide = int(min(height, width, max(80, 8 * path.size) / self._scale))
             left = int(min(max(0, x / self._scale - wide / 2), width - wide))
             top = int(min(max(0, y / self._scale - wide / 2), height - wide))
@@ -336,8 +360,8 @@ class Flights:
                     path.name, path.missed = name, 0
                     if score >= 0.3:
                         self.seen_at = self.at
-                    if score >= 0.3 and path.colour is not None:
-                        self.looks = [*self.looks[-5:], (path.colour.copy(), path.size)]
+                    if score >= 0.3 and path.then is not None:      # as it was in that picture: since then it may have been lost to something else
+                        self.looks = [*self.looks[-5:], path.then]
                     break
             if path.missed >= 3:
                 path.known *= 0.5
@@ -371,12 +395,28 @@ class Flights:
         for path in self.paths:
             if path.known <= 0.3 and path.missed < 3 and path.at == self.at and self.at - self.seen_at < self.patience and self._like_before(path):      # long after it, whatever has its colour is not it
                 path.known = 0.45
+        if self.asked_for and self.patience > 6.0 and (only := self._only_one()) is not None:
+            only.known = max(only.known, 0.35)
         most = max((p for p in self.paths if self.at - p.at < 0.2 and p.known > 0.3 and p.flight > 0), key=lambda p: p.sure, default=None)
         if most is not None and most.sure < 0.55:
             most = None
         if kept is not None and (most is None or kept.flight > 0 and kept.missed < 3 and self.seen(kept) or most.sure < kept.sure and self.seen(kept)):
             return kept
         return most
+
+    def _only_one(self) -> Optional[Path]:
+        """The one thing that clearly flies, where somebody speaks of a ball and the finder takes more than a second for a look: that is it, until it has looked and says no."""
+        now = [(p, p.flight, *self.drift(p)) for p in self.paths if p.at == self.at and p.flight > 0.3 and p.seen >= 6]
+        # Of what goes side by side the upper one is it, and the lower its shadow; and pieces of one thing are one thing.
+        flying = [(p, much) for p, much, along, _ in now if not any(
+            q is not p and abs(along - its) < 0.3 * abs(its) + 20 and
+            (q.points[-1][2] < p.points[-1][2] - 0.7 * q.size and abs(q.points[-1][1] - p.points[-1][1]) < 60 or
+             np.hypot(q.points[-1][1] - p.points[-1][1], q.points[-1][2] - p.points[-1][2]) < 0.8 * max(p.size, q.size) and (q.size, q.number) > (p.size, p.number)) for q, _, its, _ in now)]
+        flying.sort(key=lambda one: -one[1])
+        if not flying or len(flying) > 1 and flying[1][1] > 0.6 * flying[0][1]:
+            return None
+        path, much = flying[0]
+        return path if much > LEAST and path.clear > CLEAR and path.missed < 2 else None
 
     def _like_before(self, path: Path) -> bool:
         """It flies, and looks as the ball did."""
