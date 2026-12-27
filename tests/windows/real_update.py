@@ -1,9 +1,10 @@
 """She, as she is here, but thinking she is an old version, installed as a person does it: she finds the newest release on
-GitHub, puts it in and comes back. A release from before there was a keeper cannot come up this way, and then the test is
-that she notices, and that the version from here is back."""
+GitHub, puts it in and comes back as that release. Two things are changed in the installed copy: its version, and how long nobody must
+have been there (two minutes for ten, which a test of its own covers)."""
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -30,9 +31,27 @@ subprocess.run([sys.executable, "-m", "venv", str(HOME / "venv")], check=True)
 python = HOME / "venv" / "Scripts" / "python.exe"
 subprocess.run([str(python), "-m", "pip", "install", "-q", f"{HERE}[assistant]"], check=True)
 first = Path(subprocess.run([str(python), "-c", "import aurelia; print(aurelia.__file__)"], capture_output=True, text=True, cwd=HOME).stdout.strip())
-first.write_text(first.read_text(encoding="utf-8").replace(__import__("re").search(r'__version__ = "(.*?)"', first.read_text(encoding="utf-8"))[1], OLD), encoding="utf-8")
-head = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
-newest = json.load(urllib.request.urlopen(urllib.request.Request(API, headers=head)))["tag_name"].lstrip("v")
+ours = re.search(r'__version__ = "(.*?)"', first.read_text(encoding="utf-8"))[1]
+first.write_text(first.read_text(encoding="utf-8").replace(ours, OLD), encoding="utf-8")
+idle = first.parent / "hud" / "assistant.py"
+text, changed = re.subn(r"(?m)^LEFT_S = [\d.]+", "LEFT_S = 120.0", idle.read_text(encoding="utf-8"))
+assert changed == 1
+idle.write_text(text, encoding="utf-8")
+
+
+def released() -> str:
+    head = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
+    return json.load(urllib.request.urlopen(urllib.request.Request(API, headers=head), timeout=30))["tag_name"].lstrip("v")
+
+
+newest = released()
+if os.environ.get("GITHUB_REF") == "refs/heads/main":
+    # the same push releases this version a few minutes from now: that one is the one to try
+    for _ in range(40):
+        if newest == ours:
+            break
+        time.sleep(12)
+        newest = released()
 print("update: installed", version(python), "and the newest is", newest, flush=True)
 data = HOME / "data"
 data.mkdir()
@@ -47,13 +66,11 @@ while time.monotonic() - began < 780:
     if state != last:
         print(f"update: {time.monotonic() - began:4.0f} s  {state}", flush=True)
         last = state
-    kept = (first.parent / "keeper.py").exists()
-    if version(python) == newest and kept and running(python):
+    if version(python) == newest and running(python):
         time.sleep(25)
         ok = bool(running(python)) and version(python) == newest
         break
     if (folder / "failed").exists():
-        ok = version(python) == OLD and bool(running(python))
         print("update: the release did not come up and was taken back", flush=True)
         break
 print("\n".join(running(python)))
