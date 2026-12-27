@@ -12,6 +12,7 @@ from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QTimer, QVa
 from PySide6.QtGui import QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..mind.sureness import doubt
 from ..reticle import space
 from ..reticle.window import glass, keep_out_of_captures
 from ..spatial.widgets import paint
@@ -212,9 +213,9 @@ class Closeups(QWidget):
         text = QRectF(inset.left() + 7, inset.bottom() - 30, inset.width() - 12, 15)
         painter.setFont(paint.font(t, -2, bold=True))
         painter.setPen(colour)
-        paint.text(painter, text.adjusted(0, 0, -34 if detail.chance else 0, 0), detail.name, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        if detail.chance:
-            paint.text(painter, text, f"{detail.chance}%", Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        paint.text(painter, text.adjusted(0, 0, -34 if doubt(detail.chance) else 0, 0), detail.name, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        if doubt(detail.chance):
+            paint.text(painter, text, doubt(detail.chance), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         line = next((f"{k}: {v}" for k, v in detail.rows.items() if k not in ("Read", "What")), "") or ", ".join(str(v) for v in detail.rows.values())
         painter.setFont(paint.font(t, -3))
         painter.setPen(paint.color(t["text_dim"]))

@@ -108,12 +108,30 @@ the picture.
   diagnosis, and nothing is ever said about somebody's looks or health unasked. People are never identified.
 - **Large files** go where you say: *keep your files on F:*, or pick a folder in the tray menu.
 - *Stop looking things up*, `--no-research` or the tray menu keeps it off the internet. Else what a thing is called, never the
-  picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or adsb.lol.
+  picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or one of the open aircraft trackers.
 
 The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor. Learning a new kind also
 needs the half that reads names, 599 MB, fetched the first time and kept with the other large files, on another drive if you like.
 With 2,367 names to choose from, one word of its first guess fitted the label of 76% of 665 test photos, and one of its first five for 92%. It says
-*looks like* when it is not sure.
+*looks like* when it is not sure, and a percentage only at 60 or less. *How sure are you?* always gives the number.
+
+## Aircraft, signs and plates
+
+| Say, or rest on | What comes |
+|---|---|
+| A tail number on a photo or in a text | The type, whose it is, and where it is now; for airlines and public services also where they are stationed and where it was last seen |
+| *Track flight BA117*, *where is G-XWBA* | A map with the aircraft, its way, height and speed, asked again every 12 seconds until you close it, for a quarter of an hour at most |
+| *What is flying over Boston?* | All that flies within 90 km, airliners by their flight |
+| A picture of a type of aircraft | How many of them are in the air now, and over which countries |
+| A road sign | What it asks, the exit, the road, where it leads and how far that is, with the map |
+| A street name, a sign on a shop or a hotel | The place on a map, and for the largest one what is known about it |
+| A number plate | The country or state, and for British ones when the car was first registered |
+
+The positions come from volunteers' receivers: [adsb.lol](https://adsb.lol), [adsb.fi](https://adsb.fi), [airplanes.live](https://airplanes.live) and
+[OpenSky](https://opensky-network.org), asked one after the other. They know nothing where no receiver is near, such as over an ocean.
+
+**What she does not do:** look up whose car a plate belongs to, follow an aircraft that a person or a holding company owns, or show one whose owner asked not to be shown.
+On a map of all that flies, those are dots without a name. Who flies an aircraft is not in any open source, and is not guessed.
 
 ## Getting to the bottom of a picture
 

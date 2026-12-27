@@ -1,5 +1,7 @@
 """What lies under her own windows is put into the picture, as far as Windows can say."""
 
+import time
+
 import numpy as np
 
 from aurelia.sense.beneath import Beneath, fits
@@ -69,7 +71,7 @@ def test_it_is_not_asked_all_the_time_but_whenever_it_matters():
     _, shot, hidden = seen()
     under = beneath({2: np.full((60, 80, 3), 200, np.uint8), 3: PAGE})
     under.fill(shot.copy(), 100, 0, hidden)
-    under._not_before += 60
+    under._not_before = time.monotonic() + 60
     under._kept = {}
     assert under.fill(shot.copy(), 100, 0, hidden).any() and under.asked == [2, 3]
     assert not under.fill(shot.copy(), 100, 0, hidden, sure=True).any() and under.asked == [2, 3, 2, 3]

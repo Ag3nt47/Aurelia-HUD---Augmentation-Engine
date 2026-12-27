@@ -27,7 +27,9 @@ from urllib.parse import quote, quote_plus
 
 from ..spatial.paths import store_dir
 from .fetch import get, get_json
-from .places import country_name
+from .eyes import FLIES
+from .places import Place, country_name, distance_km, nearest
+from .skies import AIRLINE, Skies, ago, designators, port_at, where
 
 WIKI = "https://en.wikipedia.org/w/api.php"
 DAY = 86400.0
@@ -38,13 +40,14 @@ NEWS = {"animal": "(wildlife OR zoo OR conservation OR species)", "bird": "(bird
 #: Pages of these are no answer to what a thing is: Tyre is a city in Lebanon.
 _NO_THING = re.compile(r"\b(?:city|town|village|municipality|commune|county|district|surname|given name|family name|album|song|single|film|band|rapper|singer|footballer|politician|disambiguation)\b", re.IGNORECASE)
 #: Where the word she says is not the one the encyclopedia uses.
-CALLED = {"tyre": "tire", "number plate": "vehicle registration plate", "grille": "car grille", "badge": "car badge"}
+CALLED = {"tyre": "tire", "number plate": "vehicle registration plate", "grille": "car grille", "badge": "car badge", "bench": "Bench (furniture)", "boots": "boot"}
 #: What is never put on somebody's screen unasked, whatever name led there.
 _NOT_SHOWN = re.compile(r"\b(?:porn\w*|erotic\w*|hentai|sex (?:act|position|toy|worker)s?|adult (?:film|website|video)s?|fetish)\b", re.IGNORECASE)
 LIVING = {"animal", "bug", "plant", "bird"}
 log = logging.getLogger("aurelia.mind")
 TAIL = re.compile(r"\b(N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}|(?:G|D|F|I)-[A-Z]{4}|(?:C-[FG][A-Z]{3})|(?:VH|EC|EI|PH|OO|OE|HB|LN|SE|OY|OH|TC|SU|9V|HS|VT|JA|HL|A6|A7|HZ|ZK|ZS|XA|PP|PR|PT|LV|CC)(?:-[A-Z0-9]{3,5}|(?=[A-Z]*\d)[A-Z0-9]{3,5})|B-(?:[A-Z]{3}|\d{4}|\d{3}[A-Z]))\b")
 _PUBLIC = re.compile(r"\b(air ?lines?|airways|air force|air ambulance|cargo|university|college|police|sheriff|coast guard|coastguard|navy|army|marine corps|government|ministry|state of|county of|city of|department of|nasa|federal|hospital|red cross|fire service|forest service|museum|foundation|air methods|lufthansa|klm)\b", re.IGNORECASE)
+PRIVATE, COMPANY = "privately owned", "held by a company"
 _COMPANY = re.compile(r"\b(llc|inc|ltd|limited|corp(?:oration)?|company|gmbh|ag|sa|plc|bank|trust(?:ee)?|leasing|holdings?|group|partners|lp|llp)\b", re.IGNORECASE)
 
 
@@ -67,6 +70,7 @@ class Found:
     sources: list[str] = field(default_factory=list)
     at: float = 0.0
     origins: dict[str, Any] = field(default_factory=dict)       # fact -> who says so, and when that was asked
+    code: str = ""                                              # of an aircraft: what it calls itself on the air
 
     def says(self, who: str, at: float = 0.0) -> None:
         """The facts that came just now are from there."""
@@ -76,6 +80,23 @@ class Found:
     @property
     def empty(self) -> bool:
         return not (self.text or self.facts or self.news or self.spots)
+
+
+def _more_than(name: str, title: str) -> bool:
+    """The bench press is no bench: a title with another word after it is about something else."""
+    title = re.sub(r"\s*\(.*", "", title).lower()
+    return " " not in name and title != name and re.match(rf"{re.escape(name)}\s+\w", title) is not None
+
+
+def _lands(flying: list) -> str:
+    """The countries most of them are over."""
+    count: dict[str, int] = {}
+    for one in flying:
+        town = nearest(one.lat, one.lon)
+        land = country_name(town.country) if town and distance_km(town, Place("it", lat=one.lat, lon=one.lon)) < 250 else "the sea"
+        count[land] = count.get(land, 0) + 1
+    names = sorted(count, key=lambda land: (land == "the sea", -count[land]))[:3]
+    return ", ".join(names[:-1]) + f" and {names[-1]}" if len(names) > 1 else names[0]
 
 
 def sentences(text: str, most: int = 2, chars: int = 300) -> str:
@@ -112,7 +133,7 @@ class Lookup:
 
     def __init__(self, web: Callable[..., Any] = get_json, raw: Callable[..., bytes] = get, folder: Optional[Path] = None) -> None:
         self._web, self._raw, self._folder = web, raw, folder
-        self.raw = raw
+        self.raw, self.skies = raw, Skies(web)
         self._lock = threading.Lock()
 
     # -- kept answers
@@ -167,7 +188,7 @@ class Lookup:
         pages = sorted((self._web(WIKI, ask, pause=0.2).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
         pages = [p for p in pages if "disambiguation" not in (p.get("pageprops") or {}) and not p.get("title", "").startswith("List of")]
         if name.islower() and sort not in ("place", "scene", "game", ""):
-            pages = [p for p in pages if not _NO_THING.search(p.get("description", ""))]
+            pages = [p for p in pages if not _NO_THING.search(p.get("description", "")) and not _more_than(name, p.get("title", ""))]
         plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
         # The page of that very name, wherever the search put it, else the first.
         return next((p for p in pages if plain(p["title"]) == plain(name)), None) or next((p for p in pages if plain(re.sub(r"\(.*", "", p["title"])) == plain(name)), None) or (pages[0] if pages else None)
@@ -187,6 +208,8 @@ class Lookup:
                 self.keep(key, held)
         if _NOT_SHOWN.search(f"{held.line} {held.text[:300]}"):
             held = Found(name, sort, name)
+        if FLIES.search(name) and designators(name):
+            self._try(lambda: self._others_aloft(held, name))
         if news:
             held.news = self.news_of(name, sort)
         return held
@@ -208,8 +231,9 @@ class Lookup:
 
     def _second_into(self, found: Found) -> None:
         """What the encyclopedia says, by way of DuckDuckGo, for when the encyclopedia itself is not to be had."""
-        said = self._web("https://api.duckduckgo.com/", {"q": f"{CALLED.get(found.name, found.name)} {HINT.get(found.sort, '') if found.sort in ('car', 'game') else ''}".strip(), "format": "json", "skip_disambig": 1, "no_html": 1})
-        if not said.get("AbstractText") or said.get("Type") not in ("A", "") or found.name.islower() and found.sort not in ("place", "scene", "game", "") and _NO_THING.search(sentences(said["AbstractText"], 1, 160)):
+        name_asked = CALLED.get(found.name, found.name)
+        said = self._web("https://api.duckduckgo.com/", {"q": f"{name_asked} {HINT.get(found.sort, '') if found.sort in ('car', 'game') else ''}".strip(), "format": "json", "skip_disambig": 1, "no_html": 1})
+        if not said.get("AbstractText") or said.get("Type") not in ("A", "") or found.name.islower() and found.sort not in ("place", "scene", "game", "") and (_NO_THING.search(sentences(said["AbstractText"], 1, 160)) or _more_than(name_asked, str(said.get("Heading") or ""))):
             return
         found.title, found.text, found.page = str(said.get("Heading") or found.name)[:120], said["AbstractText"][:4000], str(said.get("AbstractURL") or "")
         box = said.get("Infobox")
@@ -457,7 +481,9 @@ class Lookup:
             self._try(lambda: self._airframe_into(found, number))
             if not found.empty:
                 self.keep(key, found)
-        if found.facts.get("Owner") and found.facts["Owner"] not in ("privately owned", "held by a company"):
+        if found.facts.get("Owner") in (PRIVATE, COMPANY):
+            found.facts["Now"] = "not followed: it belongs to a person" if found.facts["Owner"] == PRIVATE else "not followed: a company may hold it for one person"
+        elif found.facts.get("Owner"):
             self._try(lambda: self._flight_into(found, number))
         return found
 
@@ -467,12 +493,14 @@ class Lookup:
         known = bool(re.fullmatch(r"[A-Z]{3}", str(plane.get("registered_owner_operator_flag_code") or ""))) or bool(_PUBLIC.search(owner))
         kind = f"{plane.get('manufacturer', '')} {plane.get('type', '')}".strip()
         found.title, found.line = f"{kind} {number}".strip(), kind
-        held = "held by a company" if _COMPANY.search(owner) else "privately owned"
+        held = COMPANY if _COMPANY.search(owner) else PRIVATE
         found.facts = {"Number": number, "Type": kind, "Owner": owner if known else held, "Registered in": str(plane.get("registered_owner_country_name") or "")}
         found.facts = {k: v for k, v in found.facts.items() if v}
         found.text = f"This is a {kind}, registered as {number}. It belongs to {owner}." if known else f"This is a {kind}, registered as {number}. It is {held}."
         found.sources.append("adsbdb")
         found.says("adsbdb")
+        if known:
+            found.code = str(plane.get("mode_s") or "").lower()
         page: dict = {}
         self._try(lambda: page.update(self.article(re.sub(r"[ -]\d{3,4}[A-Z]*$", "", kind), "vehicle") or {}))
         found.picture = self.picture((page.get("thumbnail") or {}).get("source", ""))           # one of its type, not this very one
@@ -480,34 +508,96 @@ class Lookup:
             found.line = f"{kind}: {page['description']}"[:200]
             found.links.append((f"About the {page['title']}"[:40], page.get("fullurl", "")))
         if known:
-            found.links.append(("Follow it", f"https://globe.adsb.lol/?icao={plane['mode_s'].lower()}"))
+            self._try(lambda: self._stationed_into(found, owner))
+
+    def _stationed_into(self, found: Found, owner: str) -> None:
+        """An airline's hubs, or where a public service has its seat."""
+        name = re.sub(r"\b(ltd|limited|inc|plc|corp(oration)?|co|llc|gmbh|ag|sa)\b\.?", "", owner, flags=re.IGNORECASE).strip(" ,.")
+        page = self.article(name.title() if name.isupper() else name)
+        item = ((page or {}).get("pageprops") or {}).get("wikibase_item")
+        if not item or not set(re.findall(r"\w{4,}", name.lower())) & set(re.findall(r"\w{4,}", page["title"].lower())):
+            return
+        ask = lambda ids, props: self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": ids, "props": props, "languages": "en", "format": "json"}, pause=0.2)["entities"]
+        claims = ask(item, "claims")[item]["claims"]
+        for prop in ("P113", "P115", "P159"):           # hubs, home, headquarters
+            ids = [c["mainsnak"]["datavalue"]["value"]["id"] for c in claims.get(prop, []) if c.get("rank") != "deprecated" and "P582" not in (c.get("qualifiers") or {}) and c["mainsnak"].get("datavalue")][:4]
+            if ids:
+                rows = ask("|".join(ids), "labels")
+                names = [((rows[i].get("labels") or {}).get("en") or {}).get("value", "") for i in ids if i in rows]
+                found.facts["Stationed at"] = ", ".join(_short(n) for n in names if n)[:150]
+                found.origins["Stationed at"] = ["Wikidata", time.time()]
+                return
 
     def _flight_into(self, found: Found, number: str) -> None:
-        planes = self._web(f"https://api.adsb.lol/v2/reg/{quote(number)}").get("ac") or []
         found.spots = []
-        for label in ("Now", "Flight", "From", "To"):       # of a moment ago, or of nothing
+        for label in ("Now", "Flight", "From", "To", "Last seen"):       # of a moment ago, or of nothing
             found.facts.pop(label, None)
             found.origins.pop(label, None)
-        if not planes:
-            found.facts["Now"] = "not in the air, or out of reach of the receivers"
+        now, answered = self.skies.one(number, found.code)
+        if now is None or now.shown is False:
+            found.facts["Now"] = "its owner asked not to be shown" if now is not None else "not in the air, or out of reach of the receivers" if answered else "no tracker answered"
+            if now is None and found.code and (last := self.skies.last_seen(found.code)):
+                lat, lon, ground, seconds = last
+                port = port_at(lat, lon) if ground else None
+                town = nearest(lat, lon)
+                found.facts["Last seen"] = f"{f'on the ground at {port.name}' if port else f'near {town.name}' if town else 'out at sea'}, {ago(seconds)}"
+                found.spots.append({"lat": lat, "lon": lon, "label": f"{number}, last seen"})
             found.says("adsb.lol")
             return
-        now = planes[0]
-        if now.get("lat") is not None:
-            height = now.get("alt_baro")
-            found.facts["Now"] = "on the ground" if height == "ground" else f"{height:,} feet, {round(now.get('gs', 0) * 1.852)} km/h"
-            found.spots.append({"lat": now["lat"], "lon": now["lon"], "label": number})
-        call = str(now.get("flight") or "").strip()
-        if re.fullmatch(r"[A-Z]{3}\d[A-Z0-9]{0,4}", call):          # an airline's flight, not somebody's own
-            found.facts["Flight"] = call
-            route = self._web(f"https://api.adsbdb.com/v0/callsign/{quote(call)}")["response"]["flightroute"]
-            for end, label in (("origin", "From"), ("destination", "To")):
-                port = route[end]
-                found.facts[label] = f"{port['municipality']} ({port['iata_code']})"
-                found.spots.append({"lat": port["latitude"], "lon": port["longitude"], "label": port["iata_code"]})
-        found.says("adsb.lol")
-        if "adsb.lol" not in found.sources:
-            found.sources.append("adsb.lol")
+        found.code = found.code or now.hex
+        found.facts["Now"] = where(now)
+        if now.lat is not None:
+            found.spots.append({"lat": now.lat, "lon": now.lon, "label": number})
+        if now.hex:
+            found.links = [("Follow it", f"https://globe.adsb.lol/?icao={now.hex}"), *(link for link in found.links if link[0] != "Follow it")]
+        if AIRLINE.fullmatch(now.call):                  # an airline's flight, not somebody's own
+            found.facts["Flight"] = now.call
+            self._try(lambda: self._route_into(found, now.call))
+        found.says(now.who)
+        if now.who not in found.sources:
+            found.sources.append(now.who)
+
+    def _route_into(self, found: Found, call: str) -> str:
+        """Where a flight comes from and goes to. Returns how air traffic control calls it."""
+        route = self._web(f"https://api.adsbdb.com/v0/callsign/{quote(call)}")["response"]["flightroute"]
+        for end, label in (("origin", "From"), ("destination", "To")):
+            port = route[end]
+            found.facts[label] = f"{port['municipality']} ({port['iata_code']})"
+            found.spots.append({"lat": port["latitude"], "lon": port["longitude"], "label": port["iata_code"]})
+        found.origins.update({label: ["adsbdb", time.time()] for label in ("From", "To")})
+        return str(route.get("callsign_icao") or call)
+
+    def flight(self, call: str) -> Found:
+        """A flight by its number, as it stands on a ticket or a board: BA117, or BAW117."""
+        call = re.sub(r"\W", "", call.upper())
+        found = Found(call, "aircraft", f"Flight {call}")
+        names = [call]
+        self._try(lambda: names.append(self._route_into(found, call)))
+        now = self.skies.flight(names[-1]) if AIRLINE.fullmatch(names[-1]) else None
+        if now is not None and now.shown:
+            found.facts = {"Flight": call, "Now": where(now), **found.facts, **({"Number": now.number} if now.number else {})}
+            found.code = now.hex
+            if now.lat is not None:
+                found.spots.insert(0, {"lat": now.lat, "lon": now.lon, "label": call})
+            found.links.append(("Follow it", f"https://globe.adsb.lol/?icao={now.hex}"))
+            found.sources.append(now.who)
+            found.says(now.who)
+        elif found.facts:
+            found.facts = {"Flight": call, "Now": "not in the air, or out of reach of the receivers", **found.facts}
+        if found.facts:
+            found.sources.append("adsbdb")
+            found.says("adsbdb")
+        return found
+
+    def _others_aloft(self, found: Found, name: str) -> None:
+        """Others of this type that fly at this moment: dots on the map, without whose they are."""
+        flying, count = self.skies.of_type(name)
+        if flying:
+            found.spots = [{"lat": one.lat, "lon": one.lon, "label": one.call if one.public else one.kind or name} for one in flying]
+            found.facts["In the air now"] = f"{count} heard, over {_lands(flying)}"
+            found.origins["In the air now"] = [flying[0].who, time.time()]
+            if flying[0].who not in found.sources:
+                found.sources.append(flying[0].who)
 
     # -- every kind of one thing
     def kinds(self, name: str, sort: str = "", most: int = 400) -> list[str]:

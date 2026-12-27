@@ -17,6 +17,7 @@ from typing import Iterable, Optional
 import numpy as np
 
 from .places import Place, country_name, find, look_up
+from .sureness import doubt
 
 #: Scripts that one country alone, or a few, write in.
 SCRIPTS = ((r"[\u3040-\u30ff]", ("Japan",), "Japanese"), (r"[\uac00-\ud7af]", ("South Korea",), "Korean"), (r"[\u0e00-\u0e7f]", ("Thailand",), "Thai"), (r"[\u0370-\u03ff]{3}", ("Greece", "Cyprus"), "Greek"),
@@ -120,6 +121,8 @@ def sentence(found: Whereabouts) -> str:
         return f"That is {name}, so it was taken there." if chance >= 75 else f"It looks like {name}. If so, it was taken there."
     if not name or chance < LEAST:
         return "I cannot tell where this was taken. " + (f"My best guess would be {name}, at {chance} percent." if name else "")
-    others = [f"{n} {c}" for n, c in found.guesses[1:3]]
+    others = [n for n, _ in found.guesses[1:3]]
     why = f", going by the {found.clues[0][1]} on the signs" if found.clues and found.clues[0][0] == "On the signs" else f", as a sign names {found.clues[0][1]}" if found.clues and found.clues[0][0] == "A sign names" else ", going by how it looks"
-    return f"Perhaps {name}: {chance} percent{why}." + (f" After that, {' and '.join(others)}." if others and chance < 70 else "")
+    if not doubt(chance):
+        return f"This looks like {name}{why}."
+    return f"Perhaps {name}: {chance} percent{why}." + (f" If not, {' or '.join(others)}." if others else "")

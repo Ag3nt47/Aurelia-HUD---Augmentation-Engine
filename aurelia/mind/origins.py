@@ -7,7 +7,7 @@ from typing import Any, Iterable, Mapping, Optional
 
 EYES, HERE, MEMORY = "my eyes", "this computer", "my own notes"
 #: What she tells by looking, whatever it is about.
-SEEN = {"How sure", "It is", "Colour", "Could be a", "In the video", "Best move", "Largest", "People", "Also there", "Written on it", "Number", "Tail number", "Number plate", "Read", "In it", "Problem",
+SEEN = {"How sure", "Or perhaps", "Seen in it", "Nearest", "Means", "Exit", "Road", "Leads to", "Still to go", "Street", "It is a", "Road sign", "Street sign", "Sign", "First registered", "Whose it is", "It is", "Colour", "Could be a", "In the video", "Best move", "Largest", "People", "Also there", "Written on it", "Number", "Tail number", "Number plate", "Read", "In it", "Problem",
         "Where", "Light", "Weather", "Plants", "Wheels", "Condition", "Doing", "Made as", "Tells it", "Looks", "Place", "Looks edited", "Looks made by a program"}
 KNOWN = {"Named places in sight": "the map of the Moon", "Laid against the map": "the map of the Moon", "Other pictures of it": "Wikimedia Commons", "Against": "Wikimedia Commons", "Tip": MEMORY, "Means": MEMORY,
          "Linked to": "your storyboard", "Part of": EYES, "The caption says": "the caption", "Recalls": "NHTSA", "Crash test": "NHTSA", "Around here": "Wikipedia"}

@@ -539,7 +539,7 @@ def test_a_detail_gets_brackets_and_an_enlarged_picture(app, helper):
     look.details.append(number)
     helper.research._on_told("clearing", (look, number))
     assert "aurelia-clearing" in helper.manager.stories
-    assert until(app, lambda: any("91 percent" in s for s in helper.said))
+    assert until(app, lambda: any(s.endswith("It reads P H - K Z R.") for s in helper.said)) and not any("percent" in s for s in helper.said)
     helper.research.scholar.look = None
     closeups.about = closeups.about.translated(5000, 0)     # the pointer is elsewhere
     helper.research._details_go()

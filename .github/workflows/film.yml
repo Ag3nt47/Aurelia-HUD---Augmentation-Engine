@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [a, b, c, d]
+        part: [a, b, c, d, e]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

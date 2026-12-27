@@ -19,7 +19,7 @@ from urllib.parse import quote_plus
 from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
-from ..mind import eyes as sight
+from ..mind import eyes as sight, signs
 from ..mind.abilities import BY_KEY, Abilities, megabytes
 from ..mind.dive import Diver, View
 from ..mind.nets import Nets
@@ -31,6 +31,7 @@ from ..mind.knowledge import Knowledge
 from ..mind.lookup import Lookup, brief
 from ..mind.record import Record
 from ..mind.scholar import STORY, Look, Scholar, _an
+from ..mind.sureness import doubt, with_doubt
 from ..mind.tracks import COLOURS, KINDS, is_one
 from ..mind.understanding import subject_of
 from ..reticle import space
@@ -42,6 +43,7 @@ from ..spatial.storyteller import Story
 from .closeup import Closeups
 from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof
+from .radar import STORY as RADAR, Radar
 
 log = logging.getLogger("aurelia.hud")
 PEOPLE = {"person"}            # what the finder calls them
@@ -59,6 +61,7 @@ class Research(QObject):
     _say = Signal(str)
     _shown = Signal()
     _named = Signal(str)
+    _sign = Signal(object)
     asked = Signal(str, str)
 
     def __init__(self, host: Any, *, online: bool = True, recording: bool = True, advisers: Optional[Advisers] = None, eyes: Optional[Eyes] = None, lookup: Optional[Lookup] = None,
@@ -76,8 +79,9 @@ class Research(QObject):
         self.scholar.is_up = self._is_up
         self.closeups = Closeups(host.manager.tokens, host._redraw)
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
-                                 name=self._name_moving, pointer=lambda: self.scholar.point)
+                                 name=self._name_moving, read=self._read_signs, pointer=lambda: self.scholar.point)
         self._video: Any = None                 # the window it plays in
+        self._sought = 0
         self._gone_since = 0.0
         self._named.connect(self.follower.called)
         self.follower.met.connect(self._came_by)
@@ -85,7 +89,9 @@ class Research(QObject):
         self._vain_of: Any = None
         self.closeups.avoid = lambda: [*([host.visor.card.geometry()] if host.visor.card.isVisible() else []), *(QRect(*box) for box in self._windows()),
                                        *([host.manager.caption.geometry()] if host.manager.caption.isVisible() else [])]
-        self.proof = Proof(self)
+        self.proof, self.radar = Proof(self), Radar(self)
+        self._passed: dict[str, signs.Sign] = {}        # the signs a video went by
+        self._sign.connect(self._sign_came)
         self.asked.connect(lambda name, text: self.proof.obey(Command(name, text)))
         self._turns = 0
         self._to_say: list[tuple[Any, str]] = []
@@ -116,6 +122,7 @@ class Research(QObject):
 
     def close(self) -> None:
         self._patient.stop()
+        self.radar.close()
         self.follower.close()
         self.closeups.clear()
         self.closeups.close()
@@ -268,7 +275,7 @@ class Research(QObject):
         wide = max(b.shape[1] for b in both)
         sheet = numpy.vstack([cv2.copyMakeBorder(b, 0, 0, 0, wide - b.shape[1], cv2.BORDER_CONSTANT, value=(24, 18, 10)) for b in both])
         tried = f"{len(done.ways)} ways tried, the last read {done.ways[-1][1] or 'nothing'}" if done.ways else "Beginning"
-        said = f"Below, cleared up: {done.text}, {detail.chance}% sure. A good guess, not a proof." if ended and not detail.vain else "The ways of clearing it do not agree." if ended else tried
+        said = f"Below, cleared up: {with_doubt(done.text, detail.chance, ', ')}. A good guess, not a proof." if ended and not detail.vain else "The ways of clearing it do not agree." if ended else tried
         story = Story("aurelia-clearing", "Clearing it up", ttl_seconds=60)
         story.card("lens", "image_canvas", "Clearing it up", {"alt": "The hazy place as it was, and cleared up", "image": "data:image/jpeg;base64," + base64.b64encode(cv2.imencode(".jpg", sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode(),
                                                              "caption": said, "regions": []}, slot="secondary_right")
@@ -281,7 +288,7 @@ class Research(QObject):
             pass                                            # the same number again, seen from beside it
         elif not detail.vain:
             self._cleared_last = done.text
-            self._speak(look, f"It was hazy, so I cleared it up. It reads {' '.join(done.text)}, and I am {detail.chance} percent sure.")
+            self._speak(look, f"It was hazy, so I cleared it up. It reads {' '.join(done.text)}" + (f", and I am {detail.chance} percent sure." if doubt(detail.chance) else "."))
         elif self._vain_of is not look:                 # once is enough
             self._vain_of = look
             self._speak(look, "There is a number, but it is too hazy even for me.")
@@ -397,6 +404,10 @@ class Research(QObject):
             if message.get("type") == "USER_ACTION":
                 self.proof.pressed(message["action_id"])
             return True
+        if message.get("storyline_id") == RADAR:
+            if message.get("type") == "USER_ACTION":
+                self.radar.pressed(message["action_id"])
+            return True
         if message.get("storyline_id") == "aurelia-abilities":
             if message.get("type") == "USER_ACTION" and message["action_id"] in BY_KEY:
                 self._ability(True, message["action_id"])
@@ -451,6 +462,10 @@ class Research(QObject):
             return self._read_file(name == "all_tools")
         elif name == "seek":
             return self._seek(text)
+        elif name == "track_flight":
+            self.radar.follow(text)
+        elif name == "overhead":
+            self.radar.over(text)
         elif name in ("follow", "follow_off", "passed", "for_sale", "follow_one"):
             return self._follow_order(name, text)
         elif name == "learned":
@@ -618,7 +633,7 @@ class Research(QObject):
 
         def work() -> None:
             found = self.scholar.diver.find_named(whole, name)
-            self._say.emit(f"I see {len(found)} of them." if len(found) > 1 else f"Here is the {name}. I am {found[0].chance} percent sure." if found else f"I see no {name} in it." if self.abilities.has("seeker") else "I cannot look for things by name yet.")
+            self._say.emit(f"I see {len(found)} of them." if len(found) > 1 else f"Here is the {name}." + (f" I am {found[0].chance} percent sure." if doubt(found[0].chance) else "") if found else f"I see no {name} in it." if self.abilities.has("seeker") else "I cannot look for things by name yet.")
         self._on_scholar(work)
         return True
 
@@ -626,6 +641,8 @@ class Research(QObject):
     def _follow(self, area: tuple, target: Any) -> None:
         if self.host.ignoring or self.host._away or target.private:
             return
+        if self._video is None or self._video.window != target.window:
+            self._passed = {}
         self._video, self._gone_since, self._pointed_out = target, 0.0, set()
         self.follower.start(tuple(round(v) for v in area), target.pid)
         self.host.sounds.play("scan")
@@ -633,6 +650,9 @@ class Research(QObject):
 
     def _find_moving(self, picture: Any) -> list:
         """On the finder's thread. The small model for this if she has it, else the thorough one meanwhile."""
+        self._sought += 1
+        if self.follower.wanted and self._sought % 3 == 0 and self.abilities.has("finder"):
+            return self.nets.things(picture, 0.3)       # what was asked for is not seen: a thorough look now and then
         if self.abilities.want("tracker", "to follow things in a video"):
             return self.nets.moving(picture)
         return self.nets.things(picture, 0.3) if self.abilities.has("finder") else []
@@ -644,6 +664,31 @@ class Research(QObject):
         seen = fitting(self.eyes.judge(self.eyes.numbers(crop(picture, (0, 0, picture.shape[1], picture.shape[0]), 0.0)), 24), kind)
         seen = replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but))
         return (seen.best.name, seen.chance) if seen.best and seen.sure != "no" and seen.best.name.lower() not in PERSONS else ("", 0)
+
+    def _read_signs(self, picture: Any) -> None:
+        """Now and then, while a video plays: the signs it goes by. Number plates of what passes are left alone."""
+        if not self.abilities.has("reader"):
+            return
+        for one in self.nets.writing(picture, 0.85):
+            sign = signs.read(one.text) if one.size[1] >= 12 else None
+            key = re.sub(r"\W", "", sign.text.lower()) if sign else ""
+            if sign and key not in self._passed and len(self._passed) < 40:
+                self._passed[key] = sign
+                self._sign.emit(sign)
+
+    def _sign_came(self, sign: signs.Sign) -> None:
+        """Its window grows. One that names a place of a mail or a note is said."""
+        if not self.follower.on:
+            return
+        story = Story(f"{STORY}-signs", "Signs it passes", ttl_seconds=240)
+        rows = [[s.kind, s.text[:80], (s.rows.get("Means") or s.rows.get("Leads to") or s.rows.get("Road") or s.rows.get("It is a") or "–")[:110]] for s in list(self._passed.values())[-8:]]
+        story.card("signs", "table", "Signs it passes", {"columns": ["What", "It says", "It tells"], "rows": rows}, slot="secondary_right")
+        self.host._scene.emit(story.build())
+        self.record.add("sign", sort=sign.kind, text=sign.text, rows=sign.rows)
+        for town in sign.rows.get("Leads to", "").split(", "):
+            held = next((s for all_ in list(self.host.guide.foresight.atlas.seen.values()) for s in all_ if town and s.place.name == town), None)
+            if held is not None:
+                self.host.say(f"That sign points to {town}. {brief(held.subject)} speaks of it.")
 
     def _still_there(self) -> bool:
         """Whether the video is still what is seen there. On the follower's thread."""
@@ -736,7 +781,8 @@ class Research(QObject):
             if not came:
                 self.host.say("I have not followed a video yet. Rest on one, and I count what goes by.")
                 return True
-            self.host.say(f"So far I have seen about {came}.")
+            read = [f"“{s.text}”" for s in list(self._passed.values())[-3:]]
+            self.host.say(f"So far I have seen about {came}." + (f" The last signs said {' and '.join(read)}." if read else ""))
         else:
             about = self.scholar.standing
             links = dict(about.links) if about else {}
@@ -746,12 +792,12 @@ class Research(QObject):
             if about.sort in ("animal", "bird", "insect", "fish", "dog", "cat"):
                 return False
             wanted = re.split(r" or |, ", about.name)[0]
-            if wanted.lower() in BODIES and about.rows.get("Colour"):
+            if wanted.lower() in BODIES | {"car", "truck", "motorcycle", "bicycle"} and about.rows.get("Colour"):
                 wanted = f"{about.rows['Colour']} {wanted}"
             # Several sellers beside each other, near ones too. One shop alone is on its button.
             address = links.get("Where to buy") or f"https://www.bing.com/search?q={quote_plus(wanted + ' for sale')}"
             self.record.add("opened", what="For sale", address=address, of=about.record)
-            self.host.say(f"Looking for {_an(wanted, about.sort)} for sale." + (f" I am only {about.chance} percent sure that is what it is." if 0 < about.chance < 70 else ""))
+            self.host.say(f"Looking for {_an(wanted, about.sort)} for sale." + (f" I am only {about.chance} percent sure that is what it is." if doubt(about.chance) else ""))
             self.host.guide._open([address])
         return True
 
@@ -771,6 +817,10 @@ class Research(QObject):
         seen = replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but))
         best, x, y, w, h = seen.best, *(self.follower.area or (0, 0, 1, 1))
         name = best.name if best and seen.sure != "no" and best.name.lower() not in PERSONS else track.name.lower()
+        perhaps = ""
+        if best and name == best.name and best.sort == "car" and name.lower() not in BODIES and seen.chance < 50:
+            # Rather say that it is a sedan, which is true, than which one, which is a guess.
+            perhaps, name = f"{name}  {seen.chance}%", next((g.name for g in seen.guesses if g.name.lower() in BODIES), track.name.lower())
         named = best is not None and name == best.name
         jpeg = cv2.imencode(".jpg", pictures[0], [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
         step = self.record.add("saw", picture=jpeg, sort="video", asked=f"{track.colour} {track.name}".strip())
@@ -779,12 +829,16 @@ class Research(QObject):
                     sure=seen.sure if named else "likely", sight=seen if named else None, picture=pictures[0], jpeg=jpeg, record=step, story=f"{STORY}-track-{time.monotonic_ns()}", track=track.number)
         look.target.extra["kind"] = track.name
         self.record.add("named", name=name, sort=look.sort, sure=look.sure, about="track", of=step, guesses=[[g.name, round(g.score, 3)] for g in seen.guesses])
-        self._named.emit(f"{name} {look.chance}%" if look.chance else name)
+        self._named.emit(with_doubt(name, look.chance, " "))
         look.rows = {"Colour": track.colour} if track.colour else {}
         if name.lower() in BODIES:              # the shape is plain, which one it is not
             maybe = [g.name for g in seen.guesses if g.sort == "car" and g.name.lower() not in BODIES and best.score - g.score < 0.012][:2]
             look.rows |= {"Could be a": " or ".join(maybe)} if maybe else {}
+        if perhaps:
+            look.rows["Could be a"] = perhaps
         look.trait = ""
+        if look.sort in ("car", "vehicle") and self.abilities.has("reader"):
+            look.rows |= self._written_on(pictures)
         if self.scholar.online:
             look.found = self.scholar.lookup.about(re.split(r" or |, ", name)[0], look.sort)
             look.rows |= {**({"In short": look.found.line} if look.found.line else {}), **look.found.facts}
@@ -797,6 +851,19 @@ class Research(QObject):
         look.state = "ready"
         self.scholar.standing = look
         self.scholar._put(look)
+
+    def _written_on(self, pictures: list) -> dict[str, str]:
+        """What stands on a car that was asked for, by its best views."""
+        best: dict[str, Any] = {}
+        for picture in pictures[:3]:
+            for one in self.nets.writing(picture, 0.7):
+                if one.text not in best or best[one.text].score < one.score:
+                    best[one.text] = one
+        words = " ".join(best)
+        plate = max((o for o in best.values() if o.score >= 0.85 and re.search(r"\d", o.text) and re.search(r"[A-Za-z]", o.text) and 4 <= len(re.sub(r"\W", "", o.text)) <= 9 and o.size[0] > 1.6 * o.size[1]), key=lambda o: o.score, default=None)
+        rows = {} if plate is None else {"Number plate": plate.text, **signs.plate(plate.text, words).rows}
+        rest = [t for t, o in best.items() if o is not plate and o.score > 0.85 and len(t) > 2][:4]
+        return rows | ({"Written on it": ", ".join(rest)[:120]} if rest else {})
 
     # -- advisers
     def _allow(self, who: str, whole: str) -> bool:

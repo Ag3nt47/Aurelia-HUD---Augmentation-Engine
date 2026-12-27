@@ -99,6 +99,8 @@ def started(self, *a, **k):
             at["state"] = look.state if look else ""
             follower = self.research.follower
             at["following"] = len(follower.tracker.shown) + bool(follower.ball) if follower.area else 0
+            up, area = 1 / (follower._scale or 1), follower.area
+            at["things"] = [[follower.words(t), area[0] + (t.box[0] + t.box[2] / 2) * up, area[1] + (t.box[1] + t.box[3] / 2) * up, t.box[2] * up, t.number == follower.tracker.locked] for t in list(follower.tracker.shown)] if area else []
             # Where on the screen each detail is that she found, by its name.
             at["details"] = {d.name: [d.rect[0] + d.rect[2] / 2, d.rect[1] + d.rect[3] / 2] for d in ((look.whole or look).details if look else [])}
             # What changed, for the one who cuts the film: waiting is shown faster, and what comes up is not.

@@ -42,6 +42,8 @@ PEOPLE = {"person"}
 #: Of these the colour helps to tell one from another.
 COLOURED = {"car", "truck", "bus", "motorcycle", "bicycle", "umbrella", "kite", "suitcase", "handbag", "backpack", "boat", "train", "airplane"}
 REST_S = 1.5
+#: So often the signs in it are read, and so long a count is kept once the video is out of sight.
+READ_S, AGAIN_S = 4.0, 180.0
 #: Seen so often before it counts among those that came by.
 STAYED = 6
 
@@ -126,10 +128,13 @@ class Follower(QObject):
 
     def __init__(self, tokens: dict[str, Any], parent: QObject, *, find: Callable[[Any], list], study: Callable[[Track, list], None], profile: str = "balanced",
                  own: Callable[[], list] = list, valid: Callable[[], bool] = lambda: True, screen: Optional[Callable[[], Any]] = None,
-                 name: Optional[Callable[[Any, str, frozenset], tuple[str, int]]] = None, pointer: Optional[Callable[[], tuple[float, float, float]]] = None) -> None:
+                 name: Optional[Callable[[Any, str, frozenset], tuple[str, int]]] = None, pointer: Optional[Callable[[], tuple[float, float, float]]] = None,
+                 read: Optional[Callable[[Any], None]] = None) -> None:
         super().__init__(parent)
         self.tokens, self._find, self._study, self._own, self._valid, self._screen = tokens, find, study, own, valid, screen
-        self._name, self._pointer = name, pointer
+        self._name, self._pointer, self._read = name, pointer, read
+        self._kept: dict[tuple, tuple[Counter, float]] = {}         # what came by in a video, for when it is seen again
+        self._read_at = 0.0
         self._names: dict[int, tuple[str, int, float, int]] = {}     # number -> what it is, how sure, how large it was then, and how often it was looked at
         self.refused: dict[int, set[str]] = {}                      # number -> what it was said not to be, for the rest of the video
         self._left_alone: Optional[int] = None                      # let go of on purpose: the pointer alone does not take it again
@@ -159,6 +164,11 @@ class Follower(QObject):
         self._over.connect(lambda run: self.stop() if run == self._run else None)
 
     @property
+    def wanted(self) -> str:
+        """What was asked for and is not seen yet."""
+        return self._wanted
+
+    @property
     def on(self) -> bool:
         return self.area is not None
 
@@ -172,6 +182,8 @@ class Follower(QObject):
         self.looks = self.frames = 0
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
         self._met, self._names, self.refused, self._left_alone = set(), {}, {}, None
+        if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
+            self.counted = before[0]
         self.flights, self.ball, self._ball_at = Flights(), None, 0.0
         self._scale = min(1.0, WIDEST / max(area[2], area[3], 1))
         self.sheet = _Sheet(self.tokens, space.from_pixels(area))
@@ -185,6 +197,8 @@ class Follower(QObject):
 
     def stop(self) -> None:
         self._run += 1
+        if self.area is not None and self.counted:
+            self._kept = {**{k: v for k, v in self._kept.items() if time.monotonic() - v[1] < AGAIN_S}, self.area: (self.counted, time.monotonic())}
         self.area, self._wanted = None, ""
         with self._fresh:
             self._fresh.notify_all()
@@ -282,7 +296,8 @@ class Follower(QObject):
 
     def summary(self) -> str:
         """What came by, in words."""
-        parts = [f"{n} {name.lower() if n == 1 else {'Person': 'people', 'Bus': 'buses', 'Sheep': 'sheep'}.get(name, name.lower() + 's')}" for name, n in self.counted.most_common(6)]
+        counted = self.counted or max(self._kept.values(), key=lambda kept: kept[1], default=(Counter(), 0.0))[0]
+        parts = [f"{n} {name.lower() if n == 1 else {'Person': 'people', 'Bus': 'buses', 'Sheep': 'sheep'}.get(name, name.lower() + 's')}" for name, n in counted.most_common(6)]
         return "" if not parts else parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
 
     # -- the work
@@ -408,6 +423,11 @@ class Follower(QObject):
                     self._told_of = mine.number
                     threading.Thread(target=self._study, args=(mine, ready), name="aurelia-study", daemon=True).start()
                 took += self._name_one(full, run)
+                if self._read is not None and time.monotonic() - self._read_at > READ_S and not self._watching(began) and began - self._moved < STILL_S:
+                    begun = time.monotonic()
+                    self._read(full[..., ::-1].copy())
+                    self._read_at = time.monotonic()
+                    took += self._read_at - begun
                 rest = took * (1 / self.share - 1) + (0.8 if began - self._moved > STILL_S else 0.0)
                 with self._fresh:
                     self._fresh.wait_for(lambda: run != self._run, timeout=rest)

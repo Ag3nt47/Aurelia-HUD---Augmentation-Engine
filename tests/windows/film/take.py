@@ -89,7 +89,7 @@ FRISBEES = ("Frisbee.ogv", "Frisbeeatyorkuniversity.ogv", "Chambord-Concours-Fri
 
 
 #: Where none of them shows enough of it, others are looked for: what flies is what is called for then.
-MORE = (("frisbee", "frisbee throw catch"), ("frisbee", "ultimate frisbee"), ("ball", "juggling ball outdoors"), ("ball", "volleyball rally"), ("ball", "basketball shot"), ("ball", "tennis rally"))
+MORE = (("frisbee", "frisbee dog catch"), ("frisbee", "frisbee throw"), ("ball", "juggling balls"), ("ball", "football juggling"), ("ball", "volleyball rally"), ("ball", "basketball shot"), ("ball", "tennis rally"))
 
 
 def titles(search, most=2):
@@ -130,7 +130,7 @@ def flights(path, most=45):
             sheet, parts = sky.closer()
             if sheet is not None:
                 sky.answered(parts, [(t.name, t.score, t.box) for t in nets.moving(sheet, 0.15)])
-        if sky.best is not None and sky.seen(sky.best):
+        if sky.best is not None and sky.seen(sky.best) and sky.best.known >= 0.3 and sky.best.size >= 9:      # surely one, and large enough to be seen in a film
             seen.append(n / rate)
     return seen, n / rate
 
@@ -153,11 +153,11 @@ def videos():
         cut(old[0][0], "old", 210, 40)
         CREDITS.append(old[0][1])
     best, began, tried = None, time.time(), 0
-    for what, search in (("frisbee", ""), *MORE):
+    for what, search in (*MORE[:2], ("frisbee", ""), *MORE[2:]):
         for path, credit in film(f"ball{tried}-", titles(search) if search else FRISBEES[-1:] + FRISBEES[:1]):
             best = _flies(path, credit, what, best)
         tried += 1
-        if time.time() - began > 420 or best and best[0] >= 70:
+        if time.time() - began > 540 or best and best[0] >= 60:
             break
     if best and best[0]:
         cut(best[1], "ball", best[3], 20)
@@ -204,7 +204,7 @@ def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
 #: program, which left out photos with words in them, and two that show somebody's face were left out by hand.
 PHOTOS = json.loads((HERE / "photos.json").read_text(encoding="utf-8"))
 THINGS = ("puffin", "lion", "car", "cyclist", "plane", "helicopter", "dog")
-ALONE = ("moon", "hazy", "car", "second", "beetle", "edited", "made", "fjord")           # on a page of their own
+ALONE = ("moon", "hazy", "car", "second", "beetle", "edited", "made", "fjord", "airliner", "road", "corner", "british")           # on a page of their own
 
 
 def photo(number):
@@ -243,6 +243,69 @@ def plane():
             if found.facts.get("Type"):
                 return body, credit
     return first
+
+
+def chosen(name, fits, *searches, most=7, long=150):
+    """The first photo on Commons that shows what is wanted, by her own reading of it: ``fits(picture)`` gives a note of it, or nothing."""
+    import cv2
+    import numpy
+    began = time.time()
+    for search in searches:
+        for url, title, credit, _ in commons(search, most):
+            if time.time() - began > long:
+                return None
+            body = fetch(url)
+            picture = cv2.imdecode(numpy.frombuffer(body, numpy.uint8), cv2.IMREAD_COLOR) if len(body) > 40_000 else None
+            if picture is None:
+                continue
+            try:
+                note = fits(picture)
+            except Exception as error:
+                print("CHOSEN", name, title, type(error).__name__, error, flush=True)
+                continue
+            print("CHOSEN", name, title, note, flush=True)
+            if note:
+                (SITE / f"{name}.jpg").write_bytes(body)
+                CREDITS.append(f"{title} ({credit})")
+                return note
+    return None
+
+
+def outside():
+    """An airliner whose number can be read, a sign over a motorway, a street with its name on it, and a car from Britain."""
+    from aurelia.mind import signs
+    from aurelia.mind.abilities import Abilities
+    from aurelia.mind.lookup import COMPANY, PRIVATE, TAIL, Lookup
+    from aurelia.mind.nets import Nets
+    nets, look, spare = Nets(Abilities(), 4), Lookup(), []
+
+    def airliner(picture):
+        for one in nets.writing(picture, 0.7, 1600):
+            if tail := TAIL.fullmatch(one.text.upper().strip()):
+                found = look.aircraft(tail.group())
+                if found.facts.get("Owner") not in (None, PRIVATE, COMPANY):
+                    spare.append(tail.group())
+                    return {"tail": tail.group(), "facts": found.facts} if "feet" in found.facts["Now"] or len(spare) > 2 else None
+        return None
+
+    def says(kind, *needs):
+        def fits(picture):
+            read = [(o, signs.read(o.text, on_road_sign=kind == signs.ROAD)) for o in nets.writing(picture, 0.88)]
+            read = [(o, s) for o, s in read if s and s.kind == kind and o.size[1] > 26]
+            return [s.text for _, s in read] if read and {k for _, s in read for k in s.rows} >= set(needs) else None
+        return fits
+
+    def british(picture):
+        return next((o.text for o in nets.writing(picture, 0.88) if o.size[1] > 20 and "First registered" in signs.plate(o.text).rows), None)
+
+    TOLD["airliner"] = chosen("airliner", airliner, "Boeing 787 British Airways landing Heathrow", "Airbus A350 landing registration", "Boeing 777 United landing", "Airbus A320 easyJet landing")
+    TOLD["road"] = chosen("road", says(signs.ROAD, "Leads to"), "motorway direction sign exit", "Autobahn Ausfahrt sign", "interstate guide sign exit", "highway sign distance km")
+    TOLD["corner"] = chosen("corner", says(signs.STREET), "street name sign London", "street sign Paris rue plaque", "street sign New York avenue")
+    TOLD["british"] = chosen("british", british, "car United Kingdom registration plate front 2015", "Mini hatch UK front", "Vauxhall Corsa front")
+    print("OUTSIDE", TOLD, flush=True)
+
+
+TOLD = {}
 
 
 def edited(body):
@@ -405,6 +468,48 @@ def stroll(*spots, pause=(0.45, 0.9)):
             move(*spot[:2])
             note("hand", on=True)
             time.sleep(random.uniform(*pause))
+    note("hand", on=False)
+
+
+def on_and_off(*things, empty=((640, 330), (1010, 300), (690, 420))):
+    """On to a thing, so that the reticle snaps to it, and off it again, so that it lets go."""
+    note("hand", on=True)
+    for number, spot in enumerate(things):
+        move(*spot[:2])
+        note("hand", on=True)
+        time.sleep(random.uniform(0.9, 1.3))
+        move(*empty[number % len(empty)])
+        note("hand", on=True)
+        time.sleep(random.uniform(0.45, 0.7))
+    note("hand", on=False)
+
+
+def chase(wanted, long=3.2):
+    """Goes along with something that moves in a video, as a hand would, and then off it into the sky."""
+    begins = time.time()
+    while time.time() - begins < 8:
+        near = [t for t in where().get("things") or [] if re.search(wanted, t[0], re.I) and t[3] > 60]
+        if near:
+            break
+        time.sleep(0.2)
+    else:
+        return mark("nothing to chase", wanted=wanted)
+    it = max(near, key=lambda t: t[3])
+    mark("chase", it=it)
+    move(it[1], it[2], 0.7)
+    note("hand", on=True)
+    ends = time.time() + long
+    while time.time() < ends:
+        now = [t for t in where().get("things") or [] if re.search(wanted, t[0], re.I) and math.hypot(t[1] - it[1], t[2] - it[2]) < 1.4 * max(80, t[3])]
+        if now:
+            it = min(now, key=lambda t: math.hypot(t[1] - it[1], t[2] - it[2]))
+            x, y = at()
+            if math.hypot(it[1] - x, it[2] - y) > 14:
+                _reach(x, y, it[1], it[2], 0.28, 0.0)
+        time.sleep(0.12)
+    move(760, 210)
+    note("hand", on=True)
+    time.sleep(0.9)
     note("hand", on=False)
 
 
@@ -625,7 +730,8 @@ def desktop():
     say("Hi, I'm Aurelia! Point at anything, and I'll tell you what it is.", wait=False)
     stroll((47, 55), (47, 146), (47, 237), (47, 328), (47, 420), (47, 237))
     rest("chrome", 47, 237, 9, then=1.5)
-    stroll((1240, 640), (1344, 252))
+    say("Watch the reticle. It snaps on, and it lets go.", wait=False)
+    on_and_off((1344, 252), (1240, 640), (930, 720), (800, 862), (47, 146))
     rest("moon", 1344, 252, 14, then=5.0)
     rest("gate", 1240, 640, 18, then=3.0)
     rest("words", 800, 862, 9, then=3.0)
@@ -874,6 +980,11 @@ def street():
         return
     rest("street", 960, 600, 12, then=9.0)
     shot("street")
+    chase("car|sedan|suv|truck")
+    chase("black|white|grey")
+    tell("unlock", 3)
+    tell("lock onto the black car", 7)
+    tell("unlock", 3)
     tell("lock onto the white car", 9)
     shot("white")
     tell("find one for sale", 8, 30)
@@ -917,7 +1028,7 @@ def old():
         return
     rest("old", 960, 640, 12, then=8.0)
     shot("old")
-    tell("lock onto a horse", 8)
+    tell("lock onto a horse", 16)
     shot("horse")
     keys("f11")
     shut()
@@ -966,12 +1077,8 @@ def compare():
         return
     rest("second car", p[0], p[1] + 0.05 * p[3], 14, then=5.0)
     hush(18)
-    keys("ctrl", "alt", "w")
-    mark("pressed", what="that's wrong")
-    hush(14, 4)
-    time.sleep(3)
-    shot("wrong")
     tell("no, that is a BMW M6", 5)
+    shot("wrong")
     tell("compare this with the last one", 8, 30)
     shot("compare")
     shut()
@@ -1011,6 +1118,49 @@ def place():
     tell("where was this taken", 8, 30)
     shot("where")
     shut()
+
+
+def skies():
+    """From the number on a photo to where that very aircraft is now, then all that flies over a town, and one flight as it goes."""
+    from aurelia.mind.lookup import Lookup
+    from aurelia.mind.skies import AIRLINE
+    p = one_photo("airliner")
+    if p:
+        say("A plane! Let's see whose it is, and where it is right now.", wait=False)
+        rest("airliner", p[0], p[1], 32, then=12.0)
+        shot("airliner")
+        tell(f"where is {TOLD['airliner']['tail']}", 9, 40)
+        shot("airliner-now")
+        shut()
+    tell("what is flying over London", 10, 40)
+    shot("overhead")
+    look, call = Lookup(), ""
+    for one in look.skies.near(51.47, -0.45):
+        if AIRLINE.fullmatch(one.call) and not one.ground and (one.feet or 0) > 4000:
+            found = look.flight(one.call)
+            if "From" in found.facts and "Now" in found.facts:
+                call = one.call
+                break
+    mark("flight", call=call)
+    if call:
+        tell(f"track flight {call}", 30, 40)            # long enough to see it move on twice
+        shot("flight")
+
+
+def signposts():
+    """What stands on signs and plates: where a road leads, a street on the map, where a car comes from. Never whose it is."""
+    for name, words, spot in (("road", "Road signs. I read where they lead.", 26), ("corner", "And this corner has a name.", 24), ("british", "A number plate tells a country, and sometimes a year. Whose car it is stays private.", 24)):
+        p = one_photo(name)
+        if not p:
+            continue
+        say(words, wait=False)
+        rest(name, p[0], p[1], spot, then=9.0)
+        for label, at_ in list((where().get("details") or {}).items())[:12]:
+            if at_ and re.search(r"sign|plate", label, re.I):
+                rest(f"{name}: {label}", *at_, 9, then=3.5)
+                break
+        shot(name)
+        shut()
 
 
 def blind():
@@ -1056,7 +1206,7 @@ def shot(name):
     Image.frombytes("RGB", raw.size, raw.rgb).resize((960, 540)).save(OUT / f"shot-{name}.jpg", quality=70)
 
 
-PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, ball, old, game, ignore], "d": [news, compare, real, place, blind, abilities, scan]}
+PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, ball, old, game, ignore], "d": [news, compare, real, place, blind, abilities, scan], "e": [skies, signposts]}
 SCENES = [scene for part in PARTS.values() for scene in part]
 
 
@@ -1081,6 +1231,8 @@ def main():
     key = pictures()
     get.wait(400)
     os.environ.update(env)
+    if {"e", "skies", "signposts"} & set(sys.argv[2:]) or not sys.argv[2:]:
+        outside()
     if not sys.argv[2:] or {"c", "street", "ball", "old"} & set(sys.argv[2:]):
         videos()
     print("ALL", json.dumps(CREDITS, ensure_ascii=False), sorted(f.name for f in SITE.iterdir()))

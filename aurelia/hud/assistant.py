@@ -589,6 +589,11 @@ class Assistant(QObject):
             for line in [*(self.braid.say(c) for c in clash[:2]), "Nothing I have read settles which is right. The one who wrote them would know."]:
                 self.say(line)
         elif name in ("pin", "unpin"):
+            follower = self.research.follower
+            if name == "unpin" and follower.on and follower.locked is not None:
+                follower.unlock()               # the one in the video is let go of, and all are followed again
+                self.sounds.play("lock")
+                self.say("Let go. I follow all of them again.")
             self.senses.ask(name)
         elif name in ("widen", "narrow"):
             self.senses.ask("climb", 1 if name == "widen" else -1)
@@ -643,7 +648,7 @@ class Assistant(QObject):
         elif name in ("agenda", "remind", "home", "map", "route", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
         elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek", "eyes_only", "all_tools", "file_facts",
-                      "follow", "follow_off", "follow_one", "passed", "for_sale", *PROOFS):
+                      "follow", "follow_off", "follow_one", "passed", "for_sale", "track_flight", "overhead", *PROOFS):
             return self.research.obey(order)
         elif name == "forget":
             self.braid.clear()

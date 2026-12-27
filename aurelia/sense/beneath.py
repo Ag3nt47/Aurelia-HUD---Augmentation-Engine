@@ -75,14 +75,14 @@ class Beneath:
 
     def drawn(self, handle: int, rect: tuple) -> Optional[np.ndarray]:
         """The window by itself (red, green, blue)."""
-        now = time.monotonic()
+        now, began = time.monotonic(), time.perf_counter()
         kept = self._kept.get(handle)
         if kept and kept[1] == rect and (now - kept[0] < FRESH_S or not self._may and now - kept[0] < OLD_S):
             return kept[2]
         if not self._may or self._user.IsHungAppWindow(handle):
             return None
         picture = self._draw(handle, rect[2], rect[3])
-        self._took += time.monotonic() - now
+        self._took += time.perf_counter() - began
         if picture is not None:
             self._kept = {key: value for key, value in self._kept.items() if now - value[0] < OLD_S}
             self._kept[handle] = (time.monotonic(), rect, picture)

@@ -43,3 +43,25 @@ for address in ("https://www.bbc.com/news", "https://www.theguardian.com/interna
     except Exception as error:
         print("PAGE", address, type(error).__name__, error)
 # checked with every change of the film
+from aurelia.mind.skies import AIRLINE, where
+
+for how, what in (("near", ("51.4700", "-0.4500", 40)), ("type", ("H64",)), ("type", ("A388",)), ("reg", ("G-XWBA",))):
+    from aurelia.mind.skies import _WAYS
+    for who, address in _WAYS[how]:                 # each of them, not only the first that answers
+        try:
+            rows = look._web(address.format(*what))
+            rows = rows.get("ac") or rows.get("aircraft") or []
+            print("TRACKER", who, how, what, len(rows), str(rows[:1])[:200], flush=True)
+        except Exception as error:
+            print("TRACKER", who, how, what, type(error).__name__, error, flush=True)
+near = look.skies.near(51.47, -0.45)
+print("NEAR", len(near), [(one.call, one.kind, where(one)) for one in near[:5]], flush=True)
+for one in [one for one in near if AIRLINE.fullmatch(one.call)][:3]:
+    f = look.flight(one.call)
+    print("FLIGHT", one.call, f.facts, len(f.spots), f.links, f.sources, flush=True)
+    if one.number:
+        f = look.aircraft(one.number)
+        print("ITS AIRCRAFT", one.number, f.facts, len(f.spots), f.sources, flush=True)
+for name in ("Boeing 747", "Boeing AH-64 Apache", "bench"):
+    f = look.about(name, "vehicle" if "Boeing" in name else "thing", news=False)
+    print("ALOFT", name, "|", f.title, "|", f.facts.get("In the air now"), len(f.spots), flush=True)

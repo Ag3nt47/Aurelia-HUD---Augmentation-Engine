@@ -266,13 +266,14 @@ class Watch:
         if film is not None:
             self._video, self._soon = (film, here), False
             return True
-        moving = self._motion.found(x, y)
+        parts = [part for part in (self._motion.found(x, y), self._motion.spread(x, y)) if part]
+        moving = max(parts, key=lambda part: part[2] * part[3], default=None)
         if moving is None:
             return False
         frames = [t.rect for t in self.snapper.rungs if t.kind in ("image", "panel", "window") or t.source == "access" and t.area >= LARGE]
         corner = (max(eyes.origin[0], here[0]), max(eyes.origin[1], here[1])) if hasattr(eyes, "origin") else here[:2]
         photo = photo_at(seen, corner, x, y, self._own())
-        frame = frame_of(moving, [*frames, *([photo.rect] if photo else [])], x, y, self._motion.fills)
+        frame = frame_of(moving, [*frames, *([photo.rect] if photo else [])], x, y)
         if frame is None:
             return False
         self._video, self._soon = (frame, here), False

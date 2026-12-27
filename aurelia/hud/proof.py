@@ -26,6 +26,7 @@ from ..mind.eyes import PEOPLE as PERSONS
 from ..mind.lookup import brief
 from ..mind.origins import origin, table
 from ..mind.scholar import Look, _an
+from ..mind.sureness import doubt, with_doubt
 from ..sense.snap import distance
 from ..spatial.paths import data_dir
 from ..spatial.storyteller import Story
@@ -287,7 +288,7 @@ class Proof(QObject):
         if sight.ready() and evidence.can_tell():
             chances = [evidence.made(eyes.numbers(p)) for p in [picture, *others]]
             chance, spread = round(float(np.median(chances))), evidence.jumps(chances)
-            rows.append(["Looks made by an AI", f"{chance} %" + (f", over {len(chances)} pictures of the video" if len(chances) > 1 else ""), evidence.weight(chance)])
+            rows.append(["Looks made by an AI", ("yes" if chance >= 80 else (doubt(chance) or "perhaps") if chance > 35 else "no") + (f", over {len(chances)} pictures of the video" if len(chances) > 1 else ""), evidence.weight(chance)])
             if len(chances) > 1:
                 rows.append(["The same all along", "yes" if spread < 35 else f"no: from {min(chances)} to {max(chances)} %", "weak" if spread < 35 else "medium: a fake often slips"])
             bad = bad or chance >= 80
@@ -302,9 +303,9 @@ class Proof(QObject):
         story.card("signs", "table", "Signs of editing", {"columns": ["Sign", "What I see", "How much it tells"], "rows": rows, "caption": "Signs, not proof. Finding nothing means only that."}, slot="secondary_right")
         self._show(story)
         if chance is not None and chance >= 80:
-            says.append(f"It looks made by an AI: {chance} percent.")
+            says.append("It looks made by an AI.")
         elif chance is not None and not twice:
-            says.append(f"I see no sign that it was changed. How it looks says {chance} percent for an AI." if chance < 50 else f"I cannot settle it: {chance} percent for an AI, by the look of it.")
+            says.append("I see no sign that it was changed, and none that an AI made it." if chance <= 35 else "I cannot settle it. By the look of it, an AI may have made it" + (f": {chance} percent." if doubt(chance) else "."))
         elif not twice:
             says.append("I see no sign that a piece was copied within it. That is all I can check.")
         self.research._say.emit(" ".join(says) + (" That is a sign, not a proof." if bad else ""))
@@ -349,7 +350,7 @@ class Proof(QObject):
         name, chance = found.best
         research.record.add("placed", name=name, chance=chance, guesses=found.guesses, clues=found.clues, frames=found.looks, of=look.record if look else "")
         story = Story(f"{STORY}-where", "Where it was taken", ttl_seconds=300)
-        rows = [[n, f"{c} %"] for n, c in found.guesses] or [["Anywhere", "–"]]
+        rows = [[n, doubt(c) or "most likely"] for n, c in found.guesses] or [["Anywhere", "–"]]
         caption = "; ".join(f"{k.lower()}: {v}" for k, v in found.clues[:4]) or f"By how it looks{f', {found.looks} pictures of the video' if found.looks > 1 else ''}"
         if setting in OUTSIDE:
             caption += f"; {setting}"
@@ -360,7 +361,7 @@ class Proof(QObject):
         self._show(story)
         research._say.emit(scenes.sentence(found) + self._read_of(name))
         if look is not None and chance >= 50 and look.about == "picture":
-            look.deeper["Place"] = f"{name}, {chance}%"
+            look.deeper["Place"] = with_doubt(name, chance, ", ")
         self.host._sounding.emit("found" if chance >= scenes.LEAST else "fail")
         self._done()
 
@@ -379,7 +380,7 @@ class Proof(QObject):
         out = []
         for n, (name, chance) in enumerate(found.guesses[:3]):
             if (spot := heart_of(name)) is not None:
-                out.append({"id": f"p{n}", "label": f"{name} {chance}%", "lat": spot.lat, "lon": spot.lon, "severity": "info" if n == 0 else "neutral"})
+                out.append({"id": f"p{n}", "label": with_doubt(name, chance, " "), "lat": spot.lat, "lon": spot.lon, "severity": "info" if n == 0 else "neutral"})
         return out
 
     # -- 4: beside another one
@@ -393,7 +394,7 @@ class Proof(QObject):
         other: Optional[Subject] = None
         if vague:
             here = subject.look if subject else None
-            before = next((l for l in reversed([*research.scholar._dived, *self._were()]) if l is not here and l.picture is not None and l.name and l.detail is None and (here is None or l.record != here.record)), None)
+            before = next((l for l in [*reversed(research.scholar._dived), *self._were()] if l is not here and l.picture is not None and l.name and l.detail is None and (here is None or l.record != here.record)), None)
             if before is None:
                 words = self._texts()
                 if words:
@@ -539,12 +540,12 @@ class Proof(QObject):
         self.host.sounds.play("fail")
         if look.track is not None:
             follower.corrected(look.track, before, look.name, look.chance)
-            follower.called(f"{look.name} {look.chance}%" if look.name else "NOT NAMED")
+            follower.called(with_doubt(look.name, look.chance, " ") if look.name else "NOT NAMED")
         if self.research._up == look.story:
             self.host._back.emit(look.story)
         if look.name:
             look.story = f"{look.story.split('_')[0]}_{len(look.refused)}"
-            self.host.say(f"Not {_an(before, was)}, then. My next guess is {_an(first(look.name), look.sort)}, {look.chance} percent.")
+            self.host.say(f"Not {_an(before, was)}, then. My next guess is {_an(first(look.name), look.sort)}" + (f", {look.chance} percent." if doubt(look.chance) else "."))
             scholar.again(look)
         else:
             self.host.say(f"Not {_an(before, was)}, then. I have no better guess. If you know what it is, say: this is, and its name.")

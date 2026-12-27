@@ -108,14 +108,22 @@ def test_a_caret_or_a_scroll_makes_no_film_of_a_picture():
     assert motion.changes([HERE]) is None
 
 
-def test_what_moves_in_several_places_of_a_frame_belongs_to_the_whole_of_it():
-    motion, frame, corner = Motion(), (100, 50, 1200, 800), Motion()
+def road(step):
+    """A video in which plain shapes go by, each at its own speed: most of it looks the same from one look to the next."""
+    picture = np.full((800, 1200, 3), 240, np.uint8)
+    picture[90:750] = (170, 136, 102)
+    for n in range(24):
+        x, y = (n * 121 + step * 6 * (3 + n % 5)) % 1300 - 75, 90 + (n * 65) % 600
+        picture[y:y + 56, max(0, x):max(0, x + 88 + n % 3 * 37)] = (n * 47 % 256, 200 - n * 6, 60 + n * 5)
+    return picture
+
+
+def test_what_moves_in_several_places_at_once_is_the_whole_video():
+    whole, ads = Motion(), Motion()
     for step in range(8):
-        picture = np.full((800, 1200, 3), 90, np.uint8)
-        for n, (x, y) in enumerate(((40, 60), (860, 90), (480, 380), (70, 600), (900, 620))):
-            film(picture, step * 7 + n, x, y, 256, 135)
-        motion.feed(picture, HERE, step * 0.2)
-        corner.feed(film(page(), step, 40, 60, 256, 135), HERE, step * 0.2)
-    moving = motion.found(700, 500)
-    assert moving and moving[2] < 400 and frame_of(moving, [frame], 200, 200, motion.fills) == frame
-    assert not corner.fills(frame)
+        whole.feed(road(step), HERE, step * 0.2)
+        two = film(film(page(), step, 40, 60, 256, 135), step + 9, 900, 640, 256, 135)      # advertisements, far apart
+        ads.feed(two, HERE, step * 0.2)
+    left, top, wide, tall = whole.spread(700, 500)
+    assert abs(left - 100) < 40 and abs(top - 140) < 60 and wide > 1100 and tall > 560
+    assert ads.spread(700, 450) is None

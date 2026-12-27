@@ -224,3 +224,82 @@ def test_a_window_that_lies_over_the_video_is_not_part_of_it(app):
     assert follower._in_front([on_the_road, in_the_shop]) == [on_the_road]
     follower._beneath = None
     assert len(follower._in_front([on_the_road, in_the_shop])) == 2
+
+
+def test_the_count_goes_on_after_something_lay_over_the_video(app, film):
+    assert until(app, lambda: film.summary() == "2 cars and 1 person")
+    film.stop()
+    assert film.summary() == "2 cars and 1 person"         # asked for when the video is covered
+    film.start((40, 40, 300, 200))                          # a small film on the page that came over it
+    film.stop()
+    film.start((0, 0, 640, 360))
+    assert film.counted["Car"] >= 2
+
+
+def test_a_guess_is_not_said_to_be_the_car(app, helper, monkeypatch):
+    """White, and a sedan: that is sure. Which one it is, is not."""
+    from aurelia.hud import research
+    monkeypatch.setattr(research.sight, "ready", lambda: True)
+    helper.research.eyes = StillEyes(Guess("Jaguar F-Type", "car", 0.112), Guess("sedan", "car", 0.108), Guess("coupe", "car", 0.107))
+    opened = []
+    helper.guide._open = lambda pages: opened.extend(pages)
+    helper.research._study_one(track(), [np.full((80, 160, 3), 200, np.uint8)])
+    look = helper.research.scholar.standing
+    assert look.name == "sedan" and look.rows["Could be a"].startswith("Jaguar F-Type  ") and look.rows["Could be a"].endswith("%")
+    helper.hear("find one for sale", typed=True)
+    assert "white+sedan+for+sale" in opened[0]
+
+
+def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
+    from types import SimpleNamespace
+    from aurelia.mind.nets import Written
+    research = helper.research
+    research.abilities = SimpleNamespace(has=lambda key: True)
+    research.nets = SimpleNamespace(writing=lambda picture, least: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0)])
+    research.follower.area = (0, 0, 640, 360)
+    for _ in range(2):
+        research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    app.processEvents()
+    assert [s.text for s in research._passed.values()] == ["EXIT 12", "STOP"]       # each once, and no plate of who passes
+    assert "aurelia-found-signs" in helper.manager.stories
+    research.follower.area = None
+
+
+def test_a_flight_is_followed_in_a_window_until_it_is_closed(app, helper, monkeypatch):
+    from aurelia.hud import radar
+    from aurelia.mind.lookup import Found
+    monkeypatch.setattr(radar, "EACH_S", 0.05)
+    asked = []
+
+    def flight(call):
+        asked.append(call)
+        return Found(call, "aircraft", f"Flight {call}", facts={"Flight": call, "Now": f"{30000 + 100 * len(asked):,} feet, 800 km/h", "From": "London (LHR)", "To": "Rome (FCO)"},
+                     spots=[{"lat": 45 + len(asked) / 10, "lon": 5, "label": call}, {"lat": 51.47, "lon": -0.45, "label": "LHR"}, {"lat": 41.8, "lon": 12.25, "label": "FCO"}],
+                     links=[("Follow it", "https://globe.adsb.lol/?icao=400f01")], sources=["adsb.lol"])
+    helper.research.scholar.online = True
+    helper.research.scholar.lookup.flight = flight
+    helper.hear("track flight BA117", typed=True)
+    assert until(app, lambda: len(asked) >= 3) and set(asked) == {"BA117"}
+    assert helper.manager.stories["aurelia-radar"].state == "open"
+    assert sum("from London to Rome" in said for said in helper.said) == 1          # said once, shown again and again
+    helper.research.radar.close()
+    time.sleep(0.2)
+    many = len(asked)
+    time.sleep(0.2)
+    assert len(asked) == many
+
+
+def test_a_plane_of_a_person_is_not_followed(app, helper):
+    from aurelia.mind.lookup import PRIVATE, Found
+    helper.research.scholar.online = True
+    helper.research.scholar.lookup.aircraft = lambda number: Found(number, "aircraft", f"Cessna 172 {number}", facts={"Number": number, "Owner": PRIVATE, "Now": "not followed: it belongs to a person"})
+    helper.hear("where is N12345?", typed=True)
+    assert until(app, lambda: any("I do not follow where it goes" in said for said in helper.said))
+
+
+def test_unlock_lets_go_of_the_one_in_the_video(app, helper):
+    from types import SimpleNamespace
+    gone = []
+    helper.research.follower = SimpleNamespace(on=True, locked=track(), unlock=lambda: gone.append(True), close=lambda: None)
+    helper.hear("unlock", typed=True)
+    assert gone == [True] and any("Let go" in said for said in helper.said)

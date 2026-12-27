@@ -176,7 +176,7 @@ def test_a_lion_is_analysed_named_researched_and_shown(tmp_path, monkeypatch):
     said = " ".join([*(b["say"] for b in first["briefing"]["beats"]), *(s for w, s in told if w == "speak")])     # nothing is told twice
     assert "This is a lion" in said and "Tanzania and India" in said and "The Herald" in said and "Mail from Sam" in said
     rows = dict((k, v) for k, v, _ in made.rows())
-    assert rows["This is"] == "lion  93%" and "Mail from Sam" in rows["Linked to"]
+    assert rows["This is"] == "lion" and "Mail from Sam" in rows["Linked to"]
     made.close()
 
 
@@ -677,3 +677,26 @@ def test_two_sorts_of_things_are_never_named_in_one_breath():
 def test_a_town_with_a_name_of_its_own_is_known_though_it_is_small():
     from aurelia.mind.places import find
     assert [p.name for p in find("Cabin in Tromsø: $1,200")] == ["Tromsø"]
+
+
+def test_a_photo_without_a_name_is_what_the_largest_thing_in_it_is(tmp_path, monkeypatch):
+    """A car on a crossing between trees looks like nothing she has a name for. It is a car all the same."""
+    from types import SimpleNamespace
+    from aurelia.mind.dive import Diver
+    from aurelia.mind.eyes import Guess, Sight
+    from aurelia.mind.nets import Seen
+    diver = Diver.__new__(Diver)
+    diver.abilities = SimpleNamespace(has=lambda key: True)
+    found = [Seen("Car", 0.77, (100, 200, 500, 200)), Seen("Traffic Light", 0.9, (500, 20, 30, 60)), Seen("Person", 0.95, (0, 0, 700, 400))]
+    diver.nets = SimpleNamespace(things=lambda picture, least: found)
+    guesses = (Guess("BMW M5", "car", 0.095), Guess("traffic light", "thing", 0.094), Guess("Audi A5", "car", 0.093))
+    diver.scholar = SimpleNamespace(eyes=SimpleNamespace(numbers=lambda p: None, judge=lambda n, many: Sight(guesses)))
+    name, sort, score, seen = diver.main_thing(np.zeros((480, 720, 3), np.uint8))
+    assert (name, sort, score) == ("car", "car", 0.77) and seen.best.name == "BMW M5" and len(seen.guesses) == 2
+    found[:] = found[1:]
+    assert diver.main_thing(np.zeros((480, 720, 3), np.uint8)) is None        # only small things, and somebody
+
+
+def test_a_bench_is_no_bench_press():
+    from aurelia.mind.lookup import _more_than
+    assert _more_than("bench", "Bench press") and not _more_than("bench", "Bench (furniture)") and not _more_than("puffin", "Puffin") and not _more_than("torii gate", "Torii gate tax")

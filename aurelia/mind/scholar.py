@@ -33,6 +33,7 @@ from .origins import age, footnotes
 from .lookup import TAIL, Found, Lookup, brief, sentences, shop_links, spoken, spot_in_address
 from .places import Place, distance_km, find, heading, nearest
 from .record import Record
+from .sureness import doubt, with_doubt
 from .understanding import subject_of, tells_nothing
 
 log = logging.getLogger("aurelia.mind")
@@ -203,19 +204,19 @@ class Scholar:
             return ()
         if look.state == "nothing" and look.sure == "no":
             best = look.sight.best if look.sight and look.about == "picture" else None
-            return (("Looks", "I cannot name this yet. Say “this is …” and I will know it.", "change"), *([("Nearest", f"{best.name}  {look.sight.chance}%", "")] if best and look.sight.chance >= 8 else []))
+            return (("Looks", "I cannot name this yet. Say “this is …” and I will know it.", "change"), *([("Nearest", with_doubt(best.name, look.sight.chance), "")] if best and look.sight.chance >= 8 else []))
         if not look.about:
             return ()
         if look.about == "page" and not look.rows:
             return ()
         if look.detail is not None:
-            rows = [("This is", look.name[:110], "agree"), *([("How sure", f"{look.chance}%", "")] if look.chance else []), *((k, str(v)[:160], "") for k, v in list(look.rows.items())[:5])]
+            rows = [("This is", look.name[:110], "agree"), *([("How sure", doubt(look.chance), "")] if doubt(look.chance) else []), *((k, str(v)[:160], "") for k, v in list(look.rows.items())[:5])]
             return tuple([*rows, *([("Status", "RESEARCHING…", "change")] if look.state == "researching" else []), ("Part of", re.split(r" or |, ", look.whole.name)[0][:110], "agree")])
         if look.state == "analyzing":
             return (("Looks", "ANALYZING…", "change"),)
         if not look.name:
             return ()
-        head = look.name + (f"  {look.chance}%" if look.chance else f"  ({look.sure})" if look.sure == "likely" else "")
+        head = with_doubt(look.name, look.chance) if look.chance else look.name + (f"  ({look.sure})" if look.sure == "likely" else "")
         if look.about in ("page", "error", "code", "game"):
             rows = [({"page": "Page", "error": "Error", "code": "Code", "game": "Game"}[look.about], look.name[:120], "conflict" if look.about == "error" else "")]
             rows += [(k, v[:160], "agree" if k == "Best move" else "") for k, v in list(look.rows.items())[:5]]
@@ -456,12 +457,31 @@ class Scholar:
             return False
         if look.sight.chance < 75 and (told := self._caption(look, label)):
             look.sight, best = told, told.best
+        if look.sight.sure == "no" and (main := self._main(look)):
+            return main
         if look.sight.sure == "no":
             self.knowledge.need(f"what is in {target.window or target.app or 'this picture'}", "I looked and could not name it", "know")
             look.name, look.sure = "", "no"
             return False
         look.name, look.sort, look.sure = best.name if look.sight.sure == "sure" else look.sight.words(), best.sort, look.sight.sure
         look.trait = self.eyes.traits(look.sight)
+        return True
+
+    def _main(self, look: Look) -> bool:
+        """The largest thing in it, when the whole has no name."""
+        try:
+            main = self.diver.main_thing(look.picture) if self.diver is not None else None
+        except Exception as error:                      # a finder that fails leaves her with what she had
+            self.record.add("error", where="the main thing", error=f"{type(error).__name__}: {error}", of=look.record)
+            return False
+        if main is None:
+            return False
+        look.name, look.sort, score, seen = main
+        named = seen.best is not None and look.name in (seen.best.name, seen.words())
+        look.sight = replace(seen, numbers=look.sight.numbers)
+        look.better = seen.chance if named else round(100 * min(0.95, score))
+        look.sure = "sure" if look.better >= 75 else "likely"
+        look.rows["Seen in it"] = "the largest thing in the picture"
         return True
 
     def _caption(self, look: Look, label: str) -> Optional[Sight]:
@@ -832,7 +852,7 @@ class Scholar:
         picture = found.picture if found and found.picture else ""
         guess = 0 < look.chance < 60                    # then nothing is built on it: no lecture, and no news
         said = f"{'This is' if look.sure != 'likely' else 'This looks like'} {_an(name, look.sort)}" + (f", {look.trait}" if look.trait else "") + "."
-        if look.chance and look.detail is None:
+        if doubt(look.chance) and look.detail is None:
             said += f" I am {look.chance} percent sure."
         if look.sort == "words" and look.detail is not None:
             said = f"It says {name.strip('“”')}."
@@ -851,7 +871,7 @@ class Scholar:
         self._lately = {**{k: t for k, t in self._lately.items() if now - t < 60}, seen: now}
         if picture:
             story.card("picture", "image_canvas", (found.title or name)[:110], {"alt": (found.title or name)[:110], "image": picture, "caption": found.line[:200], "regions": []}, slot="primary_left")
-        rows = {**({"How sure": f"{look.chance}%" + (f", or {look.sight.guesses[1].name}" if look.sight and look.chance < 75 and len(look.sight.guesses) > 1 else "")} if look.chance else {}), **{k[:60]: _clip(v) for k, v in list(look.rows.items())[:9]}}
+        rows = {**({"How sure": doubt(look.chance)} if doubt(look.chance) else {}), **({"Or perhaps": look.sight.guesses[1].name} if look.sight and 0 < look.chance < 75 and len(look.sight.guesses) > 1 else {}), **{k[:60]: _clip(v) for k, v in list(look.rows.items())[:9]}}
         if look.whole:
             rows["Part of"] = _clip(look.whole.name)
         if look.trait:
@@ -976,7 +996,7 @@ class Scholar:
     def unnamed(self) -> Optional[Look]:
         """The picture that is looked at now, when she has not said what it shows: then no earlier answer is meant."""
         look = self.look
-        return look if look is not None and look.about == "picture" and look.picture is not None and not look.refused and (look.sure == "no" or not look.name) else None
+        return look if look is not None and look.about in ("picture", "") and look.picture is not None and not look.refused and (look.sure == "no" or not look.name) else None
 
     def wrong(self) -> Optional[tuple[Look, str]]:
         """"That is wrong." The name goes, and does not come back for this picture; the next guess takes its place.

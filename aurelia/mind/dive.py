@@ -30,9 +30,11 @@ import numpy as np
 from .abilities import Abilities
 from .atlas import Atlas, Feature
 from .clearing import Cleared, blurred, clear, haze, plain
-from .eyes import FLIES, KINDS_ONLY, PEOPLE, PLAIN
+from .eyes import _ALIVE, _FITS, FLIES, KINDS_ONLY, PEOPLE, PLAIN, Sight, crop, fitting
+from . import signs
 from .lookup import TAIL, shop_links
 from .nets import Box, Nets, Seen, Written, _cut, _shared
+from .sureness import doubt, with_doubt
 
 if TYPE_CHECKING:
     from .scholar import Look, Scholar
@@ -52,6 +54,7 @@ WANTED: tuple[tuple[Callable[["Look"], bool], tuple[str, ...]], ...] = (
     (lambda k: k.sort == "place", ("clock", "statue", "flag", "tree", "boat", "car", "bridge", "tower", "street lamp", "sign")),
     (lambda k: k.sort == "food", ("fork", "plate", "glass", "bowl", "herb", "lemon", "sauce", "bread")),
 )
+STREETS = re.compile(r"\b(street|road|highway|building|skyscraper|shop|store|storefront|city|town|sign|signpost|billboard|traffic|hotel|restaurant|caf[eé]|station|house|bridge|square)\b", re.I)
 SAID = {"tire": "tyre", "license plate": "number plate", "car grille": "grille", "car badge": "badge", "airport vehicle": "airport vehicle"}
 ASPECTS = {"setting": "Where", "weather": "Weather", "light": "Light", "plants": "Plants", "doing": "Doing", "wheels": "Wheels", "condition": "Condition", "made": "Made as"}
 OUTSIDE = {"savanna", "forest", "jungle", "desert", "beach", "mountains", "a meadow or lawn", "a garden or park", "a zoo enclosure", "a city street", "a country road", "a car park", "a race track", "an airfield", "in the air", "open water", "a snowy place", "a farm"}
@@ -76,7 +79,11 @@ class Detail:
 
     @property
     def said(self) -> str:
-        return f"{self.name}  {self.chance}%" if self.chance else self.name
+        return with_doubt(self.name, self.chance)
+
+
+def _holds(box: Box, point: tuple[float, float]) -> bool:
+    return box[0] <= point[0] <= box[0] + box[2] and box[1] <= point[1] <= box[1] + box[3]
 
 
 @dataclass
@@ -323,6 +330,23 @@ class Diver:
             return None                                 # the thing itself once more
         return Detail(name, sort, chance, seen.box, links=shop_links(name) if sort == "thing" else [])
 
+    def main_thing(self, picture: np.ndarray) -> Optional[tuple[str, str, float, Sight]]:
+        """A photo as a whole can look like nothing she has a name for: a car, but also a crossing, trees and a shop.
+        Then the largest thing in it is what it shows. Its name, sort, the finder's score, and what it looks like."""
+        if not self.abilities.has("finder"):
+            return None
+        height, width = picture.shape[:2]
+        found = [s for s in self.nets.things(picture, 0.5) if s.name not in ("Person", "None", "") and s.box[2] * s.box[3] > 0.07 * width * height]
+        if not found:
+            return None
+        middle = lambda s: 1 - 0.5 * abs((s.box[0] + s.box[2] / 2) / width - 0.5) - 0.5 * abs((s.box[1] + s.box[3] / 2) / height - 0.5)
+        main = max(found, key=lambda s: s.score * middle(s) * (s.box[2] * s.box[3]) ** 0.5)
+        rough = main.name.split("/")[0].strip().lower().removeprefix("other ")
+        seen = fitting(self.scholar.eyes.judge(self.scholar.eyes.numbers(crop(picture, main.box)), 24), rough)
+        if seen.best and seen.sure != "no" and seen.chance >= 40:
+            return seen.best.name if seen.sure == "sure" else seen.words(), seen.best.sort, main.score, seen
+        return rough, "car" if rough == "car" else "animal" if rough in _ALIVE else "vehicle" if rough in _FITS else "thing", main.score, seen
+
     @staticmethod
     def _only_a_piece(look: "Look", name: str, wide: Any) -> bool:
         """Seen a little wider, it is the whole once more, and nothing of what the piece alone looked like."""
@@ -368,12 +392,14 @@ class Diver:
         if look.sort in CREATURES | {"sky", "plant", "food"} or not self.abilities.want("reader", "to read lettering", wait=True):
             return
         found = self.nets.writing(view.picture, 0.35)
-        others = []
+        others, everything = [], " ".join(one.text for one in found)
+        outside = look.sort in ("place", "scene") or bool(STREETS.search(look.name)) or any(STREETS.search(d.name) for d in look.details)
         self._brands(look, found)
-        signs = {id(one): self._number(look, one) for one in found}
+        kinds = {id(one): self._number(look, one) for one in found}
         hazy = lambda one: one.score < 0.93 or one.size[1] < 16 or haze(_cut(view.picture, one.middle, one.size, one.tilt)) > 0.75
         # From nearer by most of what is hazy in the whole can simply be read.
-        found = [self._nearer(look, view, one, signs[id(one)]) if signs[id(one)] and hazy(one) else one for one in found]
+        found = [self._nearer(look, view, one, kinds[id(one)]) if kinds[id(one)] and hazy(one) else one for one in found]
+        boards: list[tuple[Written, signs.Sign]] = []
         for one in sorted(found, key=lambda o: (hazy(o) and o.tilt != NEARER, -o.score)):       # what is clear first: the rest may be the same
             if not self.scholar._still(look):
                 return
@@ -386,13 +412,46 @@ class Diver:
                     self.clear_up(look, view, one, sign)
                 elif any(d.name == f"{sign} {one.text}" for d in look.details):
                     continue                            # it stands there twice
-                elif self._add(look, view, Detail(f"{sign} {one.text}", "number", round(100 * min(0.99, one.score)), one.box, {"Read": one.text}, how="lettering")):
+                elif self._add(look, view, Detail(f"{sign} {one.text}", "number", round(100 * min(0.99, one.score)), one.box, {"Read": one.text, **self._told_by(look, sign, one.text, everything)}, how="lettering")):
                     look.deeper[sign] = one.text
                     self._follow(look, sign, one.text)
-            elif one.score > 0.8 and len(one.text) > 2:
-                others.append(one.text)
+            elif one.score > 0.8 and len(one.text) > 1:
+                board = any(re.search(r"\bsign\b", d.name, re.I) and _holds(d.box, one.middle) for d in look.details)
+                if (outside or board) and (read := signs.read(one.text, on_road_sign=board)):
+                    boards.append((one, read))
+                if len(one.text) > 2:
+                    others.append(one.text)
+        self._boards(look, view, boards)
         if others:
             look.deeper["Written on it"] = ", ".join(dict.fromkeys(others))[:150]
+
+    @staticmethod
+    def _told_by(look: "Look", sign: str, text: str, around: str = "") -> dict[str, str]:
+        """What a number says by itself: a plate tells the country, and at times the year."""
+        rows = signs.plate(text, around).rows if sign == signs.PLATE else {}
+        look.deeper.update({k: v for k, v in rows.items() if k != "Whose it is"})
+        return rows
+
+    def _boards(self, look: "Look", view: View, boards: list) -> None:
+        """Road signs, street names and signs on buildings: the largest ones, and one name is looked up."""
+        looked_up = False
+        for one, read in sorted(boards, key=lambda b: (b[1].kind == signs.BUILDING, -b[0].size[0] * b[0].size[1]))[:5]:
+            if not self.scholar._still(look):
+                return
+            detail = Detail(f"{read.kind} “{read.text}”"[:80], "sign", round(100 * min(0.99, one.score)), one.box, dict(read.rows), list(read.links), how="lettering")
+            if not self._add(look, view, detail):
+                continue
+            look.deeper.setdefault(read.kind, f"{read.text}: {read.rows['Means'].lower()}" if "Means" in read.rows else read.text)
+            if read.look_up and not looked_up and one.size[1] > 18 and self.scholar.online:
+                looked_up = True
+                about = self.scholar.lookup.about(read.look_up.title() if read.look_up.isupper() else read.look_up, "place", news=False)
+                words = lambda text: set(re.findall(r"\w{3,}", text.lower()))
+                if about.text and words(read.look_up) <= words(about.title):
+                    detail.rows |= {"In short": about.line, **dict(list(about.facts.items())[:3])}
+                    detail.links = [*about.links[:2], *detail.links]
+                    if about.spots and look.found is not None and not look.found.spots:
+                        look.found.spots = about.spots
+                    self.scholar._tell("detail", (look, detail))
 
     def _nearer(self, look: "Look", view: View, one: Written, sign: str) -> Written:
         """The same piece of lettering, read from a cut-out around it, as it is and larger."""
@@ -462,11 +521,13 @@ class Diver:
             done.chance = 1 - 0.5 * (1 - done.chance)       # another reader, off another copy of it, read the same before
         detail.chance = round(100 * min(0.99, done.chance))
         detail.name = f"{sign} {done.text}" if done.sure != "no" else f"{sign}, not to be read"
-        detail.rows = {"Read": done.text or "nothing", "How sure": f"{detail.chance}%, {done.agree}"} if done.sure != "no" else {"Read": f"perhaps {done.text}" if done.text else "nothing", "How sure": "The ways of clearing it do not agree"}
+        detail.rows = {"Read": done.text or "nothing", "How sure": f"{doubt(detail.chance)}, {done.agree}".strip(", ")} if done.sure != "no" else {"Read": f"perhaps {done.text}" if done.text else "nothing", "How sure": "The ways of clearing it do not agree"}
         detail.vain = done.sure == "no"
+        if done.sure == "sure":
+            detail.rows |= self._told_by(look, sign, done.text)
         detail.chance = 0 if detail.vain else detail.chance
         if not detail.vain or sign not in look.deeper:
-            look.deeper[sign] = f"{done.text} ({detail.chance}%)" if not detail.vain else "too hazy to be read"
+            look.deeper[sign] = f"{done.text} ({doubt(detail.chance)})".removesuffix(" ()") if not detail.vain else "too hazy to be read"
         self.scholar.record.add("cleared", number=done.text, chance=round(done.chance, 2), ways=done.ways, frames=len(more) + 1, picture=_jpeg(strip), of=look.record)
         self.scholar._tell("clearing", (look, detail))
         if done.sure == "sure":
@@ -474,7 +535,7 @@ class Diver:
         return done
 
     def _follow(self, look: "Look", sign: str, text: str) -> None:
-        """What a number leads to. A number plate leads nowhere: whose car it is, is nobody's business."""
+        """What a number leads to. A number plate tells where the car is registered, and leads no further: whose it is, is private."""
         number = re.sub(r"[^A-Z0-9-]", "", text.upper())
         if sign != "Tail number" or look.about == "aircraft" or not self.scholar.online:
             return
@@ -483,7 +544,7 @@ class Diver:
             look.links = [*found.links, *look.links]
             if look.found is not None:
                 look.found.spots = found.spots or look.found.spots
-            look.deeper.update(more := {k: v for k, v in found.facts.items() if k in ("Type", "Owner", "Now", "Flight", "From", "To")})
+            look.deeper.update(more := {k: v for k, v in found.facts.items() if k in ("Type", "Owner", "Now", "Flight", "From", "To", "Stationed at", "Last seen")})
             look.origins.update({k: (str(found.origins[k][0]), float(found.origins[k][1])) for k in more if k in found.origins})
 
     # -- what is around it
