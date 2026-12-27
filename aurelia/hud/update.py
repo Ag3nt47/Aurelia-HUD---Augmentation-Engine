@@ -247,14 +247,14 @@ class Package:
 
 # -- the whole of it ----------------------------------------------------------------------------------------------
 class Updater(QObject):
-    """``idle`` says whether nothing is going on. ``quit`` ends Aurelia so that the helper can go to work."""
+    """``idle`` says whether nothing is going on, or in words what is. ``quit`` ends Aurelia so that the helper can go to work."""
 
     changed = Signal()
     told = Signal(str)
     _done = Signal(object, str, bool)
     _downloading = Signal(str)
 
-    def __init__(self, parent: QObject, folder: Path, *, idle: Callable[[], bool], quit: Callable[[], None], automatic: bool = True, start: Optional[list[str]] = None,
+    def __init__(self, parent: QObject, folder: Path, *, idle: Callable[[], Any], quit: Callable[[], None], automatic: bool = True, start: Optional[list[str]] = None,
                  source: Any = None, every_s: float = EVERY_S, quiet_s: float = QUIET_S) -> None:
         super().__init__(parent)
         self.folder, self._idle, self._quit, self.automatic = folder, idle, quit, automatic
@@ -264,6 +264,7 @@ class Updater(QObject):
         self.state, self.version, self.why = "idle", "", ""       # idle, checking, downloading, ready, blocked, installing
         self.ready: Optional[Ready] = None
         self._quiet_since: Optional[float] = None
+        self._said_busy: Optional[str] = None
         self._told_of = ""
         self._done.connect(self._on_done)
         self._downloading.connect(self._on_downloading)     # a method, so that it runs on this object's thread and not the worker's
@@ -334,12 +335,23 @@ class Updater(QObject):
             if asked:
                 self.told.emit(trouble or f"This is the newest version, {self.source.version()}.")
 
+    def _busy(self) -> str:
+        idle = self._idle()
+        return idle if isinstance(idle, str) else "" if idle else "something is going on"
+
     # -- putting it in --------------------------------------------------------------------------------------
     def _when_quiet(self) -> None:
-        if self.state != "ready" or not self.automatic or self.ready.version == self._failed() or not self._idle():
+        if self.state != "ready" or not self.automatic or self.ready.version == self._failed():
             self._quiet_since = None
             return
         now = time.monotonic()
+        busy = self._busy()
+        if busy != self._said_busy:
+            self._said_busy = busy
+            log.info("Version %s waits: %s", self.ready.version, busy or "nothing is going on; soon")
+        if busy:
+            self._quiet_since = None
+            return
         self._quiet_since = self._quiet_since or now
         if now - self._quiet_since >= self._quiet:
             self.install()

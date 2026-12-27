@@ -1,4 +1,6 @@
-"""An older release, installed as a person does it, finds the newest one on GitHub, puts it in and comes back."""
+"""She, as she is here, but thinking she is an old version, installed as a person does it: she finds the newest release on
+GitHub, puts it in and comes back. A release from before there was a keeper cannot come up this way, and then the test is
+that she notices, and that the version from here is back."""
 
 import json
 import os
@@ -9,7 +11,8 @@ import urllib.request
 from pathlib import Path
 
 HOME = Path(sys.argv[1])
-OLD = "0.3.0"
+OLD = "0.0.1"
+HERE = Path(__file__).resolve().parents[2]
 API = "https://api.github.com/repos/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases/latest"
 
 
@@ -25,8 +28,9 @@ def version(python: Path) -> str:
 HOME.mkdir(parents=True, exist_ok=True)
 subprocess.run([sys.executable, "-m", "venv", str(HOME / "venv")], check=True)
 python = HOME / "venv" / "Scripts" / "python.exe"
-wheel = f"https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases/download/v{OLD}/aurelia_hud-{OLD}-py3-none-any.whl"
-subprocess.run([str(python), "-m", "pip", "install", "-q", f"aurelia-hud[assistant] @ {wheel}"], check=True)
+subprocess.run([str(python), "-m", "pip", "install", "-q", f"{HERE}[assistant]"], check=True)
+first = Path(subprocess.run([str(python), "-c", "import aurelia; print(aurelia.__file__)"], capture_output=True, text=True, cwd=HOME).stdout.strip())
+first.write_text(first.read_text(encoding="utf-8").replace(__import__("re").search(r'__version__ = "(.*?)"', first.read_text(encoding="utf-8"))[1], OLD), encoding="utf-8")
 head = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
 newest = json.load(urllib.request.urlopen(urllib.request.Request(API, headers=head)))["tag_name"].lstrip("v")
 print("update: installed", version(python), "and the newest is", newest, flush=True)
@@ -34,7 +38,7 @@ data = HOME / "data"
 data.mkdir()
 env = {**os.environ, "AURELIA_HOME": str(data), "LOCALAPPDATA": str(HOME / "local")}
 log = open(HOME / "log", "wb")
-subprocess.Popen([str(HOME / "venv" / "Scripts" / "aurelia.exe"), "--brain", "none", "--listen", "off", "--no-research", "--voice", "system", "--verbose"], env=env, stdout=log, stderr=log, cwd=HOME)
+subprocess.Popen([str(python), "-m", "aurelia.keeper", "--brain", "none", "--listen", "off", "--no-research", "--voice", "system", "--verbose"], env=env, stdout=log, stderr=log, cwd=HOME)
 began, last, ok = time.monotonic(), "", False
 while time.monotonic() - began < 780:
     time.sleep(3)
@@ -43,15 +47,22 @@ while time.monotonic() - began < 780:
     if state != last:
         print(f"update: {time.monotonic() - began:4.0f} s  {state}", flush=True)
         last = state
-    if version(python) == newest and running(python):
+    kept = (first.parent / "keeper.py").exists()
+    if version(python) == newest and kept and running(python):
         time.sleep(25)
         ok = bool(running(python)) and version(python) == newest
+        break
+    if (folder / "failed").exists():
+        ok = version(python) == OLD and bool(running(python))
+        print("update: the release did not come up and was taken back", flush=True)
         break
 print("\n".join(running(python)))
 for name in ("result.json", "start.log", "failed"):
     if (data / "update" / name).exists():
         print(f"--- {name}\n" + (data / "update" / name).read_text(errors="replace")[-3000:])
 log.flush()
-print("--- the old one's log\n" + (HOME / "log").read_text(errors="replace")[-3000:])
+for path in (HOME / "log", data / "run-before.log", data / "last-run.log"):
+    if path.exists():
+        print(f"--- {path.name}\n" + path.read_text(errors="replace")[-3500:])
 print("update:", "it went well" if ok else "IT DID NOT")
 sys.exit(not ok)

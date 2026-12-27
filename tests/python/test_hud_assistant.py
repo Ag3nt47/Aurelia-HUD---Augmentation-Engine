@@ -676,3 +676,19 @@ def test_at_an_admin_prompt_she_waits_and_then_goes_on(app, helper):
     helper.reticle.look_out()
     assert not helper.prompted and not helper.senses.paused and helper.visor.on and helper.reticle.on
     assert until(app, lambda: "The dentist is in ten minutes." in helper.said)
+
+
+def test_windows_left_open_do_not_hold_up_an_update_for_ever(helper):
+    """An old copy found the newest version and never put it in: a window of hers was open, and nobody was there to close it."""
+    from types import SimpleNamespace as Some
+    helper.manager.stories["left"] = Some(state="open")
+    try:
+        helper.speaker.stop()
+        helper._stirred = time.monotonic() - 90
+        assert helper.busy_with() == "windows of mine are open"
+        helper._stirred = time.monotonic() - 700
+        assert helper.busy_with() == "" and helper._idle()
+        helper._stirred = time.monotonic()
+        assert helper.busy_with() == "the pointer moved"
+    finally:
+        del helper.manager.stories["left"]

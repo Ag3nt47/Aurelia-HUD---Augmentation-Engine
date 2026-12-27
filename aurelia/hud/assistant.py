@@ -69,6 +69,7 @@ from .vitals import Vitals
 log = logging.getLogger("aurelia.hud")
 OWN = "aurelia-"                 # storylines the HUD opens itself; no provider may use such an id
 DWELL_S = 0.9                    # resting this long on something is reading it
+LEFT_S = 600.0                  # so long after the pointer last moved nobody is looking at her windows
 BOARD_STAYS_MS = 14000
 RESTLESS_S = 20                 # out of the way twice within this, and she stays
 DETAIL_MS = 260                  # after the lock, before the box comes: passing over things brings up nothing
@@ -154,7 +155,7 @@ class Assistant(QObject):
         self._detail = QTimer(self, singleShot=True, interval=DETAIL_MS)
         self._detail.timeout.connect(self._show_detail)
         self.priority = Priority(lambda: self.senses.pid or 0, first)
-        self.updater = Updater(self, home, idle=self._idle, quit=quit, automatic=updates == "auto") if updates != "off" else None
+        self.updater = Updater(self, home, idle=self.busy_with, quit=quit, automatic=updates == "auto") if updates != "off" else None
         self.step_aside = step_aside            # for games and other full-screen apps
         self.fullscreen = fullscreen or open_fullscreen()
         self._front = 0
@@ -1183,9 +1184,24 @@ class Assistant(QObject):
 
     def _idle(self) -> bool:
         """Nothing is going on that a restart would cut short."""
-        return (not self.talk.busy and self.speaker.current is None and not self.prompted and self.asker.card is None and not self.bar.isVisible() and not self.aside
-                and not self.manager.director.active and not any(story.state == "open" for story in self.manager.stories.values())
-                and time.monotonic() - self._stirred > 60)
+        return not self.busy_with()
+
+    def busy_with(self) -> str:
+        """What a restart would cut short. Windows left open count only until the person has been gone for a while."""
+        gone = time.monotonic() - self._stirred
+        if self.talk.busy or self.bar.isVisible():
+            return "talking with me"
+        if self.speaker.current is not None or self.manager.director.active:
+            return "listening to me"
+        if self.asker.card is not None:
+            return "a question of mine"
+        if self.prompted or self.aside and self.aside > 0:
+            return "something in front"
+        if gone <= 60:
+            return "the pointer moved"
+        if gone <= LEFT_S and any(story.state == "open" for story in self.manager.stories.values()):
+            return "windows of mine are open"
+        return ""
 
     def _blips(self) -> tuple[list[Blip], list[tuple[int, int, bool]]]:
         """The storyboard's subjects and where they meet, for the instruments."""
