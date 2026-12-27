@@ -128,6 +128,21 @@ def brief(title: str, most: int = 70) -> str:
     return (first if len(first) > 2 else title.strip())[:most]
 
 
+#: Words two headlines can share without being about the same thing.
+_ANY_STORY = frozenset("""christmas easter thanksgiving halloween year years eve holiday weekend today tonight yesterday tomorrow week month morning night monday tuesday wednesday thursday friday saturday sunday
+ january february march april may june july august september october november december after before during over under from with into near about against this that these those what when where which while
+ their they them have been were will would could says said say report reports news live update updates video watch photo photos first last latest more most than least people least some just kill killed kills dead dies died
+ first second third three four five seven eight nine hundred thousand million new""".split())
+
+
+def same_story(one: str, other: str) -> bool:
+    """Whether two headlines are about one thing: they share two words that say what it is about, or a single rare long one is all the shorter has."""
+    def words(text: str) -> set[str]:
+        return {re.sub(r"(?:'s|’s|ies|es|s|ing|ed)$", "", w)[:7] for w in re.findall(r"[^\W\d_][\w'’-]{3,}", text.lower()) if w not in _ANY_STORY}
+    mine, theirs = words(one), words(other)
+    return len(mine & theirs) >= min(2, len(mine), len(theirs)) > 0
+
+
 class Lookup:
     """``web`` is what asks the internet, so that tests need none."""
 

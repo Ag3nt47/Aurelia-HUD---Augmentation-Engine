@@ -70,6 +70,9 @@ def web(url, params=None, **more):
 RSS = b"""<?xml version="1.0"?><rss><channel><item><title>Lion cubs born in Gir - The Herald</title><link>https://example.com/a</link><pubDate>Fri, 25 Dec 2026 10:00:00 GMT</pubDate><source>The Herald</source></item></channel></rss>"""
 
 
+TWO = RSS.replace(b"</item></channel>", b"</item><item><title>Osaka flights resume after the storm - The Post</title><link>https://example.com/b</link><pubDate>Fri, 25 Dec 2026 12:00:00 GMT</pubDate><source>The Post</source></item></channel>")
+
+
 def raw(url, params=None, **more):
     if "news.google" in url:
         return RSS
@@ -326,14 +329,15 @@ def test_private_pages_are_never_asked_for(address):
 
 
 def test_an_article_is_tied_to_a_mail_and_to_what_others_wrote(tmp_path, monkeypatch):
-    lookup = Lookup(web, lambda url, *a, **k: PAGE if "herald" in url else RSS)
+    lookup = Lookup(web, lambda url, *a, **k: PAGE if "herald" in url else TWO)
     made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
     made.braid.add("Kyoto trip", "Fly from Boston to Osaka on 5 January. Dinner in Kyoto.")
     line = Target("line", (0, 0, 300, 20), label="Osaka airport closed on Friday morning", window="Storm shuts Osaka airport - Chrome", app="chrome")
     made.on(line, NEWS)
     until(lambda: shown)
     said = " ".join(b["say"] for b in shown[0]["briefing"]["beats"])
-    assert "I read the page. The Herald wrote this on 25 December 2026." in said and "Kyoto trip" in said and "Lion cubs" in said
+    assert "I read the page. The Herald wrote this on 25 December 2026." in said and "Kyoto trip" in said and "Osaka flights resume after the storm" in said
+    assert "Lion cubs" not in said                                    # the news search gave that too, and it is another story
     made.on(None)
     made.on(Target("line", (0, 40, 300, 20), label="Another line", window=line.window, app="chrome"), NEWS)
     time.sleep(0.4)
@@ -528,7 +532,7 @@ def test_the_maker_is_read_off_a_part_and_the_shop_link_names_it():
 
 
 def test_an_article_left_before_its_windows_came_brings_them_up_at_the_next_line(tmp_path, monkeypatch):
-    lookup = Lookup(web, lambda url, *a, **k: PAGE if "herald" in url else RSS.replace(b"Lion cubs born in Gir", b"Lion cubs " + b"born in Gir " * 20))
+    lookup = Lookup(web, lambda url, *a, **k: PAGE if "herald" in url else RSS.replace(b"Lion cubs born in Gir", b"Storm at Osaka airport " + b"and rain " * 20))
     made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
     made.dig_s = 60
     window = "Storm shuts Osaka airport - Chrome"
@@ -722,3 +726,11 @@ def test_an_edited_photo_on_another_page_is_looked_at_anew(tmp_path):
 def test_more_than_one_are_these():
     from aurelia.mind.scholar import _PLURAL
     assert all(_PLURAL.search(w) for w in ("earrings", "trousers", "trousers or overskirt", "car keys")) and not any(_PLURAL.search(w) for w in ("camera lens", "bus", "glass", "cactus", "waffle iron", "tennis", "axis"))
+
+
+def test_others_on_a_story_are_about_the_same_thing():
+    from aurelia.mind.lookup import same_story
+    dog = "Central Pa. firefighters rescue determined dog from third-story roof on Christmas"
+    assert not same_story("Russian strikes kill at least 5, injure 20 in Ukraine after Christmas ceasefire expires", dog)
+    assert same_story("Firefighter saves dog stuck on a roof", dog) and not same_story("New year, new roof: what it costs", dog)
+    assert not same_story("", dog)

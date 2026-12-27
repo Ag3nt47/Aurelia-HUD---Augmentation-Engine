@@ -30,7 +30,7 @@ from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sig
 from . import code, games, pages
 from .knowledge import Knowledge
 from .origins import age, footnotes
-from .lookup import TAIL, Found, Lookup, brief, sentences, shop_links, spoken, spot_in_address
+from .lookup import TAIL, Found, Lookup, brief, same_story, sentences, shop_links, spoken, spot_in_address
 from .places import Place, distance_km, find, heading, nearest
 from .record import Record
 from .sureness import doubt, with_doubt
@@ -759,7 +759,7 @@ class Scholar:
         if look.about == "page" and self.online:
             self._dug.add(pages.public(look.address))
             look.found = Found(look.name, "page", look.name, look.page.about, text=look.page.text or look.page.about, page=look.page.address, sources=[look.page.site])
-            look.found.news = [n for n in self.lookup.news(look.page.topic) if n["title"][:30].lower() != look.page.title[:30].lower()] if look.page.topic else []
+            look.found.news = [n for n in self.lookup.news(look.page.topic) if n["title"][:30].lower() != look.page.title[:30].lower() and same_story(n["title"], f"{look.page.title} {look.page.topic} {look.page.about}")] if look.page.topic else []
             if self._still(look):
                 self.standing = look
         look.depth = 2
