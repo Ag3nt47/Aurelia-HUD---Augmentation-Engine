@@ -252,24 +252,46 @@ def open_cursor():
 
 
 def _guard(pid: int) -> None:
-    """Waits for the HUD's process to end, however it ends, then restores the pointers."""
+    """Waits for the HUD's process to end, however it ends, then restores the pointers. It also watches for an admin
+    prompt or the lock screen itself, many times a second: the pointer is back at once then, however busy the HUD is."""
     import ctypes
     from ctypes import wintypes
-    kernel = ctypes.windll.kernel32
+    kernel, user = ctypes.windll.kernel32, ctypes.windll.user32
     kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    user.OpenInputDesktop.restype, user.OpenInputDesktop.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    user.CloseDesktop.argtypes = [wintypes.HANDLE]
+    user.GetThreadDesktop.restype, user.GetThreadDesktop.argtypes = wintypes.HANDLE, [wintypes.DWORD]
+    user.GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+
+    def name(desktop) -> str:
+        said = ctypes.create_unicode_buffer(256)
+        return said.value if desktop and user.GetUserObjectInformationW(desktop, 2, said, 512, None) else ""
+
+    ours = name(user.GetThreadDesktop(kernel.GetCurrentThreadId()))
+
+    def elsewhere() -> bool:
+        desktop = user.OpenInputDesktop(0, False, 0x0001)
+        if not desktop:
+            return True
+        try:
+            shown = name(desktop)
+        finally:
+            user.CloseDesktop(desktop)
+        return bool(shown and ours and shown != ours)
+
     handle = kernel.OpenProcess(0x00100000, False, pid)
-    heard, stuck = [time.monotonic()], False
+    heard, stuck, was_away = [time.monotonic()], False, False
 
     def listen() -> None:
         while sys.stdin and sys.stdin.buffer.raw.read(64):
             heard[0] = time.monotonic()
     threading.Thread(target=listen, daemon=True).start()
-    while handle and kernel.WaitForSingleObject(handle, 500) == 0x102:      # still running
-        silent = time.monotonic() - heard[0] > SILENT_S
-        if silent and not stuck:
+    while handle and kernel.WaitForSingleObject(handle, 40) == 0x102:       # still running
+        silent, away = time.monotonic() - heard[0] > SILENT_S, elsewhere()
+        if silent and not stuck or away and not was_away:
             ctypes.windll.user32.SystemParametersInfoW(WindowsCursor.SPI_SETCURSORS, 0, None, 0)
-        stuck = silent
+        stuck, was_away = silent, away
     ctypes.windll.user32.SystemParametersInfoW(WindowsCursor.SPI_SETCURSORS, 0, None, 0)
     os._exit(0)
 

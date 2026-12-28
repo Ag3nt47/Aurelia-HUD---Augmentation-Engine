@@ -756,3 +756,41 @@ def test_her_windows_go_once_the_picture_is_gone_though_the_pointer_rests_on_the
     assert up()                         # dimmed by the page: the same picture
     shown[0] = a_picture(6)
     assert until(app, lambda: not up(), 4)
+
+
+def test_without_a_model_she_answers_from_the_box_the_pointer_is_in(app, helper):
+    """Asked what a text says, she says it at once, and a yes takes up what she offered."""
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    mail = ("Hi Luke, the Kyoto trip is nearly set. We fly from Tokyo to Kyoto on 3 January and stay four nights at the Hotel Granvia. "
+            "The hotel budget is $1,200 for the stay. Please confirm the dinner on Friday at 7pm by tomorrow.")
+    line = "The hotel budget is $1,200 for the stay."
+    word = Target("word", (300, 210, 50, 16), label="$1,200", text=line, window="Trip - Mail", app="mail", extra={"boxed": True})
+    row = Target("line", (100, 210, 500, 16), label=line, text=line, window="Trip - Mail", app="mail", extra={"boxed": True})
+    paragraph = Target("text", (100, 190, 500, 80), label=mail[:60], role="paragraph", text=mail, window="Trip - Mail", app="mail")
+    window = Target("window", (0, 0, 1400, 900), label="Trip - Mail", window="Trip - Mail", app="mail")
+    said = []
+    helper.say = said.append
+    helper.talk.brain = None
+    helper._on_focus(Focus(word, True, False, (word, row, paragraph, window), (320, 218)))
+    assert helper.box is paragraph
+    readings = helper._readings()
+    rows = dict((name, value) for name, value, _ in readings.known)
+    assert readings.title == "WORD" and rows["Says"] == "$1,200" and rows["Is"] == "an amount of money, the budget"
+    helper.hear("what does this say", typed=True)
+    assert said and said[0].startswith("In short:") and any("confirm the dinner" in s for s in said)
+    said.clear()
+    helper.hear("how much is the hotel?", typed=True)
+    assert said == ["It says: The hotel budget is $1,200 for the stay."]
+    helper._on_focus(Focus(paragraph, True, False, (paragraph, window), (320, 236)))       # between the lines: the box as a whole
+    readings = helper._readings()
+    assert readings.title == "TEXT" and "Kyoto" in dict((n, v) for n, v, _ in readings.known)["Says"]
+    looked = []
+    helper.research.obey = lambda order: looked.append(order) or True
+    said.clear()
+    helper.hear("who is Granvia", typed=True)
+    assert said == ["It says: We fly from Tokyo to Kyoto on 3 January and stay four nights at the Hotel Granvia."]         # the text names it: that is the answer
+    helper.hear("who is Napoleon", typed=True)
+    assert "look up Napoleon" in said[-1] and helper.chat.offer is not None
+    helper.hear("yes", typed=True)
+    assert [(o.name, o.text) for o in looked] == [("look_up", "Napoleon")]

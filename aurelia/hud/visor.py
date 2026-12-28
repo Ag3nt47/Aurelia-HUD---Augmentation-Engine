@@ -370,7 +370,7 @@ class _Unfolds(Piece):
     """A piece that comes with a movement, once, and then stands still."""
 
     stays = False
-    TAKES_MS = 300
+    TAKES_MS = 150
 
     def __init__(self, tokens) -> None:
         super().__init__(tokens)
@@ -492,7 +492,7 @@ class Ring(_Unfolds):
     """The large broken ring around a target that is locked on to. It turns and closes in once, and then
     stands still: thin while the pointer only rests there, whole and with amber marks when it is held."""
 
-    TAKES_MS = 420
+    TAKES_MS = 210
     OUT = 16                        # how much wider it starts
 
     def says(self, r: Readings) -> Any:

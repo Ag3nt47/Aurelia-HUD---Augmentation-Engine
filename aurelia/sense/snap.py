@@ -86,7 +86,7 @@ class Tuning:
     reach: float = 26.0        # how near the pointer must come for a thing to be considered, in pixels
     release: float = 14.0      # how far past the edge the pointer goes before a held thing lets go
     margin: float = 1.25       # how much better another thing must be to take over from the held one
-    dwell_ms: int = 140        # resting this long locks on
+    dwell_ms: int = 90         # resting this long locks on
     smallest: float = 5.0
 
 
@@ -151,6 +151,7 @@ class Snapper:
         self._since = 0.0
         self._climb = 0
         self._from = (0.0, 0.0)
+        self.here_since: Optional[float] = None     # when the pointer came to where it is: it has been on what is there since then
 
     def see(self, targets: Iterable[Target], x: float, y: float, now_ms: float) -> Optional[Target]:
         if self.pinned:
@@ -204,7 +205,8 @@ class Snapper:
         same = target is not None and self.current is not None and (
             target.key() == self.current.key() or (target.label == self.current.label and overlap(target.rect, self.current.rect) > 0.5))
         if not same:
-            self._since = now_ms
+            # On it since the pointer stopped here, not only since it was first looked at: a slow look does not make the lock late.
+            self._since = now_ms if self.here_since is None else min(now_ms, max(self.here_since, now_ms - self.tuning.dwell_ms + 30))
             self.locked = False
         self.current = target
         if target is not None and now_ms - self._since >= self.tuning.dwell_ms:

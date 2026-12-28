@@ -1,0 +1,28 @@
+# Measures how long looking things up takes, with the real internet, against the code as it was. Runs only when the measurement changes.
+name: speed
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["tests/speed/**", .github/workflows/speed.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speed
+  cancel-in-progress: true
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: after}
+      - uses: actions/checkout@v4
+        with: {path: before, ref: fbb2072}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q numpy pydantic opencv-python-headless httpx PySide6-Essentials
+      - run: python after/tests/speed/research.py "$PWD/before" "$PWD/after"

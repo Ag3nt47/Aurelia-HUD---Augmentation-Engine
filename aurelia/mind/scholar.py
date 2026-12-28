@@ -41,7 +41,7 @@ STORY = "aurelia-found"
 ASKED = "you asked"
 ICON = "it is a file on the desktop or in a folder"
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
-REST_S, DIG_S = 1.6, 4.5
+REST_S, DIG_S = 0.8, 2.4
 #: A name that is only a kind. More is learned about which one it is.
 KINDS = {"helicopter", "airplane", "airliner", "aircraft", "fighter jet", "beetle", "butterfly", "moth", "spider", "bird", "fish", "snake", "lizard", "frog", "mushroom", "tree", "flower",
          "motorcycle", "truck", "tank", "ship", "boat", "sailboat", "steam locomotive", "locomotive", "train", "tractor", "submarine", "rocket", "satellite", "telescope", "castle", "bridge", "guitar", "camera", "smartphone",

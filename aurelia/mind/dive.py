@@ -40,10 +40,10 @@ if TYPE_CHECKING:
     from .scholar import Look, Scholar
 
 log = logging.getLogger("aurelia.mind")
-SEEK_S = 9.0                        # the slow search by name begins after this long a look
+SEEK_S = 5.0                        # the slow search by name begins after this long a look
 MOST = 10
 NEARER = 0.001                      # the tilt of lettering that was read from nearer by
-POINT_S = 0.9                       # so long the pointer rests on one spot before it is meant
+POINT_S = 0.5                       # so long the pointer rests on one spot before it is meant
 CREATURES = {"animal", "dog", "cat", "bird", "bug"}
 #: What is worth looking for by its name, for each kind of thing. The names on the right are how it is then said.
 WANTED: tuple[tuple[Callable[["Look"], bool], tuple[str, ...]], ...] = (

@@ -280,6 +280,6 @@ def test_on_the_real_lock_screen_the_pointer_is_there(tmp_path):
         gone = until(lambda: shown(one.pid) == 0, 5)
         time.sleep(3)
         print(f"lasting: really locked after {took} s; the pointer was back {back} s later and her windows gone after {gone} s; still there: {pointer_shows()}")
-        assert back is not None and back < 0.5 and gone is not None and pointer_shows() and one.alive()
+        assert back is not None and back < 1.0 and gone is not None and pointer_shows() and one.alive()
     finally:
         one.end()

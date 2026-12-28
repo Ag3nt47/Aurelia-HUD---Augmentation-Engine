@@ -26,7 +26,9 @@ from .shapes import WordReader, find_shapes, like_a_photo, region_at, set_thread
 from .snap import Snapper, Target, distance, overlap
 
 log = logging.getLogger("aurelia.sense")
-REST_MS = 180
+REST_MS = 110
+STILL_S = 0.025          # no movement for this long: the pointer has stopped
+READ_GRID = 48           # the piece of screen read for words starts on such a line, so a pointer that drifts a little reads nothing anew
 AGAIN_MS = 3000          # looked at again after this long though nothing seemed to change
 BLIND_AGAIN_MS = 700     # the same where the screen cannot be captured, so no change is seen
 STARE_S = 4.0           # not more often than this
@@ -95,6 +97,7 @@ class Watch:
         self._turn, self._turned = 0, []        # how often another picture took the place of one, and when it last did
         self._stale, self._ask_anew, self._gone = True, False, 0
         self._motion = Motion()
+        self._found: tuple = (None, 0.0, [])    # where it last looked, when, and what was there
         self._stared = 0.0                      # when it last looked several times in a row
         self._video: Optional[tuple] = None     # the frame of a video that plays, and the window it is in
         self._soon = False                      # something moves: whether it is a video is known after a few more looks
@@ -230,9 +233,19 @@ class Watch:
                     _tell("A glance at the screen failed", error)
             # At least as long at rest as at work, however slow this computer is.
             rest = max(period, 1.2 * self.pass_ms / 1000 if due else 0)
+            snap = self.snapper
+            if due and snap.current is not None and not snap.locked and not self.paused:
+                # It is on something and not yet locked: the next look comes the moment the lock is due, not a period later.
+                rest = min(rest, max(0.004, (snap.tuning.dwell_ms - snap.held_ms(time.monotonic() * 1000)) / 1000 + 0.002))
             self._wake.clear()
             if due:
-                self._stop.wait(rest)
+                # A pointer that has come to a stop somewhere new is looked at as soon as it is seen to be still, not a whole
+                # period later. While it keeps moving the pace is what it was, so a long sweep costs no more.
+                ends = time.monotonic() + rest
+                while not self._stop.wait(min(0.008, max(0.0, ends - time.monotonic()))):
+                    at = time.monotonic()
+                    if at >= ends or self._looks or self._ask or (self._moved_at > now and at - self._moved_at >= STILL_S):
+                        break
             else:
                 self._wake.wait(0.08)
 
@@ -317,6 +330,35 @@ class Watch:
 
     def _look(self, finder, eyes, reader, x: int, y: int, rested: bool, lead: Optional[Target] = None) -> Focus:
         now_ms = time.monotonic() * 1000
+        again = (x, y, rested, self._given[0], self._video and self._video[0])
+        if self._found[0] == again and now_ms - self._found[1] < 220 and not self._stale and lead is None and not self.snapper.locked and self.snapper.current is not None:
+            found = self._found[2]              # the same place a moment later, and nothing has changed: only the lock was waited for
+        else:
+            found = self._find(finder, eyes, reader, x, y, rested)
+            self._found = ((x, y, rested, self._given[0], self._video and self._video[0]), now_ms, found)
+        lead = lead and finder.focused()  # where it is by now
+        was = self.snapper.locked
+        self.snapper.here_since = self._moved_at * 1000
+        if lead is not None:
+            self.snapper.hold(lead, found, x, y, now_ms)
+        else:
+            self.snapper.see(found, x, y, now_ms)
+            on = self.snapper.current
+            if self.snapper.locked and not was and not rested and not self.snapper.pinned and eyes is not None and not (on.source == "access" and on.kind in SMALL_KINDS | {"field", "text"}):
+                self.snapper.locked = False     # a window or an outline: what the picture shows here is looked at first, once the pointer has rested
+        with self._lock:
+            asked, self._ask = self._ask, []
+        for what, by in asked:
+            if what == "climb":
+                self.snapper.climb(by, x, y, now_ms)
+            elif what == "pin":
+                self.snapper.pin(True)
+            elif what == "unpin":
+                self.snapper.pin(False)
+        return Focus(self._with_turn(eyes, self.snapper.current), self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time(), lead is not None, self._gone)
+
+    def _find(self, finder, eyes, reader, x: int, y: int, rested: bool) -> list:
+        """Everything that is at a point: what the apps say, and what the picture shows where they say nothing."""
         found = finder.at(x, y)
         private = any(t.private and t.kind == "window" for t in found)
         if self._given[1]:
@@ -356,9 +398,13 @@ class Watch:
                 # that gives only the whole of its text has not said what is here.
                 spoken = any(t.kind == "field" and t.text and t.area < LARGE or t.kind in ("word", "line", "text") and t.source == "access" and distance(t.rect, x, y) == 0 for t in found)
                 if rested and reader.kind and not spoken:
-                    mark = zlib.crc32(patch.tobytes()) ^ hash(corner)
+                    # Read from a piece that starts on a grid, so that the same pixels are known for the same when the pointer drifts.
+                    page, start = eyes.grab(((x - wide // 2) // READ_GRID * READ_GRID, (y - tall // 2) // READ_GRID * READ_GRID, wide, tall))
+                    if not page.size:
+                        page, start = patch, corner
+                    mark = zlib.crc32(page.tobytes()) ^ hash(start)
                     if mark != self._words[0]:
-                        self._words = (mark, reader.read(patch, corner))
+                        self._words = (mark, reader.read(page, start))
                     extra += self._words[1]
                 elif not spoken and any(distance(t.rect, x, y) == 0 for t in self._words[1]):
                     extra += self._words[1]  # still over text that was just read
@@ -368,21 +414,7 @@ class Watch:
                         continue
                     found.append(replace(target, label=redact(target.label), text=redact(target.text), app=inside.app if inside else "",
                                          window=inside.window if inside else "", pid=inside.pid if inside else 0, path=(inside.app,) if inside else ()))
-        lead = lead and finder.focused()  # where it is by now
-        if lead is not None:
-            self.snapper.hold(lead, found, x, y, now_ms)
-        else:
-            self.snapper.see(found, x, y, now_ms)
-        with self._lock:
-            asked, self._ask = self._ask, []
-        for what, by in asked:
-            if what == "climb":
-                self.snapper.climb(by, x, y, now_ms)
-            elif what == "pin":
-                self.snapper.pin(True)
-            elif what == "unpin":
-                self.snapper.pin(False)
-        return Focus(self._with_turn(eyes, self.snapper.current), self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time(), lead is not None, self._gone)
+        return found
 
     # -- the next picture in the place of the last one: a slide show, a page that scrolled under a pointer at rest
     def _looks_like(self, eyes, box) -> Optional[tuple]:

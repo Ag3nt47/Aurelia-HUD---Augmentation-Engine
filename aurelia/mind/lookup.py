@@ -192,7 +192,7 @@ class Lookup:
                "pilimit": 5, "inprop": "url", "ppprop": "wikibase_item|disambiguation", "redirects": 1}
         if not like and (" " in name or sort not in ("car", "screen", "game")):          # the page of that very name, or where it leads: "ladybug" is a beetle first
             try:
-                page = self._web(f"https://en.wikipedia.org/api/rest_v1/page/summary/{quote((name[:1].upper() + name[1:]).replace(' ', '_'), safe='')}", pause=0.2)
+                page = self._web(f"https://en.wikipedia.org/api/rest_v1/page/summary/{quote((name[:1].upper() + name[1:]).replace(' ', '_'), safe='')}", pause=0.1)
                 if page.get("type") == "standard" and page.get("extract") and not (name.islower() and sort not in ("place", "scene", "game", "") and _NO_THING.search(page.get("description", ""))):
                     spot = page.get("coordinates")
                     return {"title": page["title"], "description": page.get("description", ""), "extract": page["extract"], "fullurl": page["content_urls"]["desktop"]["page"],
@@ -200,7 +200,7 @@ class Lookup:
             except (OSError, ValueError, KeyError, TypeError) as error:
                 if getattr(error, "code", 0) != 404:
                     raise
-        pages = sorted((self._web(WIKI, ask, pause=0.2).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
+        pages = sorted((self._web(WIKI, ask, pause=0.1).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
         pages = [p for p in pages if "disambiguation" not in (p.get("pageprops") or {}) and not p.get("title", "").startswith("List of")]
         if name.islower() and sort not in ("place", "scene", "game", ""):
             pages = [p for p in pages if not _NO_THING.search(p.get("description", "")) and not _more_than(name, p.get("title", ""))]
@@ -214,10 +214,12 @@ class Lookup:
         held = self.kept(key, 30)
         if held is None:
             held = Found(name, sort, name)
-            self._try(lambda: self._article_into(held))
+            ranged = sort in LIVING or sort not in ("car", "scene", "screen", "sky", "place", "vehicle", "food", "own", "game")
+            done: list[bool] = []
+            self._try(lambda: done.append(self._article_into(held, ranged)))
             if not held.text:
                 self._try(lambda: self._second_into(held))
-            if sort in LIVING or sort not in ("car", "scene", "screen", "sky", "place", "vehicle", "food", "own", "game"):
+            if ranged and not any(done):
                 self._try(lambda: self._range_into(held))
             if "Wikipedia" in held.sources:         # the shorter answer of the second source is not kept: next time it is asked again
                 self.keep(key, held)
@@ -239,7 +241,7 @@ class Lookup:
     def around(self, lat: float, lon: float, most: int = 4) -> list[str]:
         """What the encyclopedia knows within ten kilometres of a point, nearest first."""
         try:
-            said = self._web(WIKI, {"action": "query", "list": "geosearch", "gscoord": f"{lat:.4f}|{lon:.4f}", "gsradius": 10000, "gslimit": most, "format": "json"}, pause=0.2)
+            said = self._web(WIKI, {"action": "query", "list": "geosearch", "gscoord": f"{lat:.4f}|{lon:.4f}", "gsradius": 10000, "gslimit": most, "format": "json"}, pause=0.1)
             return [_short(str(row["title"])) for row in (said.get("query") or {}).get("geosearch") or []]
         except (OSError, ValueError, KeyError, TypeError):
             return []
@@ -264,15 +266,25 @@ class Lookup:
         found.links.append(("Pictures", f"https://commons.wikimedia.org/w/index.php?search={quote_plus(found.title)}&ns6=1"))
         found.related = [str(t.get("Text", "")).split(" - ")[0][:60] for t in said.get("RelatedTopics") or [] if t.get("Text")][:5]
 
-    def _article_into(self, found: Found) -> None:
+    def _together(self, jobs: list[Callable[[], None]]) -> None:
+        """Things that do not wait for one another, asked at the same time. Each may fail without costing the others."""
+        if len(jobs) < 2:
+            for job in jobs:
+                self._try(job)
+            return
+        with ThreadPoolExecutor(len(jobs), thread_name_prefix="aurelia-lookup") as pool:
+            list(pool.map(self._try, jobs))
+
+    def _article_into(self, found: Found, ranged: bool = False) -> bool:
+        """The article, then at once and side by side: its picture, the facts (and from those where it lives), and what is like it.
+        True when where it lives was asked for here too."""
         page = self.article(CALLED.get(found.name, found.name), found.sort)
         if not page or page["title"].startswith("List of "):        # where a name leads that has no page of its own
-            return
+            return False
         if found.name.islower() and " " in found.name and page["title"][:1].isupper() and all(w[:1].isupper() for w in page["title"].split(" (")[0].split()) and page["title"].lower() != found.name:
-            return                          # a snowy mountain is not the Snowy Mountains in Australia
+            return False                    # a snowy mountain is not the Snowy Mountains in Australia
         found.title, found.line, found.text = page["title"], page.get("description", "")[:200], page.get("extract", "")[:4000]
         found.page = page.get("fullurl", "")
-        found.picture = self.picture((page.get("thumbnail") or {}).get("source", ""))
         found.sources.append("Wikipedia")
         if found.page:
             found.links.append(("Encyclopedia", found.page))
@@ -281,15 +293,23 @@ class Lookup:
             spot = page["coordinates"][0]
             found.spots.append({"lat": spot["lat"], "lon": spot["lon"], "label": found.title})
         item = (page.get("pageprops") or {}).get("wikibase_item")
-        if item:
+
+        def facts() -> None:
             self._try(lambda: self._facts_into(found, item))
-        self._try(lambda: self._related_into(found))
+            if ranged:
+                self._try(lambda: self._range_into(found))
+
+        def picture() -> None:
+            found.picture = self.picture((page.get("thumbnail") or {}).get("source", ""))
+
+        self._together([picture, *([facts] if item else []), lambda: self._related_into(found)])
+        return bool(item) and ranged
 
     _FACTS = (("P225", "Scientific name"), ("P141", "Status"), ("P176", "Made by"), ("P178", "Developer"), ("P287", "Designer"), ("P571", "Since"), ("P577", "Released"), ("P606", "First flight"),
               ("P495", "From"), ("P17", "Country"), ("P1092", "Number made"), ("P2043", "Length"), ("P2048", "Height"), ("P2067", "Mass"), ("P2052", "Top speed"), ("P2250", "Lives"), ("P404", "Game mode"), ("P136", "Genre"))
 
     def _facts_into(self, found: Found, item: str) -> None:
-        said = self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": item, "props": "claims", "format": "json"}, pause=0.2)
+        said = self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": item, "props": "claims", "format": "json"}, pause=0.1)
         claims, names, wanted = said["entities"][item]["claims"], [], {}
         for prop, label in self._FACTS:
             if label in ("Mass", "Length", "Height", "Since") and found.sort in LIVING | {"sky"}:
@@ -312,7 +332,7 @@ class Lookup:
                     wanted[label] = ("text", value)
         labels = {}
         if names:
-            got = self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": "|".join(dict.fromkeys(names)), "props": "labels", "languages": "en", "format": "json"}, pause=0.2)
+            got = self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": "|".join(dict.fromkeys(names)), "props": "labels", "languages": "en", "format": "json"}, pause=0.1)
             labels = {key: ((value.get("labels") or {}).get("en") or {}).get("value", "") for key, value in got["entities"].items()}
         for label, value in wanted.items():
             text = labels.get(value[1], "") if value[0] == "item" else f"{value[1]} {labels.get(value[2], '')}".strip() if value[0] == "amount" else value[1]
@@ -323,7 +343,7 @@ class Lookup:
             found.says("Wikidata")
 
     def _related_into(self, found: Found) -> None:
-        got = self._web(WIKI, {"action": "query", "format": "json", "formatversion": 2, "list": "search", "srsearch": f"morelike:{found.title}", "srlimit": 6, "srprop": ""}, pause=0.2)
+        got = self._web(WIKI, {"action": "query", "format": "json", "formatversion": 2, "list": "search", "srsearch": f"morelike:{found.title}", "srlimit": 6, "srprop": ""}, pause=0.1)
         found.related = [row["title"] for row in got["query"]["search"] if not row["title"].startswith("List of")][:5]
 
     # -- where it lives
@@ -535,11 +555,11 @@ class Lookup:
             page = None
         item, title = ((page or {}).get("pageprops") or {}).get("wikibase_item"), (page or {}).get("title", "")
         if not item:                                    # the encyclopedia is not to be had just now, but what it is drawn from is
-            rows = self._web("https://www.wikidata.org/w/api.php", {"action": "wbsearchentities", "search": name, "language": "en", "limit": 5, "format": "json"}, pause=0.2).get("search") or []
+            rows = self._web("https://www.wikidata.org/w/api.php", {"action": "wbsearchentities", "search": name, "language": "en", "limit": 5, "format": "json"}, pause=0.1).get("search") or []
             item, title = next(((r["id"], r.get("label", "")) for r in rows if re.search(r"airline|agency|police|force|carrier|service|company", r.get("description", ""), re.IGNORECASE)), ("", ""))
         if not item or not set(re.findall(r"\w{4,}", name.lower())) & set(re.findall(r"\w{4,}", title.lower())):
             return
-        ask = lambda ids, props: self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": ids, "props": props, "languages": "en", "format": "json"}, pause=0.2)["entities"]
+        ask = lambda ids, props: self._web("https://www.wikidata.org/w/api.php", {"action": "wbgetentities", "ids": ids, "props": props, "languages": "en", "format": "json"}, pause=0.1)["entities"]
         claims = ask(item, "claims")[item]["claims"]
         for prop in ("P113", "P115", "P159"):           # hubs, home, headquarters
             ids = [c["mainsnak"]["datavalue"]["value"]["id"] for c in claims.get(prop, []) if c.get("rank") != "deprecated" and "P582" not in (c.get("qualifiers") or {}) and c["mainsnak"].get("datavalue")][:4]

@@ -17,10 +17,10 @@ from PySide6.QtCore import QEasingCurve, QObject, QPointF, QRect, QVariantAnimat
 from .link_overlay import LinkOverlay, Sweep
 from .widgets import BaseFrame
 
-SWEEP_MS = 260
-EXPAND_MS = 300
-POPULATE_MS = 520
-RETRACT_MS = 280
+SWEEP_MS = 130
+EXPAND_MS = 150
+POPULATE_MS = 260
+RETRACT_MS = 140
 
 
 class Animator(QObject):

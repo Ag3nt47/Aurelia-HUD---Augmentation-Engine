@@ -443,15 +443,75 @@ def test_a_host_that_asks_for_quiet_gets_it(monkeypatch):
     from aurelia.mind import fetch
     asked = []
 
-    def busy(request, timeout):
+    def busy(url, most, timeout):
         asked.append(1)
-        raise urllib.error.HTTPError(request.full_url, 429, "slower", {"Retry-After": "60"}, None)
-    monkeypatch.setattr(fetch.urllib.request, "urlopen", busy)
+        raise urllib.error.HTTPError(url, 429, "slower", {"Retry-After": "60"}, None)
+    monkeypatch.setattr(fetch, "_ask", busy)
     monkeypatch.setattr(fetch, "_shut", {})
     for _ in range(3):
         with pytest.raises(OSError):
             fetch.get("https://example.com/x")
     assert len(asked) == 1
+
+
+def test_answers_come_over_one_kept_connection_and_a_refusal_is_told_as_before(monkeypatch):
+    """One client serves every question; a refusal still carries its number, and what cannot be reached is an OSError."""
+    httpx = pytest.importorskip("httpx")
+    from aurelia.mind import fetch
+    seen = []
+
+    def site(request):
+        seen.append(str(request.url))
+        if request.url.path == "/gone":
+            return httpx.Response(404, text="no")
+        if request.url.path == "/down":
+            raise httpx.ConnectError("no route")
+        return httpx.Response(200, content=b"x" * 5000, headers={"content-type": "application/json"})
+    client = httpx.Client(transport=httpx.MockTransport(site), headers=fetch.AGENT)
+    monkeypatch.setattr(fetch, "_http", client)
+    monkeypatch.setattr(fetch, "_shut", {})
+    assert fetch.get("https://example.com/a", {"q": "lion"}) == b"x" * 5000 and seen == ["https://example.com/a?q=lion"]
+    with pytest.raises(ValueError):
+        fetch.get("https://example.com/a", most=100)                 # more than was allowed is not taken
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        fetch.get("https://example.com/gone")
+    assert refused.value.code == 404
+    with pytest.raises(OSError):
+        fetch.get("https://example.com/down")
+    assert fetch._client() is client
+
+
+def test_what_does_not_wait_for_one_another_is_asked_side_by_side(tmp_path):
+    """The picture, the facts and what is like it are fetched at the same time: three waits take the time of one."""
+    import threading
+    import time as clock
+    from aurelia.mind.lookup import Lookup
+    at_once, most = [], [0]
+    lock = threading.Lock()
+
+    def web(url, params=None, **more):
+        with lock:
+            at_once.append(url)
+            most[0] = max(most[0], len(at_once))
+        clock.sleep(0.15)
+        with lock:
+            at_once.remove(url)
+        if "rest_v1/page/summary" in url:
+            return {"type": "standard", "title": "Lion", "description": "species of big cat", "extract": "The lion is a large cat.", "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/Lion"}},
+                    "thumbnail": {"source": "https://upload.wikimedia.org/lion.jpg"}, "wikibase_item": "Q140"}
+        if "wbgetentities" in str(params):
+            return {"entities": {"Q140": {"claims": {"P225": [{"mainsnak": {"datavalue": {"value": "Panthera leo"}}}]}}}}
+        if "srsearch" in str(params):
+            return {"query": {"search": [{"title": "Tiger"}]}}
+        raise OSError("not asked for in this test")
+
+    def raw(url, **more):
+        return web(url) or b""
+    began = clock.monotonic()
+    found = Lookup(web, raw, tmp_path).about("lion", "thing", news=False)
+    took = clock.monotonic() - began
+    assert found.title == "Lion" and found.facts["Scientific name"] == "Panthera leo" and found.related == ["Tiger"]
+    assert most[0] >= 2 and took < 0.15 * 4.5           # one after the other it would be five waits and more
 
 
 def test_a_second_source_stands_in_for_the_first(tmp_path, monkeypatch):

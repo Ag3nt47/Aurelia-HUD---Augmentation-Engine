@@ -112,7 +112,7 @@ class AtspiElements:
         self._atoms = {name: self._display.intern_atom(name) for name in
                        ("_NET_CLIENT_LIST_STACKING", "_NET_WM_PID", "_NET_WM_NAME", "_NET_FRAME_EXTENTS", "_GTK_FRAME_EXTENTS", "_NET_ACTIVE_WINDOW")}
         self._held: Optional[tuple] = None  # the window last asked for, and its frame
-        self._boxed: tuple = (None, 0.0, "")    # the dialog or card last read as a whole
+        self._boxed: dict = {}    # the dialogs and cards read as a whole of late, and when
 
     def _property(self, window, name: str):
         found = window.get_full_property(self._atoms[name], self._x.AnyPropertyType)
@@ -241,8 +241,8 @@ class AtspiElements:
     def _said_in(self, node, target: Target) -> str:
         """All that a dialog or a card says, line by line, as far as a quarter of a second gets."""
         now, key = time.monotonic(), (target.pid, target.window, target.rect)
-        if self._boxed[0] == key and now - self._boxed[1] < 4:
-            return self._boxed[2]
+        if (held := self._boxed.get(key)) and now - held[0] < 4:
+            return held[1]
         lines, waiting, ends = [], [node], now + 0.25
         while waiting and len(lines) < 80 and time.monotonic() < ends:
             one = waiting.pop(0)
@@ -261,8 +261,7 @@ class AtspiElements:
                         lines.append(" ".join((said or child.get_name() or "").split()))
             except Exception:           # it went away while being read
                 continue
-        self._boxed = (key, now, redact("\n".join(dict.fromkeys(line for line in lines if line)))[:MAX_TEXT])
-        return self._boxed[2]
+        return kept_box(self._boxed, key, redact("\n".join(dict.fromkeys(line for line in lines if line)))[:MAX_TEXT])
 
     def focused(self) -> Optional[Target]:
         active = self._property(self._root, "_NET_ACTIVE_WINDOW")
@@ -526,7 +525,7 @@ class UiaElements:
         self.own = own_pids or {os.getpid()}
         self._names: dict[int, str] = {}
         self._paged: tuple = (None, 0.0, "")        # the text of the page the pointer is on
-        self._boxed: tuple = (None, 0.0, "")        # the dialog or card last read as a whole
+        self._boxed: dict = {}        # the dialogs and cards read as a whole of late, and when
         kinds = [self._auto.CreatePropertyCondition(self.ASKED["type"], number) for number in (50020, 50005)]     # texts and links
         self._saying = self._auto.CreateAndCondition(self._control, self._auto.CreateOrCondition(*kinds))
 
@@ -743,8 +742,8 @@ class UiaElements:
     def _said_in(self, node, target: Target) -> str:
         """All that a dialog or a card says, line by line: one question to the app, and its answers are kept a moment."""
         now, key = time.monotonic(), (target.pid, target.window, target.rect)
-        if self._boxed[0] == key and now - self._boxed[1] < 4:
-            return self._boxed[2]
+        if (held := self._boxed.get(key)) and now - held[0] < 4:
+            return held[1]
         lines = []
         try:
             found = node.FindAllBuildCache(self.DESCENDANTS, self._saying, self._ask)
@@ -754,8 +753,7 @@ class UiaElements:
                     lines.append(" ".join(str(facts["name"]).split()))
         except Exception as error:
             log.debug("This box did not tell what it says: %s", error)
-        self._boxed = (key, now, redact("\n".join(dict.fromkeys(lines)))[:MAX_TEXT])
-        return self._boxed[2]
+        return kept_box(self._boxed, key, redact("\n".join(dict.fromkeys(lines)))[:MAX_TEXT])
 
     def _all_of(self, node, owner: Target) -> str:
         """The page as text, as far as she reads one. Asked for once in a while: it is the same at the next word."""
@@ -808,6 +806,15 @@ class UiaElements:
             except Exception as error:      # many an app knows words and lines, and no paragraphs
                 log.debug("No paragraph at the point: %s", error)
         return out
+
+
+def kept_box(kept: dict, key: tuple, said: str) -> str:
+    """Several things hold the pointer at once, and each is asked on every pass: all of them are kept, for a few seconds."""
+    now = time.monotonic()
+    for old in [k for k, (at, _) in kept.items() if now - at > 8 or len(kept) > 24]:
+        del kept[old]
+    kept[key] = (now, said)
+    return said
 
 
 def with_box(out: list[Target], holders: list[tuple], said_in) -> list[Target]:

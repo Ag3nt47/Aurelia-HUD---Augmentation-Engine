@@ -18,12 +18,50 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-AGENT = {"User-Agent": "Aurelia-HUD/0.3 (desktop assistant)"}
+AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
 KEEP_FREE = 2_000_000_000
 log = logging.getLogger("aurelia.mind")
 _turn = threading.Lock()
 _last: dict[str, float] = {}
 _shut: dict[str, float] = {}
+_http: Any = None
+
+
+def _client() -> Any:
+    """One client for all of it, so that a second question to a site goes over the connection the first one opened.
+    Opening one anew each time costs more than the question itself. None where httpx is not installed."""
+    global _http
+    if _http is None:
+        with _turn:
+            if _http is None:
+                try:
+                    import httpx
+                    _http = httpx.Client(headers=AGENT, follow_redirects=True, timeout=12.0, limits=httpx.Limits(max_connections=16, max_keepalive_connections=12, keepalive_expiry=90.0))
+                except Exception as error:           # not installed, or it cannot be set up here: the slower way still works
+                    log.debug("Connections are not kept open: %s", error)
+                    _http = False
+    return _http or None
+
+
+def _ask(url: str, most: int, timeout: float) -> bytes:
+    """The answer's body, at most one byte more than ``most``. Raises what urllib would: an HTTPError for a refusal, an OSError when it cannot be reached."""
+    client = _client()
+    if client is None:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=timeout) as reply:
+            return reply.read(most + 1)
+    import httpx
+    try:
+        with client.stream("GET", url, timeout=timeout) as reply:
+            if reply.status_code >= 400:
+                raise urllib.error.HTTPError(url, reply.status_code, reply.reason_phrase, reply.headers, None)       # type: ignore[arg-type]
+            body = bytearray()
+            for block in reply.iter_bytes(1 << 16):
+                body += block
+                if len(body) > most:
+                    break
+            return bytes(body[:most + 1])
+    except httpx.HTTPError as error:
+        raise OSError(f"{type(error).__name__}: {error}") from error
 
 
 def here(folder: Path, files: dict[str, tuple[str, int, str]]) -> bool:
@@ -79,8 +117,7 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
             time.sleep(wait)
     for left in (1, 0):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=timeout) as reply:
-                body = reply.read(most + 1)
+            body = _ask(url, most, timeout)
             break
         except urllib.error.HTTPError as error:
             wait = str(error.headers.get("Retry-After") or "2")

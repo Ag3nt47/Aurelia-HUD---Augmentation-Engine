@@ -146,7 +146,7 @@ class EdgeDock(QWidget):
 CONTROLS = ("back", "pause", "next", "mute", "stop")
 BAR_W, BAR_H = 760, 74
 _WRAP = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap)
-TYPE_MS = 14
+TYPE_MS = 7
 
 
 class CaptionBar(QWidget):
