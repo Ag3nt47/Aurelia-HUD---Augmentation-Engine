@@ -373,9 +373,14 @@ class Eyes:
                 out[aspect] = ranked[0][1]
         return out
 
-    def parts(self, picture: np.ndarray, whole: Sight, most: int = 6) -> list[tuple[Guess, tuple[int, int, int, int]]]:
+    def parts(self, picture: np.ndarray, whole: Sight, most: int = 6, still: Optional[Callable[[], bool]] = None,
+              first: Optional[Callable[[list], None]] = None) -> list[tuple[Guess, tuple[int, int, int, int]]]:
         """The things in a picture of many things: the helmet, the glasses and the bicycle of a rider. Looks at
-        overlapping pieces and keeps a name where one piece shows it far better than the whole does."""
+        overlapping pieces and keeps a name where one piece shows it far better than the whole does.
+
+        A look at a piece costs a quarter of a second and there are some twenty pieces. So the large pieces come
+        first and what they showed is handed to ``first`` at once; the small ones follow, the most promising first,
+        for as long as ``still`` says that anybody is looking."""
         height, width = picture.shape[:2]
         if min(height, width) < 120 or whole.numbers is None:
             return []
@@ -387,36 +392,72 @@ class Eyes:
         at = {name.lower(): n for n, (name, _) in enumerate(self._names)} if belongs else {}
         rows = {self._names[at[b.lower()]][0]: at[b.lower()] for b in belongs if b.lower() in at}
         found: dict[str, tuple[Guess, tuple[int, int, int, int], float]] = {}
+        of_whole = {n: float(self._table[n] @ whole.numbers) for n in rows.values()}
+
+        def look(x: int, y: int, side: int) -> float:
+            """Looks at one square. Says how much more it shows of what is looked for than the whole picture does."""
+            piece = picture[y:y + side, x:x + side]
+            numbers = self.numbers(piece)
+            if belongs:
+                promise = -1.0
+                for name, n in rows.items():
+                    score = float(self._table[n] @ numbers)
+                    promise = max(promise, score - of_whole[n])
+                    if score >= 0.108 and score > found.get(name, (0, 0, 0.0))[2] and score > of_whole[n] - 0.004:
+                        found[name] = (Guess(name, self._names[n][1], score), (x, y, piece.shape[1], piece.shape[0]), score)
+                return promise
+            sight = self.judge(numbers, 3)
+            best = sight.best
+            other = bool(best) and best.name.lower() not in PEOPLE | PLAIN and not (whole.best and best.name == whole.best.name)
+            if other and best.score >= 0.13 and sight.sure == "sure" and (best.name not in found or best.score > found[best.name][0].score):
+                found[best.name] = (best, (x, y, piece.shape[1], piece.shape[0]), best.score)
+            return best.score if other else 0.0
+
+        def kept() -> list[tuple[Guess, tuple[int, int, int, int]]]:
+            # What was looked for comes in the order it was asked for: the helmet before the wheel.
+            ranked = sorted(found.values(), key=lambda f: (list(rows).index(f[0].name) if belongs else 0, -f[2]))
+            out: list[tuple[Guess, tuple[int, int, int, int]]] = []
+            for guess, box, _ in ranked:        # one name for one place
+                if all(abs(box[0] - b[0]) + abs(box[1] - b[1]) > 0.35 * min(box[2], b[2]) or box[2] != b[2] and guess.sort != g.sort for g, b in out):
+                    out.append((guess, box))
+            return out[:most]
+
+        large, small = self._pieces(picture)
+        seen = []
+        for x, y, side in large:
+            if still is not None and not still():
+                return kept()
+            seen.append((x, y, side, look(x, y, side)))
+        if first is not None and small and found:
+            first(kept())
+
+        def promise(piece: tuple[int, int, int]) -> float:
+            x, y, side = piece
+            shared = [(max(0, min(x + side, a + s) - max(x, a)) * max(0, min(y + side, b + s) - max(y, b)), p) for a, b, s, p in seen]
+            return max((p for area, p in shared if area >= 0.5 * side * side), default=max((p for _, p in shared), default=0.0))
+        for x, y, side in sorted(small, key=promise, reverse=True):
+            if still is not None and not still():
+                break
+            look(x, y, side)
+        return kept()
+
+    @staticmethod
+    def _pieces(picture: np.ndarray) -> tuple[list[tuple[int, int, int]], list[tuple[int, int, int]]]:
+        """Where to look for the parts: overlapping squares of half the picture's length, and of three tenths of it."""
+        height, width = picture.shape[:2]
+        out: list[list[tuple[int, int, int]]] = []
         for share in (0.5, 0.3):
             side = int(max(64, share * max(height, width)))
             across, down = [max(1, round((length - side) / (side * 0.5)) + 1) if length > side else 1 for length in (width, height)]
+            here = []
             for row in range(min(down, 4)):
                 for column in range(min(across, 4)):
                     x = round((width - side) * column / max(1, min(across, 4) - 1)) if width > side else 0
                     y = round((height - side) * row / max(1, min(down, 4) - 1)) if height > side else 0
-                    piece = picture[y:y + side, x:x + side]
-                    if piece.std() < 12:
-                        continue
-                    numbers = self.numbers(piece)
-                    if belongs:
-                        for name, n in rows.items():
-                            score = float(self._table[n] @ numbers)
-                            if score >= 0.108 and score > found.get(name, (0, 0, 0.0))[2] and score > float(self._table[n] @ whole.numbers) - 0.004:
-                                found[name] = (Guess(name, self._names[n][1], score), (x, y, piece.shape[1], piece.shape[0]), score)
-                        continue
-                    sight = self.judge(numbers, 3)
-                    best = sight.best
-                    if not best or best.score < 0.13 or sight.sure != "sure" or best.name.lower() in PEOPLE | PLAIN or whole.best and best.name == whole.best.name:
-                        continue
-                    if best.name not in found or best.score > found[best.name][0].score:
-                        found[best.name] = (best, (x, y, piece.shape[1], piece.shape[0]), best.score)
-        # What was looked for comes in the order it was asked for: the helmet before the wheel.
-        ranked = sorted(found.values(), key=lambda f: (list(rows).index(f[0].name) if belongs else 0, -f[2]))
-        kept: list[tuple[Guess, tuple[int, int, int, int]]] = []
-        for guess, box, _ in ranked:        # one name for one place
-            if all(abs(box[0] - b[0]) + abs(box[1] - b[1]) > 0.35 * min(box[2], b[2]) or box[2] != b[2] and guess.sort != g.sort for g, b in kept):
-                kept.append((guess, box))
-        return kept[:most]
+                    if picture[y:y + side, x:x + side].std() >= 12:
+                        here.append((x, y, side))
+            out.append(here)
+        return out[0], out[1]
 
     # -- learning
     def learn(self, name: str, found: np.ndarray) -> None:

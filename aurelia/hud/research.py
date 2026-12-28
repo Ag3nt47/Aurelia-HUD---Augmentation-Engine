@@ -35,6 +35,7 @@ from ..mind.sureness import doubt, with_doubt
 from ..mind.tracks import COLOURS, KINDS, is_one
 from ..mind.understanding import subject_of
 from ..reticle import space
+from ..sense.profile import burst_threads
 from ..sense.snap import Target, distance
 from ..sense.watch import Focus
 from ..spatial.paths import set_store
@@ -120,7 +121,7 @@ class Research(QObject):
         self.host = host
         self.record = Record(on=recording)
         self.knowledge = Knowledge()
-        self.eyes = eyes or Eyes(host.profile.threads)
+        self.eyes = eyes or Eyes(burst_threads(host.profile))
         self.scholar = Scholar(eyes=self.eyes, lookup=lookup or Lookup(), knowledge=self.knowledge, braid=host.braid, record=self.record, see=self._see, tell=self._told.emit,
                                show=self._show, online=online, **({"rest": rest} if rest else {}))
         self.abilities = Abilities(tell=lambda line: self._told.emit("notice", line), allowed=lambda: self.scholar.online, done=self._got)

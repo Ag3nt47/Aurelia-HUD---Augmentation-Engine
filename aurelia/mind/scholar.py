@@ -835,11 +835,23 @@ class Scholar:
         kind = next((k for k in KINDS if look.about == "picture" and re.fullmatch(rf"(.* )?{k}", look.name.lower())), "")
         if kind and self.online:
             self._learn_kinds(look, kind)
-        if look.picture is not None and self._still(look) and (self.diver is None or not self.diver.abilities.has("finder")):
-            look.parts = [(self._made_by(look.picture, guess, box), box) for guess, box in self.eyes.parts(look.picture, look.sight)]
         name = re.split(r" or |, ", look.name)[0]
+        asked = None
         if look.found and look.about == "picture" and self.online and self._still(look) and not (look.sort in ("thing", "food") and name[1:].islower()):
-            look.found.news = self.lookup.news_of(name, look.sort)    # a box or a hat is in no news worth telling
+            # A box or a hat is in no news worth telling. Asked while her eyes go over the picture: the one waits for
+            # the network and the other for the processor.
+            asked = threading.Thread(target=self._news_of, args=(look, name), name="aurelia-news", daemon=True)
+            asked.start()
+        if look.picture is not None and self._still(look) and (self.diver is None or not self.diver.abilities.has("finder")):
+            def early(parts: list) -> None:
+                """What the large pieces showed is up while the small ones are still being looked at."""
+                if self.standing is look and self._still(look):
+                    look.parts = [(self._made_by(look.picture, guess, box), box) for guess, box in parts]
+                    self._put(look)
+                    self._tell("state", look)
+            look.parts = [(self._made_by(look.picture, guess, box), box) for guess, box in self.eyes.parts(look.picture, look.sight, still=lambda: self._still(look), first=early)]
+        if asked is not None:
+            asked.join(12)
         if look.about == "page" and self.online:
             self._dug.add(pages.public(look.address))
             look.found = Found(look.name, "page", look.name, look.page.about, text=look.page.text or look.page.about, page=look.page.address, sources=[look.page.site])
@@ -851,6 +863,15 @@ class Scholar:
             self.record.add("dug", name=look.name, parts=[g.name for g, _ in look.parts], news=len(look.found.news) if look.found else 0, spots=len(look.found.spots) if look.found else 0, of=look.record)
             self._put(look)
             self._tell("state", look)
+
+    def _news_of(self, look: Look, name: str) -> None:
+        try:
+            news = self.lookup.news_of(name, look.sort)
+        except Exception as error:      # a thread of its own: nothing catches it further up
+            log.debug("No news of %s: %s", name, error)
+            return
+        if look.found:
+            look.found.news = news
 
     def _watch_it(self, look: Look) -> None:
         """A picture that moves is a video. What comes by in it is noted, for as long as one watches."""

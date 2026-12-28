@@ -136,8 +136,12 @@ class FakeEyes(Eyes):
     def judge(self, found, most=5, began=None):
         return Sight(tuple(Guess(*g) for g in (self.better if self.packs else self.given)), found)
 
-    def parts(self, picture, whole, most=6):
-        return [(Guess("bicycle helmet", "thing", 0.14), (10, 10, 60, 60))]
+    def parts(self, picture, whole, most=6, still=None, first=None):
+        found = [(Guess("bicycle helmet", "thing", 0.14), (10, 10, 60, 60))]
+        if first is not None:
+            self.early = True
+            first(found)
+        return found
 
     def can_name(self):
         return True
@@ -925,3 +929,46 @@ def test_after_some_pictures_she_gets_the_quicker_form(tmp_path, monkeypatch):
         file.truncate(size)
     mind._quicker()
     assert wanted == ["quick_eyes"]                 # she has it
+
+
+def test_the_large_pieces_of_a_picture_come_first_and_she_stops_when_nobody_looks():
+    """A look at a piece takes a quarter of a second and there are some twenty: what the large ones show is handed
+    over at once, the small ones follow by promise, and none is looked at once the pointer has gone."""
+    from aurelia.mind.eyes import Eyes, Guess, Sight
+    picture = np.random.default_rng(3).integers(0, 120, (400, 600, 3), np.uint8)
+    picture[:60, :60] = np.random.default_rng(4).integers(200, 255, (60, 60, 3), np.uint8)       # the helmet, top left
+
+    def eyes_with(looked):
+        eyes = Eyes(1)
+        eyes._names, eyes._table = [("Bicycle helmet", "thing"), ("Bicycle wheel", "thing")], np.eye(2, 768, dtype=np.float32)
+        start = picture.__array_interface__["data"][0]
+
+        def numbers(piece):
+            at = piece.__array_interface__["data"][0] - start
+            looked.append((at % 1800 // 3, at // 1800, piece.shape[1]))
+            return np.eye(1, 768, dtype=np.float32)[0] * ((0.25 if piece.shape[1] < 300 else 0.2) if piece[:60, :60].mean() > 180 else 0.0)
+        eyes.numbers = numbers
+        return eyes
+
+    whole = Sight((Guess("cyclist", "thing", 0.14),), np.zeros(768, np.float32))
+    looked, early = [], []
+    found = eyes_with(looked).parts(picture, whole, first=lambda parts: early.append((len(looked), [g.name for g, _ in parts])))
+    large = [piece for piece in looked if piece[2] == 300]
+    assert looked[:len(large)] == large and len(large) == 6 and len(looked) == 18         # the large ones first, then all the small ones
+    assert early == [(6, ["Bicycle helmet"])]                                                 # told before a small one was looked at
+    assert looked[6][0] < 150 and looked[6][1] < 150                                          # and those begin where the helmet showed
+    assert [g.name for g, _ in found] == ["Bicycle helmet"] and found[0][1][2] == 180         # the small piece shows it as well, and closer
+
+    looked = []
+    found = eyes_with(looked).parts(picture, whole, still=lambda: len(looked) < 8)
+    assert len(looked) == 8 and [g.name for g, _ in found] == ["Bicycle helmet"]            # what was found so far is kept
+
+    looked = []
+    assert eyes_with(looked).parts(picture, whole, still=lambda: False) == [] and not looked
+
+
+def test_a_look_gets_more_threads_than_what_never_stops_and_a_core_is_left():
+    from aurelia.sense.profile import PROFILES, burst_threads
+    balanced, lite = PROFILES["balanced"], PROFILES["lite"]
+    assert [burst_threads(balanced, cores) for cores in (1, 2, 4, 6, 16)] == [2, 2, 3, 4, 4]
+    assert [burst_threads(lite, cores) for cores in (2, 4)] == [1, 2]
