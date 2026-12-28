@@ -67,6 +67,7 @@ test = ["icalendar>=6", "recurring-ical-events>=3.3", "psutil>=6", "pytest>=8", 
 aurelia = "aurelia.spatial.__main__:assistant_main"
 aurelia-hud = "aurelia.spatial.__main__:main"
 aurelia-emit = "aurelia.spatial.emit:main"
+aurelia-noca = "aurelia.providers.noca:main"
 
 [tool.setuptools.packages.find]
 include = ["aurelia*"]
