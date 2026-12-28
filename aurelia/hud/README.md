@@ -370,7 +370,20 @@ rights most accounts lack; it then runs like any other program. `--priority norm
 | From resting on a picture to what she found out, with the real internet | 2.0 s | 1.2 s |
 
 A look at a word in an editor takes as long as before (about 25 ms), and so does drawing a frame of the reticle
-(about 1.4 ms), whose timings are the design's. None of this was measured on Windows or on a GTX 1060.
+(about 1.4 ms), whose timings are the design's. While the pointer moves all the time, her senses use about 18% of one core, as before.
+
+**On Windows**, measured on the test computer GitHub provides (no graphics card, so not a GTX 1060):
+
+| | |
+|---|---|
+| From resting the pointer to the lock | 96 ms (15 of 15 tries; the slowest 215 ms) |
+| A look at a dialog, a look at a web page | 10 ms, 21 ms |
+| Until she is up, the first time after installing | 10 to 12 s |
+| Until she is up after that | 1 to 2 s |
+| Naming a picture: the first look, later looks | 0.9 s, 0.2 s |
+| Memory of her main program without the picture model, and with it | about 300 MB, about 700 MB |
+| Memory of her senses, a program of their own | about 50 MB |
+| Left of the picture model's memory a minute and a half after the last picture | 57 MB of 485 MB |
 
 ## When Windows asks, and when something goes wrong
 
