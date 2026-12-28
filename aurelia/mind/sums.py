@@ -47,6 +47,7 @@ _QUANTITY = re.compile(rf"(?<![\w$€£¥₹.,])(-?{_N})\s?(?:°\s?|degrees? )?(
 _CONVERT = re.compile(rf"(?:convert|change|turn|what(?:'s| is)|how (?:much|many|far|long|heavy|hot|cold|fast|tall|big) is|and)?\s*(?:(-?{_N})\s?(?:°\s?|degrees? )?({_UNIT})|{_IT})?\s*"
                       rf"(?:in|to|into|as)\s+(?:degrees? )?({_UNIT})\??$", re.I)
 
+_SAYINGS = {"9/11", "24/7", "50/50", "20/20", "7/7", "4/20", "3/11", "365/24/7", "24/7/365"}
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
 
 
@@ -103,6 +104,8 @@ def _the_amount(thing: str, sentence: str, box: str) -> tuple[Optional[tuple[flo
 
 def _work_out(text: str) -> Optional[float]:
     """Plain arithmetic, and nothing but: figures, brackets, and the four signs and powers."""
+    if text.strip() in _SAYINGS or re.fullmatch(r"\s*\d{3,}-\d{3,}\s*", text):
+        return None                     # "what is 9/11" asks about a day, and 1914-1918 are years
     text = text.replace(",", "").replace("×", "*").replace("x", "*").replace("÷", "/").replace("^", "**")
     if not re.search(r"\d\s*(?:[-+*/]|\*\*)\s*[\d(.-]", text) or len(text) > 120:
         return None

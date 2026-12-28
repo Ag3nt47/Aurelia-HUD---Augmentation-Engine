@@ -166,7 +166,7 @@ def test_sums_on_what_is_under_the_reticle_are_worked_out_and_other_questions_ar
     assert "cannot be turned" in one("this in km", "180 lbs")
     assert one("how long until this", "9 February") == "That is in 43 days (6 weeks and 1 day), on Tuesday 9 February 2027."
     assert one("what is (240 + 60) / 4") == "(240 + 60) / 4 = 75." and one("2^10") == "2^10 = 1,024."
-    for other in ("what is in it", "what is this", "how long is the Nile", "1/0", "is 5 km far", "open the file in 2 minutes", "__import__('os')", "9**9**9**9", "who is 12"):
+    for other in ("what is in it", "what is this", "how long is the Nile", "1/0", "is 5 km far", "open the file in 2 minutes", "__import__('os')", "9**9**9**9", "who is 12", "what is 9/11", "what is 24/7", "what is 1914-1918"):
         assert answer(other, "", "", box, now) is None, other
     assert money("¥20k and 3.5 million dollars, 500 kroner") == [(20000.0, "¥", True), (3500000.0, "dollars", False), (500.0, "kroner", False)]
     assert [span(t) and span_said(span(t)) for t in ("10 minutes", "an hour and 20 minutes", "90 seconds", "half an hour", "soon")] == ["10 minutes", "1 hour and 20 minutes", "1 minute and 30 seconds", "30 minutes", None]

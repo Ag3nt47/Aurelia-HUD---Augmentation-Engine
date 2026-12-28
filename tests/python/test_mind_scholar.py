@@ -174,10 +174,11 @@ def test_a_lion_is_analysed_named_researched_and_shown(tmp_path, monkeypatch):
     made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("lion", "animal", 0.15), ("tiger", "animal", 0.11)]), monkeypatch)
     made.braid.add("Mail from Sam", "The lion exhibit opens on Friday.")
     made.on(PICTURE)
-    until(lambda: len(shown) == 2)
+    # The parts go up as soon as the large pieces are looked at, and once more with the news: two or three times shown.
+    until(lambda: len(shown) >= 2 and {"news", "parts"} <= {w["id"] for w in shown[-1]["windows"]})
     states = [s for w, s in told if w == "state"]
-    assert states[:4] == ["analyzing", "named", "researching", "ready"]
-    first, last = shown
+    assert states[:3] == ["analyzing", "named", "researching"] and "ready" in states
+    first, last = shown[0], shown[-1]
     assert {w["id"] for w in first["windows"]} >= {"picture", "facts", "where", "do"}
     assert {"news", "parts"} <= {w["id"] for w in last["windows"]}
     until(lambda: any(w == "speak" for w, _ in told))
@@ -208,7 +209,7 @@ def test_what_is_only_a_kind_makes_her_get_every_kind(tmp_path, monkeypatch):
     lookup.about = lambda name, sort="", news=True: Found(name, sort, name, text=f"{name} flies. It is known.", sources=["Wikipedia"])
     made, told, shown = scholar(tmp_path, eyes, monkeypatch, lookup=lookup)
     made.on(PICTURE)
-    until(lambda: len(shown) == 2)
+    until(lambda: len(shown) >= 2 and shown[-1]["title"] == "Bell UH-1 Iroquois")
     notices = [d for w, d in told if w == "notice"]
     assert any("not which" in n for n in notices) and any("20 kinds of helicopter" in n for n in notices)
     assert shown[-1]["title"] == "Bell UH-1 Iroquois" and made.knowledge.get("Bell UH-1 Iroquois")
@@ -833,12 +834,13 @@ def test_another_photo_at_the_same_spot_starts_anew(tmp_path, monkeypatch):
     eyes = FakeEyes(tmp_path, [("lion", "animal", 0.15), ("tiger", "animal", 0.11)])
     made, _, shown = scholar(tmp_path, eyes, monkeypatch)
     made.on(PICTURE)
-    until(lambda: len(shown) == 2)
-    lion = made.look
+    until(lambda: made.look is not None and made.look.depth == 2 and [s["title"] for s in shown[-1:]] == ["lion"])
+    time.sleep(0.2)                                         # what was found last is up by now
+    lion, times = made.look, len(shown)
     made.on(None)
     made.on(PICTURE)                                        # back on it: it is the same one, and all is there still
     until(lambda: made.look.state == "ready")
-    assert made.look is lion and len(shown) == 2
+    assert made.look is lion and len(shown) == times
     made.on(None)
     eyes.given = [("ladybird", "insect", 0.15), ("beetle", "insect", 0.11)]
     made._see = lambda rect: (255 - STRIPES, b"\xff\xd8jpeg")
