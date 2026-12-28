@@ -488,10 +488,11 @@ class Scholar:
         return False
 
     def _quicker(self) -> None:
-        """Pictures are looked at often here: the form of the model that a processor runs in little more than half the
-        time is worth its size on the disk. Fetched once, with a word about it. It holds no more memory than the other."""
+        """Pictures are looked at often here, and a look takes long on this computer: the form of the model that many
+        processors run in little more than half the time is worth its size on the disk. Fetched once, with a word
+        about it. Where looks are quick already it would bring nothing, and is left."""
         diver = getattr(self, "diver", None)
-        if diver is None or self.eyes.looks < QUICK_AFTER or self.eyes.quick:
+        if diver is None or self.eyes.looks < QUICK_AFTER or self.eyes.quick or not self.eyes.slow:
             return
         diver.abilities.want("quick_eyes")
 

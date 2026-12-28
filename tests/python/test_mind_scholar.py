@@ -879,8 +879,9 @@ def test_her_eyes_take_the_quicker_form_once_it_is_there(tmp_path):
     with open(tmp_path / name, "wb") as file:
         file.truncate(size)
     eyes.numbers(picture)
+    assert eyes._took and len(eyes._took) == 1      # timed anew with the new form
     eyes.numbers(picture)
-    assert read == ["seeing.onnx", name] and eyes.quick
+    assert read == ["seeing.onnx", name] and eyes.quick and not eyes.slow
 
 
 def test_the_model_is_read_while_the_pointer_comes_to_rest(tmp_path, monkeypatch):
@@ -908,10 +909,15 @@ def test_after_some_pictures_she_gets_the_quicker_form(tmp_path, monkeypatch):
     mind, _, _ = scholar(tmp_path, eyes, monkeypatch)
     wanted = []
     mind.diver = SimpleNamespace(abilities=SimpleNamespace(want=lambda key, *more: wanted.append(key)))
+    eyes._took = [450.0] * 6
     eyes.looks = module.QUICK_AFTER - 1
     mind._quicker()
     assert wanted == []                             # not for a picture now and then
     eyes.looks = module.QUICK_AFTER
+    eyes._took = [205.0] * 6
+    mind._quicker()
+    assert wanted == []                             # and not where a look is quick as it is
+    eyes._took = [450.0, 430.0, 205.0, 440.0, 460.0, 900.0]
     mind._quicker()
     assert wanted == ["quick_eyes"]
     name, (_, size, _) = next(iter(__import__("aurelia.mind.eyes", fromlist=["QUICK"]).QUICK.items()))

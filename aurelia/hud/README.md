@@ -127,10 +127,12 @@ the picture.
   picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or one of the open aircraft trackers.
 
 The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor. It is read while the pointer comes to rest on a picture, so the first look does not wait for it.
-Once you have looked at six pictures she fetches the same model in the form a processor runs fastest (372 MB; *get quicker eyes* fetches it at once,
-*remove quicker eyes* takes it away). On two cores a look then takes 274 ms where it took 437 ms, and it gave the same name for each of 29 test photos.
-The model is the largest thing she holds in memory, about 400 MB while pictures are looked at. She lets go of it after a minute and a half without
-pictures and hands the memory back to the system, which she did not do before 0.5.1. Learning a new kind also
+Where a look takes more than 0.3 seconds, she fetches the same model in a second form once you have looked at six pictures (372 MB; *get quicker eyes*
+fetches it at once, *remove quicker eyes* takes it away). On the Linux test computer a look then took 274 ms where it took 437 ms, with the same name for
+each of 29 test photos. On the Windows test computer both forms took about 0.2 seconds, so there she leaves it.
+The model is the largest thing she holds in memory: 485 MB on Windows while pictures are looked at, 390 MB in the second form. She lets go of it after a
+minute and a half without pictures and hands the memory back to the system; on Linux she kept it until now. Without it her main program holds about
+300 MB on Windows and 170 MB on Linux. Learning a new kind also
 needs the half that reads names, 599 MB, fetched the first time and kept with the other large files, on another drive if you like.
 With 2,367 names to choose from, one word of its first guess fitted the label of 76% of 665 test photos, and one of its first five for 92%. It says
 *looks like* when it is not sure, and a percentage only at 60 or less. *How sure are you?* always gives the number.
@@ -184,7 +186,7 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | | | Size |
 |---|---|---|
 | Recognising pictures | SigLIP 2, Google, Apache-2.0 | 186 MB |
-| Quicker eyes | The same model in the form a processor runs fastest | 372 MB |
+| Quicker eyes | The same model in a second form, quicker on many processors | 372 MB |
 | Learning new names | The other half of SigLIP 2 | 599 MB |
 | Finding details | D-FINE, Apache-2.0 | 42 MB |
 | Finding by name | OWLv2, Google, Apache-2.0 | 167 MB |

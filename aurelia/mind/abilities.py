@@ -53,7 +53,7 @@ class Ability:
 CATALOGUE: tuple[Ability, ...] = (
     Ability("eyes", "Recognising pictures", "say what is in a picture", "you rest on a picture", "SigLIP 2, Google", "Apache-2.0", called=r"eyes|recogni[sz]\w*|pictures?", folder="eyes",
             files={"seeing.onnx": (_SIGLIP + "onnx/vision_model_fp16.onnx", 186039516, "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95")}),
-    Ability("quick_eyes", "Quicker eyes", "name a picture in little more than half the time", "you look at pictures often", "SigLIP 2, Google", "Apache-2.0",
+    Ability("quick_eyes", "Quicker eyes", "name a picture in little more than half the time on many processors", "you look at pictures often and a look takes long here", "SigLIP 2, Google", "Apache-2.0",
             called=r"quick(er)? eyes|fast(er)? eyes|quick(er)? recogni[sz]\w*", folder="eyes",
             files={"seeing32.onnx": (_SIGLIP + "onnx/vision_model.onnx", 371807752, "c0573e3f4140c3a7c4e9cc5912bd6b26a033b46a6a8e8af26cbea262b163bcad")}),
     Ability("naming", "Learning new names", "learn every kind of a thing, such as each helicopter", "I know what kind of thing it is, but not which one", "SigLIP 2, Google", "Apache-2.0", called=r"naming|names|kinds|words half", folder="eyes",

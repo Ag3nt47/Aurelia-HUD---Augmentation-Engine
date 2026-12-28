@@ -32,10 +32,12 @@ from . import fetch
 
 SOURCE = "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e350003/"
 log = logging.getLogger("aurelia.mind")
+SLOW_MS = 300.0
 PICTURE = {"seeing.onnx": ("onnx/vision_model_fp16.onnx", 186039516, "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95")}
-#: The same model with numbers of 32 bits. A processor works in those, so it looks in about 245 ms where the other
-#: takes 405 ms on two cores. The file is twice the size; read without a second, packed copy of its numbers it
-#: holds about 400 MB while in use, where the smaller file holds about 460 MB. The two agree to 0.9999.
+#: The same model with numbers of 32 bits. Many processors work faster in those: on the Linux test computer a look
+#: took 245 ms where the other took 405 ms on two cores. On the Windows test computer the two took the same (235 and
+#: 205 ms), so she fetches this one only where her looks are slow. The file is twice the size; read without a second,
+#: packed copy of its numbers it holds about 390 MB while in use, where the smaller one holds 485 MB. The two agree to 0.9999.
 QUICK = {"seeing32.onnx": ("onnx/vision_model.onnx", 371807752, "c0573e3f4140c3a7c4e9cc5912bd6b26a033b46a6a8e8af26cbea262b163bcad")}
 #: The full-precision one: with the shrunken one, 65 of 100 photos got the right name first, with this one 76.
 WORDS = {"naming.onnx": ("onnx/text_model_fp16.onnx", 564862230, "711da56ada0a4aa11c7dd3320df741081a3cae4f0ae1b5e5c6d5b294738d0eb0"),
@@ -178,6 +180,7 @@ class Eyes:
         self._net = self._words = None
         self._net_of = ""                           # which file the model was read from
         self.looks = 0                              # pictures looked at since she started
+        self._took: list[float] = []                # how long the last looks took, in ms, with the form in use
         self._used = 0.0
         self._names: list[tuple[str, str]] = []
         self._table: Optional[np.ndarray] = None
@@ -253,10 +256,18 @@ class Eyes:
     def quick(self) -> bool:
         return self._seeing() != "seeing.onnx"
 
+    @property
+    def slow(self) -> bool:
+        """Whether a look takes long on this computer: over 300 ms, as measured on the last few."""
+        took = sorted(self._took)
+        return len(took) >= 5 and took[len(took) // 2] > SLOW_MS
+
     def _ready_net(self) -> None:
         """With the lock held. The model, read anew when the quicker form has come since."""
         name = self._seeing()
         if self._net is None or name != self._net_of:
+            if name != self._net_of:
+                self._took = []
             self._net = None                    # the one before goes first: never two at a time
             self._net, self._net_of = self._session(name), name
             quiet.give_back()                   # what reading it took for a moment
@@ -286,8 +297,10 @@ class Eyes:
             self._ready_net()
             self._used = time.monotonic()
             self.looks += 1
+            began = time.perf_counter()
             with quiet.counting():
                 found = self._net.run(["pooler_output"], {"pixel_values": given})[0][0].astype(np.float32)
+            self._took = [*self._took[-11:], (time.perf_counter() - began) * 1000]
         return found / np.linalg.norm(found)
 
     def see(self, picture: np.ndarray, most: int = 5) -> Sight:
