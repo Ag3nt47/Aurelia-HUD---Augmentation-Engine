@@ -19,10 +19,11 @@ from dataclasses import dataclass, replace
 from typing import Iterator, Optional
 
 from .privacy import Privacy, redact
-from .snap import Rect, Target
+from .snap import Rect, Target, distance
 
 log = logging.getLogger("aurelia.sense")
 MAX_DEPTH = 40
+TRAIL_S = 0.3           # for so long the way down to a thing is taken as it was
 MAX_TEXT = 4000
 BOX_AREA = 700_000          # a dialog or a card is smaller than this; what is larger is a page and is read by its paragraphs
 PAGE_AREA = 1_400_000           # and a paragraph larger than this is a page
@@ -114,6 +115,8 @@ class AtspiElements:
                        ("_NET_CLIENT_LIST_STACKING", "_NET_WM_PID", "_NET_WM_NAME", "_NET_FRAME_EXTENTS", "_GTK_FRAME_EXTENTS", "_NET_ACTIVE_WINDOW")}
         self._held: Optional[tuple] = None  # the window last asked for, and its frame
         self._boxed: dict = {}    # the dialogs and cards read as a whole of late, and when
+        self._trail: Optional[tuple] = None     # the way down to the thing looked at last, and when
+        self._line: Optional[tuple] = None      # the line of text the pointer was on last, and what stands around it
 
     def _property(self, window, name: str):
         found = window.get_full_property(self._atoms[name], self._x.AnyPropertyType)
@@ -151,14 +154,18 @@ class AtspiElements:
 
     def _frame(self, window: Window):
         """The window as accessibility knows it. Finding it means asking every app, so it is kept."""
+        now = time.monotonic()
         if self._held and self._held[0] == (window.handle, window.pid):
+            if now - self._held[2] < TRAIL_S:
+                return self._held[1]        # asked a moment ago whether it still shows
             try:
                 if self._held[1].get_state_set().contains(self._a.StateType.SHOWING):
+                    self._held = (*self._held[:2], now)
                     return self._held[1]
             except Exception:
                 pass
         frame = self._search(window)
-        self._held = ((window.handle, window.pid), frame) if frame is not None else None
+        self._held = ((window.handle, window.pid), frame, now) if frame is not None else None
         return frame
 
     def _search(self, window: Window):
@@ -219,15 +226,26 @@ class AtspiElements:
             return [replace(shell, label="Private window", window="", app="")]
         out, path, node = [shell], [window.app or window.title], self._frame(window)
         holders = [(node, shell)] if node is not None else []
+        # A pointer that moves stays in the same thing for many looks: in a page of text, a list, a picture. The way
+        # down to it was a dozen questions to the app, and is taken as it was for a moment; only what lies below it,
+        # and the word, are asked anew. With the pointer out of any of them, or the window moved, it is asked from the top.
+        key, now, trail = (window.handle, window.pid, window.rect, id(node)), time.monotonic(), self._trail
+        known = trail[2] if trail and trail[0] == key and now - trail[1] < TRAIL_S and all(_holds(step[1].rect, x, y) for step in trail[2] if step[1] is not None) else []
+        steps: list[tuple] = []
         for _ in range(MAX_DEPTH):
-            child = self._children_at(node, x, y) if node is not None else None
-            if child is None or child == node:
-                break
-            node = child
-            try:
-                target = self._target(node, window, tuple(path))
-            except Exception:
-                break
+            text = None                 # not asked yet whether it has text of its own
+            if known:
+                node, target, text = known.pop(0)
+            else:
+                child = self._children_at(node, x, y) if node is not None else None
+                if child is None or child == node:
+                    break
+                node = child
+                try:
+                    target = self._target(node, window, tuple(path))
+                except Exception:
+                    break
+            steps.append([node, target, text])
             if target is None:
                 continue
             out.append(target)
@@ -235,9 +253,17 @@ class AtspiElements:
                 holders.append((node, target))
             if target.label and target.kind != "window":
                 path.append(target.label[:60])
-            if not target.private:
-                out += self._words(node, x, y, target, tuple(path))
+            if not target.private and text is not False:
+                # Most things have no text of their own, and saying so was a question to the app each time.
+                text = steps[-1][2] = text or node.get_text_iface() or False
+                if text is not False:
+                    out += self._words(node, x, y, target, tuple(path), text)
+        self._trail = (key, trail[1] if trail and trail[0] == key and now - trail[1] < TRAIL_S else now, steps)
         return with_box(out, holders, self._said_in)
+
+    def forget(self) -> None:
+        """What is on the screen has changed: the way down is asked anew."""
+        self._trail = self._line = None
 
     def _said_in(self, node, target: Target) -> str:
         """All that a dialog or a card says, line by line, as far as a quarter of a second gets."""
@@ -330,9 +356,9 @@ class AtspiElements:
                 continue
         return out
 
-    def _words(self, node, x: int, y: int, owner: Target, path: tuple[str, ...]) -> list[Target]:
+    def _words(self, node, x: int, y: int, owner: Target, path: tuple[str, ...], text=None) -> list[Target]:
         """The word under the point and the line it is on, from the app's own text."""
-        text = node.get_text_iface()
+        text = text or node.get_text_iface()
         if text is None:
             return []
         api, screen = self._a.Text, self._a.CoordType.SCREEN
@@ -341,10 +367,21 @@ class AtspiElements:
             offset = api.get_offset_at_point(text, x, y, screen)
             if offset < 0:
                 return []
+            # Along a line the line stays, and the paragraph around it: asked once, they were eight of the ten
+            # questions of every look. Only the word, and where it stands, are new.
+            held, now = self._line, time.monotonic()
+            if held and held[0] is text and now - held[1] < TRAIL_S and held[2] <= offset < held[2] + len(held[3]) and (at := word_at(held[3], offset - held[2])):
+                label = redact(held[3][at[0]:at[1]].replace("\ufffc", "").strip())
+                label = label.strip(".,;:!?()[]{}\"'") or label
+                box = api.get_range_extents(text, held[2] + at[0], held[2] + at[1], screen)
+                if label and box.width >= 2 and box.height >= 2 and not (len(label) > 60 and " " in label):
+                    word = Target("link" if _URL.match(label) else "word", (box.x, box.y, box.width, box.height), label=label[:300], role="word",
+                                  text=held[4], app=owner.app, window=owner.window, path=path, pid=owner.pid, extra={"boxed": True} if held[6] else {})
+                    return [word, *held[5]]
             line = api.get_string_at_offset(text, offset, self._a.TextGranularity.LINE)
             sentence = redact(line.content.strip()) if line else ""
             for kind, unit in (("word", self._a.TextGranularity.WORD), ("line", self._a.TextGranularity.LINE)):
-                piece = api.get_string_at_offset(text, offset, unit)
+                piece = line if kind == "line" else api.get_string_at_offset(text, offset, unit)
                 content = piece.content.rstrip() if piece else ""
                 if not content.strip():
                     continue
@@ -384,6 +421,9 @@ class AtspiElements:
                     out = [replace(t, extra={**t.extra, "boxed": True}) for t in out]
                     out.append(Target("text", (box.x, box.y, box.width, box.height), label=content[:120], role="paragraph", text=content, app=owner.app,
                                       window=owner.window, path=path, pid=owner.pid))
+            # Kept for the next look along this line, where the app gave a word of its own here and nothing private is near.
+            if line and len(out) >= 2 and out[0].kind in ("word", "link") and out[1].kind == "line" and out[0].label in line.content and distance(out[1].rect, x, y) == 0:
+                self._line = (text, now, line.start_offset, line.content, sentence, out[1:], bool(out[0].extra.get("boxed")))
         except Exception as error:
             log.debug("No words at the point: %s", error)
         return out
@@ -517,6 +557,7 @@ class UiaElements:
             self._auto = newer
         except Exception as error:      # before Windows 8
             log.debug("UI Automation waits as long as it likes: %s", error)
+        self._trail: Optional[tuple] = None     # the things around the one looked at last, and when
         self._ask = self._auto.CreateCacheRequest()
         for number in self.ASKED.values():
             self._ask.AddProperty(number)
@@ -593,12 +634,22 @@ class UiaElements:
     def _chain(self, x: int, y: int, window: Window) -> list[tuple]:
         """The element at the point and everything around it, window first, each with what it says of itself."""
         from ctypes import wintypes
+        # A pointer that moves stays in the same thing for many looks, and near it for many more. Each thing around the
+        # one at the point is a question to the app, and they were most of a look's time. So for a moment what was
+        # found is taken as it was: in the same thing nothing is asked, and next to it only up to what is known.
+        key, now, trail = (window.handle, window.rect), time.monotonic(), self._trail
+        known = trail[2] if trail and trail[0] == key and now - trail[1] < TRAIL_S else []
+        if known:
+            leaf = known[-1][1]
+            if leaf["box"] and _holds(leaf["box"], x, y) and self.ROLES.get(leaf["type"], "custom") not in self.HOLDERS:
+                return list(known)
         try:
             node = self._auto.ElementFromPointBuildCache(wintypes.POINT(int(x), int(y)), self._ask)
         except Exception as error:
             log.debug("UI Automation did not answer: %s", error)
             node = None
         chain: list[tuple] = []
+        above: list[tuple] = []
         while node and len(chain) < MAX_DEPTH:
             facts = self._read(node)
             if facts["handle"] == self._screen.root:
@@ -606,8 +657,13 @@ class UiaElements:
             chain.append((node, facts))
             if facts["handle"] and int(facts["handle"]) == window.handle:
                 break
+            place = next((n for n, (_, was) in enumerate(known) if _same_thing(was, facts)), None)
+            if place is not None:
+                above = known[:place]       # what holds it has been asked a moment ago
+                break
             node = self._walker.GetParentElementBuildCache(node, self._ask)
         chain.reverse()
+        chain = [*above, *chain]
         # A window drawn over this one can answer in its place, Aurelia's own included: then this one is asked itself.
         if not chain or int(chain[0][1]["handle"] or 0) != window.handle:
             node = self._auto.ElementFromHandleBuildCache(window.handle, self._ask)
@@ -617,7 +673,13 @@ class UiaElements:
             if inner is None:
                 break
             chain.append(inner)
+        if chain and int(chain[0][1]["handle"] or 0) == window.handle:
+            self._trail = (key, trail[1] if known else now, list(chain))
         return chain
+
+    def forget(self) -> None:
+        """What is on the screen has changed: everything is asked anew."""
+        self._trail = None
 
     def _inside(self, node, x: int, y: int) -> Optional[tuple]:
         """The smallest child under the point."""
@@ -816,6 +878,16 @@ def kept_box(kept: dict, key: tuple, said: str) -> str:
         del kept[old]
     kept[key] = (now, said)
     return said
+
+
+def _holds(rect, x: float, y: float) -> bool:
+    """Whether the point is in it, as an app counts: its right and lower edge belong to the next thing."""
+    return rect[0] <= x < rect[0] + rect[2] and rect[1] <= y < rect[1] + rect[3]
+
+
+def _same_thing(was: dict, now: dict) -> bool:
+    """Whether two answers of an app are about one thing: the same kind and name in the same place."""
+    return bool(now["box"]) and tuple(was["box"] or ()) == tuple(now["box"]) and all(was[k] == now[k] for k in ("type", "name", "handle"))
 
 
 def with_box(out: list[Target], holders: list[tuple], said_in) -> list[Target]:

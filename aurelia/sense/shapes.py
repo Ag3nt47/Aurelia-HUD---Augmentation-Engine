@@ -29,6 +29,9 @@ def set_threads(count: int) -> None:
         pass
 
 
+FLAT = 8                # shades of grey: a patch with less between its darkest and lightest point has no shapes
+
+
 def find_shapes(patch: np.ndarray, origin: tuple[int, int], most: int = 60) -> list[Target]:
     """The boxes of closed shapes in an RGB patch. ``origin`` is where the patch sits on the desktop."""
     try:
@@ -37,8 +40,11 @@ def find_shapes(patch: np.ndarray, origin: tuple[int, int], most: int = 60) -> l
         return []
     grey = cv2.cvtColor(patch, cv2.COLOR_RGB2GRAY)
     height, width = grey.shape
+    low, high, _, _ = cv2.minMaxLoc(grey)
+    if high - low < FLAT:
+        return []                       # one colour all over: an empty page, a wallpaper of one tone. Nothing has an edge
     # Edges that follow the picture's own contrast, so a dark theme is seen as well as a light one.
-    middle = float(np.median(grey))
+    middle = float(np.median(grey[::3, ::3]))
     low = int(max(8, 0.35 * middle)) if middle > 60 else 14
     edges = cv2.Canny(grey, low, max(low * 2, 40))
     edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))

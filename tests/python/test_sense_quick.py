@@ -63,3 +63,17 @@ def test_what_moves_is_always_new_and_what_she_hides_is_looked_up_now_and_then()
     part, corner = eyes.quick((40, 20, 100, 100), 60)
     assert corner == (40, 20) and part.shape == (100, 100, 3) and (part == 130).all()
     assert eyes.quick((5000, 0, 10, 10), 60)[0].size == 0
+
+
+def test_a_flat_patch_is_not_searched_for_shapes_and_the_screen_is_turned_round_the_quick_way():
+    import numpy as np
+
+    from aurelia.sense.beneath import rgb
+    from aurelia.sense.shapes import find_shapes
+    flat = np.full((340, 560, 3), 250, np.uint8)
+    flat[::7, ::5] = 247                                    # the grain of a screen, no shape
+    assert find_shapes(flat, (0, 0)) == []
+    flat[100:180, 200:330] = 40                             # a dark box on it is found as before
+    assert any(abs(t.rect[2] - 130) < 6 and abs(t.rect[3] - 80) < 6 for t in find_shapes(flat, (0, 0)))
+    shot = np.random.default_rng(5).integers(0, 255, (9, 11, 4), np.uint8)
+    assert (rgb(shot) == shot[:, :, 2::-1]).all() and rgb(shot).flags["C_CONTIGUOUS"]

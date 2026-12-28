@@ -459,15 +459,30 @@ def test_what_her_senses_cost_while_the_pointer_moves(finder, form):
                 took = spent.setdefault(name, [0, 0.0])
                 took[0], took[1] = took[0] + 1, took[1] + time.perf_counter() - began
         setattr(finder, name, timed)
+    tell = lambda found: [(t.kind, t.label, tuple(round(v) for v in t.rect), t.text[:80], tuple(t.states)) for t in found]
     try:
-        began = time.perf_counter()
-        for step in range(60):
-            finder.at(*path(step / 9))
-        whole = (time.perf_counter() - began) / 60 * 1000
+        # A pointer as a hand moves it: 25 pixels from one look to the next. What she keeps for a moment must be what
+        # she would be told if she asked for everything anew.
+        differ, anew, kept = [], 0.0, 0.0
+        for step in range(120):
+            x, y = path(step / 40)
+            began = time.perf_counter()
+            quick = finder.at(x, y)
+            kept += time.perf_counter() - began
+            finder.forget()
+            began = time.perf_counter()
+            slow = finder.at(x, y)
+            anew += time.perf_counter() - began
+            finder.forget()
+            again = finder.at(x, y)             # so that the next step finds what a look before it would have left
+            if tell(quick) != tell(slow) and tell(slow) == tell(again):
+                differ.append(((x, y), [v for v in tell(quick) if v not in tell(slow)][:2], [v for v in tell(slow) if v not in tell(quick)][:2]))
     finally:
         for name in spent:
             delattr(finder, name)
-    print(f"\ncost: a look at a moving point takes {whole:.1f} ms; of that " + ", ".join(f"{name} {took[1] / 60 * 1000:.1f} ms in {took[0] / 60:.1f} calls" for name, took in spent.items()))
+    print(f"\ncost: a look at a moving point takes {kept / 120 * 1000:.1f} ms with what she keeps for a moment, {anew / 120 * 1000:.1f} ms asking everything anew; "
+          f"{len(differ)} of 120 answers differ; " + ", ".join(f"{name} {took[1] / took[0] * 1000:.1f} ms a call, {took[0]} calls" for name, took in spent.items() if took[0]))
+    assert len(differ) <= 2, differ[:3]
 
     senses = Senses(PROFILES["balanced"], on_focus=lambda focus: None)
     senses.start()

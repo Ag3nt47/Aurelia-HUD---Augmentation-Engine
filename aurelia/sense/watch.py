@@ -359,6 +359,8 @@ class Watch:
 
     def _find(self, finder, eyes, reader, x: int, y: int, rested: bool) -> list:
         """Everything that is at a point: what the apps say, and what the picture shows where they say nothing."""
+        if self._stale and hasattr(finder, "forget"):
+            finder.forget()                 # the screen has changed: nothing about it is taken as it was
         found = finder.at(x, y)
         private = any(t.private and t.kind == "window" for t in found)
         if self._given[1]:

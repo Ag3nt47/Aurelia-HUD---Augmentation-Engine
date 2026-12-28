@@ -16,6 +16,8 @@ from typing import Any, Callable, Iterable, Optional
 
 import numpy as np
 
+from .beneath import rgb
+
 log = logging.getLogger("aurelia.sense")
 
 Box = tuple[int, int, int, int]  # left, top, width, height
@@ -97,7 +99,7 @@ class Eyes:
         if right <= left or bottom <= top:
             return np.zeros((0, 0, 3), np.uint8), (left, top)
         shot = self._grabber.grab({"left": left, "top": top, "width": right - left, "height": bottom - top})
-        fresh = np.frombuffer(shot.bgra, np.uint8).reshape(shot.height, shot.width, 4)[:, :, 2::-1].copy()
+        fresh = rgb(np.frombuffer(shot.bgra, np.uint8).reshape(shot.height, shot.width, 4))
         return self._without_self(fresh, left, top), (left, top)
 
     def _without_self(self, fresh: np.ndarray, left: int, top: int) -> np.ndarray:

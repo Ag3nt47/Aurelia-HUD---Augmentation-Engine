@@ -14,6 +14,16 @@ from typing import Any, Iterable, Optional
 
 import numpy as np
 
+
+def rgb(shot: np.ndarray) -> np.ndarray:
+    """Blue, green, red and a fourth byte, as screens hand it over, to red, green, blue. By OpenCV where it is there:
+    numpy copies backwards byte by byte, which took a ninth of all her senses' time."""
+    try:
+        import cv2
+    except ImportError:
+        return shot[:, :, 2::-1].copy()
+    return cv2.cvtColor(shot, cv2.COLOR_BGRA2RGB)
+
 log = logging.getLogger("aurelia.sense")
 
 FRESH_S = 0.06      # a drawing this young is as good as a new one
@@ -102,7 +112,7 @@ class Beneath:
             before = gdi.SelectObject(memory, bitmap)
             ok = user.PrintWindow(handle, memory, 2)        # 2: also what a graphics card drew
             gdi.GdiFlush()
-            picture = np.ctypeslib.as_array(c.cast(bits, c.POINTER(c.c_ubyte)), (height, width, 4))[:, :, 2::-1].copy() if ok else None
+            picture = rgb(np.ctypeslib.as_array(c.cast(bits, c.POINTER(c.c_ubyte)), (height, width, 4))) if ok else None
             gdi.SelectObject(memory, before)
             return picture
         finally:
