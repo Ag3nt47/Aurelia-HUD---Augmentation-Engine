@@ -137,6 +137,8 @@ def test_she_scrolls_a_list(hands, pad):
 def test_said_in_so_many_words_she_clicks_and_types_where_the_pointer_is(hands, pad):
     """"Click this", "type …", "press ctrl g": aimed at the whole screen, at the place the reticle is on."""
     view = look(hands)
+    assert hands.type_text(view.id, "Q", ref=ref(view, "Name"), replace_all=True, intent="a name to add to").ok
+    view = look(hands)
     spots = {e.name: e.rect for e in view.elements.values() if e.name in ("Name", "Greet")}
 
     def at(name):
@@ -150,14 +152,14 @@ def test_said_in_so_many_words_she_clicks_and_types_where_the_pointer_is(hands, 
         print("hands: by word, click:", done.result, done.text[:200])
         assert done.ok, done.text
         screen, x, y = at("Name")
-        assert hands.press(screen.id, ["ctrl", "a"], intent="keys pressed, as the person said").ok
+        assert hands.press(screen.id, ["end"], intent="keys pressed, as the person said").ok        # wherever in the field the click fell
         screen, x, y = at("Name")
         typed = hands.type_text(screen.id, "By word", intent="typed where the cursor is, as the person said")
         print("hands: by word, typed:", typed.result, typed.text[:200])
         assert typed.ok, typed.text
         screen, x, y = at("Greet")
         assert hands.click(screen.id, x=x, y=y, intent="a click where the reticle is, as the person said").ok
-    assert shows(hands, "Hello By word")
+    assert shows(hands, "Hello QBy word")
 
 
 def test_she_types_no_password(hands, pad):

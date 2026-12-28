@@ -418,8 +418,8 @@ time, her senses use about 13% of one core where they used 15%: a look asks the 
 | A look at a dialog, a look at a web page | 10 ms, 21 ms |
 | A look at a point that moves over a window | 15.5 ms, and 17.1 ms without what she keeps for a moment |
 | Her senses while the pointer moves all the time, and while it rests | 14 to 17%, and 2 to 4% of one core |
-| Drawing, in her main program: at rest, and while the pointer moves all the time | about 1%, and 15 to 16% of one core, of which the main thread about 6% |
-| Frames of the reticle while the pointer moves (500 counted) | every 16.0 ms; 99 in 100 within 17.5 ms; the longest 22 ms; none late |
+| Drawing, in her main program: at rest, and while the pointer moves all the time | under 1%, and 8 to 16% of one core in two runs, of which the main thread about 6% |
+| Frames of the reticle while the pointer moves (500 counted each time) | every 16.0 ms; 99 in 100 within 17 ms and none late with nothing up; with her windows up, at worst 2 in 500 later than 25 ms, the longest 30 ms |
 | Putting up a scene of four windows | 4 ms of her main program's time (measured on Linux) |
 | Until she is up, the first time after installing | 10 to 12 s |
 | Until she is up after that | 1 to 2 s |
