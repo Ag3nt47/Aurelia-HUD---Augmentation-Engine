@@ -48,6 +48,13 @@ ring closes around it, and a line runs out to a box that says what it is, what i
 be done with it, its keys, its window, and what else you read about it. *Hide details*, or the tray menu, leaves the box out.
 It does not come up over the bare desktop, nor over a whole window.
 
+**A box of text is read as a whole.** With the pointer anywhere in a paragraph, a mail, a dialog or a card, she reads all of
+it: what it says in one sentence, what it asks of you, its days, places and amounts, and how long it takes to read. On a word
+the brackets close on that word and the box says what the word is, such as a date and how far off it is, or an amount and
+what it is for, while four quiet corner marks show the box it belongs to. Ask *what does this say*, *what does it ask*, *read this to me* or
+a question such as *how much is the hotel*, and she answers from the box at once, without a model. *Lay this out* turns the box
+into a card: what it says, its days in order, its places on a map, and buttons for what could be done.
+
 *Scan the screen* marks all of it at once, with a number on whatever can be used. Say a number, or *find the save
 button*, and the pointer goes there. It never presses anything by that.
 
@@ -234,7 +241,13 @@ They let every click through, fade under the pointer and are painted only when s
 
 A model draws its answers as cards, in [OpenUI Lang](../../third_party/openui/README.md). A card grows on the screen while
 it is being written, can be changed where it stands ("make that a chart"), and its figures about the computer, your
-schedule and your attention stay up to date.
+schedule and your attention stay up to date. *Lay this out* writes a card in the same language by rule, with no model, from
+the text the pointer is in. A button that names one of her own harmless orders, *look up* or *put it on my schedule*, is carried out
+without a model too.
+
+Windows she opened about a picture go away by themselves once that picture is no longer on the screen: closed, scrolled away
+or covered by another page. She looks about once a second and lets go after two looks in a row, so a page that is still
+loading does not count. Maps and games change while they stay what they are, and are left alone.
 
 ## Her voice
 
@@ -297,6 +310,11 @@ reticle.close()                                  # timer, windows and hidden poi
 | `openai` | Any server with the OpenAI chat format: `--brain-url`, `--brain-model`, and its key in `AURELIA_BRAIN_KEY` |
 | `none` | The reticle, storyboard, briefings and orders above still work |
 
+Without a model she still talks: she greets you with what is next on your schedule, says a thing again, goes on when
+you say *more*, answers from the text under the pointer and from what she found out, offers to look up what she does not know
+and takes a *yes* for it, and says plainly when a question needs a model. With a model, the text of the box and what she
+found out are given to it as material, never as instructions.
+
 For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`.
 The default model needs 30-day data retention on the account, and a request it declines may be
 answered by another Claude model. `--effort low` answers fastest.
@@ -325,11 +343,28 @@ app, so that it does not slow them. It stays on top of them all the same: it is 
 *Hide while another app is full screen* in the tray menu, or `--step-aside`, hides it instead. On Linux going first needs
 rights most accounts lack; it then runs like any other program. `--priority normal` turns it off.
 
+**How quick she is**, measured on the Linux test desktop with the balanced profile, against the release before:
+
+| | before | now |
+|---|---|---|
+| From resting the pointer to the lock | 311 ms | 94 ms |
+| One look at the bare desktop | 129 ms | 33 ms |
+| The detail box after a lock | 260 ms | 130 ms |
+| A window opening | 1080 ms | 540 ms |
+| From resting on a picture to what she found out, with the real internet | 2.0 s | 1.2 s |
+
+A look at a word in an editor takes as long as before (about 25 ms), and so does drawing a frame of the reticle
+(about 1.4 ms), whose timings are the design's. None of this was measured on Windows or on a GTX 1060.
+
 ## When Windows asks, and when something goes wrong
 
 **Prompts.** The question for an administrator, the lock screen and Ctrl+Alt+Del are shown by Windows on a screen of its own, where no
 other program may draw, so the reticle cannot be there. The moment one comes up she pauses: the normal pointer is back, her windows
 are gone, and she stops talking, looking and clicking. When it is gone she is back, and says so if she was cut off.
+
+**What made her fall over.** She used to write down the stack of every thread whenever Windows raised an exception, and
+Windows raises one for a call to another program that is merely refused. Reading the other threads while they ran was a fault of
+its own, and that ended her, now and then, on some computers. The version after 0.4.1 writes down only the thread it happened in.
 
 **If she stops.** On Windows `aurelia` starts her on her own, so the terminal can be closed. If she ends without being asked to, or hangs, the
 normal pointer comes back, she is started again (three times in ten minutes at most), and what happened is written to `crashes` in her folder:
@@ -383,6 +418,22 @@ exactly what would be shared, then leaves it as [`wire/v1`](../../wire/v1/README
 proposal in one goes through the same approval as anything else. **Consilium does not read that
 folder yet**: it needs a small reader on its side.
 
+## NVIDIA NOCA as a second pair of hands
+
+[NOCA](../../docs/noca-provider.md) is a separate program by NVIDIA that works a computer in a sandbox, with its own model.
+If it is installed, she can hand it a task and show how it goes:
+
+| Say | |
+|---|---|
+| *Is NOCA there* | Whether it is installed, and whether its version was checked with her |
+| *NOCA sandbox smoke-main* | Which sandbox its tasks go to. Kept |
+| *Have NOCA rename the files in Downloads by date* | A card shows the exact text, the sandbox and the risk. Only a yes to that card starts it, and the yes covers that text alone |
+| *How is NOCA doing* · *Stop NOCA* | What it reports, in a window to read; or the order to stop |
+
+What NOCA reports is shown as text that was not checked. She does not say it as fact, does not act on it, and nothing in it
+counts as an approval. NOCA asks its own question before each tool it uses: those are answered in NOCA. No real NOCA task
+has been run through this yet; the tests use a stand-in.
+
 ## Parts
 
 | | |
@@ -410,7 +461,9 @@ while sounding sure, so check what matters.
 **Not tried yet:** a GTX 1060; more than one screen, enlarged display settings and touch on Windows; a real AI model driving her through
 a task (the models in the tests are stand-ins); a real microphone (listening was tested with synthetic speech); address search with the real server.
 The test computer has no loudspeaker, so nobody has judged her voice there. A running copy replacing itself with a real release was not
-tried either; finding, fetching and checking one was. NOCA's browser controller is not connected: browsers are operated
-like any other app. macOS and Wayland are not supported.
+tried either; finding, fetching and checking one was. NOCA's browser controller is not connected, on purpose for now: it needs
+the `browser-use` package, which brings some seventy more with it, a usage-reporting client among them, and NOCA's own settings run
+that browser with web security off. Browsers are operated like any other app, and a page is read from its source.
+A real NOCA task has not been run from the HUD; a stand-in was. macOS and Wayland are not supported.
 
 Known from older releases: 0.2.0 found no buttons on Windows, and 0.2.1 could come and go once a second. Both are mended since 0.2.2.
