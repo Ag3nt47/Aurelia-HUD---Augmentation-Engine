@@ -33,9 +33,9 @@ from . import fetch
 SOURCE = "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e350003/"
 log = logging.getLogger("aurelia.mind")
 PICTURE = {"seeing.onnx": ("onnx/vision_model_fp16.onnx", 186039516, "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95")}
-#: The same model with whole numbers of 32 bits. A processor works in those, so it looks in about half the time
-#: (223 ms against 396 ms on two cores); it is twice the size and holds about 150 MB more while it is in use.
-#: The answers are the same: the two agree to 0.9999.
+#: The same model with numbers of 32 bits. A processor works in those, so it looks in about 245 ms where the other
+#: takes 405 ms on two cores. The file is twice the size; read without a second, packed copy of its numbers it
+#: holds about 400 MB while in use, where the smaller file holds about 460 MB. The two agree to 0.9999.
 QUICK = {"seeing32.onnx": ("onnx/vision_model.onnx", 371807752, "c0573e3f4140c3a7c4e9cc5912bd6b26a033b46a6a8e8af26cbea262b163bcad")}
 #: The full-precision one: with the shrunken one, 65 of 100 photos got the right name first, with this one 76.
 WORDS = {"naming.onnx": ("onnx/text_model_fp16.onnx", 564862230, "711da56ada0a4aa11c7dd3320df741081a3cae4f0ae1b5e5c6d5b294738d0eb0"),
@@ -169,7 +169,7 @@ def crop(picture: np.ndarray, box: tuple[float, float, float, float], room: floa
 class Eyes:
     """Safe to use from any thread. The model is read when the first picture comes, and let go when none has come for a while."""
 
-    REST_S = 300.0
+    REST_S = 90.0                               # it is read again in half a second, while the pointer comes to rest
     SAME_PICTURE = 0.9                          # so much alike are two looks at one picture
 
     def __init__(self, threads: int = 2, where: Optional[Path] = None) -> None:
@@ -226,13 +226,20 @@ class Eyes:
         options.intra_op_num_threads = self.threads
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")     # an idle core stays idle
         options.log_severity_level = 3
+        if name in QUICK:           # measured: 620 MB held and 1.1 s to read without these, 400 MB and 0.5 s with; a look takes the same
+            options.add_session_config_entry("session.disable_prepacking", "1")
+            options.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_BASIC
         return quiet.workers(lambda: onnxruntime.InferenceSession(str(self.folder / name), options, providers=["CPUExecutionProvider"]))
 
     def rest(self) -> None:
         """Gives the memory back after a while without pictures."""
         with self._lock:
-            if self._net is not None and time.monotonic() - self._used > self.REST_S:
-                self._net = self._words = None
+            if self._net is None or time.monotonic() - self._used <= self.REST_S:
+                return
+            self._net = self._words = None
+        import gc
+        gc.collect()
+        quiet.give_back()
 
     def _seeing(self) -> str:
         """The quicker form where it is there, and whole."""
@@ -250,7 +257,9 @@ class Eyes:
         """With the lock held. The model, read anew when the quicker form has come since."""
         name = self._seeing()
         if self._net is None or name != self._net_of:
+            self._net = None                    # the one before goes first: never two at a time
             self._net, self._net_of = self._session(name), name
+            quiet.give_back()                   # what reading it took for a moment
 
     def warm(self) -> None:
         """Reads the model now, so that the first look need not wait for it. The pointer has come to a picture: it will be wanted."""

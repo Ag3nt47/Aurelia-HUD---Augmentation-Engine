@@ -121,9 +121,10 @@ the picture.
   picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or one of the open aircraft trackers.
 
 The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor. It is read while the pointer comes to rest on a picture, so the first look does not wait for it.
-Once you have looked at six pictures, and the computer has 7 GB of memory or more, she fetches the same model in the form a processor runs fastest
-(372 MB; *get quicker eyes* fetches it at once, *remove quicker eyes* takes it away). On two cores a look then takes 274 ms where it took 437 ms, and it
-gave the same name for each of 29 test photos. It holds about 150 MB more while pictures are being looked at. Learning a new kind also
+Once you have looked at six pictures she fetches the same model in the form a processor runs fastest (372 MB; *get quicker eyes* fetches it at once,
+*remove quicker eyes* takes it away). On two cores a look then takes 274 ms where it took 437 ms, and it gave the same name for each of 29 test photos.
+The model is the largest thing she holds in memory, about 400 MB while pictures are looked at. She lets go of it after a minute and a half without
+pictures and hands the memory back to the system, which she did not do before 0.5.1. Learning a new kind also
 needs the half that reads names, 599 MB, fetched the first time and kept with the other large files, on another drive if you like.
 With 2,367 names to choose from, one word of its first guess fitted the label of 76% of 665 test photos, and one of its first five for 92%. It says
 *looks like* when it is not sure, and a percentage only at 60 or less. *How sure are you?* always gives the number.

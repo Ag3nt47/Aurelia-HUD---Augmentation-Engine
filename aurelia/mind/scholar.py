@@ -140,16 +140,6 @@ FURTHER = ("article", "product", "video", "event", "recipe")        # pages that
 BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium"}
 
 
-def roomy() -> bool:
-    """Whether this computer can spare what the quicker form holds while it is in use."""
-    try:
-        import psutil
-        memory = psutil.virtual_memory()
-        return memory.total >= 7_000_000_000 and memory.available >= 1_500_000_000
-    except Exception:           # it cannot be found out: the smaller form stays
-        return False
-
-
 def picture_like(target: Target) -> bool:
     """Whether what it shows matters more than what it is called."""
     x, y, w, h = target.rect
@@ -498,10 +488,10 @@ class Scholar:
         return False
 
     def _quicker(self) -> None:
-        """Pictures are looked at often here: the form of the model that a processor runs in half the time is worth its
-        size. Fetched once, with a word about it, where the computer has the memory for it."""
+        """Pictures are looked at often here: the form of the model that a processor runs in little more than half the
+        time is worth its size on the disk. Fetched once, with a word about it. It holds no more memory than the other."""
         diver = getattr(self, "diver", None)
-        if diver is None or self.eyes.looks < QUICK_AFTER or self.eyes.quick or not roomy():
+        if diver is None or self.eyes.looks < QUICK_AFTER or self.eyes.quick:
             return
         diver.abilities.want("quick_eyes")
 

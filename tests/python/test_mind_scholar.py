@@ -900,7 +900,7 @@ def test_the_model_is_read_while_the_pointer_comes_to_rest(tmp_path, monkeypatch
     assert read == ["seeing.onnx"]                  # once
 
 
-def test_after_some_pictures_she_gets_the_quicker_form_where_there_is_memory_for_it(tmp_path, monkeypatch):
+def test_after_some_pictures_she_gets_the_quicker_form(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from aurelia.mind import scholar as module
@@ -908,15 +908,10 @@ def test_after_some_pictures_she_gets_the_quicker_form_where_there_is_memory_for
     mind, _, _ = scholar(tmp_path, eyes, monkeypatch)
     wanted = []
     mind.diver = SimpleNamespace(abilities=SimpleNamespace(want=lambda key, *more: wanted.append(key)))
-    monkeypatch.setattr(module, "roomy", lambda: True)
     eyes.looks = module.QUICK_AFTER - 1
     mind._quicker()
     assert wanted == []                             # not for a picture now and then
     eyes.looks = module.QUICK_AFTER
-    monkeypatch.setattr(module, "roomy", lambda: False)
-    mind._quicker()
-    assert wanted == []                             # and not where memory is short
-    monkeypatch.setattr(module, "roomy", lambda: True)
     mind._quicker()
     assert wanted == ["quick_eyes"]
     name, (_, size, _) = next(iter(__import__("aurelia.mind.eyes", fromlist=["QUICK"]).QUICK.items()))

@@ -19,6 +19,7 @@ from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication
 
+from .. import faults
 from ..control.ledger import Ledger
 from ..control.operator import Ask, Operator
 from ..control.policy import AUTONOMY
@@ -82,6 +83,11 @@ _DEICTIC = ("this", "that", "these", "those", "here", "screen", "see", "look", "
 
 
 class Assistant(QObject):
+    if faults.NOTE:
+        def __setattr__(self, name: str, value: Any) -> None:
+            super().__setattr__(name, value)
+            faults.held(name)
+
     _focus = Signal(object)
     _tell = Signal(str, object)
     _doing = Signal(str, object)
@@ -246,15 +252,21 @@ class Assistant(QObject):
     def start(self) -> None:
         self.set_brain(self.brain_choice)
         self.reticle.start()
+        faults.held("the reticle starting")
         self._redraw()          # before the first look, or the reticle would lock onto itself
+        faults.held("the first drawing")
         self.senses.start()
         self.senses.point(*space.to_pixels(QCursor.pos()))      # a pointer that is not moved is somewhere too
         self.talk.start()
         self._slow.start()
         self._rare.start()
+        faults.held("senses and talk starting")
         self.guide.start()
+        faults.held("the guide starting")
         self.research.start()
+        faults.held("research starting")
         self._wake_up()
+        faults.held("waking up")
         self.priority.set(self.priority.on, False)
         if self.updater:
             self.updater.told.connect(self.say)

@@ -67,6 +67,18 @@ def mine(level: int) -> None:
         kernel.SetThreadPriority(kernel.GetCurrentThread(), level)
 
 
+def give_back() -> None:
+    """Hands memory that was let go back to the system. Linux keeps it for the next time otherwise: 120 MB of what
+    reading a picture model needed for a moment, and all 400 MB of the model after it was dropped (measured)."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 def workers(make: Callable[[], _T], level: int = LOWEST) -> _T:
     """Makes a network, and puts the threads it brought along behind the rest for good."""
     with _making:

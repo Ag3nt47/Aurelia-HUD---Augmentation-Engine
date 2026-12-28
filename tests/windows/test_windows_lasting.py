@@ -62,7 +62,7 @@ class Her:
         self.log = open(home / "test.log", "ab")
         began = time.monotonic()
         self.top = subprocess.Popen([sys.executable, "-m", module, *([] if keeper else ["--assistant"]), *WORDS, *more],
-                                    env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=self.log, stderr=self.log)
+                                    env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home), "AURELIA_NOTE_MEMORY": "1"}, stdout=self.log, stderr=self.log)
         self.pid = self.top.pid
         if keeper:
             assert until(lambda: self.inner(), 60) is not None, self.words()
@@ -226,6 +226,9 @@ def test_she_does_not_grow(her):
     child = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*aurelia.*' } | "
                             "ForEach-Object { \"$([int]($_.WorkingSetSize / 1MB)) MB $($_.CommandLine.Substring([Math]::Max(0, $_.CommandLine.IndexOf('aurelia.'))).Split(' ')[0])\" }"], capture_output=True, text=True, timeout=60).stdout.split("\n")
     print("lasting: each of her programs:", "; ".join(line.strip() for line in child if line.strip()))
+    her.log.flush()
+    notes = [line.strip() for line in (her.home / "test.log").read_text(errors="replace").splitlines() if line.startswith("memory:")]
+    print("lasting: what her memory went to as she started:", " | ".join(note[8:] for note in notes[:40]))
     words = her.words()
     print("lasting: refused calls written down in this run:", words.count("code 0x8001010d"), "; real faults:", words.count("access violation"))
     for app in apps:
@@ -336,3 +339,56 @@ def test_a_refused_call_is_no_fall(tmp_path):
         print("lasting: with every thread written down, as it was:", every.returncode, every.stdout.strip() or "fell over")
     except subprocess.TimeoutExpired:
         print("lasting: with every thread written down, as it was: did not come to an end")
+
+
+EYES = r"""
+import ctypes, gc, sys, time
+from pathlib import Path
+import numpy as np
+import psutil
+from aurelia.mind import eyes as module
+from aurelia.mind import fetch
+home = Path(sys.argv[1])
+own = lambda: psutil.Process().memory_info().private >> 20
+for form, files in (("the first form", module.PICTURE), ("the quicker form", module.QUICK)):
+    began = time.monotonic()
+    try:
+        fetch.fetch(home, files, module.SOURCE)
+    except (OSError, ValueError) as error:
+        print("eyes:", form, "could not be fetched here:", error)
+        continue
+    fetched = time.monotonic() - began
+    eyes = module.Eyes(2, home)
+    eyes._load()
+    picture = (np.random.default_rng(3).random((600, 800, 3)) * 255).astype(np.uint8)
+    before = own()
+    began = time.perf_counter(); eyes.see(picture); first = (time.perf_counter() - began) * 1000
+    took = []
+    for _ in range(8):
+        began = time.perf_counter(); eyes.see(picture); took.append((time.perf_counter() - began) * 1000)
+    held = own() - before
+    eyes.REST_S = 0
+    eyes.rest()
+    time.sleep(0.5)
+    left = own() - before
+    ctypes.CDLL("ucrtbase")._heapmin()
+    print(f"eyes: {form} ({eyes._net_of}, fetched in {fetched:.0f} s): the first look {first:.0f} ms, later ones {sorted(took)[4]:.0f} ms; "
+          f"holds {held} MB; after letting go {left} MB; after the heap was pressed {own() - before} MB", flush=True)
+"""
+
+
+def test_what_her_eyes_hold_and_give_back(tmp_path):
+    """The model that names pictures is the largest thing she holds. Measured here with both of its forms, on Windows:
+    how long a look takes, what it holds, and what is left when she lets go of it."""
+    script = tmp_path / "eyes.py"
+    script.write_text(EYES)
+    home = tmp_path / "eyes"
+    home.mkdir()
+    done = subprocess.run([sys.executable, str(script), str(home)], capture_output=True, text=True, timeout=600)
+    print()
+    print(done.stdout.strip() or "eyes: nothing was measured")
+    assert done.returncode == 0, done.stderr[-3000:]
+    for line in done.stdout.splitlines():
+        if "after letting go" in line:
+            left = int(line.split("after letting go ")[1].split(" MB")[0])
+            assert left < 150, line             # she really lets go of it

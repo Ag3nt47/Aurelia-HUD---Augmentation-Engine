@@ -262,7 +262,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     from .scene_manager import SceneManager
     from .wire_client import WireClient
 
+    faults.held("Python and what she is made of")
     app = QApplication(sys.argv[:1])
+    faults.held("Qt")
     app.setApplicationName("Aurelia HUD")
     app.setOrganizationName("Aurelia")
     app.setQuitOnLastWindowClosed(False)
@@ -287,9 +289,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             wanted_voice = "system"     # nobody chose it, so nobody is told that it is missing
     manager = SceneManager(theme, policy=policy, voice=default_voice(own_voice), journal=Journal(enabled=not options.no_journal), motion=not (options.no_motion or less_motion()))
     client = WireClient(host_bus=not options.join, port=options.port)
+    faults.held("the windows' manager")
     assistant = None
     if options.assistant:
         from ..hud.assistant import Assistant, outside_only
+        faults.held("the assistant's parts being read")
         assistant = Assistant(
             manager, profile=options.profile, brain=options.brain or settings.value("brain", "auto"), brain_model=options.brain_model, brain_url=options.brain_url,
             effort=options.effort, autonomy=options.autonomy or settings.value("autonomy", "assistant"), pace=options.pace,
@@ -381,6 +385,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     wake = QTimer()
     wake.start(250)
     wake.timeout.connect(lambda: None)  # lets Ctrl+C reach Python while Qt's loop runs
+    if faults.NOTE:
+        from PySide6.QtCore import QTimer as _Later
+        for after in (0, 2, 5, 10, 20, 30):
+            _Later.singleShot(after * 1000 + 50, lambda after=after: faults.held(f"{after} s of running", 2.0))
     return app.exec()
 
 
