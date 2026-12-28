@@ -794,3 +794,26 @@ def test_without_a_model_she_answers_from_the_box_the_pointer_is_in(app, helper)
     assert "look up Napoleon" in said[-1] and helper.chat.offer is not None
     helper.hear("yes", typed=True)
     assert [(o.name, o.text) for o in looked] == [("look_up", "Napoleon")]
+
+
+def test_lay_this_out_makes_a_card_of_the_box_and_its_buttons_are_her_own_orders(app, helper):
+    from aurelia.mind.commands import Command, understand
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    assert understand("lay this out").name == "lay_out" and understand("break this down").name == "lay_out"
+    mail = ("The Kyoto trip is nearly set. We fly from Tokyo to Kyoto on 3 January and stay four nights at the Hotel Granvia. "
+            "Please confirm the dinner on Friday at 7pm by tomorrow.")
+    word = Target("word", (300, 300, 60, 18), label="Kyoto", text="The Kyoto trip is nearly set.", app="mail", window="Trip - Mail", extra={"boxed": True})
+    box = Target("text", (200, 250, 600, 160), label=mail[:120], role="paragraph", text=mail, app="mail", window="Trip - Mail")
+    window = Target("window", (0, 0, 1400, 900), label="Trip - Mail", window="Trip - Mail", app="mail")
+    helper.say = lambda words: None
+    helper._on_focus(Focus(word, True, False, (word, box, window), (320, 305)))
+    shown = []
+    helper.cards.show = lambda title, ui, name="", call="": (shown.append((title, ui)), (True, "It is on the HUD as card 1."))[1]
+    helper.hear("lay this out", typed=True)
+    assert shown and "MapPin" in shown[0][1] and "Timeline" in shown[0][1]
+    obeyed = []
+    helper._obey = lambda order, typed: obeyed.append(order) or True
+    helper.cards.title = lambda story: "Trip - Mail"
+    helper._on_outbound({"type": "USER_ACTION", "storyline_id": "aurelia-card-1", "action_id": "look_up:Hotel Granvia"})
+    assert obeyed == [Command("look_up", "Hotel Granvia")]

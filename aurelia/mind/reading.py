@@ -237,3 +237,51 @@ def answer(question: str, text: str) -> str:
         if score > best_score:
             best, best_score = sentence, score
     return best if best_score >= (1.0 if wants else 0.7) else ""
+
+
+def _q(text: str, most: int = 400) -> str:
+    """A string as OpenUI Lang writes one."""
+    import json
+    return json.dumps(" ".join(str(text).split())[:most], ensure_ascii=False)
+
+
+def card_of(text: str, subject: str = "") -> str:
+    """The text laid out as a card, written in OpenUI Lang: what it says and asks, its days in order, its places on a map,
+    and what could be done next. Composed by rule, with no model; a model may change it afterwards where it stands.
+    Empty when there is too little to lay out."""
+    from .places import find
+    if not worth_reading(text):
+        return ""
+    reading = read(text)
+    lines = []
+    fields = [("says", "Says", reading.gist), *(("asks", "Asks", ask) for ask in reading.asks[:1]), ("amounts", "Amounts", ", ".join(reading.amounts[:4])),
+              ("names", "Names", ", ".join(reading.topics[:5])), ("length", "Length", reading.length)]
+    fields = [(key, label, value) for key, label, value in fields if value]
+    for key, label, value in fields:
+        lines.append(f"f_{key} = EntityField({_q(key)}, {_q(label)}, {_q(value)})")
+    windows = ["text"]
+    lines.insert(0, f"text = Window(\"text\", {_q(subject or 'This text', 80)}, EntityCard(\"file\", {_q(reading.gist or subject or 'This text', 160)}, {_q(reading.length)}, [{', '.join(f'f_{key}' for key, _, _ in fields)}]), \"primary_left\")")
+    days = []
+    for index, day in enumerate(reading.days[:6]):
+        short = day.split(",")[0]
+        # The sentence that names the day: by its number and month, as the text has them.
+        about = next((s for s in reading.sentences if all(part.lower() in s.lower() for part in short.split()[1:3])), "") if len(short.split()) >= 3 else ""
+        days.append(f"d{index}")
+        lines.append(f"d{index} = TimelineEvent(\"d{index}\", {_q(short, 40)}, {_q(about or day, 200)})")
+    if days:
+        windows.append("when")
+        lines.append(f"when = Window(\"when\", \"When\", Timeline([{', '.join(days)}]), \"bottom_strip\")")
+    spots = [place for place in find(text, 6) if place.lat or place.lon]
+    if spots:
+        for index, place in enumerate(spots):
+            lines.append(f"p{index} = Pin(\"p{index}\", {_q(place.said or place.name, 60)}, {place.lat:.4f}, {place.lon:.4f})")
+        routes = [f"Route(\"p{index}\", \"p{index + 1}\")" for index in range(len(spots) - 1)] if 2 <= len(spots) <= 4 else []
+        windows.append("where")
+        lines.append(f"where = Window(\"where\", \"Where\", MapPin([{', '.join(f'p{index}' for index in range(len(spots)))}], null, [{', '.join(routes)}]), \"secondary_right\")")
+    steps = [f"DeckAction({_q('remind:' + ask, 200)}, \"Put it on my schedule\", \"primary\")" for ask in reading.asks[:1] if reading.days]
+    greeted = {found[1].lower() for found in re.finditer(r"\b(?:hi|hello|hey|dear|thanks|regards),? +(\w+)", text, re.IGNORECASE)}      # whom it is written to is no topic
+    steps += [f"DeckAction({_q('look_up:' + topic, 90)}, {_q('Look up ' + topic, 48)})" for topic in [t for t in reading.topics if t.lower() not in greeted][:2]]
+    if steps:
+        windows.append("next")
+        lines.append(f"next = Window(\"next\", \"What now?\", ActionDeck([{', '.join(steps)}]))")
+    return "\n".join([f"root = Scene({_q(subject or 'What this says', 80)}, [{', '.join(windows)}], [], [], {_q(reading.gist, 200)})", *lines])

@@ -104,7 +104,7 @@ def keep(argv: list[str], home: Path, start=None, now=time.monotonic, tell=None)
 
 
 def _start(argv: list[str], env: dict, out) -> int:
-    return subprocess.Popen([sys.executable, "-X", "faulthandler", "-m", "aurelia.spatial", "--assistant", *argv], env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, **UNSEEN).wait()
+    return subprocess.Popen([sys.executable, "-m", "aurelia.spatial", "--assistant", *argv], env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, **UNSEEN).wait()
 
 
 def _pointer_back() -> None:

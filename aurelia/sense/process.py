@@ -14,6 +14,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Iterable, Optional
 
+from .. import faults
 from ..child import Child, Pipe
 from .privacy import Privacy
 from .profile import PROFILES, Profile
@@ -157,7 +158,7 @@ class Drawn:
 
 def main(argv: list[str]) -> None:
     pipe = Pipe()
-    faulthandler.enable()
+    faults.watch()
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1)  # says where it is, when it seems stuck
     logging.basicConfig(level=logging.WARNING, format="aurelia-sense: %(message)s")

@@ -60,7 +60,7 @@ class Her:
     def __init__(self, home, keeper=False, *more):
         self.home, module = home, "aurelia.keeper" if keeper else "aurelia.spatial"
         self.log = open(home / "test.log", "ab")
-        self.top = subprocess.Popen([sys.executable, "-X", "faulthandler", "-m", module, *([] if keeper else ["--assistant"]), *WORDS, *more],
+        self.top = subprocess.Popen([sys.executable, "-m", module, *([] if keeper else ["--assistant"]), *WORDS, *more],
                                     env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=self.log, stderr=self.log)
         self.pid = self.top.pid
         if keeper:
@@ -283,3 +283,50 @@ def test_on_the_real_lock_screen_the_pointer_is_there(tmp_path):
         assert back is not None and back < 1.0 and gone is not None and pointer_shows() and one.alive()
     finally:
         one.end()
+
+
+RACE = '''
+import ctypes, sys, threading
+from aurelia import faults
+if sys.argv[1] == "all":
+    import faulthandler
+    faulthandler.enable(all_threads=True)
+else:
+    faults.watch()
+
+def busy(depth=0):
+    return busy(depth + 1) + 1 if depth < 60 else 0
+
+def spin():
+    while True:
+        busy()
+
+for _ in range(6):
+    threading.Thread(target=spin, daemon=True).start()
+refused = 0
+for _ in range(int(sys.argv[2])):
+    try:
+        ctypes.windll.kernel32.RaiseException(0x8001010D, 0, 0, None)      # what a refused call to another program raises
+    except OSError:
+        refused += 1
+print("refused", refused)
+'''
+
+
+def test_a_refused_call_is_no_fall(tmp_path):
+    """Windows raises an exception for a call that is merely refused. Writing every thread's stack down for each of
+    those is what made her fall over; with her own setting she lives through thousands."""
+    script = tmp_path / "race.py"
+    script.write_text(RACE)
+    hers = subprocess.run([sys.executable, str(script), "hers", "4000"], capture_output=True, text=True, timeout=240)
+    print("lasting: her setting:", hers.returncode, hers.stdout.strip(), hers.stderr.count("fatal exception"), "written down")
+    assert hers.returncode == 0 and "refused 4000" in hers.stdout, hers.stderr[-2000:]
+    every = subprocess.run([sys.executable, str(script), "all", "4000"], capture_output=True, text=True, timeout=240)
+    print("lasting: with every thread written down, as it was:", every.returncode, every.stdout.strip() or "fell over")
+
+
+def test_what_she_wrote_of_refused_calls(her):
+    """Not a pass or fail of its own: how often it happened in this run, for the one who reads the log."""
+    words = her.words()
+    print("lasting: refused calls written down in this run:", words.count("code 0x8001010d"), "; real faults:", words.count("access violation"))
+    assert her.alive(), words

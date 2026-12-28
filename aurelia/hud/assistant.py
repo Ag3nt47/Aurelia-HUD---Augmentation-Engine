@@ -32,7 +32,7 @@ from ..mind.conversation import SMALL_SYSTEM, SYSTEM, Conversation
 from ..mind.tools import ESSENTIAL, Hands, Memory, definitions
 from ..mind.scholar import OWN_DEEDS
 from ..mind.chat import Chat, Scene
-from ..mind.reading import box_of, worth_reading
+from ..mind.reading import box_of, card_of, read, worth_reading
 from ..mind.understanding import Attention, attend
 from ..mind.voice import Hearing, Microphone, Speaker, open_ear
 from ..reticle import space
@@ -60,6 +60,7 @@ from .guide import Guide
 from .hotkeys import Hotkeys
 from .priority import Priority
 from .proof import ORDERS as PROOFS
+from .noca import Noca
 from .research import Research
 from .storyboard import Storyboard
 from .sounds import Sounds
@@ -138,6 +139,7 @@ class Assistant(QObject):
         self.sounds = Sounds(home / "sounds", sounds, speaking=lambda: self.speaker.current is not None)
         self._sounding.connect(self.sounds.play)
         self.research = Research(self, online=research, recording=record)
+        self.noca = Noca(self)
         self.hands.research = self.research
         self.talk = Conversation(None, self.hands, context=self._context, tell=self._tell.emit)
         self._real_voice, self._no_voice = voice or default_voice(natural_voice), SilentVoice()
@@ -680,6 +682,10 @@ class Assistant(QObject):
         elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek", "eyes_only", "all_tools", "file_facts",
                       "follow", "follow_off", "follow_one", "passed", "for_sale", "track_flight", "overhead", *PROOFS):
             return self.research.obey(order)
+        elif name.startswith("noca_"):
+            return self.noca.obey(order)
+        elif name == "lay_out":
+            self.lay_out()
         elif name == "forget":
             self.braid.clear()
             self._told.clear()
@@ -1359,6 +1365,17 @@ class Assistant(QObject):
                 parts.append(f"The picture is of that window; what the reticle is on is at {spot[0]},{spot[1]} and {spot[2]} by {spot[3]} pixels in it")
         return ". ".join(parts), picture
 
+    def lay_out(self) -> None:
+        """The box of text the pointer is in as a card: what it says and asks, its days, its places, what could be done.
+        Written by rule in the same language a model writes cards in, so a model can change it where it stands."""
+        scene = self._scene_now()
+        program = card_of(scene.box, scene.subject) if scene.box else ""
+        if not program:
+            self.say("Rest the reticle on the text you mean, and I will lay it out." if scene.looking else "I am not looking at the screen just now.")
+            return
+        shown, told = self.cards.show(scene.subject or "What this says", program)
+        self.say(read(scene.box).gist or "Laid out." if shown else told)
+
     def _scene_now(self) -> Scene:
         """What she has to go on for an answer that needs no model: what the reticle is on, the box of text it is in, and what she found."""
         attention, box, look = self.attention, self.box, self.research.scholar.look or self.research.scholar.standing
@@ -1506,7 +1523,10 @@ class Assistant(QObject):
             return
         story = message.get("storyline_id", "")
         title = self.cards.title(story)
-        if title and message.get("type") == "USER_ACTION":
+        pressed = re.fullmatch(r"(look_up|remind):(.{2,300})", str(message.get("action_id") or ""), re.DOTALL) if title and message.get("type") == "USER_ACTION" else None
+        if pressed:                                 # a button that names one of her own harmless orders: no model is needed for it
+            self._obey(Command(pressed[1], pressed[2].strip()), True)
+        elif title and message.get("type") == "USER_ACTION":
             given = message.get("payload")
             self.talk.hear(f"[On the card {self.cards.name(story)}, “{title}”, they chose “{message['action_id']}”{f' with {given}' if given else ''}.]")
 

@@ -93,3 +93,24 @@ def test_an_update_starts_her_the_way_she_was_started(monkeypatch):
     module, words = ("aurelia.keeper", ["--profile", "lite"]) if sys.platform == "win32" else ("aurelia.spatial", ["--assistant", "--profile", "lite"])
     assert again() == [sys.executable, "-m", module, *words]
     assert os.path.exists(sys.executable)
+
+
+def test_only_the_thread_it_happened_in_is_written_down():
+    """Writing down every thread's stack at a Windows exception that is no fault was what made her fall over."""
+    import subprocess
+    import sys
+
+    from aurelia import keeper
+    seen = []
+
+    class Ran:
+        def wait(self):
+            return 0
+    real, keeper.subprocess.Popen = keeper.subprocess.Popen, lambda argv, **more: seen.append(argv) or Ran()
+    try:
+        keeper._start(["--mute"], {}, None)
+    finally:
+        keeper.subprocess.Popen = real
+    assert "faulthandler" not in seen[0] and seen[0][1:4] == ["-m", "aurelia.spatial", "--assistant"]
+    out = subprocess.run([sys.executable, "-c", "import faulthandler; from aurelia import faults; faults.watch(); print(faulthandler.is_enabled())"], capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == "True", out.stderr

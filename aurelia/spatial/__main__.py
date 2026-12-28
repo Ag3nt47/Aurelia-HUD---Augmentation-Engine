@@ -202,9 +202,11 @@ def _assistant_menu(menu, assistant, settings) -> None:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    from .. import faults
     from . import themes
     from .wire_bus import DEFAULT_PORT
 
+    faults.watch()
     parser = argparse.ArgumentParser(prog="python -m aurelia.spatial", description="The Aurelia storyline HUD.")
     parser.add_argument("--theme", default=None, help=f"{', '.join(themes.THEMES)}, or the path of a token file")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="the scene bus port on this computer (default 8765)")

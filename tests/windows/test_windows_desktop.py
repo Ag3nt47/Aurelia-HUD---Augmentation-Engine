@@ -368,3 +368,26 @@ def test_a_dialog_is_read_as_one_box(finder, form):
     whole = [t for t in here if t.extra.get("box")]
     print(f"\nreading: a form as a box: {[(t.kind, t.text[:120]) for t in whole]}; at the link: {[(t.kind, t.role, t.label[:30]) for t in here]}")
     assert all("hunter2" not in t.text for t in here)
+
+
+def test_what_a_real_dialog_asks_is_read_as_one_box(finder):
+    """Windows' own message box: its question is read whole, from wherever in it the pointer is."""
+    ask = ("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('Do you want to save the changes to the trip plan? "
+           "Your changes will be lost if you do not save them.', 'Aurelia asks', 'YesNoCancel')")
+    app = subprocess.Popen(["powershell", "-NoProfile", "-Command", ask])
+    try:
+        window, ends = None, time.monotonic() + 30
+        while window is None and time.monotonic() < ends:
+            time.sleep(0.4)
+            window = next((w for w in finder.windows() if w.title == "Aurelia asks"), None)
+        assert window is not None, [w.title for w in finder.windows()]
+        time.sleep(0.5)
+        left, top, wide, tall = window.rect
+        began = time.perf_counter()
+        seen = {(x, y): finder.at(round(left + wide * x), round(top + tall * y)) for x, y in ((0.5, 0.45), (0.5, 0.85), (0.9, 0.5))}
+        took = (time.perf_counter() - began) * 1000 / 3
+        boxes = {spot: [t for t in here if t.extra.get("box") or t.kind == "text"] for spot, here in seen.items()}
+        print(f"\nreading: a real dialog, {took:.0f} ms a look: " + "; ".join(f"{spot}: {[(t.kind, t.role, t.label[:24]) for t in here]} box {[(t.kind, t.text[:90]) for t in boxes[spot]]}" for spot, here in seen.items()))
+        assert all(found and "changes will be lost" in found[0].text for found in boxes.values()), boxes
+    finally:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(app.pid)], capture_output=True)

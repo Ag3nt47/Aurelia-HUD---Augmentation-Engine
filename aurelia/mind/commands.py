@@ -13,6 +13,10 @@ CALLED = re.compile(r"^\s*(?:hey |ok(?:ay)? |hi )?(?:aurelia|orelia|aurellia|aur
 #: Each is the whole of what was said, not a word inside it: "stop" is an order, "stop the server
 #: from crashing" is a request.
 _PATTERNS: tuple[tuple[str, str], ...] = (
+    ("lay_out", r"(lay (this|that|it) out|(make|build|show|give me) (me )?(a |the )?(card|board|breakdown|layout) (of|for|from) (this|that|it)|(show|put) (this|that|it) (as|on) (a )?cards?|break (this|that|it) down)"),
+    ("noca_stop", r"(stop noca|noca,? stop|(stop|cancel|end) the noca task|cancel noca)"),
+    ("noca_health", r"((is|do you have) noca( (there|here|installed|ready|running|working|set up))?|check noca|noca (health|version))"),
+    ("noca_status", r"(how is noca (doing|getting on)|noca (status|progress)|what is noca doing|is noca (done|finished)( yet)?)"),
     ("stop", r"(stop|halt|abort|freeze|cancel( that| it)?|enough|stop (it|that|everything|now|talking)|never ?mind|be quiet|quiet|shut up|hush)"),
     ("help", r"(help( me)?|what can (you|i) (do|say|ask)( here)?|(show me |what are )?(the |your |my )?(keys|commands|shortcuts)|how do(es)? (this|you) work)"),
     ("brief", r"(brief me|give me (a |the )?(brief|briefing|rundown|summary)|catch me up|what('s| is) (the story|going on|happening)( so far)?|where (are|were) we|status( report)?|sitrep)"),
@@ -82,6 +86,8 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
 )
 _COMPILED = tuple((name, re.compile(rf"(?:please |can you |could you |now |just )*{pattern}(?: please| now| for me| aurelia)*[.!?\s]*", re.IGNORECASE)) for name, pattern in _PATTERNS)
 _WITH = (
+    ("noca_sandbox", re.compile(r"(?:use |set )?(?:the )?noca sandbox(?: is| to|:|,)? ?([A-Za-z0-9][A-Za-z0-9-]{0,62})[.!\s]*", re.IGNORECASE)),
+    ("noca_task", re.compile(r"(?:(?:have|let|ask|tell|get) noca (?:to )?|noca[:,] ?|give noca (?:this|the) task[:,]? ?)(.{4,4000})", re.IGNORECASE | re.DOTALL)),
     ("get_ability", re.compile(r"(?:get|download|install|fetch|add) (?:the |your |a |yourself )*(.{3,40}?)(?: (?:ability|skill|model|pack))?[.!\s]*", re.IGNORECASE)),
     ("drop_ability", re.compile(r"(?:remove|uninstall|delete|drop) (?:the |your )*(.{3,40}?) (?:ability|skill|tools?|model|download|pack)[.!\s]*", re.IGNORECASE)),
     ("seek", re.compile(r"(?:find|show me|where (?:is|are)|look for|point out) (?:the |a |an |any |all the )?(.{2,40}?) in (?:this|the|that) (?:picture|image|photo|video)[?.!\s]*", re.IGNORECASE)),

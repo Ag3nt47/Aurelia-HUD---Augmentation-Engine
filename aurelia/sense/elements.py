@@ -25,6 +25,7 @@ log = logging.getLogger("aurelia.sense")
 MAX_DEPTH = 40
 MAX_TEXT = 4000
 BOX_AREA = 700_000          # a dialog or a card is smaller than this; what is larger is a page and is read by its paragraphs
+PAGE_AREA = 1_400_000           # and a paragraph larger than this is a page
 SAYING = {"label", "static", "paragraph", "heading", "caption", "text", "link", "hyperlink", "list item", "table cell"}     # what a box says, as against what it does
 _URL = re.compile(r"^(https?://|www\.)\S+$", re.IGNORECASE)
 
@@ -800,7 +801,7 @@ class UiaElements:
                     parts = [boxes[n:n + 4] for n in range(0, len(boxes) - 3, 4)]
                     left, top = min(p[0] for p in parts), min(p[1] for p in parts)
                     rect = (left, top, max(p[0] + p[2] for p in parts) - left, max(p[1] + p[3] for p in parts) - top)
-                    if rect[0] - 2 <= x <= rect[0] + rect[2] + 2 and rect[1] - 2 <= y <= rect[1] + rect[3] + 2 and rect[2] * rect[3] < 0.8 * max(1.0, owner.area):
+                    if rect[0] - 2 <= x <= rect[0] + rect[2] + 2 and rect[1] - 2 <= y <= rect[1] + rect[3] + 2 and not_the_page(rect, owner):
                         out = [replace(t, extra={**t.extra, "boxed": True}) for t in out]
                         out.append(Target("text", rect, label=content[:120], role="paragraph", text=content, app=owner.app, window=owner.window, path=path, pid=owner.pid))
             except Exception as error:      # many an app knows words and lines, and no paragraphs
@@ -832,6 +833,13 @@ def with_box(out: list[Target], holders: list[tuple], said_in) -> list[Target]:
             out[out.index(target)] = replace(target, text=said, extra={**target.extra, "box": True})
             break
     return out
+
+
+def not_the_page(rect: tuple, owner: Target) -> bool:
+    """Whether what an app calls the paragraph at a point is one, and not all of a document. On a web page the text asked
+    is often one bold word, and its paragraph is larger than it: only against a document does the size tell."""
+    area = rect[2] * rect[3]
+    return area < PAGE_AREA and (owner.area < 100_000 or area < 0.8 * owner.area)
 
 
 def more_than_a_line(whole: str, line: str) -> bool:
