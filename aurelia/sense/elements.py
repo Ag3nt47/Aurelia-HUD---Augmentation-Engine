@@ -835,11 +835,11 @@ class UiaElements:
             piece = spot.Clone()
             piece.ExpandToEnclosingUnit(unit)
             label = redact((piece.GetText(300) or "").strip())
-            boxes = list(piece.GetBoundingRectangles() or [])  # left, top, width, height for each line it covers
+            boxes = list(piece.GetBoundingRectangles() or [])  # left, top, width, height for each stretch it covers
             if not label or len(boxes) < 4:
                 continue
-            rect = tuple(boxes[:4])
-            if not (rect[0] - 2 <= x <= rect[0] + rect[2] + 2 and rect[1] - 2 <= y <= rect[1] + rect[3] + 2):
+            rect = piece_at(boxes, x, y, whole_row=kind == "line")
+            if rect is None:
                 continue  # the nearest text to the point, not text at it
             if "\ufffc" in label:
                 if not (label := label.replace("\ufffc", "").strip()):
@@ -866,6 +866,18 @@ class UiaElements:
             except Exception as error:      # many an app knows words and lines, and no paragraphs
                 log.debug("No paragraph at the point: %s", error)
         return out
+
+
+def piece_at(boxes: list, x: float, y: float, whole_row: bool = False) -> Optional[Rect]:
+    """The stretch of a piece of text that holds the point. A line with a bold word in it comes as several stretches
+    side by side, now and then: for a line they are one."""
+    parts = [tuple(boxes[n:n + 4]) for n in range(0, len(boxes) - 3, 4)]
+    here = next((p for p in parts if p[0] - 2 <= x <= p[0] + p[2] + 2 and p[1] - 2 <= y <= p[1] + p[3] + 2), None)
+    if here is None or not whole_row:
+        return here
+    row = [p for p in parts if min(p[1] + p[3], here[1] + here[3]) - max(p[1], here[1]) > 0.5 * min(p[3], here[3])]
+    left, top = min(p[0] for p in row), min(p[1] for p in row)
+    return (left, top, max(p[0] + p[2] for p in row) - left, max(p[1] + p[3] for p in row) - top)
 
 
 def kept_box(kept: dict, key: tuple, said: str) -> str:

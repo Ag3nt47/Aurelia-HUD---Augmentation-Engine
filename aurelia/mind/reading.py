@@ -127,7 +127,9 @@ def box_of(target: Optional[Target], rungs: Iterable[Target] = ()) -> Optional[T
         return None
     line = target.text if target.kind in ("word", "link", "line") else ""
     around = sorted((r for r in (target, *rungs) if r.text and not r.private and (r.kind != "window" or r.extra.get("box"))), key=lambda r: r.area)
-    holding = [r for r in around if worth_reading(r.text) and len(r.text) > len(line) + 12 and r.area >= target.area and (r is target or r.kind not in ("word", "link"))]
+    # A paragraph the app itself names is the box even where the word's line is all of it: a page gives a paragraph as one line.
+    holding = [r for r in around if worth_reading(r.text) and (len(r.text) > len(line) + 12 or r.kind == "text" and r is not target and len(r.text) >= len(line))
+               and r.area >= target.area and (r is target or r.kind not in ("word", "link"))]
     if not holding:
         return target if target.kind in ("line", "text", "field", "panel") and worth_reading(target.text) else None
     return next((r for r in holding if r.kind == "text"), holding[0])

@@ -170,3 +170,20 @@ def test_sums_on_what_is_under_the_reticle_are_worked_out_and_other_questions_ar
         assert answer(other, "", "", box, now) is None, other
     assert money("¥20k and 3.5 million dollars, 500 kroner") == [(20000.0, "¥", True), (3500000.0, "dollars", False), (500.0, "kroner", False)]
     assert [span(t) and span_said(span(t)) for t in ("10 minutes", "an hour and 20 minutes", "90 seconds", "half an hour", "soon")] == ["10 minutes", "1 hour and 20 minutes", "1 minute and 30 seconds", "30 minutes", None]
+
+
+def test_a_paragraph_is_the_box_also_where_the_words_line_is_all_of_it():
+    """A web page gives a paragraph as one line, so the word's line and the paragraph say the same."""
+    from aurelia.mind.reading import box_of
+    from aurelia.sense.elements import piece_at
+    from aurelia.sense.snap import Target
+    said = "Hi Luke, the Kyoto trip is nearly set. We have four nights at the Hotel Granvia. The hotel budget is $1,200 for the stay."
+    word = Target("word", (300, 200, 71, 22), label="Granvia", text=said, window="Mail")
+    paragraph = Target("text", (20, 180, 760, 86), label=said[:120], text=said, window="Mail")
+    page = Target("field", (0, 36, 798, 322), label="Mail", window="Mail")
+    assert box_of(word, [paragraph, page]) is paragraph
+    assert box_of(paragraph, [page]) is paragraph and box_of(word, [page]) is None
+    # A line with a bold word in it, as three stretches side by side and a second row below: the row at the point is one piece.
+    line = [100, 200, 198, 22, 300, 200, 71, 22, 372, 200, 300, 22, 20, 224, 400, 22]
+    assert piece_at(line, 320, 210, whole_row=True) == (100, 200, 572, 22) and piece_at(line, 320, 210) == (300, 200, 71, 22)
+    assert piece_at(line, 50, 235, whole_row=True) == (20, 224, 400, 22) and piece_at(line, 900, 210, whole_row=True) is None

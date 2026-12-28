@@ -8,7 +8,6 @@ import cProfile
 import io
 import os
 import pstats
-import subprocess
 import sys
 import tempfile
 import threading
@@ -61,6 +60,28 @@ def used(seconds: float, moving: bool) -> tuple[float, float, int]:
     return 100 * (after.user - before.user) / took, 100 * (after.system - before.system) / took, step
 
 
+frames: list[float] = []
+tick = her.reticle._tick
+
+
+def timed_tick() -> None:
+    frames.append(time.perf_counter())
+    tick()
+
+
+def smooth(what: str) -> None:
+    """How evenly the reticle's frames came: a late one is a stutter the eye sees."""
+    gaps = sorted((b - a) * 1000 for a, b in zip(frames, frames[1:]) if b - a < 1.0)
+    frames.clear()
+    if len(gaps) < 20:
+        print(f"drawing: frames {what}: too few to tell ({len(gaps)})", flush=True)
+        return
+    at = lambda share: gaps[min(len(gaps) - 1, int(len(gaps) * share))]
+    late, very = sum(g > 25 for g in gaps), sum(g > 50 for g in gaps)
+    print(f"drawing: frames {what}: {len(gaps)} frames, typical gap {at(0.5):.1f} ms, 95 in 100 within {at(0.95):.1f} ms, 99 in 100 within {at(0.99):.1f} ms, "
+          f"longest {gaps[-1]:.0f} ms; {late} later than 25 ms ({100 * late / len(gaps):.1f}%), {very} later than 50 ms", flush=True)
+
+
 def say(what: str, cost: tuple[float, float, int]) -> None:
     print(f"drawing: {what}: {cost[0] + cost[1]:.1f}% of a core ({cost[0]:.1f}% her own, {cost[1]:.1f}% the system's for her)", flush=True)
 
@@ -75,7 +96,11 @@ def script() -> None:
         put(1300, 700)
         time.sleep(2)
         say("at rest, nothing up", used(5, False))
+        her.reticle._timer.timeout.disconnect()
+        her.reticle._timer.timeout.connect(timed_tick)
+        frames.clear()
         say("the pointer moving, nothing up", used(SECONDS, True))
+        smooth("while the pointer moves, nothing up")
         profile = cProfile.Profile()
         ui(profile.enable)
         time.sleep(0.2)
@@ -91,7 +116,14 @@ def script() -> None:
         time.sleep(3)
         print("drawing: windows up:", sum(len(story.frames) for story in manager.stories.values()), flush=True)
         say("at rest, windows up", used(5, False))
+        frames.clear()
         say("the pointer moving, windows up", used(SECONDS, True))
+        smooth("while the pointer moves, windows up")
+        mine = {t.native_id: t.name for t in threading.enumerate()}
+        before = {t.id: t.user_time + t.system_time for t in me.threads()}
+        used(SECONDS, True)
+        spent = sorted(((t.user_time + t.system_time - before.get(t.id, 0.0), mine.get(t.id, f"a thread of the system's ({t.id})")) for t in me.threads()), reverse=True)[:7]
+        print("drawing: her threads while the pointer moves, as shares of a core:", "; ".join(f"{name} {100 * seconds / SECONDS:.1f}%" for seconds, name in spent if seconds > 0.01), flush=True)
         pieces = [piece for piece in her.reticle.pieces()]
         print(f"drawing: the reticle is {len(pieces)} small windows; its timer runs every {her.reticle._timer.interval()} ms", flush=True)
     except Exception:
