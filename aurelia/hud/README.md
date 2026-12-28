@@ -54,6 +54,12 @@ the brackets close on that word and the box says what the word is, such as a dat
 what it is for, while four quiet corner marks show the box it belongs to. Ask *what does this say*, *what does it ask*, *read this to me* or
 a question such as *how much is the hotel*, and she answers from the box at once, without a model. *Lay this out* turns the box
 into a card: what it says, its days in order, its places on a map, and buttons for what could be done.
+**What you copied.** Copy a text anywhere and say *what did I copy*, *read what I copied* or *lay out what I copied*: she reads it the same
+way, and for two minutes *this* means that text, so *what does it ask* and *how much is the cabin* are answered from it. On Linux
+*what did I select* reads what is marked without copying. She looks at the clipboard only when you ask. What it said, and what she
+says about it, is not written to her record or the storyboard, and something that looks like a password or a key she leaves alone.
+Amounts are read in dollars, euros, pounds, yen, kroner, francs, rupees and other currencies, by sign, name or code.
+
 Her own windows keep off the text while it is read. The box beside the reticle takes the side of the word where it hides least
 of the paragraph, and windows go beside the paragraph; where the text fills the screen they go where they hide least of it, never
 on the place you are looking at and hardly on the lines that come next.

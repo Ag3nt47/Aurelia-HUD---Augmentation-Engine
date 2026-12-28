@@ -13,6 +13,9 @@ CALLED = re.compile(r"^\s*(?:hey |ok(?:ay)? |hi )?(?:aurelia|orelia|aurellia|aur
 #: Each is the whole of what was said, not a word inside it: "stop" is an order, "stop the server
 #: from crashing" is a request.
 _PATTERNS: tuple[tuple[str, str], ...] = (
+    ("lay_out_copied", r"(lay out|break down|(make|build|show|give me) (me )?(a |the )?(card|board|breakdown|layout) (of|for|from)) (what i (just )?(copied|selected|marked|highlighted)|(my|the) (clipboard|selection))"),
+    ("copied", r"(what did i (just )?(copy|select|mark|highlight)|what(['’]s| is) (in|on) (my|the) clipboard|what do(es)? (what i (just )?(copied|selected|marked|highlighted)|(my|the) (clipboard|selection)) say"
+               r"|(read|say|tell me|summari[sz]e|explain|sum up) (me |to me )?(what i (just )?(copied|selected|marked|highlighted)|(my|the) (clipboard|selection))( to me)?)"),
     ("lay_out", r"(lay (this|that|it) out|(make|build|show|give me) (me )?(a |the )?(card|board|breakdown|layout) (of|for|from) (this|that|it)|(show|put) (this|that|it) (as|on) (a )?cards?|break (this|that|it) down)"),
     ("noca_stop", r"(stop noca|noca,? stop|(stop|cancel|end) the noca task|cancel noca)"),
     ("noca_health", r"((is|do you have) noca( (there|here|installed|ready|running|working|set up))?|check noca|noca (health|version))"),

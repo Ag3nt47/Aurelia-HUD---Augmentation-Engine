@@ -17,7 +17,10 @@ from ..sense.watch import Focus
 
 _DAYS = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
 _MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
-MONEY = re.compile(r"(?:[$€£¥]|\b(?:USD|EUR|GBP)\s?)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|bn|million|billion)\b)?|\b\d[\d,]*(?:\.\d+)?\s?(?:dollars|euros|pounds)\b", re.IGNORECASE)
+#: Three letters that stand for a currency, as they are written: in capitals, or "try" and "cad" would be money too.
+_CODES = "USD|EUR|GBP|JPY|CHF|NOK|SEK|DKK|CAD|AUD|NZD|INR|CNY|RMB|KRW|MXN|BRL|PLN|CZK|HUF|TRY|ZAR|SGD|HKD|ILS|AED|SAR|THB"
+MONEY = re.compile(rf"(?:[$€£¥₹₩₽₺₪฿]|\b(?-i:{_CODES})\s?)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|bn|million|billion)\b)?"
+                   rf"|\b\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|bn|million|billion))?\s?(?:dollars|euros?|pounds|yen|kroner|kronor|krone|krona|kr|francs|rupees|pesos|yuan|zloty|rand|lira|dirhams|bucks|(?-i:{_CODES}))\b", re.IGNORECASE)
 DATE = re.compile(rf"\b(?:\d{{4}}-\d{{2}}-\d{{2}}|\d{{1,2}}/\d{{1,2}}/\d{{2,4}}|(?:{_MONTHS})\.? \d{{1,2}}(?:st|nd|rd|th)?(?:,? \d{{4}})?|\d{{1,2}} (?:{_MONTHS})(?: \d{{4}})?|"
                   rf"(?:next |this |last )?(?:{_DAYS})|today|tomorrow|yesterday|Q[1-4](?: \d{{4}})?)\b", re.IGNORECASE)
 PERCENT = re.compile(r"\b\d+(?:\.\d+)?\s?%")

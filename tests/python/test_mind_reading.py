@@ -131,3 +131,14 @@ def test_a_text_is_laid_out_as_a_card_in_the_language_models_write_cards_in():
     stream = SceneStream("aurelia-card-test2")
     got = [*stream.push(sly), *stream.finish()]
     assert all(window.component != "approval" for window in accept(got[0]).message.windows)
+
+
+def test_amounts_in_other_currencies_are_read_and_ordinary_words_are_not_money():
+    from aurelia.mind.understanding import MONEY
+    text = ("The cabin is 2,400 kroner a night and the ferry 350 NOK, or 30 euros; the train was 1.200 yen and 45 pounds and CHF 80 "
+            "and 900 rupees and ₹500 and 2 million dollars and 20 kr.")
+    assert MONEY.findall(text) == ["2,400 kroner", "350 NOK", "30 euros", "1.200 yen", "45 pounds", "CHF 80", "900 rupees", "₹500", "2 million dollars", "20 kr"]
+    plain = "I had 3 try again moments, 5 cad drawings, 2019 won the cup, a 5 pound bag, 12 sar images, version 3.2, 40 percent and 7pm"
+    assert MONEY.findall(plain) == []
+    read_ = read("The Oslo trip is set. We fly to Oslo on 9 February and go on by train. The cabin is 2,400 kroner a night. Please book the ferry by Thursday.")
+    assert any("2,400 kroner" in amount for amount in read_.amounts)

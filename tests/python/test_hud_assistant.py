@@ -866,3 +866,64 @@ def test_where_a_text_fills_the_screen_her_windows_hide_as_little_of_it_as_can_b
     button = Target("control", (340, 204, 80, 24), label="Save", window="Trip - Mail", app="mail")
     helper._on_focus(Focus(button, True, False, (button, window), (360, 212)))
     assert helper._keep_off() is None               # on a button nothing is being read
+
+
+def test_what_was_copied_is_read_when_asked_and_is_what_this_means_for_a_while(app, helper):
+    from PySide6.QtGui import QGuiApplication
+    from aurelia.hud import assistant as module
+    from aurelia.mind.commands import understand
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    for said, name in (("what did I copy", "copied"), ("read what I copied", "copied"), ("what's in my clipboard", "copied"), ("summarize the selection", "copied"),
+                       ("what does what I copied say", "copied"), ("lay out what I copied", "lay_out_copied"), ("make a card from my clipboard", "lay_out_copied"),
+                       ("lay this out", "lay_out")):
+        assert understand(said).name == name, said
+    said, noted = [], []
+    helper.say = said.append
+    helper.research.record.add = lambda kind, **more: noted.append((kind, more))
+    board = QGuiApplication.clipboard()
+    board.setText("")
+    helper.hear("what did I copy", typed=True)
+    assert said == ["Nothing is copied. Mark the text, copy it, and ask again."]
+    board.setText("hunter2-Xy9!kLm")
+    helper.hear("what did I copy", typed=True)
+    assert said[-1] == "That looks like a password or a key. I leave it alone." and helper._copied is None
+    board.setText("Kyoto")
+    helper.hear("what did I copy", typed=True)
+    assert said[-1] == "You copied “Kyoto”."
+    mail = ("The Kyoto trip is nearly set. We fly from Tokyo to Kyoto on 3 January and stay four nights at the Hotel Granvia. "
+            "The hotel is 1,200 dollars. Please confirm the dinner on Friday at 7pm by tomorrow.")
+    board.setText(mail)
+    del said[:]
+    helper.hear("what did I copy", typed=True)
+    assert said and said[0].startswith("In short:") and any("confirm the dinner" in line for line in said)
+    assert ("copied", {"chars": len(mail)}) in noted and "Granvia" not in str(noted)      # that it was read, and never what it said
+    assert "Granvia" not in helper.braid.words(9, 9)                 # and it is no part of the story
+    assert "They copied a text" in helper._context("and the dinner?")[0]      # a model that is asked next is told of it
+    brain, helper.talk.brain = helper.talk.brain, None
+    del said[:]
+    helper.hear("how much is the hotel", typed=True)                 # "this" is what was copied, for now
+    assert said and "1,200" in " ".join(said)
+    del helper.say                                                  # her own way of saying, with its note in the record
+    spoken = []
+    helper.speaker.say = spoken.append
+    del noted[:]
+    helper.hear("what does it ask", typed=True)
+    assert spoken and "confirm the dinner" in spoken[0]
+    assert ("said", {"text": "(about what was copied: not written down)"}) in noted and "dinner" not in str(noted).replace("what does it ask", "")
+    helper.say = said.append
+    helper.talk.brain = brain
+    shown = []
+    helper.cards.show = lambda title, ui, name="", call="": (shown.append((title, ui)), (True, "It is on the HUD as card 1."))[1]
+    helper.hear("lay out what I copied", typed=True)
+    assert shown and shown[0][0] == "What you copied" and "Timeline" in shown[0][1]
+    button = Target("control", (340, 204, 80, 24), label="Save", window="Notes", app="notes")
+    helper._on_focus(Focus(button, True, False, (button,), (360, 212)))
+    assert helper._copied is None                                   # the reticle went on: the screen is meant again
+    board.setText(mail)
+    helper.hear("what did I copy", typed=True)
+    helper._copied = (helper._copied[0], helper._copied[1] - module.COPIED_S - 1)
+    assert helper._scene_now().box != mail                           # and after two minutes too
+    for secret, is_one in (("password: tulips", True), ("-----BEGIN OPENSSH PRIVATE KEY-----\nabc", True), ("sk_live_51H8xYzAbCdEfGhIjKlMnOp", True),
+                           ("https://example.com/a/b?c=D1", False), ("antidisestablishmentarianism", False), ("Meet at 7pm tomorrow", False), ("2026-12-28", False)):
+        assert module.secret_like(secret) is is_one, secret
