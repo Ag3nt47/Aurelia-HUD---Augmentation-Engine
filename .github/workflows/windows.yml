@@ -57,6 +57,10 @@ jobs:
       - name: Everything else
         if: matrix.part == 'tests'
         run: python -m pytest tests/python -q
+      - name: What drawing her HUD costs
+        if: matrix.part == 'desktop' && !cancelled()
+        env: {PYTHONUTF8: "1"}
+        run: python tests/windows/drawing.py
       - name: Pictures of her at work
         if: matrix.part == 'desktop' && !cancelled()
         run: python tests/windows/shots.py shots
