@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {path: after}
       - uses: actions/checkout@v4
-        with: {path: before, ref: fbb2072}
+        with: {path: before, ref: fbb207287101ac4d6b96e0523633164ea73b2c17}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
