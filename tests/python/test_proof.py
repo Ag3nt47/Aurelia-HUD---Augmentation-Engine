@@ -335,7 +335,7 @@ def test_a_speck_in_a_picture_stands_for_the_picture(app, helper):  # noqa: F811
 def test_orders_about_a_video_get_an_answer_without_one(app, helper):  # noqa: F811
     research = helper.research
     research.scholar.look = research.scholar.standing = None
-    for words, answer in (("lock onto the white car", "Nothing is moving"), ("find one for sale", "Lock on to it first"), ("who says so", "Rest on something first")):
+    for words, answer in (("lock onto the white car", "Nothing is moving"), ("find one for sale", "Rest on the thing you mean first"), ("who says so", "Rest on something first")):
         assert research.obey(understand(words)), words
         assert any(answer in said for said in helper.said), (words, helper.said)
 

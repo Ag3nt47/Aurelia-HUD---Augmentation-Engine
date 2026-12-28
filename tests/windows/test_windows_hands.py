@@ -134,6 +134,32 @@ def test_she_scrolls_a_list(hands, pad):
     assert done.ok, done.text
 
 
+def test_said_in_so_many_words_she_clicks_and_types_where_the_pointer_is(hands, pad):
+    """"Click this", "type …", "press ctrl g": aimed at the whole screen, at the place the reticle is on."""
+    view = look(hands)
+    spots = {e.name: e.rect for e in view.elements.values() if e.name in ("Name", "Greet")}
+
+    def at(name):
+        seen = hands.see("screen", picture=False)
+        assert seen.ok and seen.view is not None, seen.text
+        x, y, w, h = spots[name]
+        return seen.view, (x + w / 2 - seen.view.corner[0]) / seen.view.scale, (y + h / 2 - seen.view.corner[1]) / seen.view.scale
+    with hands.at_a_word():
+        screen, x, y = at("Name")
+        done = hands.click(screen.id, x=x, y=y, intent="a click where the reticle is, as the person said")
+        print("hands: by word, click:", done.result, done.text[:200])
+        assert done.ok, done.text
+        screen, x, y = at("Name")
+        assert hands.press(screen.id, ["ctrl", "a"], intent="keys pressed, as the person said").ok
+        screen, x, y = at("Name")
+        typed = hands.type_text(screen.id, "By word", intent="typed where the cursor is, as the person said")
+        print("hands: by word, typed:", typed.result, typed.text[:200])
+        assert typed.ok, typed.text
+        screen, x, y = at("Greet")
+        assert hands.click(screen.id, x=x, y=y, intent="a click where the reticle is, as the person said").ok
+    assert shows(hands, "Hello By word")
+
+
 def test_she_types_no_password(hands, pad):
     view = look(hands)
     done = hands.type_text(view.id, "hunter2", ref=ref(view, "Password"), intent="sign in")

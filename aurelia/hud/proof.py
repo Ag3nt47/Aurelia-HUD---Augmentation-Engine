@@ -404,7 +404,10 @@ class Proof(QObject):
         """With the one before, or with a thing that is named."""
         research = self.research
         if subject is None and not research.scholar._dived:
-            return False
+            if self.host.talk.brain is not None:
+                return False
+            self.host.say("I have looked at no picture yet that I could lay beside another. Rest on one, then on the other, and ask again.")
+            return True
         named = re.sub(r"^(?:the |an? )", "", text.strip(" .?!"), flags=re.IGNORECASE)
         vague = not named or re.match(r"(?:compare|put|lay|hold|side by side)\b", named, re.IGNORECASE) is not None or re.fullmatch(r"(?:(?:last|previous|first|other|one|before|earlier|thing|picture|photo|image|that|i looked at|we saw|saw|listing|for sale) ?)+", named, re.IGNORECASE) is not None
         other: Optional[Subject] = None

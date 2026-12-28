@@ -78,6 +78,20 @@ Where a line holds two amounts she asks which one you mean. She knows no exchang
 A timer rings with a sound and "Time is up", also while she ignores the screen, because you asked for it; eight can run at once.
 They are kept in memory only: closing her ends them. *Remind me in 20 minutes to call Sam* goes on your schedule instead, and stays.
 
+**Everyday questions**, answered without a model:
+
+| You say | She does |
+|---|---|
+| *how far is Kyoto*, *how far is it from Tokyo*, *how far is Paris from London* | the distance in a straight line, in km and miles, the direction, and both on a map. One place is enough: the other is the one under the reticle, the last one on a map, or home |
+| *what time is it in Tokyo*, *what is the time difference to New York* | the time there, and how many hours ahead or behind you |
+| *remind me of this*, *add this to my schedule*, *remind me of this tomorrow at nine* | the line under the reticle goes on your schedule, at the day and time it names or you name |
+| *copy this*, *copy the line*, *copy the paragraph* | the word, its line or the whole box goes to the clipboard |
+| *how many words is this*, *how long does this take to read*, *spell this* | counted from the box the pointer is in; a word is spelt out |
+| *note that …*, *take a note: …*, *show my notes* | notes go on the storyboard; the list shows the latest first |
+| *what did I miss* | what came up while she ignored the screen or stood aside |
+
+While she ignores the screen she says nothing of her own accord. A question you type, or one that calls her by name, is answered all the same.
+
 Her own windows keep off the text while it is read. The box beside the reticle takes the side of the word where it hides least
 of the paragraph, and windows go beside the paragraph; where the text fills the screen they go where they hide least of it, never
 on the place you are looking at and hardly on the lines that come next.
@@ -404,6 +418,9 @@ time, her senses use about 13% of one core where they used 15%: a look asks the 
 | A look at a dialog, a look at a web page | 10 ms, 21 ms |
 | A look at a point that moves over a window | 15.5 ms, and 17.1 ms without what she keeps for a moment |
 | Her senses while the pointer moves all the time, and while it rests | 14 to 17%, and 2 to 4% of one core |
+| Drawing, in her main program: at rest, and while the pointer moves all the time | about 1%, and 15 to 16% of one core, of which the main thread about 6% |
+| Frames of the reticle while the pointer moves (500 counted) | every 16.0 ms; 99 in 100 within 17.5 ms; the longest 22 ms; none late |
+| Putting up a scene of four windows | 4 ms of her main program's time (measured on Linux) |
 | Until she is up, the first time after installing | 10 to 12 s |
 | Until she is up after that | 1 to 2 s |
 | Naming a picture: the first look, later looks | 0.9 s, 0.2 s |
@@ -453,6 +470,13 @@ The model only proposes. What happens next is decided outside it:
 | `advisor` | Nothing |
 | `assistant` (default) | Routine steps |
 | `operator` | All but what cannot be undone or reaches other people |
+
+**By word, without a model.** *Click this*, *double click*, *right-click this* press where the reticle is; *scroll down*, *scroll up a lot*,
+*page down*, *scroll to the top* turn the page under it; *type Dear Sam* types where the cursor is; *press enter*, *press ctrl s* press keys;
+*open notepad*, *switch to the browser*, *close this window* do what they say. These go the same way as anything a model proposes: a view
+of the screen that must still be true, the rules, the log, and stop. Because you said it in so many words, she does not ask again for
+routine and medium-risk steps; what is high risk is still asked, `advisor` asks about everything, and `observer` does nothing.
+A private window is not brought forward by name.
 
 Passwords, password managers, security prompts and Aurelia's own windows are never operated. Move the
 mouse yourself and it waits. A spoken yes is enough for medium risk; high risk needs a click or a typed
@@ -506,6 +530,10 @@ has been run through this yet; the tests use a stand-in.
 taskbar of other programs, a web page in Edge, words and shapes that no program names, the lock, the box, the scan and the
 hotkeys; clicking and typing in other programs; and staying on the screen without flicker, over full-screen apps too; letting go at a prompt, coming back after a crash, and six minutes without growing. The
 demo film was made there as well, with a script moving the pointer.
+
+**Photos in black and white** were not taken for photos where no program said they were one, and neither was a small photo on plain
+ground: she locked on to a patch of grey in it. Both are mended after 0.5.2. Of 30 photos turned to grey, 28 were seen as photos before and
+all 30 are now; of 1,044 grey pieces of real screens, none is taken for a photo.
 
 **What she recognises.** On 48 random photos without any text to help, 34 answers matched the key, 7 named something else that is
 really in the photo, and 7 were wrong or doubtful. The percentages come from 665 photos with known answers. She can be wrong

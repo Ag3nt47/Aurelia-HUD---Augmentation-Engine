@@ -42,7 +42,15 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("unpin", r"(unlock|unpin|let go|release( (this|that|it))?)( (this|that|it))?"),
     ("widen", r"(wider|widen|zoom out|bigger|expand|the whole (thing|line|paragraph|window))"),
     ("narrow", r"(narrower|narrow|zoom in|smaller|just the word)"),
-    ("abilities", r"(what (else )?can you (add|download|install|get)( to yourself)?|(show me |what are |list )?(your |the )?(abilities|skills|downloads|add-?ons|catalog(ue)?)( can you (add|get))?)"),
+    ("missed", r"(what did i miss|did i miss (anything|something|much)|what came up( while i was (away|gone|busy))?|anything new|what(['’]s| is) new)"),
+    ("click", r"(click|(double|right|middle)[- ]?click|click twice)( (this|that|it|here|there|on (this|that|it)))?|press (this|that|it)"),
+    ("scroll", r"scroll (up|down|left|right)( a (bit|little|lot)| more| further| (\d{1,2}))?|page (up|down)|scroll to the (top|bottom)|(up|down) a page"),
+    ("copy", r"copy (this|that|it|(this|that|the) (word|line|sentence|paragraph|box|text|link|number|amount)|all of (it|this)|everything here)"),
+    ("counts", r"(how many (words|characters|letters|lines|sentences)( (is|are|in|does|has|do))?( (this|that|it|there|here))?( (have|hold|in it|in this))?|count (the |its )?(words|characters|letters|lines|sentences)( (in|of) (this|that|it))?"
+               r"|(the )?word count|how long (does|will|would) (this|that|it) take( me)? to read|how long is (this|that|it)( to read)?|(the )?reading time)"),
+    ("spell", r"spell (this|that|it|(this|that|the) word)( out)?|how (do you|is (this|that|it)) spel(l|led|t)( (this|that|it))?"),
+    ("notes", r"((show|read|list|give)( me)? |what are |what(['’]s| is) in )?(my |the )?notes|what did i (note|write down|tell you to (note|remember))|what have i noted"),
+    ("abilities", r"(what (else )?can you (add|download|install|get)( to yourself)?|what (abilities|skills|add-?ons) do you have|what (else )?can you learn|(show me |what are |list )?(your |the )?(abilities|skills|downloads|add-?ons|catalog(ue)?)( can you (add|get))?)"),
     ("clear_up", r"((clear|clean|sharpen|enhance|deblur|unblur|focus|improve)( (this|that|it|the (picture|image|photo|number|text)))( up)?|(read|make out) (this|that|the) (hazy |blurry )?(number|plate|text)( for me)?|enhance)"),
     ("eyes_only", r"(eyes only|(do not|don'?t|no) (peek(ing)?|cheat(ing)?|(read(ing)? (the |any )?)?(files?|meta ?data|file details)))"),
     ("all_tools", r"(use (everything|all (of )?(your |the )?tools)( you( have|'?ve)( got)?| you got)?|pull out all (of )?(the |your )?(tools|stops))"),
@@ -103,9 +111,17 @@ _WITH = (
     ("timer_off", re.compile(r"(?:cancel|stop|clear|delete|remove|kill|end) (?:the |my |all (?:the |my )?)?(?:timers?|countdowns?|alarms?)[.!\s]*", re.IGNORECASE)),
     ("timer_left", re.compile(r"(?:how (?:long|much time) (?:is |do i have |have i got )?(?:left|remaining|to go)(?: on (?:the|my) (?:timer|countdown))?|(?:timer|countdown) status|how(?:'s| is) (?:the|my) (?:timer|countdown)(?: doing)?|(?:is|are) (?:a|any|the|my) timers? (?:on|running|set))[?.!\s]*()", re.IGNORECASE)),
     ("timer", re.compile(r"(?:(?:set|start|put on|begin|give me|run|make) (?:an? |the |me an? )?(?:timer|countdown|alarm) (?:for|of|to|at) |(?:timer|countdown)(?: for)? (?=\d|an? |half )|count down (?:from )?|(?:wake|ping|alert|nudge|stop|tell|call) me in )(.{2,120}?)[.!\s]*", re.IGNORECASE)),
+    ("remind", re.compile(r"(?:add|put) ((?:this|that|it) (?:to|on|in) (?:my |the )?(?:schedule|calendar|agenda|diary).{0,80})|(?:remind me (?:about|of)|schedule) ((?:this|that|it)\b.{0,80})", re.IGNORECASE)),
     ("remind", re.compile(r"(?:remind me (?:to |about |of |that )?|i have (?:an? |my )?|put on my (?:schedule|calendar|agenda)[:,]?\s*|(?:add|schedule) (?=.{3,200} (?:on|at|for|by|tomorrow|today)\b))(.{3,300})", re.IGNORECASE)),
+    ("time_in", re.compile(r"(?:what(?:['’]s| is) the time|what time is it|what(?:['’]s| is) the (?:local )?time|the time)(?: now)? (?:in|at) (.{2,60}?)[?.!\s]*|"
+                           r"(?:what(?:['’]s| is) the )?time difference (?:to|with|from here to|between (?:here|me|us) and) (.{2,60}?)[?.!\s]*|how many hours (?:ahead|behind) is (.{2,60}?)[?.!\s]*", re.IGNORECASE)),
+    ("type", re.compile(r"type(?: in| out)?[:,]?\s+(.{1,2000})", re.IGNORECASE | re.DOTALL)),
+    ("press", re.compile(r"(?:press|hit|push)(?: the)? ((?:(?:ctrl|control|alt|shift|win|windows|cmd|command|super|meta)[ +-]+)*(?:KEY))(?: key)?[.!\s]*".replace("KEY", 'enter|return|tab|escape|esc|space|backspace|delete|del|insert|home|end|up|down|left|right|page ?up|page ?down|f\\d{1,2}|[a-z0-9]'), re.IGNORECASE)),
+    ("close_window", re.compile(r"close (?:this|that|the) (window|app|program|tab)[.!\s]*", re.IGNORECASE)),
+    ("switch", re.compile(r"(?:switch|flip) (?:over )?to (?:the )?(.{2,60}?)(?: window| app)?[.!\s]*|bring (?:the )?(.{2,60}?)(?: window| app)? (?:forward|to the front|up front)[.!\s]*", re.IGNORECASE)),
     ("home", re.compile(r"(?:(?:my )?home is|i live in|i am based in|i'm based in)\s+(?:in )?(.{2,80}?)[.!\s]*", re.IGNORECASE)),
     ("route", re.compile(r"(?:(?:show|give|plot|map|bring up|pull up|find)(?: me)? )?(?:the |a |my )?(?:flight|route|way|trip|journey|path|distance)(?: path| route)?\s+((?:from|between)\s+.{2,140}?)[?.!\s]*|how far is(?: it)?\s+((?:from\s+)?.{2,60}?\s(?:from|to)\s.{2,80}?)[?.!\s]*", re.IGNORECASE)),
+    ("far", re.compile(r"how far(?: away)?(?: is| are| is it| am i| are we)?(?: it| that| this| there)? (?:to |from |away from )?(?!it\b|that\b|this\b|there\b|away\b)(.{2,80}?)(?: (?:from|to) (?:here|me|us|home))?[?.!\s]*", re.IGNORECASE)),
     ("trip", re.compile(r"(?:plan|build|make|create|put together|draw up|work out|organi[sz]e|book)(?: me| us)? ((?:the |my |our |an? )?(?:(?:(?:[\w'-]+ ){0,3}(?:itinerary|trip|journey|holiday|vacation|travels?|visit|weekend))\b.{0,120}?))[?.!\s]*", re.IGNORECASE)),
     ("pages", re.compile(r"((?:open|show|pull up|bring up|find|get|book)(?: me| us)? (?:(?:the|a|my|some|our) )*(?:hotels?|trains?|flights?)(?:(?:,| and|,? and) (?:the |my |a )?(?:hotels?|trains?|flights?))*(?: (?:web ?)?(?:pages?|sites?|tickets?|bookings?))?(?: (?:in|to|for|from) .{2,80}?)?)[?.!\s]*", re.IGNORECASE)),
     ("map", re.compile(r"(?:where(?:'s| is)|show me|show|open|pull up|bring up)\s+(?:a |the )?(?:map of|on (?:a|the) map)\s+(.{2,120}?)[?.!\s]*|(?:where(?:'s| is)|(?:what(?:'s| is)|show me) (?:at )?(?=-?\d{1,2}\.\d))\s*(.{2,80}?)(?: on (?:a|the) map)?[?.!\s]*|(?:map|show me|(?:show|find|put|pull up) (?=.{2,80} on (?:a|the) map))\s*(.{2,80}?)(?: on (?:a|the) map)[?.!\s]*", re.IGNORECASE)),
@@ -116,7 +132,7 @@ _WITH = (
     ("look_up", re.compile(r"(?:look up|research|find out (?:all |everything )?about|dig into|tell me (?:all|everything) about|what do you know about|pull up (?:info|information|everything) (?:on|about))\s+(.{2,100}?)[?.!\s]*", re.IGNORECASE)),
     ("ask", re.compile(r"(?:ask|check with|consult) (?:the |a |an |your )?(claude|paid ai|smart(?:er)? ai|free ai|local ai|ollama|council|everyone|all of them|both)\b(?: (?:about|whether|if|for|what this is))?[:,]?\s*(.{0,1200})", re.IGNORECASE | re.DOTALL)),
     ("finished", re.compile(r"(?:i(?:'ve| have)? (?:finished|completed)|i am done with|i'm done with|mark)\s+(?:my |the )?(.{3,120}?)(?: as done| is done)?[.!\s]*", re.IGNORECASE)),
-    ("note", re.compile(r"(?:note|write down|add to the (?:story ?board|story|board))(?: that)?[:,]?\s+(.{3,300})", re.IGNORECASE)),
+    ("note", re.compile(r"(?:note|write down|take a note|make a note|jot down|add to the (?:story ?board|story|board))(?: that)?[:,]?\s+(.{3,300})", re.IGNORECASE)),
     ("remember", re.compile(r"remember(?: that)?[:,]?\s+(.{3,300})", re.IGNORECASE)),
     ("consult", re.compile(r"(?:ask|take (?:this|it) to|discuss (?:this )?with|consult) (?:the )?consilium(?: (?:about|whether|if|for))?[:,]?\s*(.{0,1500})", re.IGNORECASE | re.DOTALL)),
     ("autonomy", re.compile(r"(?:switch to |go to |set |be (?:an? )?|act as (?:an? )?)(observer|advisor|assistant|operator)(?: mode)?[.!\s]*|(observer|advisor|assistant|operator) mode[.!\s]*", re.IGNORECASE)),
@@ -141,6 +157,10 @@ def called(text: str) -> tuple[bool, str]:
     return (True, text[found.end():].strip()) if found else (False, text.strip())
 
 
+#: Tried last of all: "open the storyboard" and "start research" are orders of their own.
+_OPEN = re.compile(r"(?:open|launch|fire up)(?: up)? (?!this\b|that\b|it\b|the (?:story|board|map)|a map|my (?:notes|schedule))(.{2,120}?)[.!\s]*", re.IGNORECASE)
+
+
 def understand(text: str) -> Optional[Command]:
     """The command this is, or None when it is something to think about."""
     text = called(text)[1]
@@ -161,4 +181,6 @@ def understand(text: str) -> Optional[Command]:
             return Command(name, f"{where.upper()}:\\Aurelia" if len(where) == 1 else f"{where.rstrip(chr(92))}\\Aurelia" if re.fullmatch(r"[A-Za-z]:\\?", where) else where)
         if found:
             return Command(name, next((part for part in found.groups() if part), "").strip())
+    if (found := _OPEN.fullmatch(text)) and len(text.split()) <= 8:
+        return Command("open_app", found[1].strip())
     return None

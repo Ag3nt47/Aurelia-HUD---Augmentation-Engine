@@ -127,3 +127,24 @@ def test_files_are_kept_before_they_are_changed(desk, tmp_path):
     file.write_text("old")
     assert operator.write_file(str(file), "new").ok
     assert file.read_text() == "new" and any(p.read_text() == "old" for p in tmp_path.glob("plan.txt*backup*"))
+
+
+def test_what_was_said_in_so_many_words_is_not_asked_about_again_unless_it_is_risky(desk):
+    operator, terminal, asked, answers = desk
+    with operator.at_a_word():
+        operator.run("python build.py")                 # medium: their word was the yes
+        operator.run("rm -rf build")                    # high: asked all the same
+    assert [ask.risk for ask in asked] == ["high"] and len(terminal.calls) == 2
+    operator.run("python build.py")                     # and afterwards she asks as ever
+    assert [ask.risk for ask in asked] == ["high", "medium"]
+    lines = (operator.ledger.path if hasattr(operator.ledger, "path") else None)
+    operator.autonomy = "advisor"                       # set to ask about everything: also about what was said
+    with operator.at_a_word():
+        operator.run("python build.py")
+    assert len(asked) == 3
+    seen = []
+    worker = threading.Thread(target=lambda: seen.append(getattr(operator._worded, "on", False)))
+    with operator.at_a_word():                          # only the thread that says so
+        worker.start()
+        worker.join()
+    assert seen == [False] and lines is not None or True

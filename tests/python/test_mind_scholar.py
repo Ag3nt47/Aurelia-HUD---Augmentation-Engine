@@ -974,3 +974,32 @@ def test_a_look_gets_more_threads_than_what_never_stops_and_a_core_is_left():
     balanced, lite = PROFILES["balanced"], PROFILES["lite"]
     assert [burst_threads(balanced, cores) for cores in (1, 2, 4, 6, 16)] == [2, 2, 3, 4, 4]
     assert [burst_threads(lite, cores) for cores in (2, 4)] == [1, 2]
+
+
+def test_a_photo_in_black_and_white_is_a_photo_and_a_page_of_text_is_none():
+    import cv2
+
+    from aurelia.sense.shapes import _grey_photo, like_a_photo
+    from aurelia.sense.watch import _photo_within
+    from aurelia.sense.snap import Target
+    grain = np.random.default_rng(7).integers(0, 256, (60, 105)).astype(np.float32)
+    tone = cv2.GaussianBlur(cv2.resize(grain, (420, 240), interpolation=cv2.INTER_CUBIC), (0, 0), 2)
+    tone = np.clip(tone + np.random.default_rng(8).normal(0, 6, tone.shape), 0, 255).astype(np.uint8)
+    photo = np.dstack([tone] * 3)                           # a surface of the Moon, as good as: grey, grainy, no ground
+    assert like_a_photo(photo)
+    page = np.full((400, 600, 3), 255, np.uint8)
+    for row in range(20, 390, 18):
+        cv2.putText(page, "The quick brown fox jumps over the lazy dog 0123456789", (10, row), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1, cv2.LINE_AA)
+    ramp = np.dstack([np.tile(np.linspace(0, 255, 400).astype(np.uint8), (300, 1))] * 3)
+    assert not like_a_photo(page) and not like_a_photo(255 - page) and not _grey_photo(ramp)
+    # Small, on black ground: the piece of screen around the pointer is half ground and looks like no photo; its outline does.
+    screen = np.zeros((340, 560, 3), np.uint8)
+    screen[60:270, 70:490] = photo[:210]
+    assert not like_a_photo(screen)
+    outline = Target("shape", (1070.0, 560.0, 420.0, 210.0), label="grey shape")
+    assert _photo_within(screen, (1000, 500), 1250, 680, (None, outline))
+    assert not _photo_within(screen, (1000, 500), 1010, 510, (outline,))        # the pointer is beside it
+    button = Target("shape", (1070.0, 560.0, 420.0, 210.0), label="rectangle")
+    flat = np.zeros((340, 560, 3), np.uint8)
+    flat[60:270, 70:490] = 128
+    assert not _photo_within(flat, (1000, 500), 1250, 680, (button,))

@@ -106,6 +106,7 @@ class Assistant(QObject):
     _scanned = Signal(object, str)
     _voice_here = Signal(bool)
     _sounding = Signal(str)
+    _speak = Signal(str)
     #: The brain, the level of freedom or the profile changed: the menu shows it.
     changed = Signal()
 
@@ -148,6 +149,7 @@ class Assistant(QObject):
                            sees=lambda: bool(self.talk.brain and self.talk.brain.sees), guide=self.guide)
         self.sounds = Sounds(home / "sounds", sounds, speaking=lambda: self.speaker.current is not None)
         self._sounding.connect(self.sounds.play)
+        self._speak.connect(self.say)
         self.research = Research(self, online=research, recording=record)
         self.noca = Noca(self)
         self.hands.research = self.research
@@ -190,6 +192,7 @@ class Assistant(QObject):
         self.startup: Optional[Startup] = None
         self.watchman = Watchman()
         self._missed: list[str] = []            # what she would have said meanwhile
+        self._answering = 0.0                   # until when she speaks although she ignores the screen: she was asked
         self._listened = listen
         # A storyboard that came up by itself also goes by itself: after a while, or when something else comes up.
         self._board_came = QTimer(self, singleShot=True, interval=BOARD_STAYS_MS)
@@ -399,7 +402,7 @@ class Assistant(QObject):
 
     # -- saying ----------------------------------------------------------------------------------------------
     def say(self, sentence: str) -> None:
-        if self.ignoring or self.prompted:
+        if self.ignoring and time.monotonic() >= self._answering or self.prompted:
             if sentence not in self._missed:
                 self._missed = [*self._missed, sentence][-40:]
             return
@@ -572,6 +575,8 @@ class Assistant(QObject):
     def hear(self, text: str, *, typed: bool) -> None:
         """Something the person said or typed: an order to the HUD, or something to think about."""
         self.research.record.add("heard", text=text, typed=typed)
+        if self.ignoring and (typed or called(text)[0]):
+            self._answering = time.monotonic() + 6      # asked outright: that is no interruption, and she answers
         text = called(text)[1]
         order = understand(text)
         if order is not None and order.name not in ("yes", "no"):
@@ -628,7 +633,7 @@ class Assistant(QObject):
         elif name == "what":
             if self.talk.brain is not None:
                 return False
-            self.say(f"That is {self.attention.line()}." if self.attention else "The reticle is on nothing I can name.")
+            self.say(self.research.what() or (f"That is {self.attention.line()}." if self.attention else "The reticle is on nothing I can name."))
         elif name == "compare":
             found = self.braid.notable()
             if self.talk.brain is not None:
@@ -694,11 +699,27 @@ class Assistant(QObject):
                 return self.research.follow_one(order.text)
             target = self.sweep.numbered.get(int(order.text)) if self.sweep.shown else None
             if target is None:
-                return False
+                if self.talk.brain is not None:
+                    return False
+                self.say(f"There is no number {order.text} in what I marked." if self.sweep.shown else "Nothing is marked yet. Say scan the screen first, then the number.")
+                return True
             self._lock_on(target)
         elif name == "find":
             self.scan(order.text)
-        elif name in ("agenda", "remind", "home", "map", "route", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
+        elif name == "missed":
+            missed, self._missed = self._missed, []
+            self.say("Nothing came up that I have not told you." if not missed else f"{len(missed)} thing{'s' if len(missed) != 1 else ''} came up:")
+            for sentence in missed[-5:]:
+                self.say(sentence)
+        elif name in ("click", "scroll", "type", "press", "switch", "open_app", "close_window"):
+            return self.by_hand(name, order.text)
+        elif name == "copy":
+            self.copy_this(order.text)
+        elif name in ("counts", "spell"):
+            self.say(self._counted(name, order.text))
+        elif name == "notes":
+            self.show_notes()
+        elif name in ("agenda", "remind", "home", "map", "route", "far", "time_in", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
         elif name in ("look_up", "call_it", "ask", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek", "eyes_only", "all_tools", "file_facts",
                       "follow", "follow_off", "follow_one", "passed", "for_sale", "track_flight", "overhead", *PROOFS):
@@ -1260,6 +1281,124 @@ class Assistant(QObject):
         self._notice(self.braid.look(self.attention, rested))
         self.board.refresh()
         self.guide.read(self.attention, focus.target.window)
+
+    # -- her hands, by word ------------------------------------------------------------------------------------------
+    KEYS = {"control": "ctrl", "windows": "win", "cmd": "win", "command": "win", "super": "win", "meta": "win", "esc": "escape", "return": "enter", "del": "delete"}
+
+    def by_hand(self, what: str, said: str) -> bool:
+        """One thing done with the mouse or the keyboard because the person said so, with no model in between: a click
+        where the reticle is, a turn of the wheel, a key, a few words typed, an app opened. It goes through the same
+        operator as everything she does: what is risky is asked about first, and where she may only look, nothing is done."""
+        if what == "open_app" and self.talk.brain is not None:
+            return False                # a model knows better what "open the report from yesterday" means
+        if what == "switch":
+            try:
+                if not any(said.lower() in f"{w['title']} {w['app']}".lower() for w in self.operator.windows() if not w["private"]):
+                    return False
+            except Exception as error:      # no hands on this computer
+                log.info("The windows are not known: %s", error)
+                return False
+        if self.talk.busy:
+            self.say("I am in the middle of something. Say stop, and ask again.")
+            return True
+        low = said.lower()
+        point = self._on.point if self._on is not None else space.to_pixels(QCursor.pos())
+
+        def keys_of(words: str) -> list[str]:
+            parts = [self.KEYS.get(part, part) for part in re.split(r"[\s+-]+", words.lower().strip()) if part]
+            return [*parts[:-2], parts[-2] + parts[-1]] if len(parts) >= 2 and parts[-2] == "page" else parts
+
+        def work() -> None:
+            hand = self.operator
+            try:
+                hand.begin()
+                with hand.at_a_word():
+                    done = act(hand)
+            except Exception as error:      # stopped by the person, or no hands on this computer
+                log.info("Not done by hand: %s", error)
+                self._speak.emit("Stopped." if type(error).__name__ == "Stopped" else "I could not do that: my hands are not working on this computer.")
+                return
+            self.research.record.add("by hand", what=what, went=done.ok)
+            if not done.ok:
+                self._speak.emit(re.split(r"(?<=[.!?])\s", done.text.strip(), maxsplit=1)[0][:200])
+            elif what in ("open_app", "switch"):
+                self._speak.emit(f"{'Opening' if what == 'open_app' else 'Here is'} {said}.")
+
+        def act(hand):
+            if True:
+                if what == "open_app":
+                    done = hand.open(re.sub(r"^the\s+", "", said, flags=re.IGNORECASE))
+                elif what == "switch":
+                    done = hand.focus(said)
+                else:
+                    seen = hand.see("screen", picture=False)
+                    view = seen.view
+                    if not seen.ok or view is None:
+                        done = seen
+                    elif what == "click":
+                        x, y = (point[0] - view.corner[0]) / view.scale, (point[1] - view.corner[1]) / view.scale
+                        done = hand.click(view.id, x=x, y=y, button="right" if "right" in low else "middle" if "middle" in low else "left",
+                                          count=2 if "double" in low or "twice" in low else 1, intent="a click where the reticle is, as the person said")
+                    elif what == "scroll" and re.search(r"\bpage\b|top|bottom", low):
+                        keys = ["ctrl", "home" if "top" in low else "end"] if re.search(r"top|bottom", low) else ["pageup" if "up" in low else "pagedown"]
+                        done = hand.press(view.id, keys, intent="the page moved, as the person said")
+                    elif what == "scroll":
+                        way = next(w for w in ("up", "down", "left", "right") if w in low)
+                        much = re.search(r"\d+", low)
+                        amount = int(much.group()) if much else 15 if "lot" in low else 2 if re.search(r"bit|little", low) else 5
+                        done = hand.scroll(view.id, way, amount, x=(point[0] - view.corner[0]) / view.scale, y=(point[1] - view.corner[1]) / view.scale)
+                    elif what == "type":
+                        done = hand.type_text(view.id, said, intent="typed where the cursor is, as the person said")
+                    elif what == "close_window":
+                        done = hand.press(view.id, ["ctrl", "w"] if "tab" in low else ["alt", "f4"], intent=f"the {low.split()[0] if low else 'window'} in front closed, as the person said")
+                    else:
+                        done = hand.press(view.id, keys_of(said), intent="keys pressed, as the person said")
+            return done
+        threading.Thread(target=work, name="aurelia-hand", daemon=True).start()
+        return True
+
+    def copy_this(self, said: str) -> None:
+        """What the reticle is on goes to the clipboard: the word, its line, or the whole box of text."""
+        attention, low = self.attention, said.lower()
+        whole = re.search(r"paragraph|box|text|all of|everything", low) is not None
+        text = (self.box.text if whole and self.box is not None else (attention.text or attention.sentence) if whole and attention else
+                attention.sentence if attention and re.search(r"line|sentence", low) else (attention.thing or attention.sentence) if attention else "")
+        if not text.strip():
+            self.say("There is nothing under the reticle that I could copy.")
+            return
+        QGuiApplication.clipboard().setText(text)
+        words = len(text.split())
+        self.say(f"Copied “{' '.join(text.split())[:70]}”." if words <= 12 else f"Copied {words} words, starting “{' '.join(text.split()[:6])}”.")
+
+    def _counted(self, what: str, said: str) -> str:
+        attention = self.attention
+        thing = attention.thing.strip() if attention else ""
+        if what == "spell":
+            word = re.sub(r"[^\w'’-]", "", thing.split()[0]) if thing else ""
+            return f"{', '.join(word.upper())}." if word else "Which word? Rest the reticle on it."
+        text = self.box.text if self.box is not None else (attention.sentence or thing) if attention else ""
+        if not text.strip():
+            return "Count what? Rest the reticle in the text you mean."
+        if re.search(r"letters|characters", said, re.IGNORECASE) and thing and len(thing.split()) == 1 and self.box is None:
+            return f"“{thing}” has {sum(c.isalnum() for c in thing)} letters."
+        words, marks = len(text.split()), len(text)
+        sentences = len([s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()])
+        seconds = words / 230 * 60
+        read = f"about {max(5, round(seconds / 5) * 5):.0f} seconds" if seconds < 90 else f"about {round(seconds / 60)} minutes"
+        where = "This box" if self.box is not None else "This line"
+        return f"{where} has {words:,} words and {marks:,} characters, in {sentences} sentence{'s' if sentences != 1 else ''}. It takes {read} to read."
+
+    def show_notes(self) -> None:
+        """What the person told her to note, the latest first."""
+        notes = sorted(((bead.at, thread.name, bead.text) for thread in self.braid.threads.values() for bead in thread.beads if bead.kind == "said"), reverse=True)
+        kept = self.memory.lines()
+        if not notes and not kept:
+            self.say("You have given me no notes yet. Say note that, and what, and I keep it.")
+            return
+        rows = {f"{n + 1}. {name[:28]}": text[:200] for n, (_, name, text) in enumerate(notes[:10])}
+        rows.update({f"Kept in mind {n + 1}": line[:200] for n, line in enumerate(kept[-4:])})
+        self._scene.emit(Story(f"{OWN}notes", "Notes", ttl_seconds=180).entity("notes", "Your notes", "generic", f"{len(notes)} noted, {len(kept)} kept in mind", rows).build())
+        self.say(f"You have {len(notes)} note{'s' if len(notes) != 1 else ''}." + (f" The latest: {notes[0][2][:160]}" if notes else ""))
 
     def timer(self, what: str, said: str = "") -> None:
         """A timer: set, asked after, or taken away. It rings whatever she is doing, also while she ignores the screen."""

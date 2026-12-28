@@ -1012,3 +1012,168 @@ def test_a_sum_is_answered_at_once_also_with_a_model(helper):
     assert said == ["15% of $1,200 is $180."]
     helper.hear("why is the sky blue", typed=True)
     assert said[-1] == "(to the model: why is the sky blue)"
+
+
+def test_everyday_orders_are_understood_and_sayings_are_left_alone():
+    from aurelia.mind.commands import understand
+    wanted = {"what time is it in Tokyo": ("time_in", "Tokyo"), "what is the time difference to New York": ("time_in", "New York"), "how far is it from Tokyo": ("route", "it from Tokyo"), "put this on the map": ("map", "this"),
+              "how far is Kyoto": ("far", "Kyoto"), "how far away is Osaka": ("far", "Osaka"), "what did I miss": ("missed", None), "what abilities do you have": ("abilities", None),
+              "remind me about this": ("remind", "this"), "add this to my schedule": ("remind", "this to my schedule"), "remind me to call Sam at 5": ("remind", "call Sam at 5"),
+              "open notepad": ("open_app", "notepad"), "open the storyboard": ("board", None), "start research": ("research_on", None), "copy the line": ("copy", None),
+              "type hello world": ("type", "hello world"), "double click": ("click", None), "right-click this": ("click", None), "scroll down a lot": ("scroll", None), "page up": ("scroll", None),
+              "take a note: buy milk": ("note", "buy milk"), "note that the hotel is booked": ("note", "the hotel is booked"), "show my notes": ("notes", None), "count the words": ("counts", None),
+              "spell this": ("spell", None), "press ctrl s": ("press", "ctrl s"), "hit escape": ("press", "escape"), "press this": ("click", None), "switch to gedit": ("switch", "gedit"),
+              "bring the browser forward": ("switch", "browser"), "close this tab": ("close_window", "tab"), "set a timer for 5 minutes": ("timer", "5 minutes")}
+    for said, (name, text) in wanted.items():
+        order = understand(said)
+        assert order is not None and order.name == name and (text is None or order.text == text), (said, order)
+    for said in ("go to sleep", "run the tests", "open this", "type", "start the engine", "press on regardless", "why is the sky blue"):
+        assert understand(said) is None, said
+
+
+def test_distances_the_time_elsewhere_and_a_reminder_of_what_the_reticle_is_on(helper):
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    said, shown = [], []
+    helper.say = said.append
+    helper.guide.show = lambda showing, quiet=False: shown.append(showing)
+    helper.hear("how far is Paris from London", typed=True)
+    assert said[-1].startswith("London is 344 km north-west of Paris, 214 miles") and len(shown) == 1
+    helper.hear("how far is Tokyo", typed=True)         # from the place asked about last
+    assert said[-1].startswith("Tokyo is ") and "of London" in said[-1]
+    helper.hear("how far is that in miles", typed=True)     # no place: left to the sums, or to thinking
+    assert not said[-1].startswith("in miles")
+    helper.hear("what time is it in Tokyo", typed=True)
+    assert said[-1].startswith("It is ") and "in Tokyo" in said[-1] and ("ahead of you" in said[-1] or "behind you" in said[-1] or "same time" in said[-1])
+    word = Target("word", (300, 300, 60, 20), label="January", text="Dinner at Kikunoi is on 5 January at 7pm.", app="notes", window="Notes")
+    helper._on_focus(Focus(word, point=(320, 310), locked=True, rungs=(word,)))
+    helper.hear("remind me of this", typed=True)
+    assert said[-1].startswith("Dinner at Kikunoi") and "I will speak up" in said[-1]
+    helper._on_focus(Focus(None, point=(5, 5)))
+    helper.attention = None
+    helper.hear("remind me of this", typed=True)
+    assert said[-1] == "Remind you of what? Rest the reticle on it, or say it."
+
+
+def test_copying_counting_spelling_notes_and_what_was_missed(helper):
+    from PySide6.QtGui import QGuiApplication
+
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    said = []
+    helper.say = said.append
+    line = "Three nights at the Hotel Granvia, budget $1,200."
+    word = Target("word", (300, 300, 60, 20), label="Granvia", text=line, app="notes", window="Notes")
+    helper._on_focus(Focus(word, point=(320, 310), locked=True, rungs=(word,)))
+    helper.hear("copy this", typed=True)
+    assert QGuiApplication.clipboard().text() == "Granvia" and said[-1] == "Copied “Granvia”."
+    helper.hear("copy the line", typed=True)
+    assert QGuiApplication.clipboard().text() == line
+    helper.hear("spell this", typed=True)
+    assert said[-1] == "G, R, A, N, V, I, A."
+    helper.hear("how many words is this", typed=True)
+    assert said[-1].startswith("This line has 8 words and 49 characters, in 1 sentence.")
+    helper.hear("what did I miss", typed=True)
+    assert said[-1] == "Nothing came up that I have not told you."
+    helper.hear("show my notes", typed=True)
+    assert said[-1].startswith("You have given me no notes yet.")
+    helper.hear("take a note: buy rail passes by Friday", typed=True)
+    helper.hear("show my notes", typed=True)
+    assert said[-1] == "You have 1 note. The latest: buy rail passes by Friday"
+
+
+def test_asked_outright_she_answers_also_while_she_ignores_the_screen(helper):
+    spoken = []
+    helper.speaker.say = spoken.append
+    helper.ignore_screen(True)
+    spoken.clear()
+    helper.say("A thing she noticed herself.")
+    assert spoken == []                                 # not asked for: kept for later
+    helper.hear("what time is it", typed=True)
+    assert len(spoken) == 1 and spoken[0].startswith("It is ")
+    helper.hear("what time is it", typed=False)         # heard, and not called by name: a film may have said it
+    assert len(spoken) == 2 or helper.ignoring
+    helper.ignore_screen(False)
+
+
+def test_a_click_a_key_and_typing_by_word_go_through_the_operator(helper):
+    import threading
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    done, said, worded = [], [], []
+    helper.say = said.append
+    helper._speak = SimpleNamespace(emit=said.append)
+    view = SimpleNamespace(id="v1", corner=(0, 0), scale=1.0)
+
+    class Hand:
+        def begin(self): done.append(("begin",))
+        def windows(self): return [{"title": "trip_notes.txt - gedit", "app": "gedit", "private": False}, {"title": "Bank", "app": "browser", "private": True}]
+        def see(self, window, picture=True): return SimpleNamespace(ok=True, view=view, text="")
+        def click(self, view, **how): done.append(("click", how["x"], how["y"], how["button"], how["count"])); return SimpleNamespace(ok=True, text="")
+        def scroll(self, view, way, amount, **where): done.append(("scroll", way, amount)); return SimpleNamespace(ok=True, text="")
+        def type_text(self, view, text, **how): done.append(("type", text)); return SimpleNamespace(ok=True, text="")
+        def press(self, view, keys, intent=""): done.append(("press", keys)); return SimpleNamespace(ok=False, text="Not done: I am set to only look. A person has to do this.")
+        def open(self, what): done.append(("open", what)); return SimpleNamespace(ok=True, text="")
+        def focus(self, window): done.append(("focus", window)); return SimpleNamespace(ok=True, text="")
+        def close(self): pass
+
+        @contextmanager
+        def at_a_word(self):
+            worded.append(True)
+            yield
+
+    helper.operator = Hand()
+    helper.talk.brain = None                            # with a model, "open …" is the model's to work out
+    from aurelia.sense.watch import Focus
+    helper._on = Focus(None, point=(640, 360))
+
+    def ask(text):
+        helper.hear(text, typed=True)
+        for thread in [t for t in threading.enumerate() if t.name == "aurelia-hand"]:
+            thread.join(5)
+    ask("double click this")
+    ask("right-click")
+    ask("scroll down a lot")
+    ask("page down")
+    ask("type Dear Sam, see you Friday.")
+    ask("press ctrl shift t")
+    ask("open notepad")
+    ask("switch to gedit")
+    acts = [d for d in done if d[0] != "begin"]
+    assert acts == [("click", 640.0, 360.0, "left", 2), ("click", 640.0, 360.0, "right", 1), ("scroll", "down", 15), ("press", ["pagedown"]), ("type", "Dear Sam, see you Friday."),
+                    ("press", ["ctrl", "shift", "t"]), ("open", "notepad"), ("focus", "gedit")]
+    assert len(worded) == 8 and "Not done: I am set to only look." in said and "Opening notepad." in said and "Here is gedit." in said
+    done.clear()
+    helper.hear("switch to the bank", typed=True)       # a private window, and one that is not there: not hers to bring up
+    helper.hear("switch to dark mode", typed=True)
+    assert [d for d in done if d[0] == "focus"] == []
+
+
+def test_she_names_the_picture_when_asked_what_it_is_and_says_plainly_what_she_lacks(helper):
+    from aurelia.mind.eyes import Guess, Sight
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    said = []
+    helper.say = said.append
+    helper.talk.brain = None                            # with a model these are the model's to answer
+    for asked, answer in (("how sure are you", "I have named nothing here"), ("lock on to 3", "Nothing is marked yet."), ("compare this with the last one", "I have looked at no picture yet"),
+                          ("no, that is the Moon", "Rest on what you mean first"), ("find one for sale", "Rest on the thing you mean first")):
+        helper.hear(asked, typed=True)
+        assert said[-1].startswith(answer), (asked, said[-1])
+    picture = Target("image", (100, 100, 400, 300), window="Photos", app="photos")
+    helper._on_focus(Focus(picture, point=(300, 250), locked=True, rungs=(picture,)))
+    look = Look(picture, ("k",), 0.0, about="picture", name="Samoyed or Maltese", sort="dog", sure="likely", sight=Sight((Guess("Samoyed", "dog", 0.2), Guess("Maltese", "dog", 0.18))))
+    helper.research.scholar.look = look
+    helper.hear("what is this", typed=True)
+    assert said[-1].startswith("It looks like a Samoyed in Photos, but I am only ") or said[-1] == "That is a Samoyed in Photos."
+    helper.hear("find one for sale", typed=True)
+    assert said[-1] == "I look for things for sale, not for animals."
+    look.name, look.sort, look.sure = "Mia", "own", "sure"
+    helper.hear("what is this", typed=True)
+    assert said[-1] == "That is Mia: you told me so."
+    helper._on_focus(Focus(None, point=(900, 600)))         # off the picture: the name is not for what is here now
+    helper.attention = None
+    helper.hear("what is this", typed=True)
+    assert said[-1] == "The reticle is on nothing I can name."

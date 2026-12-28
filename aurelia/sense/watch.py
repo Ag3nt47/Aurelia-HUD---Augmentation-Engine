@@ -62,6 +62,19 @@ def _tell(words: str, error: Exception) -> None:
         log.exception(words)
 
 
+def _photo_within(patch, corner, x: int, y: int, shapes) -> bool:
+    """A small photo on plain ground: the piece of screen around the pointer is mostly that ground, and looks like no
+    photo. The outline found at the pointer is asked by itself."""
+    for shape in shapes:
+        if shape is None or distance(shape.rect, x, y) > 0 or min(shape.rect[2:]) < 70:
+            continue
+        left, top = max(0, int(shape.rect[0]) - corner[0]), max(0, int(shape.rect[1]) - corner[1])
+        piece = patch[top:top + int(shape.rect[3]), left:left + int(shape.rect[2])]
+        if min(piece.shape[:2]) >= 48 and like_a_photo(piece):
+            return True
+    return False
+
+
 class Watch:
     """``on_focus`` is called on this thread; a Qt signal carries it over."""
 
@@ -391,7 +404,7 @@ class Watch:
                 one = None if framed else region_at(patch, corner, x, y)
                 if one is None and rested and not framed and not any(distance(t.rect, x, y) == 0 for t in extra):
                     one = self._large(eyes, inside.rect if inside else eyes.desktop(), x, y)
-                photo = rested and framed or rested and (one is None or one.area < LARGE / 4 or one.extra.get("full", 1) < 0.5) and (like_a_photo(patch) or not spare and self._photo_all_over(eyes, found))      # a dark patch between trees is no thing
+                photo = rested and framed or rested and (one is None or one.area < LARGE / 4 or one.extra.get("full", 1) < 0.5) and (like_a_photo(patch) or _photo_within(patch, corner, x, y, (one, *extra)) or not spare and self._photo_all_over(eyes, found))      # a dark patch between trees is no thing
                 if photo and (seen := self._in_photo(eyes, found, x, y)):
                     one, extra = None, seen     # the outlines in a photo are scraps of light and shade
                 if one is not None:             # its edge is exact, those found by their outline are a little off

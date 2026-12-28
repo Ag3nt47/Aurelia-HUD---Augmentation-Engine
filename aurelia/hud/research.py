@@ -43,7 +43,7 @@ from ..spatial.storyteller import Story
 
 from .closeup import Closeups
 from .follow import Follower
-from .proof import ORDERS, STORY as PROOFS, Proof
+from .proof import ORDERS, STORY as PROOFS, Proof, first
 from .radar import STORY as RADAR, Radar
 
 log = logging.getLogger("aurelia.hud")
@@ -555,7 +555,10 @@ class Research(QObject):
                 return False                # "this is my favourite" names nothing
             text = mine.group(1) if mine else text
             if not self.scholar.call_it(text):
-                return False
+                if self.host.talk.brain is not None or re.match(r"(?:wrong|not |right|true|false|fine|ok|good|bad|all|it)\b", text, re.IGNORECASE):
+                    return False
+                self.host.say(f"Rest on what you mean first, and say it again: then I know {text} when I see it.")
+                return True
             self.host.say(f"I will know {text} from now on.")
         elif name == "ask":
             who, _, question = text.partition("|")
@@ -712,10 +715,27 @@ class Research(QObject):
         self.host.sounds.play("clear")
         self.host.say("Here it is, clearer. The finest details are my best guess.")
 
+    def what(self) -> str:
+        """In a sentence, what the picture under the reticle shows, when she has looked at it."""
+        look = self.scholar.look
+        if look is None or not look.name or look.about != "picture" or self.host._on is None or self.host._on.target is None:
+            return ""
+        if distance(look.target.rect, *self.host._on.point) > 0:
+            return ""
+        name, where = first(look.name), f" in {look.target.window}" if look.target.window else ""
+        if look.sort == "own":
+            return f"That is {name}: you told me so."
+        if look.chance and look.chance <= 60:
+            return f"It looks like {_an(name, look.sort)}{where}, but I am only {look.chance} percent sure."
+        return f"That is {_an(name, look.sort)}{where}."
+
     def _how_sure(self) -> bool:
         look = self.scholar.look or self.scholar.standing
         if look is None or not look.name:
-            return False
+            if self.host.talk.brain is not None:
+                return False
+            self.host.say("I have named nothing here that I could be sure or unsure of. Rest on a picture, and ask again.")
+            return True
         if not look.chance:
             self.host.say(f"I did not have to guess: {look.name} is what it says itself." if look.about != "own" else f"You told me it is {look.name}.")
             return True
@@ -937,15 +957,18 @@ class Research(QObject):
             read = [f"“{s.text}”" for s in list(self._passed.values())[-3:]]
             self.host.say(f"So far I have seen about {came}." + (f" The last signs said {' and '.join(read)}." if read else ""))
         else:
-            about, held = self.scholar.standing, self.follower.locked
+            about, held = self.scholar.standing or self.scholar.look, self.follower.locked
             if held is not None and held.name.lower() in KNOWN_KINDS and (about is None or about.track != held.number):
                 about = Look(Target("image", (0, 0, 1, 1)), ("asked",), 0.0, about="picture", name=held.name.lower(), sort="vehicle", rows={"Colour": held.colour} if held.colour else {})     # not studied yet, and it is what is meant
             links = dict(about.links) if about else {}
             if about is None or not about.name:
-                self.host.say("Lock on to it first, and I look for one for sale.")
+                self.host.say("I do not know what this is yet. Rest on it a moment longer, or tell me: this is, and its name." if about is not None else "Rest on the thing you mean first, and I look for one for sale.")
                 return True
             if about.sort in ("animal", "bird", "insect", "fish", "dog", "cat"):
-                return False
+                if self.host.talk.brain is not None:
+                    return False
+                self.host.say("I look for things for sale, not for animals.")
+                return True
             wanted, links = re.split(r" or |, ", about.name)[0], dict(links)
             kind = about.target.extra.get("kind", "").lower()
             if doubt(about.chance) and wanted.lower() not in BODIES and kind in KNOWN_KINDS:

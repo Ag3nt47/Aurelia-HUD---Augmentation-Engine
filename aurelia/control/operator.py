@@ -24,6 +24,7 @@ import logging
 import math
 import sys
 import threading
+from contextlib import contextmanager
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -136,6 +137,7 @@ class Operator:
         self._numbers = itertools.count(1)
         self._asks = itertools.count(1)
         self._stop = threading.Event()
+        self._worded = threading.local()
         self._warming = sys.platform == "win32"      # its accessibility service wakes up slowly
         self._granted: set[str] = set()
         self._person_moved = 0.0
@@ -170,6 +172,16 @@ class Operator:
     def begin(self) -> None:
         """A new request from the person: whatever was stopped before is over."""
         self._stop.clear()
+
+    @contextmanager
+    def at_a_word(self):
+        """For what the person asked for in so many words, "click this" or "press enter": no second question about it,
+        unless it is risky. Only for the thread that says so, and only until it is done."""
+        self._worded.on = True
+        try:
+            yield
+        finally:
+            self._worded.on = False
 
     @property
     def stopped(self) -> bool:
@@ -411,7 +423,9 @@ class Operator:
         digest = _digest(action, view, point)
         grant = _digest(replace(action, args={"kind": action.args.get("keys") or ""}, label=action.label, intent=""), None, None)
         approved = None
-        if ask and not (verdict.risk == "medium" and grant in self._granted):
+        # Said by the person in so many words: their word is the yes, short of what is risky, and unless she is set to ask about everything.
+        worded = bool(ask) and getattr(self._worded, "on", False) and verdict.risk != "high" and self.autonomy != "advisor"
+        if ask and not worded and not (verdict.risk == "medium" and grant in self._granted):
             question = Ask(next(self._asks), title, verdict.risk, verdict.reason, _command(action), _details(action, verdict), UNDO.get(action.kind, ""), digest,
                            allow_session=verdict.risk == "medium", rect=element.rect if element else ((point[0] - 20, point[1] - 14, 40, 28) if point else None))
             self._tell("asking", {"text": title, "rect": question.rect})
@@ -431,7 +445,7 @@ class Operator:
             if not self._wait_for_hands_off():
                 return Outcome(False, "The person is using the mouse, so nothing was done. Ask, or try again in a while.", result="refused")
         self._check()
-        number = self.ledger.begin(action.kind, action.args, risk=verdict.risk, window=action.window, target=action.label, approved=approved)
+        number = self.ledger.begin(action.kind, action.args, risk=verdict.risk, window=action.window, target=action.label, approved=approved or ("said by the person" if worded else None))
         self._tell("acting", {"text": title, "rect": element.rect if element else None, "point": point, "risk": verdict.risk})
         try:
             outcome = self._take(action, view, by_ref, point, number) if view is not None else self._run(action)

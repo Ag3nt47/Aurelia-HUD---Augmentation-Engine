@@ -15,10 +15,10 @@ from urllib.parse import quote
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from ..mind.agenda import Agenda
+from ..mind.agenda import Agenda, local_now
 from ..mind.commands import Command
 from ..mind.foresight import ASKED, DAY, MAP, PLAN, Foresight, Showing, moved
-from ..mind.places import ends_of, look_up
+from ..mind.places import distance_km, ends_of, far, heading, look_up
 from ..mind.trip import KINDS
 from ..mind.understanding import Attention
 from ..mind.workspace import Workspaces, kind_of, what_is_open
@@ -43,6 +43,7 @@ class Guide(QObject):
         self.workspaces = Workspaces(folder)
         self.foresight = Foresight(host.braid, self.agenda, self.workspaces)
         self.level = level if level in LEVELS else "show"
+        self._last_place = None         # the place last shown or asked about: what "it" means in "how far is it from Tokyo"
         self.standing: dict[str, Showing] = {}
         host.manager.afresh |= {ASKED, DAY, MAP, PLAN}
         self._thought = -1e9
@@ -258,7 +259,18 @@ class Guide(QObject):
             else:
                 say("Nothing that I know of." + ("" if self.agenda.calendars else " Give me your calendar with --calendar, or tell me what is on."))
         elif order.name == "remind":
+            this = re.match(r"(?:this|that|it)\b(?: (?:to|on|in) (?:my |the )?(?:schedule|calendar|agenda|diary))?[\s,:]*(.*)", text, re.IGNORECASE | re.DOTALL)
+            if this:                    # "remind me of this": what the reticle is on, and when it says, or when they say
+                attention = self.host.attention
+                about = " ".join(((attention.sentence or attention.thing) if attention else "").split())
+                if not about:
+                    say("Remind you of what? Rest the reticle on it, or say it.")
+                    return True
+                text = f"{this[1].strip()}: {about}" if this[1].strip() else about
             event = self.agenda.note(text)
+            if event is None and this:
+                say("I see no day or time in that. Say when, as in remind me of this tomorrow at nine.")
+                return True
             if event is None:
                 return False
             say(f"{event.title}, {event.when(self.agenda._now())}. I will speak up.")
@@ -273,12 +285,28 @@ class Guide(QObject):
             place = look_up(text) if text.lower() not in ("this", "that", "it", "here", "there") else self._here()
             if place is None:
                 return False
+            self._last_place = place
             self.show(self.foresight.map(place, self.host.attention.subject if self.host.attention else ""))
         elif order.name == "route":
             places = ends_of(text)
             if len(places) < 2:
+                return self._how_far(re.sub(r"^(?:it|that|this|there)\s+", "", text, flags=re.IGNORECASE))
+            self._last_place = places[1]
+            if len(places) == 2:
+                self._say_far(places[0], places[1])
+            self.show(self.foresight.map(places[0], along=places[1:4], way=True), quiet=len(places) == 2)
+        elif order.name == "far":
+            return self._how_far(text)
+        elif order.name == "time_in":
+            place = look_up(text)
+            there = place.clock() if place else None
+            if there is None:
                 return False
-            self.show(self.foresight.map(places[0], along=places[1:4], way=True))
+            here = local_now()
+            ahead = (there.utcoffset() - here.utcoffset()).total_seconds() / 3600
+            apart = "the same time as here" if not ahead else f"{abs(ahead):g} hour{'s' if abs(ahead) != 1 else ''} {'ahead of' if ahead > 0 else 'behind'} you"
+            self._last_place = place
+            say(f"It is {there:%H:%M} in {place.name}{'' if there.date() == here.date() else f', {there:%A}'}: {apart}.")
         elif order.name == "save_workspace":
             found = self.workspaces.save(text, what_is_open(self.host.operator.windows(), _own_pid()))
             say(f"Saved {len(found)} things as {text}. Say set up for {text} to have them back." if found else "I see no open windows I could keep.")
@@ -337,6 +365,25 @@ class Guide(QObject):
         if left:
             scene = {key: value for key, value in showing.scene.items() if key not in ("briefing", "links")} | {"windows": [window]}
             QTimer.singleShot(0, self, lambda: self.standing.get(showing.story) is showing and self.host.manager.handle(scene))
+
+    def _how_far(self, text: str) -> bool:
+        """From one place to another: both named, or one named and the other what the reticle is on, the last map, or home."""
+        named = ends_of(text) if re.search(r"\b(?:from|to|and)\b", text, re.IGNORECASE) else []
+        there = named[1] if len(named) > 1 else look_up(re.sub(r"^(?:from|to)\s+", "", text, flags=re.IGNORECASE))
+        if there is None:
+            return False
+        near = named[0] if len(named) > 1 else next((p for p in (self._here(), self._last_place, self.foresight.atlas.home) if p is not None and p.key != there.key), None)
+        if near is None:
+            self.host.say(f"From where? Say how far is {there.name} from another place, or tell me where home is.")
+            return True
+        self._say_far(near, there)
+        self._last_place = there
+        self.show(self.foresight.map(near, along=[there], way=True), quiet=True)
+        return True
+
+    def _say_far(self, near, there) -> None:
+        km = distance_km(near, there)
+        self.host.say(f"{there.name} is {far(km)} {heading(near, there)} of {near.name}, {km * 0.621371:,.0f} miles, in a straight line.")
 
     def _here(self):
         from ..mind.places import find

@@ -123,7 +123,25 @@ def like_a_photo(patch: np.ndarray) -> bool:
     a black sky. Text, buttons and flat drawings have neither."""
     import cv2
     few = cv2.resize(patch, (64, 64), interpolation=cv2.INTER_NEAREST).astype(np.int32) >> 4
-    return len(np.unique(few[..., 0] * 256 + few[..., 1] * 16 + few[..., 2])) >= 130 or _flowing(patch)
+    return len(np.unique(few[..., 0] * 256 + few[..., 1] * 16 + few[..., 2])) >= 130 or _flowing(patch) or _grey_photo(patch)
+
+
+def _grey_photo(patch: np.ndarray) -> bool:
+    """A photo in black and white has few colours, and many tones of grey, none of which is most of it, and it has
+    grain: no two neighbours quite alike, across and down. A page of text is mostly its paper; a gradient has no grain."""
+    import cv2
+    if min(patch.shape[:2]) < 48:
+        return False
+    scale = max(1.0, max(patch.shape[:2]) / 200)
+    small = cv2.resize(patch, (max(8, round(patch.shape[1] / scale)), max(8, round(patch.shape[0] / scale))), interpolation=cv2.INTER_AREA).astype(np.int16)
+    if float((small.max(2) - small.min(2)).mean()) > 6:
+        return False                        # it has colour: the count of colours has spoken
+    tone = small.mean(2)
+    shares = np.bincount((tone.astype(np.int32) >> 3).ravel(), minlength=32) / tone.size
+    if shares.max() > 0.45 or int((shares >= 0.005).sum()) < 12:
+        return False
+    across, down = np.abs(np.diff(tone, axis=1)), np.abs(np.diff(tone, axis=0))
+    return float(across.mean()) >= 1.5 and float(down.mean()) >= 1.5 and float((across >= 1).mean()) >= 0.6 and float((down >= 1).mean()) >= 0.6
 
 
 def _flowing(patch: np.ndarray) -> bool:
