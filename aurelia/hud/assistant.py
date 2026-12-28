@@ -10,6 +10,7 @@ import logging
 import math
 import os
 import re
+from datetime import timedelta
 import threading
 import time
 from dataclasses import replace
@@ -25,6 +26,7 @@ from ..control.operator import Ask, Operator
 from ..control.policy import AUTONOMY
 from ..mind.braid import Braid, topic
 from ..mind.brain import BrainError, choose_brain
+from ..mind import sums
 from ..mind.agenda import local_now
 from ..mind.commands import Command, called, understand
 from ..mind.places import distance_km, far
@@ -184,6 +186,7 @@ class Assistant(QObject):
         self.wakes = wakes                      # shows how she wakes up
         self._first_time = False
         self._help_since = 0.0          # when the list of what she answers to went up; it goes once one has moved on
+        self._timers: list[tuple[float, str]] = []      # when each timer is up, and what it is for
         self.startup: Optional[Startup] = None
         self.watchman = Watchman()
         self._missed: list[str] = []            # what she would have said meanwhile
@@ -706,6 +709,8 @@ class Assistant(QObject):
             self.lay_out()
         elif name in ("copied", "lay_out_copied"):
             self.take_copied(order.text, lay_out=name == "lay_out_copied")
+        elif name in ("timer", "timer_left", "timer_off"):
+            self.timer(name, order.text)
         elif name == "forget":
             self.braid.clear()
             self._told.clear()
@@ -1256,8 +1261,54 @@ class Assistant(QObject):
         self.board.refresh()
         self.guide.read(self.attention, focus.target.window)
 
+    def timer(self, what: str, said: str = "") -> None:
+        """A timer: set, asked after, or taken away. It rings whatever she is doing, also while she ignores the screen."""
+        now = time.monotonic()
+        if what == "timer_off":
+            count, self._timers = len(self._timers), []
+            return self.say("No timer was running." if not count else "The timer is off." if count == 1 else f"All {count} timers are off.")
+        if what == "timer_left":
+            if not self._timers:
+                return self.say("No timer is running.")
+            return self.say(" ".join(f"{sums.span_said(timedelta(seconds=due - now)).capitalize()} left{f' for {label}' if label else ''}." for due, label in sorted(self._timers)[:3]))
+        for_what = re.search(r"\b(?:for|to|called|named|then|and (?:then )?(?:remind|tell) me to) (?!\d)(?!an? )(?!half )(.{2,60})$", said, re.IGNORECASE)
+        long = sums.span(said[:for_what.start()] if for_what else said)
+        if long is None:
+            return self.say("For how long? Say set a timer for ten minutes, for one.")
+        if len(self._timers) >= 8:
+            return self.say("Eight timers are running already. Cancel one first.")
+        label = for_what.group(1).strip(" .!") if for_what else ""
+        self._timers.append((now + long.total_seconds(), label))
+        self.research.record.add("timer", seconds=round(long.total_seconds()))
+        self.say(f"{sums.span_said(long).capitalize()}{f' for {label}' if label else ''}, starting now.")
+
+    def _ring(self) -> None:
+        now = time.monotonic()
+        due = [timer for timer in self._timers if timer[0] <= now]
+        if not due:
+            return
+        self._timers = [timer for timer in self._timers if timer[0] > now]
+        hushed, self.sounds.quiet = self.sounds.quiet, False
+        self.sounds.play("warning")
+        self.sounds.quiet = hushed
+        for _, label in due:
+            sentence = f"Time is up{f': {label}' if label else ''}."
+            if not self.ignoring and not self.aside:
+                self._scene.emit(Story(f"{OWN}timer", "Timer", ttl_seconds=45).entity("timer", sentence, "generic", "Aurelia", {"Still running": str(len(self._timers)) if self._timers else "none"}).build())
+            self.speak_up(sentence)
+
+    def speak_up(self, sentence: str) -> None:
+        """Said also while she keeps quiet for the screen's sake: it was asked for by the clock."""
+        quiet, self.ignoring = self.ignoring, False
+        try:
+            self.say(sentence)
+        finally:
+            self.ignoring = quiet
+
     def _tick(self) -> None:
         self._quarters = (self._quarters + 1) % 4
+        if self._timers:
+            self._ring()
         if self._quarters == 0:
             self._mind_games()
         if self.aside:

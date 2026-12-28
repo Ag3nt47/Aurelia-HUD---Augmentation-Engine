@@ -142,3 +142,31 @@ def test_amounts_in_other_currencies_are_read_and_ordinary_words_are_not_money()
     assert MONEY.findall(plain) == []
     read_ = read("The Oslo trip is set. We fly to Oslo on 9 February and go on by train. The cabin is 2,400 kroner a night. Please book the ferry by Thursday.")
     assert any("2,400 kroner" in amount for amount in read_.amounts)
+
+
+def test_sums_on_what_is_under_the_reticle_are_worked_out_and_other_questions_are_left():
+    from datetime import datetime
+
+    from aurelia.mind.sums import answer, money, span, span_said
+    now = datetime(2026, 12, 28, 14, 0)
+    box = "Flights $640 for two. Three nights at the Hotel Granvia, budget $1,200. Rail passes $280."
+    one = lambda asked, thing="", sentence="", box=box: (answer(asked, thing, sentence, box, now) or [None])[0]
+    assert one("what is 15% of this", "$1,200") == "15% of $1,200 is $180."
+    assert one("15% of 240") == "15% of 240 is 36."
+    assert one("add a 20% tip", "$84.50") == "20% tip on $84.50 is $16.90, which makes $101.40."
+    assert one("19% vat on this", "500 kroner") == "19% VAT on 500 kroner is 95 kroner, which makes 595 kroner."
+    assert one("10% off", "€900") == "10% off €900 takes €90 away and leaves €810."
+    assert one("split it by four", "$1,200") == "$1,200 between 4 is $300 each."
+    assert one("what's the total") == "3 amounts here add up to $2,120: $640 + $1,200 + $280."
+    assert "2 currencies" in one("add these up", box="Hotel €900, flights $640, train €120.") and "€1,020 from 2 amounts" in one("add these up", box="Hotel €900, flights $640, train €120.")
+    assert one("what is 15% of this", "Hotel", "Budget $1,200 or $900.").startswith("There are 2 amounts here: $1,200, $900.")      # which one is asked, not guessed
+    assert one("convert this to miles", "42 km") == "42 km is 26.1 mi."
+    assert one("in celsius", sentence="It was 98.6 °F at noon.") == "98.6°F is 37°C."
+    assert one("5 miles in km") == "5 mi is 8.05 km." and one("this in kg", "180 lbs") == "180 lb is 81.65 kg."
+    assert "cannot be turned" in one("this in km", "180 lbs")
+    assert one("how long until this", "9 February") == "That is in 43 days (6 weeks and 1 day), on Tuesday 9 February 2027."
+    assert one("what is (240 + 60) / 4") == "(240 + 60) / 4 = 75." and one("2^10") == "2^10 = 1,024."
+    for other in ("what is in it", "what is this", "how long is the Nile", "1/0", "is 5 km far", "open the file in 2 minutes", "__import__('os')", "9**9**9**9", "who is 12"):
+        assert answer(other, "", "", box, now) is None, other
+    assert money("¥20k and 3.5 million dollars, 500 kroner") == [(20000.0, "¥", True), (3500000.0, "dollars", False), (500.0, "kroner", False)]
+    assert [span(t) and span_said(span(t)) for t in ("10 minutes", "an hour and 20 minutes", "90 seconds", "half an hour", "soon")] == ["10 minutes", "1 hour and 20 minutes", "1 minute and 30 seconds", "30 minutes", None]

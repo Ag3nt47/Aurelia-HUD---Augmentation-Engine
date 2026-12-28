@@ -68,6 +68,7 @@ with your approval.
 | **Looks first** | What a file says about itself, such as when and where a photo was taken, is read only when looking did not tell her or when you ask, and she says so. *Eyes only* turns it off |
 | **Can be checked** | What she saw and did is on record, on your computer, and [a second program](aurelia/hud/README.md#checking-her-work) goes over it |
 | **Reads the box, focuses on the word** | With the pointer in a paragraph, a mail or a dialog she reads all of it: what it says, what it asks, its days, places and amounts. On a word, the brackets close on the word and its box is marked. *What does this say*, *lay this out* |
+| **Sums and timers** | *What is 15% of this*, *split it by four*, *what's the total*, *convert this to miles*, *how long until this*: worked out exactly on the figure under the reticle. *Set a timer for ten minutes* rings when it is up |
 | **Reads what you copied** | *What did I copy* or *lay out what I copied*: she reads it like a box on the screen and answers questions from it for two minutes. Only when you ask, never kept, and a password is left alone |
 | **Talks without a model** | Greets you with what is next, says it again, goes on at *more*, answers from the text under the pointer, offers to look up the rest. Windows about a picture leave when the picture does |
 | **Hands tasks to NVIDIA NOCA** | *Have NOCA …* shows the exact task on a card and starts it only on your yes. What NOCA reports is shown, never obeyed |

@@ -634,15 +634,12 @@ class UiaElements:
     def _chain(self, x: int, y: int, window: Window) -> list[tuple]:
         """The element at the point and everything around it, window first, each with what it says of itself."""
         from ctypes import wintypes
-        # A pointer that moves stays in the same thing for many looks, and near it for many more. Each thing around the
-        # one at the point is a question to the app, and they were most of a look's time. So for a moment what was
-        # found is taken as it was: in the same thing nothing is asked, and next to it only up to what is known.
+        # A pointer that moves stays near the same things for many looks. Each thing around the one at the point is a
+        # question to the app, and they were most of a look's time. So the one at the point is asked for every time (a
+        # bold word lies inside its paragraph, and only the app knows), and what is around it only up to what was found
+        # a moment ago.
         key, now, trail = (window.handle, window.rect), time.monotonic(), self._trail
         known = trail[2] if trail and trail[0] == key and now - trail[1] < TRAIL_S else []
-        if known:
-            leaf = known[-1][1]
-            if leaf["box"] and _holds(leaf["box"], x, y) and self.ROLES.get(leaf["type"], "custom") not in self.HOLDERS:
-                return list(known)
         try:
             node = self._auto.ElementFromPointBuildCache(wintypes.POINT(int(x), int(y)), self._ask)
         except Exception as error:

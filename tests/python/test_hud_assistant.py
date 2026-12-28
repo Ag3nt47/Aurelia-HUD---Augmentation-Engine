@@ -962,3 +962,47 @@ def test_the_list_of_keys_goes_once_one_has_read_it_and_moved_on(helper):
     other = Target("control", (500, 300, 80, 30), label="Open", app="notes", window="Notes")
     helper._on_focus(Focus(other, point=(520, 310), locked=True, rungs=(other,)))
     assert taken == [f"{module.OWN}help"] and helper._help_since == 0.0
+
+
+def test_a_timer_is_set_asked_after_rings_and_is_taken_away(helper):
+    import time as clock
+
+    from aurelia.mind.commands import understand
+    for said, name in (("set a timer for 10 minutes", "timer"), ("timer 5 min", "timer"), ("start a countdown of an hour", "timer"), ("wake me in 20 minutes", "timer"),
+                       ("how long is left", "timer_left"), ("how much time is left on the timer", "timer_left"), ("cancel the timer", "timer_off"), ("stop all timers", "timer_off"),
+                       ("remind me in 20 minutes to call Sam", "remind")):
+        assert understand(said).name == name, said
+    said, played = [], []
+    helper.say = said.append
+    helper.sounds.play = played.append
+    helper.hear("set a timer for 10 minutes for the pasta", typed=True)
+    assert said == ["10 minutes for the pasta, starting now."] and len(helper._timers) == 1
+    helper.hear("how long is left", typed=True)
+    assert said[-1].startswith(("10 minutes left for the pasta.", "9 minutes left for the pasta."))
+    helper.hear("set a timer for a while", typed=True)
+    assert said[-1].startswith("For how long?") and len(helper._timers) == 1
+    helper.ignoring = True                                  # it was asked for: it rings also while she leaves the screen alone
+    helper._timers = [(clock.monotonic() - 0.1, "the pasta")]
+    helper._tick()
+    assert said[-1] == "Time is up: the pasta." and played == ["warning"] and helper._timers == [] and helper.ignoring
+    helper.ignoring = False
+    helper.hear("cancel the timer", typed=True)
+    assert said[-1] == "No timer was running."
+    helper.hear("timer 5 min", typed=True)
+    helper.hear("stop all timers", typed=True)
+    assert said[-1] == "The timer is off." and helper._timers == []
+
+
+def test_a_sum_is_answered_at_once_also_with_a_model(helper):
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    said = []
+    helper.say = said.append
+    helper.talk.brain = type("Brain", (), {"name": "a model"})()
+    helper.talk.hear = lambda text: said.append(f"(to the model: {text})")
+    amount = Target("word", (300, 300, 60, 20), label="$1,200", text="Three nights, budget $1,200.", app="notes", window="Notes")
+    helper._on_focus(Focus(amount, point=(320, 310), locked=True, rungs=(amount,)))
+    helper.hear("what is 15% of this", typed=True)
+    assert said == ["15% of $1,200 is $180."]
+    helper.hear("why is the sky blue", typed=True)
+    assert said[-1] == "(to the model: why is the sky blue)"

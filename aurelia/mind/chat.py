@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
 
-from . import reading
+from . import reading, sums
 from .commands import Command
 from .understanding import _sentences
 
@@ -135,6 +135,10 @@ class Chat:
             return Reply(said[-3:] if said else [self._vary("I have not said anything yet.", "Nothing to repeat yet.")])
         if _THANKS.fullmatch(text):
             return Reply([self._vary("Any time.", "You are welcome.", "Glad to.", "Of course.")])
+        if scene.looking or not _ABOUT_IT.search(text):
+            worked_out = sums.answer(text, scene.thing, scene.sentence, scene.box, now)
+            if worked_out:
+                return Reply(worked_out)    # figures are worked out, with a model or without: a model guesses at them
         if scene.model:
             return None                 # the rest a model does better
         if _HELLO.fullmatch(text):

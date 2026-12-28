@@ -60,6 +60,24 @@ way, and for two minutes *this* means that text, so *what does it ask* and *how 
 says about it, is not written to her record or the storyboard, and something that looks like a password or a key she leaves alone.
 Amounts are read in dollars, euros, pounds, yen, kroner, francs, rupees and other currencies, by sign, name or code.
 
+**Sums.** With the reticle on a figure, or in the text that holds it, she works these out herself, exactly, with a model or without:
+
+| Say | She answers |
+|---|---|
+| *what is 15% of this* | "15% of $1,200 is $180." |
+| *add a 20% tip*, *19% VAT on this*, *10% off* | the share, and what it makes or leaves |
+| *split it by four* | "$1,200 between 4 is $300 each." |
+| *what's the total*, *add these up* | the amounts in the box, added; currencies are kept apart and never turned into one another |
+| *convert this to miles*, *in celsius*, *5 miles in km* | lengths, weights, volumes, speeds and temperatures |
+| *how long until this*, *how many days until then* | the days to the date under the reticle, or since it |
+| *12 * 7.5*, *what is (240 + 60) / 4* | plain arithmetic |
+
+Where a line holds two amounts she asks which one you mean. She knows no exchange rates, so she does not change money.
+
+**Timers.** *Set a timer for ten minutes*, *timer 5 min for the pasta*, *wake me in an hour*; *how long is left*; *cancel the timer*.
+A timer rings with a sound and "Time is up", also while she ignores the screen, because you asked for it; eight can run at once.
+They are kept in memory only: closing her ends them. *Remind me in 20 minutes to call Sam* goes on your schedule instead, and stays.
+
 Her own windows keep off the text while it is read. The box beside the reticle takes the side of the word where it hides least
 of the paragraph, and windows go beside the paragraph; where the text fills the screen they go where they hide least of it, never
 on the place you are looking at and hardly on the lines that come next.
