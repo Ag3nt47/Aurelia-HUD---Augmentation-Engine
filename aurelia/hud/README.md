@@ -364,7 +364,7 @@ are gone, and she stops talking, looking and clicking. When it is gone she is ba
 
 **What made her fall over.** She used to write down the stack of every thread whenever Windows raised an exception, and
 Windows raises one for a call to another program that is merely refused. Reading the other threads while they ran was a fault of
-its own, and that ended her, now and then, on some computers. The version after 0.4.1 writes down only the thread it happened in.
+its own, and that ended her, now and then, on some computers. Since 0.5.0 only the thread it happened in is written down.
 
 **If she stops.** On Windows `aurelia` starts her on her own, so the terminal can be closed. If she ends without being asked to, or hangs, the
 normal pointer comes back, she is started again (three times in ten minutes at most), and what happened is written to `crashes` in her folder:
