@@ -1069,6 +1069,7 @@ def test_copying_counting_spelling_notes_and_what_was_missed(helper):
     assert QGuiApplication.clipboard().text() == "Granvia" and said[-1] == "Copied “Granvia”."
     helper.hear("copy the line", typed=True)
     assert QGuiApplication.clipboard().text() == line
+    assert said[-1] == f"Copied “{line}”"
     helper.hear("spell this", typed=True)
     assert said[-1] == "G, R, A, N, V, I, A."
     helper.hear("how many words is this", typed=True)

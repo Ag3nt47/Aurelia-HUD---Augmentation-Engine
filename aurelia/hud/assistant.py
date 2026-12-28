@@ -1368,7 +1368,7 @@ class Assistant(QObject):
             return
         QGuiApplication.clipboard().setText(text)
         words = len(text.split())
-        self.say(f"Copied “{' '.join(text.split())[:70]}”." if words <= 12 else f"Copied {words} words, starting “{' '.join(text.split()[:6])}”.")
+        self.say(f"Copied “{' '.join(text.split())[:70]}”{'' if text.rstrip()[-1:] in '.!?' else '.'}" if words <= 12 else f"Copied {words} words, starting “{' '.join(text.split()[:6])}”.")
 
     def _counted(self, what: str, said: str) -> str:
         attention = self.attention
