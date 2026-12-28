@@ -31,6 +31,7 @@ from ..mind.consilium import Answer, Consilium
 from ..mind.conversation import SMALL_SYSTEM, SYSTEM, Conversation
 from ..mind.tools import ESSENTIAL, Hands, Memory, definitions
 from ..mind.scholar import OWN_DEEDS
+from ..mind.reading import box_of
 from ..mind.understanding import Attention, attend
 from ..mind.voice import Hearing, Microphone, Speaker, open_ear
 from ..reticle import space
@@ -40,6 +41,7 @@ from ..reticle.window import Reticle
 from ..sense.privacy import Privacy
 from ..sense.process import Senses
 from ..sense.profile import Profile, pick
+from ..sense.snap import Target
 from ..sense.watch import Focus
 from ..spatial.comfort import less_motion, on_motion_change, over_everything
 from ..spatial.narrator import SilentVoice, default_voice
@@ -1087,6 +1089,8 @@ class Assistant(QObject):
         if self.reticle.on:
             self.reticle.under(any(rung.extra.get("over") for rung in (*focus.rungs, *((focus.target,) if focus.target else ()))))
             self.reticle.show_focus(focus)
+            box = self.box if focus.target is not None and focus.target.kind in ("word", "link") and (focus.locked or focus.pinned) else None
+            self.reticle.around(space.from_pixels(box.rect) if box is not None and box.area < 900_000 else None)      # a word of it: the box is marked too
         self.research.on_focus(focus)
         if focus.target is None:
             self._detail.stop()
@@ -1237,8 +1241,15 @@ class Assistant(QObject):
                 rows += [("AT", f"{round(x)}, {round(y)}"), ("SIZE", f"{round(w)} × {round(h)}")]
         marks = [Mark(e.start, e.title, e.due) for e in self.guide.agenda.coming(1, now) if not e.all_day]
         found = self.research.rows() if not (on and on.target and on.target.private) else ()
-        known = details(on.target, (*found, *(self._known(attention) if attention and not on.target.private else ()))) if held or locked else ()
-        return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, known, self.vitals.read(2.0), locked, title(on.target) if known else "")
+        box = self.box if held or locked else None
+        known = details(on.target, (*found, *(self._known(attention) if attention and not on.target.private else ())), box) if held or locked else ()
+        return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, known, self.vitals.read(2.0), locked, title(on.target, box) if known else "")
+
+    @property
+    def box(self) -> Optional[Target]:
+        """The box of text the pointer is in, which is read as a whole. None where it is on no text, or on something private."""
+        on = self._on
+        return box_of(on.target, on.rungs) if on is not None and on.target is not None and not any(rung.private for rung in on.rungs) else None
 
     def _known(self, attention: Attention) -> tuple[tuple[str, str, str], ...]:
         """All there is about what is held: what it says, who says otherwise, and what is planned there."""

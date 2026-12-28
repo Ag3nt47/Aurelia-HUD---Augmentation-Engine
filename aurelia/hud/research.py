@@ -51,6 +51,8 @@ PEOPLE = {"person"}            # what the finder calls them
 EVERYWHERE = {"chair", "bottle", "cup", "book", "television", "laptop", "cell phone", "clock", "keyboard", "mouse", "handbag", "backpack", "tie", "traffic light", "bowl", "potted plant"}
 TIDY_EVERY_S = 1800.0
 LEAVE_S = 3.0                   # after the pointer has left a thing, the windows about it go
+THERE_MS = 1100                 # how often she makes sure that what her windows are about is still on the screen
+CHANGING = {"map", "game"}      # these change while they stay what they are
 #: Published warning signs for a mark on the skin (the ABCDE rule). What a picture cannot show is asked.
 SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "The edge is blurred or notched"), ("C", "Several colours", "Brown, black, red, white or blue together"),
         ("D", "Larger than 6 mm", "About the size of a pencil's end"), ("E", "Changing", "In size, shape, colour, or it itches or bleeds"))
@@ -60,6 +62,39 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 _OWN_TAG = re.compile(rf"analy[sz]ing|\bgoogle chrome\b|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
 _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
+
+
+def glimpse(jpeg: bytes) -> Any:
+    """A very small grey copy of a picture, by which it is known again."""
+    import cv2
+    import numpy
+    picture = cv2.imdecode(numpy.frombuffer(jpeg, numpy.uint8), cv2.IMREAD_GRAYSCALE)
+    if picture is None or min(picture.shape[:2]) < 8:
+        return None
+    return cv2.resize(picture, (24, 16), interpolation=cv2.INTER_AREA).astype("float32")
+
+
+def another(before: Any, now: Any) -> bool:
+    """Whether this is another picture than the one before. Lighter or darker all over, as when a page dims what the
+    pointer is not on, or with a caption laid over a part of it, it is the same one still."""
+    import numpy
+    if before is None or now is None:
+        return False
+    if before.std() < 2:                        # a plain place: only its tone tells
+        return bool(now.std() > 4 or abs(before.mean() - now.mean()) > 40)
+    spread = lambda cells: float(numpy.subtract(*numpy.percentile(cells, (80, 20))))
+    wide = max(1.0, spread(before))
+    if spread(now) < 0.3 * wide:
+        return True                             # what gave it its shape is not there
+    best, close = 0.0, min(9.0, max(1.2, 0.3 * wide))
+    for gain in (1.0, spread(now) / wide):
+        for _ in range(2):                      # the second time from the cells that agreed the first time
+            near = abs(now - (gain * before + numpy.median(now - gain * before))) < close + 0.02 * before * min(1.0, wide / 30)
+            best = max(best, float(near.mean()) if gain >= 0.3 else 0.0)
+            if near.sum() < 24 or before[near].std() < 1:
+                break
+            gain = float(numpy.polyfit(before[near], now[near], 1)[0])
+    return best < 0.6
 
 
 def _as_found(seen: Any, kind: str) -> Any:
@@ -76,6 +111,7 @@ class Research(QObject):
     _shown = Signal()
     _named = Signal(str)
     _sign = Signal(object)
+    _there_now = Signal(str, object)
     asked = Signal(str, str)
 
     def __init__(self, host: Any, *, online: bool = True, recording: bool = True, advisers: Optional[Advisers] = None, eyes: Optional[Eyes] = None, lookup: Optional[Lookup] = None,
@@ -132,6 +168,12 @@ class Research(QObject):
         self._leaving = QTimer(self)
         self._leaving.setInterval(400)
         self._leaving.timeout.connect(self._leave)
+        self._there = QTimer(self)
+        self._there.setInterval(THERE_MS)
+        self._there.timeout.connect(self._is_it_there)
+        self._there_now.connect(self._on_there)
+        self._as_seen: tuple = ("", None, None)        # the story that is up, where its thing is, and how that place looked
+        self._asking_there, self._missed = False, 0
         self.wants_eyes = True
 
     def start(self) -> None:
@@ -171,6 +213,60 @@ class Research(QObject):
         look = self.scholar.standing
         self._about, self._left = (QRectF(*look.target.rect) if look and look.key[0] != "asked" and look.target.rect[2] > 1 else None), 0.0
         self._leaving.start()
+        whole = (look.whole or look) if look else None
+        place = tuple(round(v) for v in (whole.around or whole.target.rect)) if whole is not None and self._about is not None else None
+        if place is None or whole.moving or whole.about in CHANGING or min(place[2:]) < 24:
+            self._there.stop()
+            self._as_seen = ("", None, None)
+        elif self._as_seen[:2] != (self._up, place):
+            self._as_seen, self._missed = (self._up, place, None), 0
+            self._there.start()
+            self._is_it_there()
+
+    def _is_it_there(self) -> None:
+        """Her windows are about something on the screen. Now and then she looks whether it is still there."""
+        story, place, _ = self._as_seen
+        if not story or story != self._up or not self._is_up(story):
+            self._there.stop()
+            return
+        if self._asking_there or self.host.senses.paused:
+            return
+        self._asking_there = True
+
+        def work() -> None:
+            seen = None
+            try:
+                look = self.host.senses.look(place, 64, timeout=2.0)
+                seen = glimpse(look.jpeg) if look is not None and not look.hidden else None
+            except Exception:
+                log.exception("Could not look whether it is still there")
+            finally:
+                self._asking_there = False
+                self._there_now.emit(story, seen)
+        threading.Thread(target=work, name="aurelia-there", daemon=True).start()
+
+    def _on_there(self, story: str, seen: Any) -> None:
+        if story != self._as_seen[0] or story != self._up or seen is None:
+            return
+        place, before = self._as_seen[1:]
+        if before is None:
+            self._as_seen = (story, place, seen)
+            return
+        self._missed = self._missed + 1 if another(before, seen) else 0
+        if self._missed >= 2:                   # twice, so that a page still loading or sliding does not count
+            self._gone_from_screen()
+
+    def _gone_from_screen(self) -> None:
+        """What her windows are about is not on the screen any more: they go, wherever the pointer is."""
+        story = self._up
+        self._there.stop()
+        self._leaving.stop()
+        self._as_seen = ("", None, None)
+        self.record.add("left", story=story, why="what it was about is gone from the screen")
+        self._to_say = []
+        self.proof.leave()
+        self.closeups.clear()
+        self.host._back.emit(story)
 
     def _windows(self) -> list[tuple]:
         story = self.host.manager.stories.get(self._up)

@@ -226,18 +226,47 @@ def lines_of(words: list[tuple[str, Rect, tuple]]) -> list[Target]:
     groups: dict[tuple, list[tuple[str, Rect]]] = {}
     for word, rect, line in words:
         groups.setdefault(line, []).append((word, rect))
-    out: list[Target] = []
+    rows: list[tuple[Rect, str, list[tuple[str, Rect]]]] = []
     for members in groups.values():
         members.sort(key=lambda item: item[1][0])
         sentence = " ".join(word for word, _ in members)
-        out += [Target("word", rect, label=word, role="word", source="ocr", text=sentence) for word, rect in members]
-        if len(members) > 1:
-            left = min(r[0] for _, r in members)
-            top = min(r[1] for _, r in members)
-            right = max(r[0] + r[2] for _, r in members)
-            bottom = max(r[1] + r[3] for _, r in members)
-            out.append(Target("line", (left, top, right - left, bottom - top), label=sentence, role="line", source="ocr", text=sentence))
+        left = min(r[0] for _, r in members)
+        top = min(r[1] for _, r in members)
+        right = max(r[0] + r[2] for _, r in members)
+        bottom = max(r[1] + r[3] for _, r in members)
+        rows.append(((left, top, right - left, bottom - top), sentence, members))
+    out: list[Target] = []
+    for block in blocks_of([(rect, sentence) for rect, sentence, _ in rows]):
+        boxed = {"boxed": True} if len(block) > 1 else {}
+        for index in block:
+            rect, sentence, members = rows[index]
+            out += [Target("word", box, label=word, role="word", source="ocr", text=sentence, extra=dict(boxed)) for word, box in members]
+            if len(members) > 1:
+                out.append(Target("line", rect, label=sentence, role="line", source="ocr", text=sentence, extra=dict(boxed)))
+        if len(block) > 1:
+            boxes = [rows[index][0] for index in block]
+            left, top = min(b[0] for b in boxes), min(b[1] for b in boxes)
+            whole = "\n".join(rows[index][1] for index in block)
+            out.append(Target("text", (left, top, max(b[0] + b[2] for b in boxes) - left, max(b[1] + b[3] for b in boxes) - top), label=rows[block[0]][1][:120],
+                              role="paragraph", source="ocr", text=whole))
     return out
+
+
+def blocks_of(lines: list[tuple[Rect, str]]) -> list[list[int]]:
+    """Which lines are one box of text: each under the last, about as high, and no further down than a line is high."""
+    order = sorted(range(len(lines)), key=lambda index: (lines[index][0][1], lines[index][0][0]))
+    blocks: list[list[int]] = []
+    for index in order:
+        x, y, w, h = lines[index][0]
+        for block in reversed(blocks):
+            a, b, c, d = lines[block[-1]][0]
+            shared = min(x + w, a + c) - max(x, a)
+            if 0 <= y - (b + d) + 0.35 * min(h, d) and y - (b + d) < 0.9 * max(h, d) and shared > 0.3 * min(w, c) and 0.6 < h / max(d, 1) < 1.7 and abs(x - a) < 3 * max(h, d):
+                block.append(index)
+                break
+        else:
+            blocks.append([index])
+    return blocks
 
 
 class WordReader:

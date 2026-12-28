@@ -117,6 +117,8 @@ def score(target: Target, x: float, y: float, tuning: Tuning = Tuning()) -> floa
     inside = 1.0 if gap == 0 else 0.55
     # A document or a list as large as the window is a place where things are, not a thing.
     pull = PULL["panel"] if target.area > 400_000 and target.kind in ("field", "control", "text", "line") else PULL.get(target.kind, 0.4)
+    if target.extra.get("boxed"):       # in a box of text: on a word it is the word, between the words it is the box
+        pull *= 0.4 if target.kind == "line" else 1.0 if gap <= 3 else 0.3
     return pull * nearness * inside * compact * (0.75 + 0.08 * TRUST.get(target.source, 0))
 
 

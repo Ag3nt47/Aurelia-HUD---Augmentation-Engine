@@ -199,6 +199,25 @@ class _Corner(_Piece):
         _parted(painter, own.tone(), own.flash(), lambda colour: shape(colour, 3.0 if hard else 1.8))
 
 
+TICK = 16                       # a corner mark of the box of text a word is in
+
+
+class _Tick(_Piece):
+    """One quiet corner of the box that is read as a whole, while the brackets are on a word of it."""
+
+    def __init__(self, owner: "Reticle", right: bool, bottom: bool) -> None:
+        super().__init__(owner, TICK, TICK)
+        self.right, self.bottom = right, bottom
+
+    def draw(self, painter: QPainter) -> None:
+        x, dx = (TICK - 3, -1) if self.right else (3, 1)
+        y, dy = (TICK - 3, -1) if self.bottom else (3, 1)
+        elbow = QPolygonF([QPointF(x + dx * (TICK - 6), y), QPointF(x, y), QPointF(x, y + dy * (TICK - 6))])
+        for colour, width in ((paint.color(self.owner.tokens["backing"], 0.7), 3.6), (paint.color(self.owner.tokens["accent"], 0.9), 1.4)):
+            painter.setPen(QPen(colour, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin))
+            painter.drawPolyline(elbow)
+
+
 class _Edge(_Piece):
     """One side of the still ring that takes the brackets' place when less motion is wanted."""
 
@@ -347,6 +366,8 @@ class Reticle(QObject):
         self.scan, self.tether = _Scan(self), _Tether(self)
         self.corners = [_Corner(self, right, bottom) for bottom in (False, True) for right in (False, True)]
         self.edges = [_Edge(self) for _ in range(4)]
+        self.ticks = [_Tick(self, right, bottom) for bottom in (False, True) for right in (False, True)]
+        self._around: Optional[QRectF] = None       # the box of text that is read as a whole
         self.tag = _Tag(self)
         self._last = self._clock()
         # Rounded down: 60 a second is the least it does, not the most.
@@ -436,7 +457,7 @@ class Reticle(QObject):
             piece.deleteLater()
 
     def pieces(self) -> list[_Piece]:
-        return [*self.ghosts, *self.edges, self.scan, *self.corners, self.tether, self.ring, self.tag, self.dot]
+        return [*self.ghosts, *self.edges, *self.ticks, self.scan, *self.corners, self.tether, self.ring, self.tag, self.dot]
 
     def boxes(self) -> list[tuple[int, int, int, int]]:
         """Where the reticle is drawn now, in screen pixels, so a capture can leave it out."""
@@ -494,6 +515,20 @@ class Reticle(QObject):
         self._goal = self._box = None
         for piece in (*self.corners, *self.edges, self.scan, self.tether, self.tag):
             piece.hide()
+        self.around(None)
+
+    def around(self, box: Optional[QRectF]) -> None:
+        """Marks the corners of the box of text the word under the brackets is in, or takes the marks away."""
+        box = QRectF(box) if box is not None and self.on and not self.away and not self.touch else None
+        if box == self._around:
+            return
+        self._around = box
+        for tick in self.ticks:
+            if box is None:
+                tick.appear(False)
+                continue
+            tick.move(round(box.right() + 5 - TICK + 3 if tick.right else box.left() - 5 - 3), round(box.bottom() + 4 - TICK + 3 if tick.bottom else box.top() - 4 - 3))
+            tick.appear()
 
     def under(self, on: bool) -> None:
         """The pointer is over a window that Windows keeps above every program, such as the Start menu. No

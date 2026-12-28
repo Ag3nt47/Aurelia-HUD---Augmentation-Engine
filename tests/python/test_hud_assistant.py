@@ -692,3 +692,67 @@ def test_windows_left_open_do_not_hold_up_an_update_for_ever(helper):
         assert helper.busy_with() == "the pointer moved"
     finally:
         del helper.manager.stories["left"]
+
+
+def _jpeg_of(picture):
+    import cv2
+    return cv2.imencode(".jpg", picture)[1].tobytes()
+
+
+def test_a_dimmed_picture_is_the_same_one_and_the_next_one_is_not():
+    import numpy
+    from aurelia.hud.research import another, glimpse
+    lion, other = a_picture(3), a_picture(4)
+    dimmed = (lion * 0.75).astype("uint8")
+    faint, faint_other = (128 + (lion.astype("int16") - 128) // 12).astype("uint8"), (128 + (other.astype("int16") - 128) // 12).astype("uint8")
+    assert another(glimpse(_jpeg_of(faint)), glimpse(_jpeg_of(faint_other))) and not another(glimpse(_jpeg_of(faint)), glimpse(_jpeg_of(faint)))
+    assert not another(glimpse(_jpeg_of(lion)), glimpse(_jpeg_of(lion)))
+    assert not another(glimpse(_jpeg_of(lion)), glimpse(_jpeg_of(dimmed)))
+    assert another(glimpse(_jpeg_of(lion)), glimpse(_jpeg_of(other)))
+    plain = numpy.full((120, 160, 3), 250, "uint8")
+    assert another(glimpse(_jpeg_of(lion)), glimpse(_jpeg_of(plain)))          # the page scrolled on to white
+    assert not another(glimpse(_jpeg_of(plain)), glimpse(_jpeg_of(plain)))
+
+
+def a_picture(seed):
+    """Blocks of colour on a slope of light, as a photo has them."""
+    import numpy
+    rng = numpy.random.default_rng(seed)
+    across, down = numpy.meshgrid(numpy.linspace(-1, 1, 160), numpy.linspace(-1, 1, 120))
+    turn = rng.uniform(0, 6.28)
+    picture = numpy.repeat((120 + 80 * (across * numpy.cos(turn) + down * numpy.sin(turn)))[:, :, None], 3, 2)
+    for _ in range(9):
+        x, y, w, h = rng.integers(0, 120), rng.integers(0, 90), rng.integers(20, 60), rng.integers(15, 50)
+        picture[y:y + h, x:x + w] = rng.integers(0, 255, 3)
+    return picture.clip(0, 255).astype("uint8")
+
+
+def test_her_windows_go_once_the_picture_is_gone_though_the_pointer_rests_on_them(app, helper, monkeypatch):
+    """Reported: windows from an earlier picture stayed up and blocked the screen. The pointer was on one of them."""
+    import numpy
+    from types import SimpleNamespace as Some
+    from aurelia.hud import research as module
+    from aurelia.mind.lookup import Found
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    monkeypatch.setattr(module, "THERE_MS", 60)
+    monkeypatch.setattr(module.QCursor, "pos", staticmethod(lambda: module.QPoint(150, 150)))      # on the picture, and so near her windows
+    shown = [a_picture(5)]
+    helper.senses.look = lambda box=None, longest=None, timeout=6.0: Some(jpeg=_jpeg_of(shown[0]), hidden=0)
+    work = helper.research
+    work._there.setInterval(60)
+    look = Look(Target("image", (100, 100, 90, 90), window="Photos - Google Chrome", app="chrome", pid=7), ("image", "", 1), 0.0, about="picture", name="lion", sort="animal", sure="sure",
+                found=Found("lion", "animal", title="Lion", text="The lion is a large cat."))
+    look.state = "ready"
+    work.scholar.standing = look
+    work._show(work.scholar.scene(look))
+    up = lambda: (story := helper.manager.stories.get(look.story)) is not None and story.state == "open"
+    assert until(app, up)
+    helper.manager.director.stop()
+    until(app, lambda: False, 0.8)
+    assert up()                         # it is still there, and so are they
+    shown[0] = (shown[0] * 0.8).astype("uint8")
+    until(app, lambda: False, 0.5)
+    assert up()                         # dimmed by the page: the same picture
+    shown[0] = a_picture(6)
+    assert until(app, lambda: not up(), 4)

@@ -300,3 +300,71 @@ def test_a_video_that_plays_in_a_browser_is_noticed(tmp_path, busy):
         senses.stop()
         for one in (*others, browser):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(one.pid)], capture_output=True)
+
+
+CARD = ("<title>Aurelia reading page</title><body style='font:20px sans-serif;margin:0'><button style='position:fixed;left:40px;top:10px;width:200px;height:40px'>Reply now</button>"
+        "<div style='position:fixed;left:40px;top:64px;width:760px'><p style='margin:0 0 18px'>Hi Luke, the Kyoto trip is nearly set. We fly from Tokyo to Kyoto on 3 January and stay "
+        "four nights at the Hotel <span id=a>Granvia</span>. The hotel budget is $1,200 for the stay.</p>"
+        "<p style='margin:0'>Please confirm the dinner on Friday at 7pm by tomorrow. Sam thinks the train is faster than flying.</p></div>")
+
+
+def test_the_box_of_text_around_a_word_is_read_as_a_whole(finder, tmp_path):
+    """The pointer is on one word of a paragraph: the word is what she is on, and the paragraph is what she reads."""
+    from aurelia.mind.reading import box_of, read, rows_of, word_rows
+    from aurelia.sense.snap import Snapper
+    page = tmp_path / "reading.html"
+    page.write_text(CARD, encoding="utf-8")
+    edge = next(p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.exists())
+    app = subprocess.Popen([str(edge), f"--app={page.as_uri()}", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run", "--window-position=60,420", "--window-size=900,330"])
+    try:
+        found, ends = [], time.monotonic() + 40
+        while not found and time.monotonic() < ends:
+            time.sleep(0.5)
+            window = next((w for w in finder.windows() if "Aurelia reading page" in w.title), None)
+            found = [t for t in finder.everything(window) if t.label == "Reply now"] if window else []
+        assert found, [w.title for w in finder.windows()]
+        left, top = round(found[0].rect[0]), round(found[0].rect[1])
+        spot, ends = None, time.monotonic() + 25
+        while spot is None and time.monotonic() < ends:      # the first questions wake the browser's accessibility up
+            for y in range(top + 60, top + 150, 7):
+                for x in range(left + 10, left + 760, 14):
+                    if any(t.kind == "word" and t.label.strip(" ,.") == "Granvia" for t in finder.at(x, y)):
+                        spot = (x, y)
+                        break
+                if spot:
+                    break
+        assert spot, "the word was not found"
+        began = time.perf_counter()
+        here = finder.at(*spot)
+        took = (time.perf_counter() - began) * 1000
+        boxes = [t for t in here if t.kind == "text"]
+        print(f"\nreading: at the word {[(t.kind, t.role, round(t.area), t.label[:30]) for t in here]}, in {took:.0f} ms")
+        assert boxes and "four nights" in boxes[0].text and "budget" in boxes[0].text, [(t.kind, t.text[:80]) for t in here]
+        assert "confirm the dinner" not in boxes[0].text, boxes[0].text        # the paragraph, not the page
+        snapper = Snapper()
+        snapper.see(here, *spot, 0)
+        snapper.see(here, *spot, 400)
+        assert snapper.current is not None and snapper.current.kind == "word" and snapper.locked, snapper.current
+        box = box_of(snapper.current, snapper.rungs)
+        assert box is not None and box.kind == "text", box
+        rows = dict((name, value) for name, value, _ in rows_of(read(box.text)))
+        told = dict((name, value) for name, value, _ in word_rows("Kyoto", "We fly from Tokyo to Kyoto on 3 January", box.text))
+        print(f"reading: the box says {rows}; Kyoto is {told}")
+        assert "Kyoto" in rows.get("Where", "") and "$1,200" in rows.get("Amounts", "") and told.get("Is", "").startswith("a place")
+        between = finder.at(spot[0], spot[1])       # and with the pointer between two lines of it, it is the box
+        gap = next((y for y in range(spot[1], spot[1] + 40) if not any(t.kind == "word" and t.rect[1] <= y <= t.rect[1] + t.rect[3] for t in finder.at(spot[0], y))), None)
+        if gap is not None:
+            between = finder.at(spot[0], gap)
+            snapper = Snapper()
+            snapper.see(between, spot[0], gap, 0)
+            print(f"reading: between the lines she is on {snapper.current and (snapper.current.kind, snapper.current.label[:40])}")
+    finally:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(app.pid)], capture_output=True)
+
+
+def test_a_dialog_is_read_as_one_box(finder, form):
+    """A form says what it says in many small pieces. Told what holds the point, she has all of them."""
+    here = finder.at(*middle(form["link"]))
+    whole = [t for t in here if t.extra.get("box")]
+    print(f"\nreading: a form as a box: {[(t.kind, t.text[:120]) for t in whole]}; at the link: {[(t.kind, t.role, t.label[:30]) for t in here]}")
+    assert all("hunter2" not in t.text for t in here)

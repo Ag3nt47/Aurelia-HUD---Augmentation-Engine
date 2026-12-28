@@ -24,6 +24,8 @@ from .snap import Rect, Target
 log = logging.getLogger("aurelia.sense")
 MAX_DEPTH = 40
 MAX_TEXT = 4000
+BOX_AREA = 700_000          # a dialog or a card is smaller than this; what is larger is a page and is read by its paragraphs
+SAYING = {"label", "static", "paragraph", "heading", "caption", "text", "link", "hyperlink", "list item", "table cell"}     # what a box says, as against what it does
 _URL = re.compile(r"^(https?://|www\.)\S+$", re.IGNORECASE)
 
 
@@ -110,6 +112,7 @@ class AtspiElements:
         self._atoms = {name: self._display.intern_atom(name) for name in
                        ("_NET_CLIENT_LIST_STACKING", "_NET_WM_PID", "_NET_WM_NAME", "_NET_FRAME_EXTENTS", "_GTK_FRAME_EXTENTS", "_NET_ACTIVE_WINDOW")}
         self._held: Optional[tuple] = None  # the window last asked for, and its frame
+        self._boxed: tuple = (None, 0.0, "")    # the dialog or card last read as a whole
 
     def _property(self, window, name: str):
         found = window.get_full_property(self._atoms[name], self._x.AnyPropertyType)
@@ -214,6 +217,7 @@ class AtspiElements:
         if window.private:
             return [replace(shell, label="Private window", window="", app="")]
         out, path, node = [shell], [window.app or window.title], self._frame(window)
+        holders = [(node, shell)] if node is not None else []
         for _ in range(MAX_DEPTH):
             child = self._children_at(node, x, y) if node is not None else None
             if child is None or child == node:
@@ -226,11 +230,39 @@ class AtspiElements:
             if target is None:
                 continue
             out.append(target)
+            if target.kind in ("panel", "window") and not target.private:
+                holders.append((node, target))
             if target.label and target.kind != "window":
                 path.append(target.label[:60])
             if not target.private:
                 out += self._words(node, x, y, target, tuple(path))
-        return out
+        return with_box(out, holders, self._said_in)
+
+    def _said_in(self, node, target: Target) -> str:
+        """All that a dialog or a card says, line by line, as far as a quarter of a second gets."""
+        now, key = time.monotonic(), (target.pid, target.window, target.rect)
+        if self._boxed[0] == key and now - self._boxed[1] < 4:
+            return self._boxed[2]
+        lines, waiting, ends = [], [node], now + 0.25
+        while waiting and len(lines) < 80 and time.monotonic() < ends:
+            one = waiting.pop(0)
+            try:
+                for index in range(min(one.get_child_count(), 60)):
+                    child = one.get_child_at_index(index)
+                    if child is None or not child.get_state_set().contains(self._a.StateType.SHOWING):
+                        continue
+                    role = child.get_role_name()
+                    if role == "password text":
+                        continue
+                    waiting.append(child)
+                    if role in SAYING:
+                        iface = child.get_text_iface()
+                        said = self._a.Text.get_text(iface, 0, min(self._a.Text.get_character_count(iface), 600)) if iface is not None else ""
+                        lines.append(" ".join((said or child.get_name() or "").split()))
+            except Exception:           # it went away while being read
+                continue
+        self._boxed = (key, now, redact("\n".join(dict.fromkeys(line for line in lines if line)))[:MAX_TEXT])
+        return self._boxed[2]
 
     def focused(self) -> Optional[Target]:
         active = self._property(self._root, "_NET_ACTIVE_WINDOW")
@@ -337,6 +369,21 @@ class AtspiElements:
                         continue
                 out.append(Target("link" if _URL.match(label) else kind, (box.x, box.y, box.width, box.height), label=label[:300], role=kind,
                                   text=sentence, app=owner.app, window=owner.window, path=path, pid=owner.pid))
+            whole = api.get_string_at_offset(text, offset, self._a.TextGranularity.PARAGRAPH) if out else None
+            raw, begins = (whole.content, whole.start_offset) if whole and whole.content else ("", 0)
+            if out and not raw:         # GTK knows lines as they are wrapped, and no paragraphs: from one line break to the next
+                first = max(0, offset - MAX_TEXT // 2)
+                near = api.get_text(text, first, min(api.get_character_count(text), offset + MAX_TEXT // 2))
+                start, end = near.rfind("\n", 0, offset - first) + 1, near.find("\n", offset - first)
+                raw, begins = near[start:end if end >= 0 else len(near)], first + start
+            content = redact(raw.strip())[:MAX_TEXT]
+            if more_than_a_line(content, sentence):
+                lead = len(raw) - len(raw.lstrip())
+                box = api.get_range_extents(text, begins + lead, begins + lead + min(len(raw.strip()), MAX_TEXT), screen)
+                if box.width > 2 and box.height > 2 and box.x - 2 <= x <= box.x + box.width + 2 and box.y - 2 <= y <= box.y + box.height + 2:
+                    out = [replace(t, extra={**t.extra, "boxed": True}) for t in out]
+                    out.append(Target("text", (box.x, box.y, box.width, box.height), label=content[:120], role="paragraph", text=content, app=owner.app,
+                                      window=owner.window, path=path, pid=owner.pid))
         except Exception as error:
             log.debug("No words at the point: %s", error)
         return out
@@ -453,7 +500,7 @@ class UiaElements:
              "opens": 30028, "press": 30031, "ranged": 30033, "scrolls": 30034, "chosen_from": 30036, "texts": 30040, "toggles": 30041, "valued": 30043,
              "value": 30045, "fixed": 30046, "amount": 30047, "open": 30070, "chosen": 30079, "on": 30086}
     TEXT_PATTERN = 10014
-    UNIT_WORD, UNIT_LINE = 2, 3
+    UNIT_WORD, UNIT_LINE, UNIT_PARAGRAPH = 2, 3, 4
     CHILDREN, DESCENDANTS = 2, 4
     PATIENCE_MS = 700                   # for an app that does not answer
 
@@ -479,6 +526,9 @@ class UiaElements:
         self.own = own_pids or {os.getpid()}
         self._names: dict[int, str] = {}
         self._paged: tuple = (None, 0.0, "")        # the text of the page the pointer is on
+        self._boxed: tuple = (None, 0.0, "")        # the dialog or card last read as a whole
+        kinds = [self._auto.CreatePropertyCondition(self.ASKED["type"], number) for number in (50020, 50005)]     # texts and links
+        self._saying = self._auto.CreateAndCondition(self._control, self._auto.CreateOrCondition(*kinds))
 
     # -- windows
     def _app(self, pid: int) -> str:
@@ -601,11 +651,14 @@ class UiaElements:
             log.debug("UI Automation did not answer: %s", error)
             return [shell]
         out, path, texts, page_node = [shell], [window.app or window.title], None, None
+        holders = [(chain[0][0], shell)] if chain else []
         for node, facts in chain[1:]:
             target = self._target(facts, window, tuple(path))
             if target is None:
                 continue
             out.append(target)
+            if target.kind in ("panel", "window") and not target.private:
+                holders.append((node, target))
             if facts["type"] == 50030 and facts["texts"] and page_node is None and not target.private:
                 page_node = (node, target)
             if target.label:
@@ -622,6 +675,7 @@ class UiaElements:
                     out[out.index(owner)] = replace(owner, text=whole)
             except Exception as error:  # it went away while being read
                 log.debug("No words at the point: %s", error)
+        out = with_box(out, holders, self._said_in)
         page = next((str(facts["value"]) for _, facts in reversed(chain) if facts["type"] == 50030 and str(facts["value"] or "").startswith("http")), "")
         more = {**({"over": window.rect} if window.over else {}), **({"address": page[:600]} if page else {})}
         return [replace(t, extra={**t.extra, **more}) for t in out] if more else out
@@ -686,6 +740,23 @@ class UiaElements:
                     break
         return out
 
+    def _said_in(self, node, target: Target) -> str:
+        """All that a dialog or a card says, line by line: one question to the app, and its answers are kept a moment."""
+        now, key = time.monotonic(), (target.pid, target.window, target.rect)
+        if self._boxed[0] == key and now - self._boxed[1] < 4:
+            return self._boxed[2]
+        lines = []
+        try:
+            found = node.FindAllBuildCache(self.DESCENDANTS, self._saying, self._ask)
+            for index in range(min(found.Length, 80)):
+                facts = self._read(found.GetElement(index))
+                if not facts["away"] and not facts["secret"] and facts["name"]:
+                    lines.append(" ".join(str(facts["name"]).split()))
+        except Exception as error:
+            log.debug("This box did not tell what it says: %s", error)
+        self._boxed = (key, now, redact("\n".join(dict.fromkeys(lines)))[:MAX_TEXT])
+        return self._boxed[2]
+
     def _all_of(self, node, owner: Target) -> str:
         """The page as text, as far as she reads one. Asked for once in a while: it is the same at the next word."""
         now, key = time.monotonic(), (owner.pid, owner.window, owner.rect)
@@ -721,7 +792,44 @@ class UiaElements:
                 label = label.strip(".,;:!?()[]{}\"'") or label
             out.append(Target("link" if _URL.match(label) else kind, rect, label=label, role=kind, text=sentence, app=owner.app,
                               window=owner.window, path=path, pid=owner.pid))
+        if out:
+            try:
+                piece = spot.Clone()
+                piece.ExpandToEnclosingUnit(self.UNIT_PARAGRAPH)
+                content = redact((piece.GetText(MAX_TEXT) or "").replace("\r", "\n").replace("\ufffc", " ").strip())
+                boxes = list(piece.GetBoundingRectangles() or [])
+                if more_than_a_line(content, sentence) and len(boxes) >= 4:
+                    parts = [boxes[n:n + 4] for n in range(0, len(boxes) - 3, 4)]
+                    left, top = min(p[0] for p in parts), min(p[1] for p in parts)
+                    rect = (left, top, max(p[0] + p[2] for p in parts) - left, max(p[1] + p[3] for p in parts) - top)
+                    if rect[0] - 2 <= x <= rect[0] + rect[2] + 2 and rect[1] - 2 <= y <= rect[1] + rect[3] + 2 and rect[2] * rect[3] < 0.8 * max(1.0, owner.area):
+                        out = [replace(t, extra={**t.extra, "boxed": True}) for t in out]
+                        out.append(Target("text", rect, label=content[:120], role="paragraph", text=content, app=owner.app, window=owner.window, path=path, pid=owner.pid))
+            except Exception as error:      # many an app knows words and lines, and no paragraphs
+                log.debug("No paragraph at the point: %s", error)
         return out
+
+
+def with_box(out: list[Target], holders: list[tuple], said_in) -> list[Target]:
+    """A dialog or a card says what it says in many small pieces. Where no paragraph was found at the point, the smallest
+    of what holds the point is read as a whole, if it is small enough to be a box and no page."""
+    if any(t.kind == "text" for t in out):
+        return out
+    for node, target in reversed(holders):
+        if target.area > BOX_AREA:
+            break
+        if target.text or target not in out:
+            continue
+        said = said_in(node, target)
+        if more_than_a_line(said, ""):
+            out[out.index(target)] = replace(target, text=said, extra={**target.extra, "box": True})
+            break
+    return out
+
+
+def more_than_a_line(whole: str, line: str) -> bool:
+    """Whether this is a box of text to read, and not the line once more."""
+    return len(whole) > len(line) + 12 and len(whole.split()) >= 7
 
 
 def line_with(word: str, whole: str) -> str:
