@@ -106,6 +106,7 @@ class Braid:
         self._lock = threading.RLock()
         self.path = path
         self.threads: dict[str, Thread] = {}
+        self.texts: dict[str, str] = {}             # what was read of each thing, at its longest. Kept while she runs, and written nowhere.
         self.crossings: list[Crossing] = []
         self.version = 0
         self.focus: Optional[str] = None
@@ -141,6 +142,11 @@ class Braid:
         text, more = redact(" ".join(text.split()))[:300], redact(more)[:20000]
         with self._lock:
             thread = self.thread(name, app, now)
+            if len(more) > len(self.texts.get(thread.name, "")):
+                self.texts.pop(thread.name, None)
+                self.texts[thread.name] = more[:8000]
+                for old in list(self.texts)[:-MAX_THREADS]:
+                    del self.texts[old]
             if kind == "seen" or self.focus is None:  # where the person is, not what was done or said elsewhere
                 self.focus = thread.id
             if text and not any(bead.text == text for bead in thread.beads[-6:]):

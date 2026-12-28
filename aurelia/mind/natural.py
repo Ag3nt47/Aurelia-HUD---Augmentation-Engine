@@ -42,12 +42,22 @@ class style:
     """How she speaks just now."""
 
     name, pace = "jane", 1.2
+    feeling = 1.0                      # slower over something grave, quicker over good news
 
 
 def choose(name: str = "", pace: float = 0.0) -> None:
     """Another voice, or another speed. What is said next has it."""
     style.name = name if name in VOICES else style.name
     style.pace = min(FASTEST, max(SLOWEST, pace)) if pace else style.pace
+
+
+def feel(factor: float = 1.0) -> None:
+    """How what is said next is coloured: below one for something grave, above for something glad."""
+    style.feeling = min(1.12, max(0.8, factor))
+
+
+def _pace() -> float:
+    return min(FASTEST, max(SLOWEST, style.pace * style.feeling))
 
 
 def folder() -> Path:
@@ -181,7 +191,7 @@ class Synth:
         if not vera_ready():
             yield self._sound(text)
             return
-        key = f"{style.name} {style.pace:.2f} {text}"
+        key = f"{style.name} {_pace():.2f} {text}"
         known = next((sound for said, sound in self._made if said == key), None)
         if known is not None:
             yield known
@@ -190,7 +200,7 @@ class Synth:
         if self._engine is None or self._name != style.name:
             self._engine, self._name = load_vera(self.THREADS), style.name
         model, voice = self._engine
-        whole, part, least, hurry = [], [], RATE // 4, Hurry(style.pace)        # a quarter of a second first, then more at a time
+        whole, part, least, hurry = [], [], RATE // 4, Hurry(_pace())        # a quarter of a second first, then more at a time
         for chunk in (*model.generate_audio_stream(voice, text), None):
             sound = hurry.feed(np.zeros(0) if chunk is None else chunk.numpy(), chunk is None)
             part.append((np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes())
@@ -204,16 +214,17 @@ class Synth:
         self._made.append((key, b"".join(whole)))
 
     def _sound(self, text: str) -> bytes:
-        known = next((sound for said, sound in self._made if said == text), None)
+        key = f"{_pace():.2f} {text}"
+        known = next((sound for said, sound in self._made if said == key), None)
         if known is not None:
             return known
         import numpy as np
         if self._engine is None:
             self._engine = self._load()
         engine, voice = self._engine
-        samples, _ = engine.create(text, voice, 0.92 * style.pace, "en-gb")
+        samples, _ = engine.create(text, voice, 0.92 * _pace(), "en-gb")
         sound = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
-        self._made.append((text, sound))
+        self._made.append((key, sound))
         return sound
 
     @staticmethod

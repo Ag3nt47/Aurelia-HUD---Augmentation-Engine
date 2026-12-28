@@ -25,6 +25,9 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("brief", r"(brief me|give me (a |the )?(brief|briefing|rundown|summary)|catch me up|what('s| is) (the story|going on|happening)( so far)?|where (are|were) we|status( report)?|sitrep)"),
     ("what", r"(what('s| is) (this|that|here)|what am i (looking at|pointing at|on))"),
     ("what_changed", r"(what('s| is| has)? (changed|different|new) (here|in (this|the|that) (picture|photo|image|video|page|scene|clip))( since( then| before| i looked)?)?|spot the differences?)"),
+    ("case", r"(what (does not|doesn't|does n't) (add up|fit( together)?|match)|what (is|'s) (wrong|off|odd) (with|in) (this|the|their) (story|case|statements?|alibis?|account)|(lay|set) out the case|"
+             r"(build|make|show)( me)? (a|the) timeline( of (this|the case|events|the evening|the night))?|who was where( and when| when)?|(cross[- ]?check|check) (the |their |these )?(statements|alibis|story|stories|case|accounts)|"
+             r"(who|which one) (is lying|lied)|open the case|work the case)"),
     ("articles", r"(compare (the|these|those|both|the two|two|these two) (articles|stories|reports|pages)|(how|where) do (they|these|the (two )?(articles|stories|reports|pages)) (differ|disagree)|"
                  r"what do (they|these|the (two )?(articles|stories|reports|pages)) (agree|disagree) on|compare (this|it|that)( (article|story|report))? (with|to) (the )?(last|other|previous|first) (article|story|report|page)|"
                  r"(what|where) (is|are) the (difference|differences) between (the|these) (two )?(articles|stories|reports))"),

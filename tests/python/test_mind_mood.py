@@ -1,0 +1,53 @@
+"""How she feels about what is in front of her, and what that does to her words and her voice."""
+
+from aurelia.mind import mood, natural
+from aurelia.mind.chat import Chat, Scene
+
+ATTACK = "At least 14 people were killed and dozens wounded when a bomb went off at a market on Friday. Families of the victims gathered at the hospital."
+RESCUE = "All twelve miners were rescued on Sunday after nine days underground. Crowds celebrated as the last of them was brought up, and doctors said all would recover."
+PLAIN = "The council will meet on Tuesday to discuss the new parking rules for the town centre."
+
+
+def test_a_page_is_grave_glad_or_neither():
+    assert mood.of(ATTACK) == mood.GRAVE and mood.of(RESCUE) == mood.GLAD and mood.of(PLAIN) == mood.CALM
+    assert mood.of("Rescuers saved two children after the earthquake killed 40 people and left thousands homeless.") == mood.GRAVE      # good within bad is still told quietly
+    assert mood.of("A puppy party game for the weekend") == mood.PLAYFUL
+    assert mood.pace(mood.GRAVE) < 1 < mood.pace(mood.GLAD) and mood.lead(mood.GRAVE) and not mood.lead(mood.CALM)
+
+
+def test_she_jokes_but_never_over_something_grave():
+    chat = Chat()
+    first = chat.reply("tell me a joke", Scene(box=PLAIN)).say[0]
+    second = chat.reply("another one", Scene(box=PLAIN)).say[0]
+    assert first in mood.JOKES and second in mood.JOKES and first != second
+    assert chat.reply("tell me a joke", Scene(box=ATTACK)).say[0] in mood.NOT_NOW
+    assert chat.reply("tell me a joke", Scene(box=PLAIN, model=True)).say[0] in mood.JOKES          # hers, with a model too
+
+
+def test_what_she_says_of_herself_follows_what_is_in_front_of_her():
+    chat = Chat()
+    assert chat.reply("how do you feel?", Scene(box=ATTACK)).say == [mood.FEELS[mood.GRAVE]]
+    assert chat.reply("how do you feel about this", Scene(box=RESCUE)).say == [mood.FEELS[mood.GLAD]]
+    assert chat.reply("what do you think of this?", Scene(box=ATTACK)).say == [mood.THINKS[mood.GRAVE]]
+    assert chat.reply("do you have feelings?", Scene()).say[0].startswith("In my way.")
+    reply = chat.reply("how are you", Scene(box=RESCUE))
+    assert reply.say == ["Very well, with good news in front of me."] and reply.do.name == "vitals"
+    bored = chat.reply("I'm bored", Scene())
+    assert bored.say[0] in mood.QUIPS["bored"] and bored.offer.name == "joke"
+    assert chat.reply("i am sad", Scene()).say[0] in mood.QUIPS["sad"] and chat.reply("you're wrong", Scene()).say[0] in mood.QUIPS["rude"]
+
+
+def test_her_voice_slows_over_something_grave_and_stays_within_bounds():
+    try:
+        natural.feel(mood.pace(mood.GRAVE))
+        slow = natural._pace()
+        natural.feel(mood.pace(mood.GLAD))
+        assert slow < natural.style.pace < natural._pace() <= natural.FASTEST
+        natural.feel(0.1)
+        assert natural.style.feeling == 0.8
+    finally:
+        natural.feel(1.0)
+
+
+def test_a_model_is_told_the_tone():
+    assert "No jokes" in mood.for_a_model(mood.GRAVE) and "pleased" in mood.for_a_model(mood.GLAD) and "never over anyone's suffering" in mood.for_a_model(mood.CALM)

@@ -8,6 +8,7 @@ What it finds is taken from the articles word for word, so that nothing is put i
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Iterable, Optional, Sequence
@@ -49,33 +50,38 @@ def sentences_of(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?…])[\"”’']?\s+(?=[\"“‘']?[A-Z0-9])|\n+", text) if len(s.strip()) > 25]
 
 
+def _bare(text: str) -> str:
+    """Without accents and in small letters: Saičić and Saicic are one name."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+
+
+_BOILER = re.compile(r"javascript|web browser|upgrad\w+ (?:to|your)|subscribe|newsletter|cookies?\b|sign up|sign in|all rights reserved|copyright|follow us|download (?:the|our) app|does not offer or accept|is not an? \w+ employee|"
+                     r"terms of (?:use|service)|privacy policy|click here|read more|related (?:stories|topics)|share this|advertisement|getty images|\b(?:AFP|AAP|Reuters|AP) (?:contributed|photo)", re.IGNORECASE)
+
+
 def names_in(text: str) -> dict[str, int]:
     """Who and what is named, and how often. A word that only ever begins a sentence is no name."""
     found: dict[str, int] = {}
-    for sentence in sentences_of(text):
-        words = sentence.split()
+    told = sentences_of(text)
+    inside = {w.strip("\"“”‘’'(),;:!?.") for sentence in told for w in sentence.split()[1:] if w[:1].isupper()}
+    for sentence in told:
+        if _BOILER.search(sentence):
+            continue
         run: list[str] = []
-        for place, raw in enumerate([*words, ""]):
+        parts = sentence.split()
+        for place, raw in enumerate([*parts, ""]):
             word = raw.strip("\"“”‘’'(),;:!?")
-            proper = bool(re.fullmatch(r"[A-Z][\w'’-]*\.?|[A-Z]{2,}", word)) and not (place == 0 and word.lower().rstrip(".") in _OPENERS)
-            if proper and not (not run and word.lower().rstrip(".") in _SMALL and place == 0):
-                run.append(word.rstrip(".") if not re.fullmatch(r"(?:[A-Z]\.)+|Dr\.|Mr\.|Ms\.|St\.", word) else word)
-                if raw.rstrip("\"”’')").endswith((",", ";", ":", ".", "!", "?")):
-                    proper = False              # the name ends with the clause
-                else:
-                    continue
-            if run:
-                first_word = place - len(run) == 0 and not proper or place - len(run) - (1 if proper else 0) <= 0
-                name = " ".join(run[-4:]) if not proper else " ".join(run[-4:])
-                name = re.sub(r"^(?:The|A|An|In|On|At|But|And|For|As|If|When|While|After|Before|Since|With|By|To|From|This|That|It|He|She|They|We|There|Mr|Mrs|Ms|Dr|Prof|Sir)\.? ", "", name)
-                name = re.sub(r"['’]s$", "", name)
-                lone_start = first_word and " " not in name
+            owner = re.search(r"['’]s$", word) is not None
+            word = re.sub(r"['’]s$", "", word).rstrip(".") if not re.fullmatch(r"(?:[A-Z]\.)+", word) else word
+            proper = bool(re.fullmatch(r"[A-Z][\w'’-]*|[A-Z]{2,}|(?:[A-Z]\.)+", word)) and not (place == 0 and (word.lower() in _OPENERS or word.lower() in _SMALL or word not in inside and not (len(parts) > 1 and parts[1][:1].isupper() and not raw.endswith((",", ";", ":")))))
+            if proper:
+                run.append(word)
+            if run and (not proper or owner or raw.rstrip("\"”’')").endswith((",", ";", ":", ".", "!", "?"))):
+                name = re.sub(r"^(?:The|A|An|Mr|Mrs|Ms|Dr|Prof|Sir) ", "", " ".join(run[-4:]))
                 if len(name) > 2 and name.lower() not in _SMALL and not name.isdigit():
-                    found[name] = found.get(name, 0) + (0 if lone_start else 1)
+                    found[name] = found.get(name, 0) + 1
                 run = []
-    whole = " " + text + " "
-    return {name: max(count, len(re.findall(rf"(?<=[a-z,;] ){re.escape(name)}\b", whole))) for name, count in found.items()
-            if count or re.search(rf"[a-z,;] {re.escape(name)}\b", whole)}
+    return found
 
 
 @dataclass
@@ -200,9 +206,10 @@ class Compared:
 
     def words(self) -> str:
         """Said aloud: short, and the difference first."""
-        a, b = self.one.site or "The first", self.two.site or "the second"
+        a, b = site_name(self.one.site) or "The first", site_name(self.two.site) or "the second"
         if a == b:
             a, b = "The first", "the second"
+        a = a[:1].upper() + a[1:]
         if not self.same_story:
             said = f"These are two different stories. {a}: {_short(self.one.title)}. {b[:1].upper() + b[1:]}: {_short(self.two.title)}."
             return said + (f" Both name {_list(self.both[:3])}." if self.both else " They have no name in common.")
@@ -228,6 +235,15 @@ class Compared:
         return said
 
 
+def site_name(site: str) -> str:
+    """dw.com is DW, and abc.net.au is ABC: what one would call it."""
+    found = re.fullmatch(r"(?:www\.)?([a-z0-9-]+)\.(?:com|org|net|co|gov|edu|io|news|info)(?:\.[a-z]{2})?|(?:www\.)?([a-z0-9-]+)\.[a-z]{2,3}", site.strip().lower())
+    if not found:
+        return site.strip()
+    name = found[1] or found[2]
+    return name.upper() if len(name) <= 4 else name.capitalize()
+
+
 def _list(items: Sequence[str]) -> str:
     items = list(items)
     return ", ".join(items[:-1]) + (" and " if len(items) > 1 else "") + items[-1] if items else ""
@@ -249,7 +265,10 @@ def _what_of(one: Figure, two: Figure) -> str:
     """A few words for what a figure counts: what it is of, and what both sentences have in common."""
     shared = one.about & two.about
     words = [w for w in re.findall(r"[^\W\d_][\w'’-]{3,}", one.sentence) if _stem(w) in shared and w.lower() not in _SMALL and w.lower() not in _SCALE]
-    told = list(dict.fromkeys(w if w[0].isupper() else w.lower() for w in words))[:2]
+    told = list(dict.fromkeys(w if w[0].isupper() and w.lower() not in ("turnout",) else w.lower() for w in words))[:2]
+    if one.unit in ("percent", "money") and told:
+        first_word = next((w for w in told if w.islower()), told[0])
+        return f"the {first_word} {'share' if one.unit == 'percent' else 'sum'}"
     unit = _LABEL.get(one.unit) or next((w for w in one.said.split()[1:] if _stem(w) == one.unit), one.unit)
     return f"{unit} ({', '.join(told)})" if told and one.unit not in ("dead", "injured", "missing", "magnitude") else unit
 
@@ -258,24 +277,29 @@ def plain(what: str) -> str:
     return re.sub(r" \(.*\)$", "", what)
 
 
-def _close(a: float, b: float) -> bool:
-    return a == b or abs(a - b) <= 0.005 * max(abs(a), abs(b))
+def _same(a: float, b: float) -> bool:
+    """The same amount, also where one of the two rounds it: 33% and 33.2%."""
+    if a == b or abs(a - b) <= 0.005 * max(abs(a), abs(b)):
+        return True
+    return any(float(x).is_integer() and round(y) == x for x, y in ((a, b), (b, a)))
 
 
 def compare(one: Article, two: Article) -> Compared:
     out = Compared(one, two)
     names = [names_in(f"{_short(a.title)}. {a.text}") for a in (one, two)]
-    lower = [{n.lower(): n for n in found} for found in names]
-    texts = [a.whole.lower() for a in (one, two)]
-    in_both = [n for n in names[0] if n.lower() in lower[1] or len(n) > 4 and re.search(rf"\b{re.escape(n.lower())}\b", texts[1])]
-    in_both += [n for n in names[1] if n not in in_both and n.lower() not in lower[0] and len(n) > 4 and re.search(rf"\b{re.escape(n.lower())}\b", texts[0])]
-    # A surname stands for the whole name, where both are there.
-    in_both = [n for n in in_both if not any(n != m and re.search(rf"\b{re.escape(n)}\b", m) for m in in_both)]
+    bare = [{_bare(n): n for n in found} for found in names]
+    texts = [_bare(a.whole) for a in (one, two)]
+    in_both = [n for n in names[0] if _bare(n) in bare[1] or len(n) > 4 and re.search(rf"\b{re.escape(_bare(n))}\b", texts[1])]
+    in_both += [n for n in names[1] if _bare(n) not in {_bare(m) for m in in_both} and _bare(n) not in bare[0] and len(n) > 4 and re.search(rf"\b{re.escape(_bare(n))}\b", texts[0])]
+    # A surname stands for the whole name where both are there, and Serbian adds nothing to Serbia.
+    in_both = [n for n in in_both if not any(n != m and (re.search(rf"\b{re.escape(n)}\b", m) or len(m) > 3 and n.startswith(m) and len(n) - len(m) <= 3) for m in in_both)]
     weight = lambda n: (names[0].get(n, 0) + names[1].get(n, 0)) * (2 if " " in n else 1)      # noqa: E731
     out.both = sorted(in_both, key=lambda n: -weight(n))[:8]
-    shared = {n.lower() for n in in_both}
+    shared = {_bare(n) for n in in_both}
+    sites = {_bare(w) for a in (one, two) for w in a.site.split() if len(w) > 2}
     for mine, theirs, kept in ((names[0], texts[1], out.names_one), (names[1], texts[0], out.names_two)):
-        alone = [n for n in mine if n.lower() not in shared and not re.search(rf"\b{re.escape(n.lower())}\b", theirs) and mine[n] >= 1 and not any(re.search(rf"\b{re.escape(n)}\b", m) for m in in_both)]
+        alone = [n for n in mine if _bare(n) not in shared and not re.search(rf"\b{re.escape(_bare(n))}\b", theirs) and not any(re.search(rf"\b{re.escape(_bare(n))}\b", _bare(m)) for m in in_both)
+                 and not sites & set(_bare(n).split()) and not any(_bare(n.split()[-1]) == _bare(m.split()[-1]) for m in in_both)]
         kept.extend(sorted(alone, key=lambda n: -(mine[n] * (2 if " " in n else 1)))[:5])
     title = [{_stem(w) for w in re.findall(r"[^\W\d_][\w'’-]{3,}", _short(a.title)) if w.lower() not in _SMALL} for a in (one, two)]
     heads = len(title[0] & title[1]) / max(1, min(len(title[0]), len(title[1])))
@@ -284,26 +308,31 @@ def compare(one: Article, two: Article) -> Compared:
     if len(in_both) < 2 and heads < 0.34:
         out.alike = min(out.alike, 25)
     # -- figures
-    theirs = figures_in(two.whole)
+    mine_all, theirs = figures_in(one.whole), figures_in(two.whole)
     taken: set[int] = set()
     seen: set[tuple] = set()
-    for mine in figures_in(one.whole):
-        least = 2 if mine.unit in ("money", "percent") else 0 if mine.unit in _LABEL else 1
+
+    def has(figures: list[Figure], wanted: Figure) -> bool:
+        """The other gives this very amount too, somewhere: then the two are no two figures for one thing."""
+        return any(f.unit == wanted.unit and _same(f.amount, wanted.amount) for f in figures)
+    for mine in mine_all:
+        specific = mine.unit not in ("money", "percent")
+        least = 0 if mine.unit in _LABEL and specific else 1 if specific else 2
         fits = [(len(mine.about & f.about), -n, n) for n, f in enumerate(theirs) if n not in taken and f.unit == mine.unit and len(mine.about & f.about) >= least]
         if not fits:
             continue
-        exact = [n for _, _, n in fits if _close(theirs[n].amount, mine.amount)]
+        exact = [n for _, _, n in sorted(fits, reverse=True) if _same(theirs[n].amount, mine.amount)]
         n = exact[0] if exact else max(fits)[2]
-        if not exact and max(fits)[0] < (3 if mine.unit in ("money", "percent") else least):
-            continue                    # too little in common to say that both count the same thing
         other = theirs[n]
+        if not exact and (max(fits)[0] < (3 if not specific else least) or has(theirs, mine) or has(mine_all, other)):
+            continue                    # too little in common to say that both count the same thing, or each has the other's figure as well
         taken.add(n)
         what = _what_of(mine, other)
         if (what, mine.unit) in seen:
             continue
         seen.add((what, mine.unit))
         if exact:
-            out.agree.append((what, mine.said))
+            out.agree.append((what, max(mine.said, other.said, key=len)))
         else:
             out.differ.append((what, mine.said, other.said))
     # -- what only one of them has
@@ -311,7 +340,7 @@ def compare(one: Article, two: Article) -> Compared:
         their_stems = {_stem(w) for w in re.findall(r"[^\W\d_][\w'’-]{3,}", theirs_text)}
         ranked = []
         for place, sentence in enumerate(sentences_of(mine.text)):
-            if not 50 <= len(sentence) <= 260 or sentence.count('"') + sentence.count("“") > 0 and len(sentence) < 70:
+            if not 50 <= len(sentence) <= 260 or _BOILER.search(sentence) or sentence[:1] in "\"“‘'" or not sentence.rstrip("\"”’'").endswith((".", "!", "?")) or place > 40:
                 continue
             words = {_stem(w) for w in re.findall(r"[^\W\d_][\w'’-]{3,}", sentence) if w.lower() not in _SMALL}
             new = words - their_stems

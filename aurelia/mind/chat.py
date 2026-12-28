@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
 
-from . import reading, sums
+from . import mood, reading, sums
 from .commands import Command
 from .understanding import _sentences
 
@@ -37,6 +37,7 @@ class Scene:
     next_plan: str = ""
     looking: bool = True
     model: bool = False
+    mood: str = ""                      # how what is in front of her feels: grave, glad, playful or calm
     now: Optional[datetime] = None
 
 
@@ -63,6 +64,14 @@ _GIST = re.compile(r"(?:what does (?:this|that|it|the (?:text|paragraph|box|note
                    r"what(?:'s| is) (?:the gist|the point|it about|in (?:this|that|here))|sum(?: it)? up|in short)[?.!\s]*", re.IGNORECASE)
 _WANTS = re.compile(r"what (?:does|do) (?:this|that|it|they|he|she) (?:ask|want|need)(?: (?:of|from) me| me to do)?|what (?:am i|do i have) (?:supposed |meant )?to do|is there anything (?:to do|i (?:must|should|have to) do)|what(?:'s| is) (?:asked|needed|wanted)", re.IGNORECASE)
 _WORD = re.compile(r"what (?:does|is) (?:this|that) word(?: mean)?(?: here)?|what does (?:this|that|it) mean(?: here)?|(?:explain|define) (?:this|that)(?: word)?|what(?:'s| is) the meaning of (?:this|that|it)", re.IGNORECASE)
+_JOKE = re.compile(r"(?:(?:tell|give) (?:me|us) (?:a|another|one more) joke|(?:another|one more) (?:joke|one)|make me (?:laugh|smile)|say something funny|(?:do you )?know (?:a|any) jokes?|cheer me up|joke)[?.!\s]*", re.IGNORECASE)
+_FEEL = re.compile(r"(?:how do you feel(?: about (?:this|that|it))?|how are you feeling|what(?:'s| is) your mood|are you (?:happy|sad|ok(?:ay)?)|how does (?:this|that|it) make you feel)[?.!\s]*", re.IGNORECASE)
+_OPINION = re.compile(r"(?:what do you (?:think|make)(?: (?:of|about) (?:this|that|it))?|(?:do )?you like (?:this|that|it)|is(?:n't| not)? (?:this|that|it) (?:sad|awful|terrible|great|good|nice|wonderful|lovely)|thoughts)[?.!\s]*", re.IGNORECASE)
+_ALIVE = re.compile(r"(?:are you (?:alive|real|human|a (?:person|robot|machine|computer|program)|conscious|sentient)|do you (?:have|feel) (?:feelings|emotions|anything)|can you feel)[?.!\s]*", re.IGNORECASE)
+_STATES = (("bored", re.compile(r"i(?:'m| am) (?:so |really |a bit )?bored[.!\s]*", re.IGNORECASE)), ("tired", re.compile(r"i(?:'m| am) (?:so |really |a bit )?(?:tired|exhausted|worn out|sleepy)[.!\s]*", re.IGNORECASE)),
+           ("sad", re.compile(r"i(?:'m| am) (?:so |really |a bit |feeling )?(?:sad|down|upset|lonely|stressed|anxious|having a bad day)[.!\s]*", re.IGNORECASE)),
+           ("fond", re.compile(r"(?:i (?:love|like|adore) you|you(?:'re| are) (?:the best|my favou?rite|amazing|wonderful|lovely|sweet|cute|funny))[.!\s]*", re.IGNORECASE)),
+           ("rude", re.compile(r"(?:you(?:'re| are) (?:wrong|stupid|dumb|useless|slow|annoying)|that(?:'s| is| was) (?:wrong|stupid|dumb|rubbish|nonsense)|shut up)[.!\s]*", re.IGNORECASE)))
 _ABOUT_IT = re.compile(r"\b(?:this|that|it|its|here|these|those|they)\b", re.IGNORECASE)
 _QUESTION = re.compile(r"^(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|do|does|did|can|could|will|would|should|has|have)\b|\?\s*$", re.IGNORECASE)
 _THINKS = re.compile(r"\b(?:why|should i|do you think|would you|what if|how (?:do|would|should|can) (?:i|we)|is it (?:worth|good|bad|true|right|wrong|safe)|better|best|recommend|advice|opinion|explain|compare|difference)\b", re.IGNORECASE)
@@ -102,6 +111,7 @@ class Chat:
         self.told: dict[str, int] = {}      # how far into a write-up she has got, by what it is about
         self.offer: Optional[Command] = None
         self._turn = 0
+        self._jokes = -1
         self._speaking: list[str] = []
 
     # -- what the talk leaves behind
@@ -133,8 +143,14 @@ class Chat:
         now = scene.now or datetime.now()
         if _AGAIN.fullmatch(text):
             return Reply(said[-3:] if said else [self._vary("I have not said anything yet.", "Nothing to repeat yet.")])
+        feels = scene.mood or mood.of(f"{scene.sentence} {scene.box} {scene.text}")
         if _THANKS.fullmatch(text):
-            return Reply([self._vary("Any time.", "You are welcome.", "Glad to.", "Of course.")])
+            return Reply([self._vary("Any time.", "You are welcome.", "Glad to.", "Of course.", *(mood.QUIPS["thanks"] if mood.may_joke(feels) else ()))])
+        if _JOKE.fullmatch(text):           # hers, with a model or without: a joke is part of who she is
+            if not mood.may_joke(feels) and scene.looking:
+                return Reply([self._vary(*mood.NOT_NOW)])
+            self._jokes += 1
+            return Reply([mood.JOKES[self._jokes % len(mood.JOKES)]])
         if scene.looking or not _ABOUT_IT.search(text):
             worked_out = sums.answer(text, scene.thing, scene.sentence, scene.box, now)
             if worked_out:
@@ -147,9 +163,19 @@ class Chat:
             follow = f"Next for you: {scene.next_plan}." if scene.next_plan else (f"Your reticle is on {self._on(scene)}." if self._on(scene) and scene.looking else "")
             return Reply([lead, *([follow] if follow else [])])
         if _PRAISE.fullmatch(text):
-            return Reply([self._vary("Glad it helped.", "Thank you.", "Good to hear.")])
+            return Reply([self._vary("Glad it helped.", "Thank you.", "Good to hear.", *(mood.QUIPS["praise"] if mood.may_joke(feels) else ()))])
+        if _FEEL.fullmatch(text):
+            return Reply([mood.FEELS[feels]])
+        if _ALIVE.fullmatch(text):
+            return Reply([mood.QUIPS["alive"][0]])
+        if _OPINION.fullmatch(text) and mood.THINKS.get(feels):
+            return Reply([mood.THINKS[feels]])
+        for name, pattern in _STATES:
+            if pattern.fullmatch(text):
+                return Reply([self._vary(*mood.QUIPS[name])], offer=Command("joke", "tell me a joke") if name == "bored" else None)
         if _HOW.fullmatch(text):
-            return Reply([], Command("vitals", "how are you"))
+            return Reply([{mood.GRAVE: "Quiet, over what is on this page. Otherwise well.", mood.GLAD: "Very well, with good news in front of me.", mood.PLAYFUL: "In a good mood."}.get(feels, self._vary("Well, thank you.", "All good here."))],
+                         Command("vitals", "how are you"))
         if _WHO.search(text) and len(text) < 48:
             return Reply(["I am Aurelia, the heads-up display on this computer.", "I see what your reticle is on, read what it is in, look things up, keep the story of what you do, and work the computer when you ask."])
         if _BYE.fullmatch(text):

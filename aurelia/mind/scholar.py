@@ -27,7 +27,7 @@ from ..sense.snap import Target, overlap
 from ..spatial.storyteller import Story
 from .braid import Braid
 from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sight, fitting, ready
-from . import articles, code, games, pages, signs
+from . import articles, code, games, mood, pages, signs
 from .knowledge import Knowledge
 from .origins import age, footnotes
 from .lookup import TAIL, Found, Lookup, brief, same_story, sentences, shop_links, spoken, spot_in_address
@@ -98,6 +98,7 @@ class Look:
     depth: int = 0
     address: str = ""
     page: Optional[pages.Page] = None
+    mood: str = ""                                              # how it feels: grave, glad, playful, or nothing in particular
     beside: Optional[articles.Compared] = None                 # the article laid beside one that was read before
     frame: Optional[tuple] = None           # the whole window it is in
     around: Optional[tuple] = None           # the whole picture, where what was cut out is only a piece of it
@@ -653,6 +654,7 @@ class Scholar:
             return False
         look.ties = self._ties_of_page(look)
         if page.kind == "article":
+            look.mood = mood.of(f"{page.title}. {page.about} {page.text[:2500]}")
             look.beside = self.beside(page)
             if look.beside is not None:
                 both = look.beside
@@ -1043,6 +1045,7 @@ class Scholar:
                 said += f" Around it: {_and(look.rows['Around here'].split(', ')[:2])}."
         if look.about == "page":
             said = f"I read the page. {look.page.site} wrote this{f' on {_day(look.page.at)}' if look.page.at else ''}." if look.page.kind == "article" else f"I read the page: {name}."[:300]
+            said = f"{mood.lead(look.mood, len(self._read))} {said}".strip()
         elif look.about == "error":
             said = f"That is a {name}. {look.rows.get('Means', '')}".strip()
         elif look.about == "code":

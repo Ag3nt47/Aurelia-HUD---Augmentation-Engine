@@ -19,7 +19,7 @@ from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 
 from ..mind import eyes as sight
-from ..mind import articles, evidence, scenes
+from ..mind import articles, case, evidence, scenes
 from ..mind.commands import Command
 from ..mind.dive import OUTSIDE
 from ..mind.eyes import PEOPLE as PERSONS
@@ -42,7 +42,7 @@ SEARCHES = {
     "bing": ("Bing", "https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIIDP&sbisrc=ImgPicker&idpbck=1", "", {"cbir": "sbi", "imageBin": "{base64}"}),
     "tineye": ("TinEye", "https://tineye.com/search", "image", {}),
 }
-ORDERS = ("where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates")
+ORDERS = ("where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates", "case")
 FRAMES = 6                                      # so many pictures of a video are checked and compared
 
 
@@ -218,6 +218,8 @@ class Proof(QObject):
             return self.articles()
         if name == "relates":
             return self.relates()
+        if name == "case":
+            return self.case()
         subject = self.subject()
         if name == "side_by_side":
             if self._on_article() and re.search(r"\b(?:last|previous|other|first|before|earlier) ?(?:one|article|story|report|page)?[?.!\s]*$", text, re.IGNORECASE):
@@ -472,6 +474,29 @@ class Proof(QObject):
             self.host.say(piece)
         if ties:
             self.host.say(f"And it touches something of yours: {ties[0]}."[:300])
+        return True
+
+    def case(self) -> bool:
+        """Who was where and when, from all that was read, and what does not fit together. It names no culprit."""
+        braid, scholar = self.host.braid, self.research.scholar
+        with braid._lock:
+            sources = [(brief(name), text) for name, text in braid.texts.items()]
+        sources += [(page.site or brief(page.title), f"{page.title}\n{page.text}") for page in scholar._read.values() if page is not None and getattr(page, "text", "")]
+        found = case.build(sources)
+        scholar.record.add("case", sources=[name for name, _ in sources][:12], moments=len(found.events), clashes=[[c.kind, c.text] for c in found.clashes[:8]], window=list(found.window) if found.window else None)
+        if not found.events:
+            self.host.say(found.words()[0])
+            return True
+        story = Story(f"{STORY}-case", "The case", ttl_seconds=600)
+        story.timeline("timeline", "Who was where, and when", found.timeline(), slot="primary_left")
+        if found.clashes:
+            story.card("clashes", "table", "What does not fit", {"columns": ["About", "What does not fit"], "rows": [[c.who[:60] or "–", c.text[:200]] for c in found.clashes[:8]], "caption": "A record can be wrong, and so can a memory. This is where to look, and no proof."},
+                       slot="secondary_right", severity="warning")
+        if found.window and found.during:
+            story.card("during", "table", f"Between {case.clock(found.window[0])} and {case.clock(found.window[1])}", {"columns": ["Who", "What places them"], "rows": [[who[:60], what[:200]] for who, what in found.during[:10]]}, slot="secondary_right")
+        self._show(story)
+        for line in found.words():
+            self.host.say(line[:300])
         return True
 
     def relates(self) -> bool:

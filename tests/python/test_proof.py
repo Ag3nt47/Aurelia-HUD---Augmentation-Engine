@@ -373,3 +373,15 @@ def test_two_articles_come_up_side_by_side_with_what_ties_them_to_the_rest(app, 
     assert helper.research.obey(understand("how does this relate to my trip"))
     shown(app, helper, "aurelia-proof-ties")
     assert helper.said[-1].startswith("It touches: Peru notes: both name Cusco and Machu Picchu")
+
+
+def test_a_case_is_laid_out_from_what_was_read(app, helper):  # noqa: F811
+    from test_mind_case import SOURCES
+    assert helper.research.obey(understand("what does not add up")) and helper.said[-1].startswith("I have read nothing yet with a time in it")
+    for name, text in SOURCES:
+        helper.braid.add(name, text.split("\n")[0], more=text)
+    assert helper.research.obey(understand("lay out the case"))
+    frames = shown(app, helper, "aurelia-proof-case").frames
+    assert {"timeline", "clashes", "during"} <= set(frames)
+    assert any("3 things do not fit" in said for said in helper.said) and helper.said[-1] == "That is where I would look next. By itself it proves nothing."
+    assert "texts" not in helper.braid.path.read_text(encoding="utf-8") if helper.braid.path and helper.braid.path.is_file() else True      # what was read in full is written nowhere

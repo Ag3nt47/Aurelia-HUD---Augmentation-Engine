@@ -19,7 +19,7 @@ from urllib.parse import quote_plus
 from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
-from ..mind import eyes as sight, games, signs
+from ..mind import eyes as sight, games, mood, natural, signs
 from ..mind.abilities import BY_KEY, Abilities, megabytes
 from ..mind.dive import Diver, View
 from ..mind.nets import Nets
@@ -481,6 +481,7 @@ class Research(QObject):
         elif what == "speak":
             self._speak(*data)
         elif what == "state":
+            natural.feel(mood.pace(data.mood))          # her voice follows what is in front of her
             if data.story != STORY:
                 sound = {"analyzing": "scan", "named": "found"}.get(data.state) if data.about != "words" else None
                 if sound and data.about in ("picture", "aircraft", "map", "game", "app", "detail") and data.name + data.state != self._last_sound:
