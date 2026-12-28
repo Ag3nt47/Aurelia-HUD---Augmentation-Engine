@@ -3,6 +3,7 @@
     python -m pytest tests/windows
 """
 
+import ctypes
 import json
 import os
 import subprocess
@@ -381,10 +382,13 @@ def test_what_a_real_dialog_asks_is_read_as_one_box(finder):
             time.sleep(0.4)
             window = next((w for w in finder.windows() if w.title == "Aurelia asks"), None)
         assert window is not None, [w.title for w in finder.windows()]
-        time.sleep(0.5)
+        # It comes up behind whatever the tests before it left open: in front, and to a place of its own.
+        ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(window.handle), ctypes.c_void_p(-1), 40, 420, 0, 0, 0x0001 | 0x0040)
+        time.sleep(0.8)
+        window = next(w for w in finder.windows() if w.title == "Aurelia asks")
         left, top, wide, tall = window.rect
         began = time.perf_counter()
-        seen = {(x, y): finder.at(round(left + wide * x), round(top + tall * y)) for x, y in ((0.5, 0.45), (0.5, 0.85), (0.9, 0.5))}
+        seen = {(x, y): finder.at(round(left + wide * x), round(top + tall * y), window) for x, y in ((0.5, 0.45), (0.5, 0.85), (0.9, 0.5))}
         took = (time.perf_counter() - began) * 1000 / 3
         boxes = {spot: [t for t in here if t.extra.get("box") or t.kind == "text"] for spot, here in seen.items()}
         print(f"\nreading: a real dialog, {took:.0f} ms a look: " + "; ".join(f"{spot}: {[(t.kind, t.role, t.label[:24]) for t in here]} box {[(t.kind, t.text[:90]) for t in boxes[spot]]}" for spot, here in seen.items()))
