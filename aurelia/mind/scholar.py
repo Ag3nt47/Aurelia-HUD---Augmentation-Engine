@@ -27,7 +27,7 @@ from ..sense.snap import Target, overlap
 from ..spatial.storyteller import Story
 from .braid import Braid
 from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sight, fitting, ready
-from . import code, games, pages, signs
+from . import articles, code, games, pages, signs
 from .knowledge import Knowledge
 from .origins import age, footnotes
 from .lookup import TAIL, Found, Lookup, brief, same_story, sentences, shop_links, spoken, spot_in_address
@@ -98,6 +98,7 @@ class Look:
     depth: int = 0
     address: str = ""
     page: Optional[pages.Page] = None
+    beside: Optional[articles.Compared] = None                 # the article laid beside one that was read before
     frame: Optional[tuple] = None           # the whole window it is in
     around: Optional[tuple] = None           # the whole picture, where what was cut out is only a piece of it
     story: str = STORY
@@ -651,8 +652,45 @@ class Scholar:
             self._play_along(look)
             return False
         look.ties = self._ties_of_page(look)
+        if page.kind == "article":
+            look.beside = self.beside(page)
+            if look.beside is not None:
+                both = look.beside
+                look.rows = {"Also read": f"{both.two.site}: {('differs on ' + articles.plain(both.differ[0][0])) if both.differ else ('agrees on ' + articles.plain(both.agree[0][0])) if both.agree else 'the same story'}"[:110], **look.rows}
+                self.record.add("laid beside", one=page.address.split("?")[0], two=both.two.address.split("?")[0], alike=both.alike, differ=[list(d) for d in both.differ[:5]], agree=[list(a) for a in both.agree[:5]], of=look.record)
         self._state(look, "ready")
         return page.kind in FURTHER
+
+    # -- two articles
+    @staticmethod
+    def article_of(page: pages.Page) -> articles.Article:
+        return articles.Article(page.title, page.site, page.at, page.by, page.text or page.about, page.address)
+
+    def articles_read(self) -> list[pages.Page]:
+        """In the order in which they were read."""
+        return [p for p in self._read.values() if isinstance(p, pages.Page) and p.kind == "article" and len(p.text or p.about) > 200]
+
+    def beside(self, page: pages.Page, any_story: bool = False) -> Optional[articles.Compared]:
+        """The article that was read before on the same story. With ``any_story``, the last one, whatever it is about."""
+        mine, best = self.article_of(page), None
+        for other in reversed([p for p in self.articles_read() if p is not page and p.address != page.address][-6:]):
+            found = articles.compare(mine, self.article_of(other))
+            if found.same_story and (best is None or not best.same_story or found.alike > best.alike):
+                best = found
+            elif best is None and any_story:
+                best = found
+        return best
+
+    def relations(self, look: Optional[Look]) -> list[str]:
+        """What the thing under the reticle has to do with what else was read, planned or looked at."""
+        if look is None:
+            return []
+        if look.page is None:
+            return list(look.ties)
+        with self.braid._lock:
+            threads = [(brief(t.name), list(t.names)) for t in self.braid.threads.values() if t.name not in look.target.window and t.name != look.page.title[:80] and t.name != OWN_DEEDS]
+        seen = [n.name for n in self.knowledge.about(f"{look.page.title} {look.page.about} {look.page.text[:3000]}", 8) if n.sort not in ("page", "game", "") and n.name != look.name]
+        return articles.relate(self.article_of(look.page), threads, seen)
 
     @staticmethod
     def _of_page(page: pages.Page) -> dict[str, str]:
@@ -1012,6 +1050,12 @@ class Scholar:
         elif look.about == "game":
             said = f"This is the game {name}. " + (games.TIPS[name][0] if name in games.TIPS else "I have its guides ready.")
         tell(said[:300], focus)
+        if look.beside is not None:
+            both = look.beside
+            story.card("beside", "table", f"{both.one.site or 'This one'} | {both.two.site or 'The other'}"[:110], {"columns": ["What", (both.one.site or "This one")[:40], (both.two.site or "The other")[:40]], "rows": both.rows()[:14],
+                                                                                                           "caption": "From both articles, word for word. What only one says is not thereby wrong."}, slot="primary_left")
+            for piece in articles.spoken(both.words())[:3]:
+                tell(piece, "beside")
         if text and not guess:
             tell(spoken(found.text), "facts")
         elif look.about == "app":

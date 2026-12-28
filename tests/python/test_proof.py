@@ -352,3 +352,24 @@ def test_on_a_part_the_question_is_about_the_whole_photo(app, helper, monkeypatc
     helper.hear(words, typed=True)
     assert until(app, lambda: asked)
     assert asked[0].picture.shape == look.picture.shape and asked[0].look is look           # the fjord, not the water under the pointer
+
+
+def test_two_articles_come_up_side_by_side_with_what_ties_them_to_the_rest(app, helper):  # noqa: F811
+    from aurelia.mind import pages
+    from test_mind_articles import ONE, TWO
+    scholar = helper.research.scholar
+    assert helper.research.obey(understand("compare the articles")) and "I have read no article yet" in helper.said[-1]
+    read = [pages.Page(a.address, a.title, a.site, "article", a.at, a.by, "", a.text) for a in (ONE, TWO)]
+    scholar._read[read[0].address] = read[0]
+    assert helper.research.obey(understand("how do they differ")) and "one article so far" in helper.said[-1]
+    scholar._read[read[1].address] = read[1]
+    helper.braid.add("Peru notes", "Hostel in Cusco from 15 May. Train to Machu Picchu on 16 May.")
+    scholar.look = Look(Target("line", (0, 0, 300, 20), label="The death toll", window="Peru earthquake - Chrome", app="chrome"), ("p",), 0.0, about="page", name=TWO.title, page=read[1])
+    assert helper.research.obey(understand("compare this with the last one"))          # on an article, "the last one" is the article before
+    frames = shown(app, helper, "aurelia-proof-beside").frames
+    assert {"articles", "ties"} <= set(frames)
+    assert any("They differ on the death toll: The Courier says 15, The Herald says 12." in said for said in helper.said)
+    assert any(said.startswith("And it touches something of yours: Peru notes: both name") for said in helper.said)
+    assert helper.research.obey(understand("how does this relate to my trip"))
+    shown(app, helper, "aurelia-proof-ties")
+    assert helper.said[-1].startswith("It touches: Peru notes: both name Cusco and Machu Picchu")

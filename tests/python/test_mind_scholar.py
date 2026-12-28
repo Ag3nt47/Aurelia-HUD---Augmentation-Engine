@@ -1003,3 +1003,32 @@ def test_a_photo_in_black_and_white_is_a_photo_and_a_page_of_text_is_none():
     flat = np.zeros((340, 560, 3), np.uint8)
     flat[60:270, 70:490] = 128
     assert not _photo_within(flat, (1000, 500), 1250, 680, (button,))
+
+
+def _article(site, title, day, body):
+    paragraphs = "".join(f"<p>{line}</p>" for line in body.split("\n"))
+    return (f'<!doctype html><html><head><title>{title} | {site}</title><meta property="og:site_name" content="{site}"><meta property="og:type" content="article">'
+            f'<meta property="article:published_time" content="{day}T08:00:00Z"></head><body><h1>{title}</h1>{paragraphs}</body></html>').encode()
+
+
+def test_a_second_article_on_a_story_is_laid_beside_the_first(tmp_path, monkeypatch):
+    from test_mind_articles import ONE, TWO as SECOND
+    sites = {"herald": _article("The Herald", ONE.title, ONE.at, ONE.text), "courier": _article("The Courier", "Peru earthquake: death toll rises to 15 as rescuers reach villages", SECOND.at, SECOND.text)}
+    lookup = Lookup(web, lambda url, *a, **k: next((body for name, body in sites.items() if name in url), RSS))
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
+    made.braid.add("Peru notes", "Hostel in Cusco from 15 May. Train to Machu Picchu on 16 May.")
+    made.on(Target("line", (0, 0, 300, 20), label="A powerful earthquake", window="Earthquake strikes southern Peru - Chrome", app="chrome"), "https://www.herald.example.com/world/peru-quake")
+    until(lambda: shown)
+    assert made.look.beside is None and "same story" not in " ".join(b["say"] for b in shown[0]["briefing"]["beats"])
+    made.on(None)
+    made.on(Target("line", (0, 0, 300, 20), label="The death toll", window="Peru earthquake: death toll rises - Chrome", app="chrome"), "https://www.courier.example.com/2026/dec/28/peru-earthquake")
+    until(lambda: len(shown) > 1)
+    look = made.look
+    assert look.beside is not None and look.beside.two.site == "The Herald" and look.rows["Also read"] == "The Herald: differs on the death toll"
+    said = " ".join(b["say"] for b in shown[-1]["briefing"]["beats"])
+    assert "The Courier and The Herald write about the same story." in said and "They differ on the death toll: The Courier says 15, The Herald says 12." in said
+    table = next(w for w in shown[-1]["windows"] if w["id"] == "beside")["payload"]
+    assert table["columns"] == ["What", "The Courier", "The Herald"] and table["rows"][0] == ["Differs: the death toll", "15", "12"]
+    assert any("Peru notes" in tie and "Cusco" in tie for tie in made.relations(look))
+    assert [p.site for p in made.articles_read()] == ["The Herald", "The Courier"]
+    made.close()

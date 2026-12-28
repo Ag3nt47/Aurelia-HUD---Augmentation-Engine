@@ -19,7 +19,7 @@ from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 
 from ..mind import eyes as sight
-from ..mind import evidence, scenes
+from ..mind import articles, evidence, scenes
 from ..mind.commands import Command
 from ..mind.dive import OUTSIDE
 from ..mind.eyes import PEOPLE as PERSONS
@@ -42,7 +42,7 @@ SEARCHES = {
     "bing": ("Bing", "https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIIDP&sbisrc=ImgPicker&idpbck=1", "", {"cbir": "sbi", "imageBin": "{base64}"}),
     "tineye": ("TinEye", "https://tineye.com/search", "image", {}),
 }
-ORDERS = ("where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong", "was_right")
+ORDERS = ("where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates")
 FRAMES = 6                                      # so many pictures of a video are checked and compared
 
 
@@ -214,8 +214,14 @@ class Proof(QObject):
             return self.wrong()
         if name == "was_right":
             return self.was_right()
+        if name == "articles":
+            return self.articles()
+        if name == "relates":
+            return self.relates()
         subject = self.subject()
         if name == "side_by_side":
+            if self._on_article() and re.search(r"\b(?:last|previous|other|first|before|earlier) ?(?:one|article|story|report|page)?[?.!\s]*$", text, re.IGNORECASE):
+                return self.articles()
             return self.side_by_side(subject, text)
         if subject is None:
             self.host.say("Rest on a picture first.")
@@ -432,6 +438,61 @@ class Proof(QObject):
         self.host.reticle.set_state("think")
         self.host.sounds.play("scan")
         research._on_scholar(lambda: self._compare(subject, other, named))
+        return True
+
+    # -- two articles
+    def _on_article(self) -> Optional[Look]:
+        scholar = self.research.scholar
+        return next((l for l in (scholar.look, scholar.standing) if l is not None and l.page is not None and l.page.kind == "article"), None)
+
+    def articles(self) -> bool:
+        """The article under the reticle beside the one read before on the same story, or else beside the last one."""
+        scholar = self.research.scholar
+        read, look = scholar.articles_read(), self._on_article()
+        if len(read) < 2:
+            self.host.say("I have read no article yet. Rest on the text of one, then of another, and ask again." if not read else "I have read one article so far. Open another, rest on its text, and ask again.")
+            return True
+        page = look.page if look is not None else read[-1]
+        both = look.beside if look is not None and look.beside is not None else scholar.beside(page, any_story=True)
+        if both is None:
+            self.host.say("I have nothing to lay beside this article.")
+            return True
+        ties = scholar.relations(look) if look is not None else []
+        story = Story(f"{STORY}-beside", "Side by side", ttl_seconds=300)
+        one, two = (both.one.site or "This one")[:40], (both.two.site or "The other")[:40]
+        if one == two:
+            one, two = f"{one}, this one"[:40], f"{two}, before"[:40]
+        story.card("articles", "table", f"{articles._short(both.one.title)[:52]} | {articles._short(both.two.title)[:52]}", {"columns": ["What", one, two], "rows": both.rows()[:14], "caption": "From both articles, word for word. What only one says is not thereby wrong."},
+                   slot="primary_left")
+        if ties:
+            story.card("ties", "steps", "What it has to do with yours", {"steps": [{"id": f"t{n}", "title": tie[:110]} for n, tie in enumerate(ties[:5])]}, slot="secondary_right")
+        self._show(story)
+        scholar.record.add("laid beside", one=both.one.address.split("?")[0], two=both.two.address.split("?")[0], alike=both.alike, differ=[list(d) for d in both.differ[:5]], agree=[list(a) for a in both.agree[:5]], asked=True)
+        for piece in articles.spoken(both.words())[:3]:
+            self.host.say(piece)
+        if ties:
+            self.host.say(f"And it touches something of yours: {ties[0]}."[:300])
+        return True
+
+    def relates(self) -> bool:
+        """What this has to do with what else was read, planned or looked at."""
+        scholar = self.research.scholar
+        look = next((l for l in (scholar.look, scholar.standing) if l is not None and l.name), None)
+        if look is None:
+            if self.host.talk.brain is not None:
+                return False
+            self.host.say("Rest on what you mean first: then I say what it has to do with the rest.")
+            return True
+        ties = scholar.relations(look)
+        if not ties:
+            if self.host.talk.brain is not None:
+                return False
+            self.host.say(f"I see nothing yet that ties {first(look.name)[:60]} to what you read or looked at before.")
+            return True
+        story = Story(f"{STORY}-ties", "How it hangs together", ttl_seconds=300)
+        story.card("ties", "steps", f"{articles._short(look.name)[:70]} and what you looked at"[:110], {"steps": [{"id": f"t{n}", "title": tie[:110]} for n, tie in enumerate(ties[:5])]}, slot="secondary_right")
+        self._show(story)
+        self.host.say(f"{'It touches' if len(ties) == 1 else f'It touches {len(ties)} things of yours. First'}: {ties[0]}."[:300])
         return True
 
     @staticmethod
