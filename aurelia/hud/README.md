@@ -130,7 +130,7 @@ The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-
 Where a look takes more than 0.3 seconds, she fetches the same model in a second form once you have looked at six pictures (372 MB; *get quicker eyes*
 fetches it at once, *remove quicker eyes* takes it away). On the Linux test computer a look then took 274 ms where it took 437 ms, with the same name for
 each of 29 test photos. On the Windows test computer both forms took about 0.2 seconds, so there she leaves it.
-The model is the largest thing she holds in memory: 485 MB on Windows while pictures are looked at, 390 MB in the second form. She lets go of it after a
+The model is the largest thing she holds in memory: 485 to 580 MB on Windows while pictures are looked at, 390 MB in the second form. She lets go of it after a
 minute and a half without pictures and hands the memory back to the system; on Linux she kept it until now. Without it her main program holds about
 300 MB on Windows and 170 MB on Linux. Learning a new kind also
 needs the half that reads names, 599 MB, fetched the first time and kept with the other large files, on another drive if you like.
@@ -383,7 +383,7 @@ A look at a word in an editor takes as long as before (about 25 ms), and so does
 | Naming a picture: the first look, later looks | 0.9 s, 0.2 s |
 | Memory of her main program without the picture model, and with it | about 300 MB, about 700 MB |
 | Memory of her senses, a program of their own | about 50 MB |
-| Left of the picture model's memory a minute and a half after the last picture | 57 MB of 485 MB |
+| Left of the picture model's memory a minute and a half after the last picture | 54 to 151 MB of 485 to 582 MB, in three runs |
 
 ## When Windows asks, and when something goes wrong
 
