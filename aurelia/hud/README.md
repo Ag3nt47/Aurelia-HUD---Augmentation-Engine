@@ -386,9 +386,15 @@ rights most accounts lack; it then runs like any other program. `--priority norm
 | The detail box after a lock | 260 ms | 130 ms |
 | A window opening | 1080 ms | 540 ms |
 | From resting on a picture to what she found out, with the real internet | 2.0 s | 1.2 s |
+| The parts of a picture (helmet, wheel, glasses): until the first are up | 5.8 s | 2.0 s |
+| The parts of a picture: until all are found, on four cores | 5.8 s | 3.6 s |
+| A look at a point that moves over a text | 18 ms | 9 ms |
 
 A look at a word in an editor takes as long as before (about 25 ms), and so does drawing a frame of the reticle
-(about 1.4 ms), whose timings are the design's. While the pointer moves all the time, her senses use about 18% of one core, as before.
+(about 1.4 ms), whose timings are the design's. The parts are the same 20 on 14 test photos as before; she finds them sooner because
+the large pieces of a picture are looked at first and shown at once, the news is asked for meanwhile, and a look gets three threads
+where four cores are there. She also stops looking into a picture the moment the pointer leaves it. While the pointer moves all the
+time, her senses use about 13% of one core where they used 15%: a look asks the app less, but most of that time was the app's, not hers.
 
 **On Windows**, measured on the test computer GitHub provides (no graphics card, so not a GTX 1060):
 
@@ -396,6 +402,8 @@ A look at a word in an editor takes as long as before (about 25 ms), and so does
 |---|---|
 | From resting the pointer to the lock | 96 ms (15 of 15 tries; the slowest 215 ms) |
 | A look at a dialog, a look at a web page | 10 ms, 21 ms |
+| A look at a point that moves over a window | 15.5 ms, and 17.1 ms without what she keeps for a moment |
+| Her senses while the pointer moves all the time, and while it rests | 14 to 17%, and 2 to 4% of one core |
 | Until she is up, the first time after installing | 10 to 12 s |
 | Until she is up after that | 1 to 2 s |
 | Naming a picture: the first look, later looks | 0.9 s, 0.2 s |

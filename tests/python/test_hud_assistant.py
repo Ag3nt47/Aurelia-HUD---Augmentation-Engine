@@ -954,6 +954,7 @@ def test_the_list_of_keys_goes_once_one_has_read_it_and_moved_on(helper):
     taken = []
     helper._take_back = taken.append
     helper.say = lambda sentence: None
+    helper._covered = lambda point: False               # wherever the list lands on this screen, the pointer is not on it
     helper.help()
     button = Target("control", (300, 300, 80, 30), label="Save", app="notes", window="Notes")
     helper._on_focus(Focus(button, point=(320, 310), locked=True, rungs=(button,)))
@@ -962,6 +963,11 @@ def test_the_list_of_keys_goes_once_one_has_read_it_and_moved_on(helper):
     other = Target("control", (500, 300, 80, 30), label="Open", app="notes", window="Notes")
     helper._on_focus(Focus(other, point=(520, 310), locked=True, rungs=(other,)))
     assert taken == [f"{module.OWN}help"] and helper._help_since == 0.0
+    helper.help()
+    helper._help_since = clock.monotonic() - module.HELP_READ_S - 1
+    helper._covered = lambda point: True                # with the pointer on the list itself it is being read: it stays
+    helper._on_focus(Focus(button, point=(320, 310), locked=True, rungs=(button,)))
+    assert taken == [f"{module.OWN}help"]
 
 
 def test_a_timer_is_set_asked_after_rings_and_is_taken_away(helper):
