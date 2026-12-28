@@ -350,3 +350,12 @@ def test_a_small_town_is_known_where_its_country_is_named():
     assert find("in Queenstown, New Zealand")[0].country == "NZ" and find("Banff, Canada")[0].country == "CA"
     assert find("We met in London and spoke about Canada.")[0].country == "GB"
     assert find("The cabin is in Moab, he said.") == []
+
+
+def test_a_town_counts_after_a_place_of_its_country_and_after_going_on_to():
+    """Seen in the real program: "We fly to Oslo and go on to Tromso by train" gave a map of Oslo alone."""
+    from aurelia.mind.places import find
+    assert [p.full for p in find("We fly to Oslo on 9 February and go on to Tromso by train.")] == ["Oslo, Norway", "Tromsø, Norway"]
+    assert [p.full for p in find("We land in Madrid and head to Toledo on Sunday.")] == ["Madrid, Spain", "Toledo, Spain"]
+    assert find("The cabin near Tromso is booked.") == []         # by itself, written like this, it stays a word
+    assert find("Later we go on to the next point.") == []

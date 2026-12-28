@@ -53,7 +53,7 @@ _DOUBTFUL = frozenset("""austin charlotte florence chelsea madison lincoln jacks
     tripoli lyon manila orlando sandy melbourne laval barking mission page logan chandler gilbert mason parker taylor spring summit plant""".split())
 _BIG = 1_000_000
 _BEFORE = re.compile(r"\b(?:in|near|around|via|visit(?:s|ing|ed)?|arriv(?:e|es|ing) (?:in|at)|fl(?:y|ies|ying|ight|ights) (?:to|from|into)|(?:trip|visit|journey|move|transfer|relocation) to|travel(?:s|ling|ing)? (?:to|from)|drive (?:to|from)|"
-                     r"train (?:to|from)|mov(?:es|ing) to|à|nach|aus|en|em|vers|hacia|desde|depuis|based in|office in|offsite in|land(?:s|ing)? in|depart(?:s|ing)? from|back (?:in|to|from))\s+$", re.IGNORECASE)
+                     r"train (?:to|from)|mov(?:es|ing) to|(?:go|goes|going|went|head|heads|heading|headed|continue|continues|continuing) (?:on )?(?:to|for)|on to|onwards? to|à|nach|aus|en|em|vers|hacia|desde|depuis|based in|office in|offsite in|land(?:s|ing)? in|depart(?:s|ing)? from|back (?:in|to|from))\s+$", re.IGNORECASE)
 _WEAK_BEFORE = re.compile(r"\b(?:at|to|from|for|through|between|and|or)\s+$|(?:→|->|–)\s*$", re.IGNORECASE)
 #: What may stand between a place and the next one: "from Las Vegas to Denver", "in Oslo, Bergen and Tromsø".
 _ON_FROM = re.compile(r"(?:\s*,)?\s*(?:to|and|or|then|and then|via|→|->|–|-|/|,)\s*")
@@ -356,7 +356,9 @@ def find(text: str, most: int = 8, around: str = "") -> list[Place]:
             near = next((street for start, end, street in reversed(streets) if run[0].start() >= end and _TO_CITY.fullmatch(text, end, run[0].start())), "")
             start, end = run[0].start(), run[-1].end()
             onward = last_end >= 0 and start > last_end and bool(_ON_FROM.fullmatch(text, last_end, start))
-            place = _airport(text, start, end, onward) or _judge(text, start, end, bool(near), onward, frozenset(code for code, _ in lands))
+            # A town counts where its country is named, or where a place in that country was named just before:
+            # "We fly to Oslo and go on to Tromso".
+            place = _airport(text, start, end, onward) or _judge(text, start, end, bool(near), onward, frozenset(code for code, _ in lands) | {p.country for p in out.values()})
             if place is not None:
                 place = replace(place, said=text[start:end].rstrip("."))
                 last_end = end

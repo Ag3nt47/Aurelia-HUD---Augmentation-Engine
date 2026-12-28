@@ -927,3 +927,38 @@ def test_what_was_copied_is_read_when_asked_and_is_what_this_means_for_a_while(a
     for secret, is_one in (("password: tulips", True), ("-----BEGIN OPENSSH PRIVATE KEY-----\nabc", True), ("sk_live_51H8xYzAbCdEfGhIjKlMnOp", True),
                            ("https://example.com/a/b?c=D1", False), ("antidisestablishmentarianism", False), ("Meet at 7pm tomorrow", False), ("2026-12-28", False)):
         assert module.secret_like(secret) is is_one, secret
+
+
+def test_her_windows_about_what_was_copied_stand_beside_the_window_in_front(helper):
+    """Seen in the real program: the card and the map for a copied mail lay over the editor, with the desktop free beside it."""
+    import time as clock
+
+    from aurelia.sense.snap import Target
+    helper._on = None
+    helper.beneath = Target("window", (100, 80, 900, 600), label="mail.txt", app="gedit")
+    assert helper._keep_off() is None
+    helper._copied = ("We fly to Oslo on 9 February.", clock.monotonic())
+    hard, soft = helper._keep_off()
+    assert [tuple(round(v) for v in box) for box, _ in soft] == [(100, 80, 900, 600)]
+    helper._copied = ("We fly to Oslo on 9 February.", clock.monotonic() - 10_000)
+    assert helper._keep_off() is None                   # long ago: no longer what is talked about
+
+
+def test_the_list_of_keys_goes_once_one_has_read_it_and_moved_on(helper):
+    """Seen in the real program: the list stood for a minute and a half over what was looked at."""
+    import time as clock
+
+    from aurelia.hud import assistant as module
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    taken = []
+    helper._take_back = taken.append
+    helper.say = lambda sentence: None
+    helper.help()
+    button = Target("control", (300, 300, 80, 30), label="Save", app="notes", window="Notes")
+    helper._on_focus(Focus(button, point=(320, 310), locked=True, rungs=(button,)))
+    assert taken == []                                      # just put up: it stays while it is read
+    helper._help_since = clock.monotonic() - module.HELP_READ_S - 1
+    other = Target("control", (500, 300, 80, 30), label="Open", app="notes", window="Notes")
+    helper._on_focus(Focus(other, point=(520, 310), locked=True, rungs=(other,)))
+    assert taken == [f"{module.OWN}help"] and helper._help_since == 0.0

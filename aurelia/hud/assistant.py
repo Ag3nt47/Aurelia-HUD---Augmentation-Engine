@@ -78,7 +78,8 @@ LEFT_S = 600.0                  # so long after the pointer last moved nobody is
 BOARD_STAYS_MS = 14000
 RESTLESS_S = 20                 # out of the way twice within this, and she stays
 DETAIL_MS = 130                  # after the lock, before the box comes: passing over things brings up nothing
-COPIED_S = 120.0            # so long "this" means what was copied and asked about
+COPIED_S = 120.0
+HELP_READ_S = 12.0          # so long her list of keys stays whatever one does; after that it goes with the next lock            # so long "this" means what was copied and asked about
 INSIGHT_EVERY_S = 18.0
 _DEICTIC = ("this", "that", "these", "those", "here", "screen", "see", "look", "it ", "it?", "window", "page", "picture", "image", "what")
 
@@ -182,6 +183,7 @@ class Assistant(QObject):
         self._rang: Optional[tuple] = None      # what last made a sound when it was locked on to
         self.wakes = wakes                      # shows how she wakes up
         self._first_time = False
+        self._help_since = 0.0          # when the list of what she answers to went up; it goes once one has moved on
         self.startup: Optional[Startup] = None
         self.watchman = Watchman()
         self._missed: list[str] = []            # what she would have said meanwhile
@@ -531,6 +533,7 @@ class Assistant(QObject):
         rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Find the …”": "I lock on to it", "“Is this real?”": "signs of editing", "“What did I copy?”": "I read it to you", "“Where was this taken?”": "a guess, in percent", "“Look away”": "I stop looking"}
         rows["Thinking"] = self.talk.brain.name if self.talk.brain else "no model yet"
         self._scene.emit(Story(f"{OWN}help", "Aurelia", ttl_seconds=90).entity("help", "What I answer to", "generic", "Aurelia", rows).build())
+        self._help_since = time.monotonic()
         self.say(sentence)
 
     # -- hearing ----------------------------------------------------------------------------------------------
@@ -1116,12 +1119,17 @@ class Assistant(QObject):
         """While a text is read and its window leaves no room beside it, her windows go where they hide least of it:
         never the place one looks at, hardly the lines that come next, and of the rest of the text as little as can be."""
         on = self._on
+        flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
+        if self._copied is not None and time.monotonic() - self._copied[1] <= COPIED_S:
+            # What was copied stands in the window that is in front, wherever the pointer is: her windows about it go beside that.
+            window = (self._window_of(on) if on else None) or (flat(self.beneath.rect) if self.beneath is not None else None)
+            if window is not None and min(window[2:]) >= 60:
+                return [self.manager.caption.geometry().getRect()], [(window, 1.0)]
         if not on or not on.target:
             return None
         read = self.box
         if read is None and on.target.kind not in ("word", "line", "link", "text"):
             return None
-        flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
         text = flat(read.rect) if read is not None else self._window_of(on)
         if text is None or min(text[2:]) < 60:
             return None
@@ -1148,6 +1156,9 @@ class Assistant(QObject):
         same = before and focus.target and before.target and before.target.key() == focus.target.key()
         if focus.locked and not same:
             self._copied = None                 # the reticle went on to something else: that is what is meant now
+            if self._help_since and time.monotonic() - self._help_since > HELP_READ_S:
+                self._help_since = 0.0          # read, and now in the way of what is looked at
+                self._take_back(f"{OWN}help")
         self._on = focus
         self._last_window = self._window_of(focus) or self._last_window
         self.attention = attend(focus)
