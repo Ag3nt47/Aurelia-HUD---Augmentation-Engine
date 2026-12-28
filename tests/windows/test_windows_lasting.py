@@ -60,6 +60,7 @@ class Her:
     def __init__(self, home, keeper=False, *more):
         self.home, module = home, "aurelia.keeper" if keeper else "aurelia.spatial"
         self.log = open(home / "test.log", "ab")
+        began = time.monotonic()
         self.top = subprocess.Popen([sys.executable, "-m", module, *([] if keeper else ["--assistant"]), *WORDS, *more],
                                     env={**os.environ, "LOCALAPPDATA": str(home), "AURELIA_HOME": str(home)}, stdout=self.log, stderr=self.log)
         self.pid = self.top.pid
@@ -67,6 +68,7 @@ class Her:
             assert until(lambda: self.inner(), 60) is not None, self.words()
             self.pid = self.inner()
         assert until(lambda: shown(self.pid) >= 5, 90) is not None, self.words()
+        print(f"lasting: she was up {time.monotonic() - began:.1f} s after being started{' through her keeper' if keeper else ''}")
         assert until(lambda: not pointer_shows(), 10) is not None, "the pointer was never hidden"
 
     def inner(self) -> int:
@@ -200,7 +202,7 @@ def test_she_does_not_grow(her):
         count = wintypes.DWORD()
         kernel.GetProcessHandleCount(handle, ctypes.byref(count))
         ctypes.WinDLL("psapi").GetProcessMemoryInfo(handle, size, ctypes.sizeof(size))
-        return {"drawing": user.GetGuiResources(handle, 0), "windows": user.GetGuiResources(handle, 1), "handles": count.value, "MB": size[2] >> 20}
+        return {"drawing": user.GetGuiResources(handle, 0), "windows": user.GetGuiResources(handle, 1), "handles": count.value, "MB": size[2] >> 20, "her own MB": size[9] >> 20}
     apps = []
     for name in ("notepad", "mspaint", "charmap", "taskmgr"):
         try:
@@ -218,6 +220,12 @@ def test_she_does_not_grow(her):
         if turn % 12 == 0:
             seen.append(now())
             print("lasting:", round(time.monotonic() - began), "s", json.dumps(seen[-1]))
+    largest = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {her.pid}).Modules | Sort-Object ModuleMemorySize -Descending | Select-Object -First 14 | "
+                              "ForEach-Object { \"$([int]($_.ModuleMemorySize / 1MB)) MB $($_.ModuleName)\" }"], capture_output=True, text=True, timeout=60).stdout.split("\n")
+    print("lasting: the largest parts loaded into her:", "; ".join(line.strip() for line in largest if line.strip()))
+    child = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*aurelia.*' } | "
+                            "ForEach-Object { \"$([int]($_.WorkingSetSize / 1MB)) MB $($_.CommandLine.Substring([Math]::Max(0, $_.CommandLine.IndexOf('aurelia.'))).Split(' ')[0])\" }"], capture_output=True, text=True, timeout=60).stdout.split("\n")
+    print("lasting: each of her programs:", "; ".join(line.strip() for line in child if line.strip()))
     words = her.words()
     print("lasting: refused calls written down in this run:", words.count("code 0x8001010d"), "; real faults:", words.count("access violation"))
     for app in apps:

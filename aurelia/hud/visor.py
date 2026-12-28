@@ -408,6 +408,7 @@ class LockCard(_Unfolds):
         self.sides, self._area = (1, 1), QRect(0, 0, 1920, 1080)
         self.over: Optional[QRectF] = None      # a window that no other can be above: the box goes beside it
         self.others: list[QRect] = []           # what it had better not cover
+        self.reading: Optional[QRect] = None    # the box of text the target is a word of: that least of all
         self.also: Callable[[], list[QRect]] = list     # and what may have come since
 
     def says(self, r: Readings) -> Any:
@@ -444,6 +445,8 @@ class LockCard(_Unfolds):
             place = QRect(round(x + out if right > 0 else x - out - wide), round(y + out if down > 0 else y - out - tall), wide, tall)
             size = lambda r: r.width() * r.height() if r.isValid() else 0
             cost = 4 * (size(place) - size(place.intersected(inner))) + sum(size(place.intersected(other)) for other in (*self.others, *also))
+            if self.reading is not None:        # of the four sides, the one that hides least of what is being read
+                cost += 2 * size(place.intersected(self.reading))
             if best is None or cost < best[0] - 200:
                 best = cost, place, (right, down)
         self.sides = best[2]
@@ -562,7 +565,8 @@ class Visor(QObject):
         top = self.block.geometry().bottom() + 24
         self.day.setGeometry(area.right() - 58, top, 48, max(160, self.globe.geometry().top() - 24 - top))
 
-    def hold(self, rect: Optional[QRectF], point: Optional[QPointF] = None, anew: bool = False, over: Optional[QRectF] = None, others: tuple = ()) -> None:
+    def hold(self, rect: Optional[QRectF], point: Optional[QPointF] = None, anew: bool = False, over: Optional[QRectF] = None, others: tuple = (),
+             reading: Optional[QRectF] = None) -> None:
         """What is locked on to, or nothing. Shown at once. ``anew``: it is another thing than before."""
         if rect is None and self.ring.rect_of is None and self.card.rect_of is None:
             return
@@ -572,6 +576,7 @@ class Visor(QObject):
                 piece._shown = None
         self.ring.around(rect)
         self.card.over, self.card.others = over, list(others)
+        self.card.reading = reading.toAlignedRect() if reading is not None else None
         self.card.around(rect, self.area, point)
         self.sync()
 

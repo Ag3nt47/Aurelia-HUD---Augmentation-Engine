@@ -395,3 +395,41 @@ def test_what_a_real_dialog_asks_is_read_as_one_box(finder):
         assert all(found and "changes will be lost" in found[0].text for found in boxes.values()), boxes
     finally:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(app.pid)], capture_output=True)
+
+
+def test_how_long_from_rest_to_lock(form):
+    """Her senses as they run in the real program: the pointer comes to rest on a thing, and the time until she holds it."""
+    import statistics
+
+    from aurelia.sense.process import Senses
+    from aurelia.sense.profile import PROFILES
+    seen = []
+    senses = Senses(PROFILES["balanced"], on_focus=lambda focus: seen.append((time.perf_counter(), focus)))
+    senses.start()
+    try:
+        time.sleep(5)
+        spots = [middle(form[name]) for name in ("save", "link", "name") if name in form] or [middle(box) for box in list(form.values())[:3]]
+        away = (spots[0][0] + 420, spots[0][1] + 300)
+        took, kinds = [], []
+        for turn in range(15):
+            x, y = spots[turn % len(spots)]
+            ctypes.windll.user32.SetCursorPos(*away)
+            senses.point(*away)
+            time.sleep(0.7)
+            seen.clear()
+            ctypes.windll.user32.SetCursorPos(x, y)
+            began = time.perf_counter()
+            senses.point(x, y)
+            lock = None
+            while time.perf_counter() < began + 3 and lock is None:
+                lock = next(((at, focus) for at, focus in list(seen) if focus.target is not None and focus.locked and abs(focus.point[0] - x) < 3), None)
+                time.sleep(0.004)
+            if lock:
+                took.append((lock[0] - began) * 1000)
+                kinds.append(lock[1].target.kind)
+        took.sort()
+        print(f"\nspeed: rest to lock on Windows: {len(took)}/15 locked; median {statistics.median(took) if took else 0:.0f} ms, fastest {took[0] if took else 0:.0f}, slowest {took[-1] if took else 0:.0f}; on {sorted(set(kinds))}")
+        assert len(took) >= 12, (len(took), kinds)
+        assert statistics.median(took) < 400, took
+    finally:
+        senses.stop()

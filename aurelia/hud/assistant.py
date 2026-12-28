@@ -1072,14 +1072,16 @@ class Assistant(QObject):
             sides = [flat(r.rect) for r in (on.target, *on.rungs) if r.rect[2] < 1000]
             left, right = min(r[0] for r in sides) - 24, max(r[0] + r[2] for r in sides) + 24
             window = (left, 0, right - left, 10000)
-        return [*([[*edges, window]] if window else []), [*edges, line]]
+        read = self.box                 # a paragraph or a dialog being read: where the window leaves no room, at least that stays free
+        text = [[*edges, flat(read.rect)]] if read is not None and read.area < 900_000 and read.rect[3] > h + 8 else []
+        return [*([[*edges, window]] if window else []), *text, [*edges, line]]
 
     def _keep_off(self) -> Optional[tuple[list, list]]:
         """While a picture is looked at, her windows stand beside it. Where it leaves no room they cover its edge, and
         hardly ever the place one looks at."""
         look, on = self.research.scholar.look, self._on
         if look is None or not on or not on.target or look.about not in ("picture", "aircraft", "detail", "map", "game"):
-            return None
+            return self._keep_off_text()
         area = look.whole.area if look.whole else look.area
         if min(area[2:]) < 60:
             return None
@@ -1092,6 +1094,25 @@ class Assistant(QObject):
         if small[2] * small[3] < 0.5 * w * h:
             soft.append((small, 4.0))
         return hard, soft + [(r.toAlignedRect().getRect(), 2.0) for r in self.research.closeups._insets]
+
+    def _keep_off_text(self) -> Optional[tuple[list, list]]:
+        """While a text is read and its window leaves no room beside it, her windows go where they hide least of it:
+        never the place one looks at, hardly the lines that come next, and of the rest of the text as little as can be."""
+        on = self._on
+        if not on or not on.target:
+            return None
+        read = self.box
+        if read is None and on.target.kind not in ("word", "line", "link", "text"):
+            return None
+        flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
+        text = flat(read.rect) if read is not None else self._window_of(on)
+        if text is None or min(text[2:]) < 60:
+            return None
+        hard = [piece.geometry().getRect() for piece in self.visor.pieces if piece.stays or piece.isVisible()] if self.visor.on else []
+        hard.append(self.manager.caption.geometry().getRect())
+        at = space.from_pixels((*on.point, 0, 0)).topLeft()
+        x, y = round(at.x()), round(at.y())
+        return hard, [(text, 1.0), ((text[0], y - 50, text[2], 250), 2.0), ((x - 170, y - 110, 340, 220), 6.0)]
 
     def _window_of(self, focus: Focus) -> Optional[tuple[int, int, int, int]]:
         return next((space.from_pixels(r.rect).toAlignedRect().getRect() for r in reversed(focus.rungs) if r.kind == "window"), None)
@@ -1145,8 +1166,10 @@ class Assistant(QObject):
         if self._rang != on.target.key():
             self._rang = on.target.key()
             self.sounds.play("lock")
+        read = self.box
         self.visor.hold(rect, space.from_pixels((*on.point, 0, 0)).topLeft(), over=space.from_pixels(over) if over else None,
-                        others=[space.from_pixels(box).toAlignedRect() for box in self._solid])
+                        others=[space.from_pixels(box).toAlignedRect() for box in self._solid],
+                        reading=space.from_pixels(read.rect) if read is not None and read is not on.target and read.area < 900_000 else None)
 
     def _set_motion(self, on: bool) -> None:
         self.reticle.set_motion(on)

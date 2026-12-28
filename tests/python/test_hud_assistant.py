@@ -817,3 +817,52 @@ def test_lay_this_out_makes_a_card_of_the_box_and_its_buttons_are_her_own_orders
     helper.cards.title = lambda story: "Trip - Mail"
     helper._on_outbound({"type": "USER_ACTION", "storyline_id": "aurelia-card-1", "action_id": "look_up:Hotel Granvia"})
     assert obeyed == [Command("look_up", "Hotel Granvia")]
+
+
+def test_her_windows_keep_off_the_text_that_is_being_read(app, helper):
+    """The detail box takes the side of the word where it hides least of the paragraph, and windows keep clear of the paragraph."""
+    from PySide6.QtCore import QRect
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    mail = "We fly from Tokyo to Kyoto on 3 January and stay four nights at the Hotel Granvia. " * 6
+    window = Target("window", (20, 20, 760, 740), label="Trip - Mail", window="Trip - Mail", app="mail")
+    paragraph = Target("text", (60, 250, 680, 200), label=mail[:60], role="paragraph", text=mail, window="Trip - Mail", app="mail")
+    helper.say = lambda words: None
+    helper.show_visor(True)
+    covered = {}
+    for name, y in (("first", 254), ("last", 430)):
+        word = Target("word", (340, y, 50, 16), label="Kyoto", text="We fly from Tokyo to Kyoto", window="Trip - Mail", app="mail", extra={"boxed": True})
+        helper._on_focus(Focus(word, True, False, (word, paragraph, window), (360, y + 8)))
+        helper._show_detail()
+        helper._readings()
+        helper.visor.sync()
+        card = helper.visor.card.geometry()
+        covered[name] = card.intersected(QRect(60, 250, 680, 200)).height()
+        assert helper.visor.card.reading == QRect(60, 250, 680, 200)
+        levels = helper._keep_clear()
+        assert len(levels) == 3 and (60, 250, 680, 200) in levels[1]
+    # On the first line it opens upwards and on the last downwards: next to nothing of the paragraph is under it.
+    assert covered["first"] <= 40 and covered["last"] <= 40, covered
+
+
+def test_where_a_text_fills_the_screen_her_windows_hide_as_little_of_it_as_can_be(app, helper):
+    from PySide6.QtCore import QRect
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    from aurelia.spatial.layout import place
+    mail = "We fly from Tokyo to Kyoto on 3 January and stay four nights at the Hotel Granvia. " * 12
+    window = Target("window", (0, 0, 800, 800), label="Trip - Mail", window="Trip - Mail", app="mail")
+    page = Target("text", (20, 60, 760, 700), label=mail[:60], role="paragraph", text=mail, window="Trip - Mail", app="mail")
+    word = Target("word", (340, 204, 50, 16), label="Kyoto", text="We fly from Tokyo to Kyoto", window="Trip - Mail", app="mail", extra={"boxed": True})
+    helper.say = lambda words: None
+    helper._on_focus(Focus(word, True, False, (word, page, window), (360, 212)))
+    hard, soft = helper._keep_off()
+    assert soft[0] == ((20, 60, 760, 700), 1.0) and soft[-1][1] == 6.0
+    rects = place((0, 0, 800, 800), (360, 212), [("a", "float_anchor", (300, 160)), ("b", "bottom_strip", (420, 96))], hard, soft)
+    looked_at, next_lines = QRect(*soft[-1][0]), QRect(*soft[1][0])
+    for rect in rects.values():
+        assert not QRect(*rect).intersects(looked_at), rects          # never the place one looks at
+        assert QRect(*rect).intersected(next_lines).height() <= 40, rects      # and hardly the lines that come next
+    button = Target("control", (340, 204, 80, 24), label="Save", window="Trip - Mail", app="mail")
+    helper._on_focus(Focus(button, True, False, (button, window), (360, 212)))
+    assert helper._keep_off() is None               # on a button nothing is being read
