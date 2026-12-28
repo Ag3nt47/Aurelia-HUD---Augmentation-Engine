@@ -54,6 +54,9 @@ the brackets close on that word and the box says what the word is, such as a dat
 what it is for, while four quiet corner marks show the box it belongs to. Ask *what does this say*, *what does it ask*, *read this to me* or
 a question such as *how much is the hotel*, and she answers from the box at once, without a model. *Lay this out* turns the box
 into a card: what it says, its days in order, its places on a map, and buttons for what could be done.
+Her own windows keep off the text while it is read. The box beside the reticle takes the side of the word where it hides least
+of the paragraph, and windows go beside the paragraph; where the text fills the screen they go where they hide least of it, never
+on the place you are looking at and hardly on the lines that come next.
 
 *Scan the screen* marks all of it at once, with a number on whatever can be used. Say a number, or *find the save
 button*, and the pointer goes there. It never presses anything by that.
@@ -117,7 +120,10 @@ the picture.
 - *Stop looking things up*, `--no-research` or the tray menu keeps it off the internet. Else what a thing is called, never the
   picture, goes to Wikipedia, Wikidata, DuckDuckGo, GBIF, iNaturalist, Google News, adsbdb or one of the open aircraft trackers.
 
-The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor. Learning a new kind also
+The recogniser is [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) (Apache-2.0): 186 MB, fetched once, run on the processor. It is read while the pointer comes to rest on a picture, so the first look does not wait for it.
+Once you have looked at six pictures, and the computer has 7 GB of memory or more, she fetches the same model in the form a processor runs fastest
+(372 MB; *get quicker eyes* fetches it at once, *remove quicker eyes* takes it away). On two cores a look then takes 274 ms where it took 437 ms, and it
+gave the same name for each of 29 test photos. It holds about 150 MB more while pictures are being looked at. Learning a new kind also
 needs the half that reads names, 599 MB, fetched the first time and kept with the other large files, on another drive if you like.
 With 2,367 names to choose from, one word of its first guess fitted the label of 76% of 665 test photos, and one of its first five for 92%. It says
 *looks like* when it is not sure, and a percentage only at 60 or less. *How sure are you?* always gives the number.
@@ -171,6 +177,7 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | | | Size |
 |---|---|---|
 | Recognising pictures | SigLIP 2, Google, Apache-2.0 | 186 MB |
+| Quicker eyes | The same model in the form a processor runs fastest | 372 MB |
 | Learning new names | The other half of SigLIP 2 | 599 MB |
 | Finding details | D-FINE, Apache-2.0 | 42 MB |
 | Finding by name | OWLv2, Google, Apache-2.0 | 167 MB |

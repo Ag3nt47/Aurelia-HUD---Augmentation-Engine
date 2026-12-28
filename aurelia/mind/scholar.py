@@ -42,6 +42,7 @@ ASKED = "you asked"
 ICON = "it is a file on the desktop or in a folder"
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 REST_S, DIG_S = 0.6, 2.4
+QUICK_AFTER = 6                 # so many pictures looked at, and she gets the quicker form of her eyes
 #: A name that is only a kind. More is learned about which one it is.
 KINDS = {"helicopter", "airplane", "airliner", "aircraft", "fighter jet", "beetle", "butterfly", "moth", "spider", "bird", "fish", "snake", "lizard", "frog", "mushroom", "tree", "flower",
          "motorcycle", "truck", "tank", "ship", "boat", "sailboat", "steam locomotive", "locomotive", "train", "tractor", "submarine", "rocket", "satellite", "telescope", "castle", "bridge", "guitar", "camera", "smartphone",
@@ -139,6 +140,16 @@ FURTHER = ("article", "product", "video", "event", "recipe")        # pages that
 BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium"}
 
 
+def roomy() -> bool:
+    """Whether this computer can spare what the quicker form holds while it is in use."""
+    try:
+        import psutil
+        memory = psutil.virtual_memory()
+        return memory.total >= 7_000_000_000 and memory.available >= 1_500_000_000
+    except Exception:           # it cannot be found out: the smaller form stays
+        return False
+
+
 def picture_like(target: Target) -> bool:
     """Whether what it shows matters more than what it is called."""
     x, y, w, h = target.rect
@@ -204,6 +215,8 @@ class Scholar:
             if self._next:
                 self.look = before or Look(target, key, time.monotonic(), address=address, frame=frame, story=f"{STORY}-{self._count}")
                 self.look.target = target
+                if before is None and (picture_like(target) or holds_a_picture(target)) and (eyes := getattr(self, "eyes", None)) is not None:
+                    eyes.warm()            # read while the pointer comes to rest, not after it has
                 number = target.extra.get("detail")
                 if number is not None and before is None:           # the pointer went to one of the things she had found in it
                     owner = next((l for l in ([whole] if whole else []) + self._dived[::-1] if l.story == target.extra.get("of")), None)
@@ -484,6 +497,14 @@ class Scholar:
             return True
         return False
 
+    def _quicker(self) -> None:
+        """Pictures are looked at often here: the form of the model that a processor runs in half the time is worth its
+        size. Fetched once, with a word about it, where the computer has the memory for it."""
+        diver = getattr(self, "diver", None)
+        if diver is None or self.eyes.looks < QUICK_AFTER or self.eyes.quick or not roomy():
+            return
+        diver.abilities.want("quick_eyes")
+
     def _on_a_sign(self, look: Look) -> bool:
         """The pointer is on one word of a sign in a photo: all that the sign says is meant."""
         if self.nets is None or self.diver is None:
@@ -511,6 +532,7 @@ class Scholar:
             return False
         look.picture, look.jpeg = got
         look.sight = self.eyes.see(look.picture)
+        self._quicker()
         if target.extra.get("around") and (wide := self._see(target.extra["around"])):
             other = self.eyes.see(wide[0])          # what was cut out may be only a piece of it: some fur is no fur coat
             look.around = target.extra["around"]    # and it is the whole that tells the place, the light and what is written

@@ -53,6 +53,9 @@ class Ability:
 CATALOGUE: tuple[Ability, ...] = (
     Ability("eyes", "Recognising pictures", "say what is in a picture", "you rest on a picture", "SigLIP 2, Google", "Apache-2.0", called=r"eyes|recogni[sz]\w*|pictures?", folder="eyes",
             files={"seeing.onnx": (_SIGLIP + "onnx/vision_model_fp16.onnx", 186039516, "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95")}),
+    Ability("quick_eyes", "Quicker eyes", "name a picture in about half the time", "you look at pictures often, and the computer has the memory for it", "SigLIP 2, Google", "Apache-2.0",
+            called=r"quick(er)? eyes|fast(er)? eyes|quick(er)? recogni[sz]\w*", folder="eyes",
+            files={"seeing32.onnx": (_SIGLIP + "onnx/vision_model.onnx", 371807752, "c0573e3f4140c3a7c4e9cc5912bd6b26a033b46a6a8e8af26cbea262b163bcad")}),
     Ability("naming", "Learning new names", "learn every kind of a thing, such as each helicopter", "I know what kind of thing it is, but not which one", "SigLIP 2, Google", "Apache-2.0", called=r"naming|names|kinds|words half", folder="eyes",
             files={"naming.onnx": (_SIGLIP + "onnx/text_model_fp16.onnx", 564862230, "711da56ada0a4aa11c7dd3320df741081a3cae4f0ae1b5e5c6d5b294738d0eb0"),
                    "tokenizer.json": (_SIGLIP + "tokenizer.json", 34363039, "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322")}),

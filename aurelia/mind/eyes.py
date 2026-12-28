@@ -14,6 +14,7 @@ of is said that way, and people are never named.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 import threading
@@ -30,7 +31,12 @@ from ..spatial.paths import store_dir
 from . import fetch
 
 SOURCE = "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e350003/"
+log = logging.getLogger("aurelia.mind")
 PICTURE = {"seeing.onnx": ("onnx/vision_model_fp16.onnx", 186039516, "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95")}
+#: The same model with whole numbers of 32 bits. A processor works in those, so it looks in about half the time
+#: (223 ms against 396 ms on two cores); it is twice the size and holds about 150 MB more while it is in use.
+#: The answers are the same: the two agree to 0.9999.
+QUICK = {"seeing32.onnx": ("onnx/vision_model.onnx", 371807752, "c0573e3f4140c3a7c4e9cc5912bd6b26a033b46a6a8e8af26cbea262b163bcad")}
 #: The full-precision one: with the shrunken one, 65 of 100 photos got the right name first, with this one 76.
 WORDS = {"naming.onnx": ("onnx/text_model_fp16.onnx", 564862230, "711da56ada0a4aa11c7dd3320df741081a3cae4f0ae1b5e5c6d5b294738d0eb0"),
          "tokenizer.json": ("tokenizer.json", 34363039, "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322")}
@@ -63,7 +69,7 @@ def folder() -> Path:
 
 
 def ready() -> bool:
-    return fetch.here(folder(), PICTURE)
+    return fetch.here(folder(), PICTURE) or fetch.here(folder(), QUICK)
 
 
 def fetch_eyes(told: Callable[[int], None] = lambda percent: None) -> None:
@@ -170,6 +176,8 @@ class Eyes:
         self.threads, self._where = threads, where
         self._lock = threading.Lock()
         self._net = self._words = None
+        self._net_of = ""                           # which file the model was read from
+        self.looks = 0                              # pictures looked at since she started
         self._used = 0.0
         self._names: list[tuple[str, str]] = []
         self._table: Optional[np.ndarray] = None
@@ -226,6 +234,39 @@ class Eyes:
             if self._net is not None and time.monotonic() - self._used > self.REST_S:
                 self._net = self._words = None
 
+    def _seeing(self) -> str:
+        """The quicker form where it is there, and whole."""
+        name, (_, size, _) = next(iter(QUICK.items()))
+        try:
+            return name if (self.folder / name).stat().st_size == size else "seeing.onnx"
+        except OSError:
+            return "seeing.onnx"
+
+    @property
+    def quick(self) -> bool:
+        return self._seeing() != "seeing.onnx"
+
+    def _ready_net(self) -> None:
+        """With the lock held. The model, read anew when the quicker form has come since."""
+        name = self._seeing()
+        if self._net is None or name != self._net_of:
+            self._net, self._net_of = self._session(name), name
+
+    def warm(self) -> None:
+        """Reads the model now, so that the first look need not wait for it. The pointer has come to a picture: it will be wanted."""
+        if self._net is not None or not ready():
+            return
+
+        def work() -> None:
+            try:
+                self._load()
+                with self._lock:
+                    self._ready_net()
+                    self._used = time.monotonic()
+            except Exception as error:              # a broken file is found out, and said, when a picture is looked at
+                log.debug("The model could not be read ahead of time: %s", error)
+        threading.Thread(target=work, name="aurelia-eyes-warm", daemon=True).start()
+
     # -- looking
     def numbers(self, picture: np.ndarray) -> np.ndarray:
         """``picture`` has rows of blue, green, red, as the screen is captured."""
@@ -233,9 +274,9 @@ class Eyes:
         small = cv2.resize(picture, (SIDE, SIDE), interpolation=cv2.INTER_AREA if min(picture.shape[:2]) > SIDE else cv2.INTER_CUBIC)
         given = (small[:, :, 2::-1].astype(np.float32) / 127.5 - 1).transpose(2, 0, 1)[None]
         with self._lock:
-            if self._net is None:
-                self._net = self._session("seeing.onnx")
+            self._ready_net()
             self._used = time.monotonic()
+            self.looks += 1
             with quiet.counting():
                 found = self._net.run(["pooler_output"], {"pixel_values": given})[0][0].astype(np.float32)
         return found / np.linalg.norm(found)

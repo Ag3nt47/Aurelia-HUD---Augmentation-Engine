@@ -853,3 +853,74 @@ def test_what_she_did_herself_is_no_news(tmp_path, monkeypatch):
     assert made._ties(look) == []
     made.braid.add("Mail from Sam", "The lion exhibit opens on Friday.")
     assert len(made._ties(look)) == 1
+
+
+def test_her_eyes_take_the_quicker_form_once_it_is_there(tmp_path):
+    """Both forms are the same model. The one a processor runs in half the time is used from the look after it has come."""
+    from aurelia.mind import eyes as module
+    read = []
+
+    class Net:
+        def run(self, names, given):
+            return [np.ones((1, 768), np.float32)]
+
+    eyes = Eyes(where=tmp_path)
+    eyes._session = lambda name: read.append(name) or Net()
+    picture = np.zeros((300, 300, 3), np.uint8)
+    (tmp_path / "seeing.onnx").write_bytes(b"x")
+    eyes.numbers(picture)
+    eyes.numbers(picture)
+    assert read == ["seeing.onnx"] and not eyes.quick and eyes.looks == 2
+    name, (_, size, _) = next(iter(module.QUICK.items()))
+    with open(tmp_path / name, "wb") as file:
+        file.truncate(size - 1)                     # half fetched: not yet
+    eyes.numbers(picture)
+    assert read == ["seeing.onnx"]
+    with open(tmp_path / name, "wb") as file:
+        file.truncate(size)
+    eyes.numbers(picture)
+    eyes.numbers(picture)
+    assert read == ["seeing.onnx", name] and eyes.quick
+
+
+def test_the_model_is_read_while_the_pointer_comes_to_rest(tmp_path, monkeypatch):
+    from aurelia.mind import eyes as module
+    read = []
+    eyes = Eyes(where=tmp_path)
+    eyes._session = lambda name: read.append(name) or object()
+    monkeypatch.setattr(module, "ready", lambda: False)
+    eyes.warm()
+    time.sleep(0.2)
+    assert read == []                               # nothing to read yet
+    monkeypatch.setattr(module, "ready", lambda: True)
+    eyes.warm()
+    until(lambda: read == ["seeing.onnx"])
+    eyes.warm()
+    time.sleep(0.2)
+    assert read == ["seeing.onnx"]                  # once
+
+
+def test_after_some_pictures_she_gets_the_quicker_form_where_there_is_memory_for_it(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from aurelia.mind import scholar as module
+    eyes = FakeEyes(tmp_path, [("lion", "animal", 0.2)])
+    mind, _, _ = scholar(tmp_path, eyes, monkeypatch)
+    wanted = []
+    mind.diver = SimpleNamespace(abilities=SimpleNamespace(want=lambda key, *more: wanted.append(key)))
+    monkeypatch.setattr(module, "roomy", lambda: True)
+    eyes.looks = module.QUICK_AFTER - 1
+    mind._quicker()
+    assert wanted == []                             # not for a picture now and then
+    eyes.looks = module.QUICK_AFTER
+    monkeypatch.setattr(module, "roomy", lambda: False)
+    mind._quicker()
+    assert wanted == []                             # and not where memory is short
+    monkeypatch.setattr(module, "roomy", lambda: True)
+    mind._quicker()
+    assert wanted == ["quick_eyes"]
+    name, (_, size, _) = next(iter(__import__("aurelia.mind.eyes", fromlist=["QUICK"]).QUICK.items()))
+    with open(tmp_path / name, "wb") as file:
+        file.truncate(size)
+    mind._quicker()
+    assert wanted == ["quick_eyes"]                 # she has it
