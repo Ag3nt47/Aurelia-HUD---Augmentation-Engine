@@ -2,9 +2,12 @@
 
 [NOCA](https://github.com/NVIDIA/NOCA) (NVIDIA-Labs Open Computer Agent, Apache-2.0) runs a
 computer-use agent in an OpenShell sandbox and lets it control a linked computer.
-[`tools/noca_provider.py`](../tools/noca_provider.py) lets Aurelia hand it a task and read the
-outcome. No NOCA code is copied here. NOCA stays a separate program with its own installer,
-settings and model keys.
+[`aurelia.providers.noca`](../aurelia/providers/noca.py) lets Aurelia hand it a task, read the
+outcome and optionally show that outcome on the local HUD through the permission-scoped Wire Bus.
+[`tools/noca_provider.py`](../tools/noca_provider.py) is the source-tree entry point. The CLI itself
+stays a separate program with its own installer, settings and model keys. Aurelia's separately
+documented controller host vendors selected Apache-2.0 NOCA controller sources under
+[`aurelia/_vendor/noca`](../aurelia/_vendor/noca); the CLI adapter does not add to or modify them.
 
 The adapter follows NOCA's published source and the v0.0.1/v0.0.2 CLI contracts. REA also inspected
 NVIDIA's shipped v0.0.2 macOS x86_64 CLI without running it. The release archive matched NVIDIA's
@@ -18,8 +21,8 @@ declarations, not runtime behavior or dependency authenticity.
 
 ## Status
 
-The adapter and its tests are done. It is **not** connected to the Windows HUD or the Wire Bus yet,
-and no live NOCA task has been run through it. A live run needs, as NOCA documents it:
+The adapter is an installable Aurelia command and can publish read-only task updates to the HUD.
+No live NOCA task has been run through it. A live run needs, as NOCA documents it:
 
 - an Apple silicon Mac or Linux (WSL2 on Windows) host with Docker;
 - `noca gateway start`, a native sandbox and a linked target computer;
@@ -34,6 +37,10 @@ from `PATH`, or from the absolute path in `AURELIA_NOCA_BIN`.
 echo '{"operation":"health"}' | python3 tools/noca_provider.py
 ```
 
+After installing Aurelia, use `aurelia-noca` in the same way. Add `--hud` to publish the reply as
+a read-only `steps` scene. The Wire Bus does not approve or execute the task; an offline HUD is
+reported beside the JSON result without changing whether the NOCA operation succeeded.
+
 ## Rules
 
 - **Starting needs approval.** `propose` returns the task text and a digest. `start` runs only with
@@ -43,6 +50,8 @@ echo '{"operation":"health"}' | python3 tools/noca_provider.py
   refuses Codex sandboxes because NOCA runs those without prompts. Answer prompts in NOCA.
 - **Output is untrusted.** Replies carry `"untrusted": true`. They can contain text from web pages
   and must never be treated as instructions or as an approval.
+- **Output is bounded while the child is running.** Aurelia stops NOCA if standard output exceeds
+  1 MiB or diagnostic output exceeds 64 KiB; it does not collect an unlimited child reply first.
 - **Unchecked versions are refused**, except for `health`. v0.0.1 and v0.0.2 are checked; inspect
   the published CLI contract and shipped artifact before adding another version to
   `SUPPORTED_VERSIONS`.

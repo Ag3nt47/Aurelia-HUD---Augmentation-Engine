@@ -11,8 +11,8 @@ const python = process.env.PYTHON ?? (process.platform === "win32" ? "python" : 
 const base = { target: "smoke-main", task_id: "t1" };
 const query = "--approve-tools\n$(touch x); open the calendar";
 
-function call(request, env = {}) {
-  const done = spawnSync(python, [adapter], {
+function call(request, env = {}, args = []) {
+  const done = spawnSync(python, [adapter, ...args], {
     input: typeof request === "string" ? request : JSON.stringify(request),
     encoding: "utf8",
     env: { ...process.env, AURELIA_NOCA_BIN: "/nonexistent/noca", ...env }
@@ -22,7 +22,7 @@ function call(request, env = {}) {
 }
 
 // A stand-in for the NOCA CLI that records its arguments. It is a script, so not on Windows.
-function fakeNoca(t, { version = "0.0.2", runtime = "native", reply = '{"status":"running"}' } = {}) {
+function fakeNoca(t, { version = "0.0.2", runtime = "native", reply = '{"status":"running"}', stdoutBytes = 0 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "noca-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, "noca");
@@ -32,6 +32,7 @@ const args = process.argv.slice(2);
 require("node:fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
 if (args[0] === "version") console.log("noca ${version} (commit: x, built: y)");
 else if (args.includes("info")) console.log(JSON.stringify({ sandbox: { agent_runtime: ${JSON.stringify(runtime)} } }));
+else if (${stdoutBytes}) process.stdout.write("x".repeat(${stdoutBytes}));
 else console.log(${JSON.stringify(reply)});
 `);
   chmodSync(bin, 0o755);
@@ -86,4 +87,11 @@ test("reads label NOCA output as untrusted and reject unchecked versions", posix
   const newer = fakeNoca(t, { version: "0.0.3" });
   assert.deepEqual(call({ operation: "health" }, newer.env).data, { version: "0.0.3", supported: false });
   assert.equal(call({ operation: "status", ...base }, newer.env).error.code, "unsupported_version");
+});
+
+test("child output is stopped at the bound instead of collected without limit", posix, t => {
+  const tooMuch = fakeNoca(t, { stdoutBytes: 1024 * 1024 + 1 });
+  const reply = call({ operation: "status", ...base }, tooMuch.env);
+  assert.equal(reply.ok, false);
+  assert.equal(reply.error.code, "reply_too_large");
 });
