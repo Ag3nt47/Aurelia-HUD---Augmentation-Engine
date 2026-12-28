@@ -433,3 +433,60 @@ def test_how_long_from_rest_to_lock(form):
         assert statistics.median(took) < 400, took
     finally:
         senses.stop()
+
+
+def test_what_her_senses_cost_while_the_pointer_moves(finder, form):
+    """Her senses as they run in the real program, with the pointer going over another app's window without a stop,
+    and then lying still: how much of one processor core they take. And where the time of a look goes."""
+    import math
+
+    import psutil
+
+    from aurelia.sense.process import Senses
+    from aurelia.sense.profile import PROFILES
+    boxes = list(form.values())
+    left, top = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    right, low = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
+    path = lambda t: (round((left + right) / 2 + (right - left) / 2 * math.sin(t * 1.7)), round((top + low) / 2 + (low - top) / 2 * math.sin(t * 2.3)))
+
+    spent = {}
+    for name in ("window_at", "_chain", "_words", "_all_of", "_said_in"):
+        def timed(*args, inner=getattr(finder, name), name=name, **more):
+            began = time.perf_counter()
+            try:
+                return inner(*args, **more)
+            finally:
+                took = spent.setdefault(name, [0, 0.0])
+                took[0], took[1] = took[0] + 1, took[1] + time.perf_counter() - began
+        setattr(finder, name, timed)
+    try:
+        began = time.perf_counter()
+        for step in range(60):
+            finder.at(*path(step / 9))
+        whole = (time.perf_counter() - began) / 60 * 1000
+    finally:
+        for name in spent:
+            delattr(finder, name)
+    print(f"\ncost: a look at a moving point takes {whole:.1f} ms; of that " + ", ".join(f"{name} {took[1] / 60 * 1000:.1f} ms in {took[0] / 60:.1f} calls" for name, took in spent.items()))
+
+    senses = Senses(PROFILES["balanced"], on_focus=lambda focus: None)
+    senses.start()
+    try:
+        time.sleep(5)
+        child = psutil.Process(senses.pid)
+        used = lambda: sum(child.cpu_times()[:2])
+
+        def run(seconds, moving):
+            began, cpu = time.perf_counter(), used()
+            while (now := time.perf_counter() - began) < seconds:
+                if moving:
+                    x, y = path(now)
+                    ctypes.windll.user32.SetCursorPos(x, y)
+                    senses.point(x, y)
+                time.sleep(1 / 60)
+            return 100 * (used() - cpu) / seconds
+        moving, resting = run(8, True), run(6, False)
+        print(f"cost: her senses take {moving:.1f}% of a core while the pointer moves and {resting:.1f}% while it rests")
+        assert moving < 60 and resting < 15, (moving, resting)
+    finally:
+        senses.stop()
