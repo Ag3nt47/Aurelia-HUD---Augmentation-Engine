@@ -459,6 +459,10 @@ class Scholar:
             look.about, look.name, look.sort, look.sure = "game", game, "game", "sure"
             look.rows = {"Tip": games.TIPS[game][0]}
             return True
+        if target.kind in ("shape", "image", "panel") and min(target.rect[2:]) >= 150 and (game := games.seen(self._sharp(target.rect))):
+            look.about, look.name, look.sort, look.sure = "game", game, "game", "sure"      # told by its build: the page may call it anything
+            look.rows = {"Tip": games.TIPS[game][0], "Known by": "how it is built, and not by its name"}
+            return True
         if holds_a_picture(target) and ready() and (got := self._see(target.rect)) is not None and like_a_photo(got[0]):
             if self._picture(look, label, got):         # a link or a button that is a photo: what is on it, and not what it does
                 return True
@@ -711,10 +715,24 @@ class Scholar:
         return out[:4]
 
     # -- a game
+    def _sharp(self, rect: tuple) -> Any:
+        """The place as sharp as it is on the screen, or as she sees it where there is no closer look."""
+        view = self.diver._view(rect, 2600) if self.diver is not None else None
+        got = None if view is not None else self._see(rect)
+        return view.picture if view is not None else got[0] if got else None
+
     def _play_along(self, look: Look) -> None:
-        """What is known of the game, its guides, and for 2048 the best move for as long as one looks."""
+        """What is known of the game and its guides. Each helper of hers tries itself on what is there, whatever the game
+        is called: where one fits, it advises for as long as one looks. Where none does, the page's own rules are told."""
+        if look.name not in ("minesweeper", "2048") and (built := games.seen(self._sharp(look.frame or look.target.rect))):
+            look.rows = {**look.rows, "Plays like": built}
+            look.name = built
         look.links = games.guides(look.name)
         tips = games.TIPS.get(look.name, ())
+        if not tips and look.page is not None and (rules := games.rules_in(look.page.text)):
+            look.rows = {**look.rows, "The page says": rules[0][:200], **({"And": rules[1][:200]} if len(rules) > 1 else {})}
+            self.record.add("rules read", game=look.name, rules=rules, of=look.record)
+            self._state(look, "ready")
         if self.online and look.name not in self._read:
             self._read[look.name] = None
             look.found = self.lookup.about(look.name, "game", news=False)

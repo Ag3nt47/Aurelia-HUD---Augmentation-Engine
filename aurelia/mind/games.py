@@ -311,3 +311,37 @@ def advise_mines(field: Field) -> dict[str, str]:
             rows["Next"] = "Mark those, then look again."
     rows["Closed"] = str(closed)
     return rows
+
+
+# -- by build, and not by name --------------------------------------------------------------------------------------
+def plausible_mines(field: Field) -> bool:
+    """A lattice of grey squares is a field of mines only if it could be one: closed squares, numbers, and no number
+    larger than the closed squares around it."""
+    if len(field) < 4 or len(field[0]) < 4 or not any(v == CLOSED for row in field for v in row) or not any(v > 0 for row in field for v in row):
+        return False
+    return all(v <= sum(1 for p in _around(field, r, c) if field[p[0]][p[1]] < 0) for r, row in enumerate(field) for c, v in enumerate(row) if v > 0)
+
+
+def seen(picture: Any) -> str:
+    """The game a picture shows, told by its build alone: whatever the page is called, and wherever it is played."""
+    if picture is None:
+        return ""
+    if read_2048(picture) is not None:
+        return "2048"
+    got = read_mines(picture)
+    return "minesweeper" if got is not None and plausible_mines(got[0]) else ""
+
+
+_RULE = re.compile(r"\b(?:try to|the (?:aim|goal|object|objective) (?:is|of)|you (?:win|lose|must|can|have to|need to|score)|to win|click (?:on |in )?(?:a|an|the|any)|(?:left|right)[- ]click|use the (?:arrow|cursor) keys|arrow keys|"
+                   r"press (?:the )?\w+ (?:key )?to|drag (?:a|the)|is marked with|(?:each|every) (?:cell|square|tile|row|column|piece)|game (?:is over|ends)|without (?:opening|touching|hitting))\b", re.IGNORECASE)
+
+
+def rules_in(text: str, most: int = 4) -> list[str]:
+    """What a page itself says about how its game is played: the sentences that tell what to do, in its own words."""
+    out: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", " ".join(text.split())):
+        if 30 <= len(sentence) <= 260 and _RULE.search(sentence) and sentence not in out:
+            out.append(sentence)
+            if len(out) == most:
+                break
+    return out

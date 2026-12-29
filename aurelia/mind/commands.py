@@ -25,6 +25,8 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("brief", r"(brief me|give me (a |the )?(brief|briefing|rundown|summary)|catch me up|what('s| is) (the story|going on|happening)( so far)?|where (are|were) we|status( report)?|sitrep)"),
     ("what", r"(what('s| is) (this|that|here)|what am i (looking at|pointing at|on))"),
     ("what_changed", r"(what('s| is| has)? (changed|different|new) (here|in (this|the|that) (picture|photo|image|video|page|scene|clip))( since( then| before| i looked)?)?|spot the differences?)"),
+    ("figure", r"(figure|work) (this|that|it) out( for me)?|(figure|work) out (what (this|that) is|how (this|that|it) works|what to do( here| next)?|the rules)|how does (this|that|it) work|what (do|should|can) i do (here|next)|"
+               r"what are the rules( here| of this)?|how (do|would) (i|you) (play|use|solve|win) (this|that|it)|help me (with|solve|win|play) (this|that|it)|what is the (best|next) (move|step)( here)?"),
     ("document", r"(analy[sz]e|go through|read through|sum up|summari[sz]e|review|check) (this|that|the|my) (document|doc|file|note|notes|paper|report|essay|draft|research|text|letter)( for me)?|"
                  r"what (is|'s) (in|open in|left to do in|still open in) (this|that|the|my) (document|doc|file|note|notes|paper|report|draft)|what (is|'s) still open( here| in (this|it))?"),
     ("edit", r"(delete|remove|erase|cut) (this|that)( word| line| sentence| paragraph)?|(make|turn) (this|that|it)( word| line)? (bold|italic|italics|underlined)|(bold|italici[sz]e|underline) (this|that|it)( word| line)?|"

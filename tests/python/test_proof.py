@@ -395,3 +395,26 @@ def test_a_document_under_the_reticle_is_gone_through(app, helper):  # noqa: F81
     assert helper.research.obey(understand("go through my notes"))
     frames = shown(app, helper, "aurelia-proof-document").frames
     assert {"read", "open"} <= set(frames) and any("3 points are still open" in said for said in helper.said)
+
+
+def test_figure_this_out_goes_by_the_build_then_the_page_then_a_model(app, helper):  # noqa: F811
+    from types import SimpleNamespace
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    helper.talk.brain = None
+    helper.research.advisers.ready = lambda: ["council"]
+    assert helper.research.obey(understand("figure this out")) and helper.said[-1].startswith("Rest on it first")
+    target = Target("shape", (0, 0, 400, 400), window="Bombs Away! - Chrome", app="chrome")
+    look = Look(target, ("k",), 0.0, state="ready", about="game", name="minesweeper")
+    look.rows = {"Safe to open": "row 4, column 3; row 5, column 3"}
+    helper.research.scholar.look = look
+    assert helper.research.obey(understand("what is the best move")) and helper.said[-1] == "By its build this is minesweeper. row 4, column 3; row 5, column 3."
+    page = SimpleNamespace(text="Try to join all the islands into one group. Click a square to turn it black.", title="Islands", kind="game")
+    helper.research.scholar.look = Look(target, ("k2",), 0.0, state="ready", about="game", name="Islands", page=page)
+    helper.research.scholar._sharp = lambda rect: None
+    assert helper.research.obey(understand("figure this out"))
+    assert helper.said[-1].startswith("The page says: Try to join all the islands into one group.") and "none is connected" in helper.said[-1]
+    asked = []
+    helper.research.advisers.ready = lambda: ["paid", "council"]
+    helper.research.ask = lambda who, question="": asked.append((who, question))
+    assert helper.research.obey(understand("figure this out")) and asked[0][0] == "paid" and "The page's own rules: Try to join" in asked[0][1]

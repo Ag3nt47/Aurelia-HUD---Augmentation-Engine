@@ -421,6 +421,22 @@ def test_she_marks_the_safe_squares_of_a_field(tmp_path, monkeypatch):
     made.close()
 
 
+def test_a_game_is_known_by_its_build_whatever_its_page_is_called(tmp_path, monkeypatch):
+    import cv2
+    from aurelia.mind.dive import View
+    board = cv2.imread(str(MINES))
+    assert games.seen(board) == "minesweeper" and games.seen(draw_2048(BOARD)) == "2048" and games.seen(STRIPES) == "" and games.seen(None) == ""
+    rules = games.rules_in("Welcome to my page. Try to expose every cell of the grid that does not contain one of the hidden mines, without opening any cell that does contain a mine. "
+                           "Click in a grid cell to open it. I wrote this in 2004. Cookies help us.")
+    assert rules == ["Try to expose every cell of the grid that does not contain one of the hidden mines, without opening any cell that does contain a mine.", "Click in a grid cell to open it."]
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, online=False)
+    made.diver = SimpleNamespace(_view=lambda rect, longest: View(board, 0.0, 0.0, 1.0), close=lambda: None)
+    made.on(Target("shape", (0, 0, 420, 420), window="Bombs Away! - Free Puzzles - Chrome", app="chrome"))
+    until(lambda: made.look is not None and "Safe to open" in made.look.rows)
+    assert made.look.name == "minesweeper" and made.look.about == "game"
+    made.close()
+
+
 def test_what_comes_by_in_a_video_is_noted(tmp_path, monkeypatch):
     eyes = FakeEyes(tmp_path, [("lion", "animal", 0.15)])
     made, told, shown = scholar(tmp_path, eyes, monkeypatch)

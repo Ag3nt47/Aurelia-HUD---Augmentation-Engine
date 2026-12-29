@@ -570,6 +570,8 @@ class Research(QObject):
         elif name == "ask":
             who, _, question = text.partition("|")
             self.ask(who, question)
+        elif name == "figure":
+            return self.figure()
         elif name == "needs":
             self._needs()
         elif name == "abilities":
@@ -1065,6 +1067,35 @@ class Research(QObject):
         ask = Ask(-int(time.time() * 1000) % 10**9, f"Ask {who}", "medium", "it leaves this computer", whole, (f"Why I ask: this goes to {who}, over the internet.", "I ask once for each start; then questions you give me go there."),
                   "What was sent cannot be taken back.", "", False)
         return self.host._ask_person(ask) == "once"
+
+    def figure(self) -> bool:
+        """"Figure this out": first what her own helpers make of it by its build, then the page's own rules, and for the
+        rest an AI model, which is handed all of that and whose answer she keeps. Nothing here goes by a name."""
+        host, look = self.host, self.scholar.look if self.scholar.look and self.scholar.look.name else self.scholar.standing
+        if look is None or look.target is None:
+            if host.talk.brain is not None:
+                return False
+            host.say("Rest on it first. Then I look at how it is built.")
+            return True
+        rows = dict(look.rows)
+        built = games.seen(self.scholar._sharp(look.frame or look.target.rect)) if look.about != "game" or look.name not in games.TIPS else look.name
+        rules = games.rules_in(look.page.text) if look.page is not None else []
+        mine = next((rows[k] for k in ("Safe to open", "Best move", "A mine for certain", "Nothing is certain", "Next") if k in rows), "")
+        self.record.add("figured", name=look.name, built=built, rules=rules[:3], own=mine)
+        if mine:
+            host.say(f"By its build this is {built or look.name}. {mine if mine[-1:] in '.!?' else mine + '.'}"[:300])
+            return True
+        who = next((w for w in self.advisers.ready() if w != "council"), "")
+        if host.talk.brain is None and not who:
+            told = f"The page says: {rules[0]}" if rules else f"I take it for {look.name}." if look.name else "I have no helper that fits it."
+            host.say(f"{told} To work out more than that I need an AI model, and none is connected. Say “what are you missing” for how to add one."[:400])
+            return True
+        if rules:
+            host.say(f"The page says: {rules[0]}"[:300])
+        if host.talk.brain is not None:
+            return False                    # the model she talks with has the screen, her tools and these rules
+        self.ask(who, "Work out what this is, how it works and what the best next step is, in three short sentences" + (f". The page's own rules: {' '.join(rules[:3])}" if rules else ""))
+        return True
 
     def ask(self, who: str, question: str = "") -> None:
         """``who`` is free, paid, council or all."""
