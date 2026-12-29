@@ -964,7 +964,7 @@ class Research(QObject):
         elif name == "passed":
             came = self.follower.summary()
             if not came:
-                self.host.say("I have not followed a video yet. Rest on one, and I count what goes by.")
+                self.host.say("Nothing has gone by yet in this video. I count as it does." if self.follower.on else "I have not followed a video yet. Rest on one, and I count what goes by.")
                 return True
             read = [f"“{s.text}”" for s in list(self._passed.values())[-3:]]
             self.host.say(f"So far I have seen about {came}." + (f" The last signs said {' and '.join(read)}." if read else ""))

@@ -59,3 +59,11 @@ def test_ways_are_taken_from_what_a_text_says():
 def test_the_orders_for_it_are_understood():
     for said in ("what does not add up", "what doesn't fit", "lay out the case", "build a timeline", "who was where", "cross-check the statements"):
         assert understand(said).name == "case"
+
+
+def test_what_else_was_read_today_stays_out_of_the_case():
+    news = ("bbc.com", "Election night. Radomir Saicic spoke at 21:00 in Belgrade. Ivica Dacic conceded at 22:10. Marko Petrovic and Ana Jovic and Petar Ilic and Jelena Kostic "
+            "and Milan Savic and Vesna Pavlovic and Dragan Lukic and Sofija Ristic and Nikola Babic and Luka Tomic were there at 23:00.")
+    found = build([news, *SOURCES])
+    assert "Mara Lind" in found.people and "Radomir Saicic" not in found.people and not any(e.source == "bbc.com" for e in found.events)
+    assert len(found.clashes) == 3

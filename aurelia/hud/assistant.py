@@ -616,7 +616,10 @@ class Assistant(QObject):
             if self.asker.card is None:
                 offer = self.chat.taken()
                 if offer is None:
-                    return False
+                    if self.talk.brain is not None:
+                        return False
+                    self.say("I asked you nothing just now, so there is nothing to say no to." if name == "no" else "I asked you nothing just now. Tell me what you would like.")
+                    return True
                 if name == "no":
                     self.say("All right.")
                     return True
@@ -647,6 +650,9 @@ class Assistant(QObject):
                 self.say(line)
         elif name == "which":           # a small model picks one and sounds sure of it
             clash = [c for c in self.braid.notable() if c.kind == "conflict"]
+            if not clash and self.talk.brain is None:
+                self.say("I have not read two figures that disagree. Rest on both notes, and ask me again.")
+                return True
             if not clash:
                 return False
             for line in [*(self.braid.say(c) for c in clash[:2]), "Nothing I have read settles which is right. The one who wrote them would know."]:
@@ -665,6 +671,8 @@ class Assistant(QObject):
             self.say(f"It is {now:%H:%M}, {now:%A} the {now.day}{'th' if 10 < now.day < 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(now.day % 10, 'th')}.")
         elif name == "vitals":
             self.say(self._how_it_is(order.text.lower()))
+        elif name == "deeds":
+            self.deeds()
         elif name in ("ignore", "unignore"):
             self.ignore_screen(name == "ignore")
         elif name in ("sounds_on", "sounds_off"):
@@ -1024,6 +1032,7 @@ class Assistant(QObject):
         self._away = away
         self.senses.pause(away or bool(self.aside))
         self.attention = self._on = self._hidden = None
+        self._read_last = None
         if away:
             self.research.follower.stop()
             self.reticle.show_focus(Focus(None))
@@ -1195,6 +1204,10 @@ class Assistant(QObject):
         self._on = focus
         self._last_window = self._window_of(focus) or self._last_window
         self.attention = attend(focus)
+        try:
+            self.feels()                        # keeps what was read last, for when she is typed to
+        except (TypeError, ValueError, AttributeError):     # a target that is only half there
+            pass
         if not same:
             self._since = time.monotonic()
         if self.reticle.on:
@@ -1285,12 +1298,32 @@ class Assistant(QObject):
         if rested < DWELL_S or key == self._woven:
             return
         self._woven = key
-        self._notice(self.braid.look(self.attention, rested))
+        attention = self.attention
+        try:                                    # a word in a paragraph: the paragraph is what was read
+            box = box_of(focus.target, focus.rungs) if not any(rung.private for rung in focus.rungs) else None
+        except (TypeError, ValueError, AttributeError):
+            box = None
+        if box is not None and box.text and len(box.text) > len(attention.text or ""):
+            attention = replace(attention, text=box.text)
+        self._notice(self.braid.look(attention, rested))
         self.board.refresh()
         self.guide.read(self.attention, focus.target.window)
 
     # -- her hands, by word ------------------------------------------------------------------------------------------
     KEYS = {"control": "ctrl", "windows": "win", "cmd": "win", "command": "win", "super": "win", "meta": "win", "esc": "escape", "return": "enter", "del": "delete"}
+
+    def deeds(self) -> None:
+        """What she did with her hands, newest last: every step is written down before it is taken, and here it is read back."""
+        with self.braid._lock:
+            thread = next((t for t in self.braid.threads.values() if t.name == OWN_DEEDS), None)
+            steps = [(time.strftime("%H:%M:%S", time.localtime(bead.at)), bead.text) for bead in (thread.beads[-10:] if thread else [])]
+        if not steps:
+            self.say("I have done nothing with my hands yet. I only looked.")
+            return
+        story = Story(f"{OWN}deeds", "What I did", ttl_seconds=180)
+        story.card("deeds", "table", "My last steps", {"columns": ["When", "What I did"], "rows": [[at, text[:160]] for at, text in steps], "caption": "Each step went through my rules and is in my log, with what I saw before it."}, slot="secondary_right")
+        self._scene.emit(story.build())
+        self.say(f"{'One step' if len(steps) == 1 else f'My last {len(steps)} steps'}. The last: {steps[-1][1][:120]}.")
 
     def by_hand(self, what: str, said: str) -> bool:
         """One thing done with the mouse or the keyboard because the person said so, with no model in between: a click
@@ -1322,6 +1355,11 @@ class Assistant(QObject):
                 hand.begin()
                 with hand.at_a_word():
                     done = act(hand)
+                    for _ in range(2):          # the screen moved between the look and the step: a fresh look, and once more
+                        if done.ok or "changed since" not in done.text:
+                            break
+                        time.sleep(0.4)
+                        done = act(hand)
             except Exception as error:      # stopped by the person, or no hands on this computer
                 log.info("Not done by hand: %s", error)
                 self._speak.emit("Stopped." if type(error).__name__ == "Stopped" else "I could not do that: my hands are not working on this computer.")
@@ -1729,7 +1767,13 @@ class Assistant(QObject):
             return look.mood
         if self.aside or self.senses.paused:
             return mood.CALM
-        return mood.of(f"{self.attention.sentence if self.attention else ''} {self.box.text if self.box is not None else ''}")
+        box = self.box
+        text = f"{self.attention.sentence if self.attention else ''} {box.text if box is not None else ''}".strip()
+        if len(text.split()) >= 6:              # what was read last still counts while one types to her: her bar has no mood
+            self._read_last = (text, time.monotonic())
+        elif getattr(self, "_read_last", None) and time.monotonic() - self._read_last[1] < 45:
+            text = self._read_last[0]
+        return mood.of(text)
 
     def _scene_now(self) -> Scene:
         """What she has to go on for an answer that needs no model: what the reticle is on, the box of text it is in, and what she found."""

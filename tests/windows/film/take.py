@@ -109,16 +109,14 @@ def cut(source, name, start, long):
 
 
 def videos():
-    for name, source, start, long in (("street", "car-detection", 0, 30),):
-        drive = fetch(f"https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/{source}.mp4")
-        if len(drive) > 500_000:
-            (OUT / f"{source}.mp4").write_bytes(drive)
-            cut(OUT / f"{source}.mp4", name, start, long)
-            CREDITS.append(f"{source}.mp4 (Intel IoT DevKit, sample-videos, CC BY 4.0)")
     boat = film("boat", ["Boat sailing in Alappuzha canal, Kerala.webm"])
     if boat:
         cut(boat[0][0], "boat", 0, 40)
         CREDITS.append(boat[0][1])
+    lake = film("lake", ["Motor boat sailing in Vembanad lake.webm"])
+    if lake:
+        cut(lake[0][0], "lake", 4, 44)
+        CREDITS.append(lake[0][1])
 
 
 FLYING = {}
@@ -214,7 +212,7 @@ def plane():
     from aurelia.mind.lookup import TAIL, Lookup
     from aurelia.sense.shapes import WordReader
     reader, look, began, first = WordReader(), Lookup(), time.time(), None
-    for number, credit in PHOTOS["planes"]:
+    for number, credit in PHOTOS.get("planes", []):
         if time.time() - began > 100:
             break
         body = photo(number)
@@ -388,7 +386,7 @@ def pages(key):
 addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The answer key says: '+key[n];if(e.key=='n'){{n++;go()}}}})</script></body></html>""", encoding="utf-8")
     for name in ALONE:
         (SITE / f"{name}.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photo</title></head><body style="{DARK};background:#000;overflow:hidden"><img id=p src="{name}.jpg" style="position:absolute;left:40px;top:20px;max-height:calc(100vh - 70px);max-width:1120px">{SPOTS}</body></html>', encoding="utf-8")
-    for name in ("street", "boat"):
+    for name in ("boat", "lake"):
         (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{DARK};background:#000;overflow:hidden"><video src="{name}.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -548,6 +546,17 @@ def write(text, gap=0.055):
     note("hand", on=False)
 
 
+def did(text, most=45, stay=1.5):
+    """An order for her hands, and then until they are done: a step is looked at before it is taken, and that takes its time."""
+    before = where().get("hands", 0)
+    tell(text, 0.5)
+    ends = time.time() + most
+    while time.time() < ends and where().get("hands", 0) == before:
+        time.sleep(0.2)
+    mark("done", text=text, went=where().get("hands", 0) != before)
+    time.sleep(stay)
+
+
 def tell(text, stay=4.0, most=25):
     """Typed to her, on the bar that Ctrl+Alt+Space opens."""
     mark("told", text=text)
@@ -560,7 +569,7 @@ def tell(text, stay=4.0, most=25):
     time.sleep(stay)
 
 
-KEYS = {"space": 0x20, "win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "esc": 0x1B, "enter": 0x0D, "f11": 0x7A, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28}
+KEYS = {"plus": 0xBB, "space": 0x20, "win": 0x5B, "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "esc": 0x1B, "enter": 0x0D, "f11": 0x7A, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28}
 
 
 def keys(*names):
@@ -775,14 +784,16 @@ def mail():
             rest(name, *AT[name][:2], 11, then=3.0)
             hush(14)
     if "body" in AT:                        # the whole mail, laid out as a card of hers
-        rest("mail", AT["body"][0], AT["body"][1] + 30, 8, then=1.0)
-        tell("lay this out", 6, 30)
+        x, y, w, h = AT["body"][:4]
+        text = next(((a, b) for b in range(int(y - h / 2) + 14, int(y + h / 2), 14) for a in (int(x - w / 4), int(x)) for t in around(a, b)[:1] if t.kind in ("word", "line") and len(t.label) > 12), (x - w / 4, y))
+        rest("mail", *text, 8, then=1.0)
+        tell("lay this out", 7, 30)
         shot("laid-out")
 
 
 def notes():
     """Two notes on the desktop that do not agree. She reads both, and says so."""
-    for name, words in (("Peru", "Two notes about the same trip."), ("Peru costs", "")):
+    for name, words in (("Trip to Peru", "Two notes about the same trip."), ("Peru costs", "")):
         keys("win", "d")
         time.sleep(1.8)
         spot = seek((20, 20, 700, 980), name + ".txt", step=(44, 34)) or seek((20, 20, 700, 980), name, step=(44, 34))
@@ -848,11 +859,14 @@ def maps():
     rest("map", 1000, 600, 14, then=6.0)
     hush(16)
     shot("maps")
-    tell("search the map for Machu Picchu", 7, 30)
+    tell("clear the windows", 2)
+    move(1100, 640)
+    did("search the map for Machu Picchu", 60, 6)
     shot("maps-search")
-    move(1100, 620)
-    tell("zoom in", 4)
-    tell("pan left", 4)
+    move(1100, 640)
+    did("zoom out", 40, 2)
+    move(1100, 640)
+    did("pan left", 40, 2)
     wander(3, (620, 300, 1700, 900))
     rest("map 2", 1150, 600, 14, then=6.0)
     hush(16)
@@ -877,13 +891,42 @@ def earth():
     rest("earth 2", 1000, 600, 14, then=6.0)
     hush(16)
     shot("earth2")
-    tell("search the map for Lima, Peru", 12, 30)
+    tell("clear the windows", 2)
+    move(900, 640)
+    did("search the map for Lima, Peru", 60, 10)
     move(700, 640)
-    time.sleep(6)
+    time.sleep(4)
     rest("earth 3", 700, 640, 14, then=6.0)
     hush(16)
     shot("earth3")
     tell("how does this relate to my trip", 5, 30)
+
+
+READS = ("https://en.wikipedia.org/wiki/Cusco", "https://www.britannica.com/place/Cuzco", "https://whc.unesco.org/en/list/273/", "https://en.wikivoyage.org/wiki/Cusco",
+         "https://www.worldhistory.org/Cuzco/", "https://www.lonelyplanet.com/peru/cuzco")
+
+
+def reading():
+    """An article about a town of the trip: what it has to do with the mail and the notes."""
+    from aurelia.mind import pages
+    from aurelia.mind.lookup import Lookup
+    look, found = Lookup(), None
+    for address in READS:                   # one that she can read herself: some sites turn a program away
+        try:
+            page = pages.read_page(address, look.raw)
+        except Exception as error:
+            print("READS", address, type(error).__name__, flush=True)
+            continue
+        print("READS", address, page and (page.kind, len(page.text)), flush=True)
+        if page and len(page.text) > 1500 and re.search("Cu[sz]co", page.text):
+            found = address
+            break
+    if not found:
+        return
+    CREDITS.append({"article": found})
+    read_article("cusco", found, 6)
+    tell("how does this relate to my trip", 7, 30)
+    shot("relates")
 
 
 def one_photo(name, wait=4.0):
@@ -921,6 +964,7 @@ def album():
             rest(f"{name}: {part}", AT[name][0] + across * AT[name][2], AT[name][1] + down * AT[name][3], 12, then=4.5)
             shot(f"{name}-{part}")
         if name == "van":
+            rest(f"{name} again", AT[name][0], AT[name][1] + 0.05 * AT[name][3], 6, then=1.0)       # the van, and not its wheel
             tell("find one for sale", 8, 30)
             shot("sale")
             subprocess.run(["taskkill", "/IM", "msedge.exe"], capture_output=True)
@@ -955,9 +999,11 @@ def haze():
     if not p:
         return
     say("Somebody made this photo hazy on purpose. Let's see what I can still read.", wait=False)
-    rest("hazy", p[0], p[1] - 0.05 * p[3], 30, then=14.0)
+    rest("hazy", p[0], p[1] - 0.05 * p[3], 20, then=6.0)
+    hush(20, 2)
+    tell("read the number for me", 12, 60)
     shot("hazy")
-    hush(25, 5)
+    hush(25, 3)
 
 
 def playing(name, words, wait=3):
@@ -983,23 +1029,24 @@ def playing(name, words, wait=3):
     return True
 
 
-def street():
-    """Everything that drives by, seen from above, then the one that was asked for."""
-    if not playing("street", "A new video! I'll follow everything that moves."):
+def lake():
+    """A second video, and what she is asked about it."""
+    if not playing("lake", "Another one. I'll follow everything that moves."):
         return
-    rest("street", 960, 600, 12, then=9.0)
-    shot("street")
-    chase("car|sedan|suv|truck|van|vehicle")
-    chase("white|red|grey|silver")
-    tell("unlock", 3)
-    tell("lock onto the white car", 9)
-    shot("white")
-    tell("unlock", 3)
-    tell("lock onto the red car", 8)
-    shot("red")
-    tell("how many cars went by", 4)
+    rest("lake", 960, 600, 12, then=9.0)
+    shot("lake")
+    chase("boat|ship|ferry|canoe|vessel|person")
+    tell("lock onto the boat", 2)
+    ends = time.time() + 22                 # what is not there this moment is taken when it comes by
+    while time.time() < ends and not any(t[4] for t in where().get("things") or []):
+        time.sleep(0.2)
+    time.sleep(2.5)
+    shot("lake-locked")
+    hush(10, 2)
+    tell("how many boats went by", 4)
     tell("is this video real", 5, 30)
-    shot("street-real")
+    shot("lake-real")
+    tell("unlock", 3)
     keys("f11")
     shut()
 
@@ -1013,6 +1060,8 @@ def boat():
     shot("boat")
     tell("where was this taken", 6, 30)
     shot("boat-where")
+    stroll((420, 420), (1500, 380), pause=(1.0, 1.6))      # off the boat, on to the shore, and back: it lets go and takes hold again
+    chase("boat|ship|ferry|canoe|vessel")
     tell("unlock", 3)
     keys("f11")
     shut()
@@ -1025,6 +1074,10 @@ def squares(tone="success"):
 def game():
     """Mines. She reads the board off the screen and proves which squares are safe; the hand only opens those."""
     browse("https://www.chiark.greenend.org.uk/~sgtatham/puzzles/js/mines.html", 12)
+    for _ in range(5):                      # the page as someone would set it who wants to see the board
+        keys("ctrl", "plus")
+        time.sleep(0.5)
+    time.sleep(1.5)
     shot("game")
     say("A new game! Nobody told me its rules. Let me look at the board.", wait=False)
     move(955, 655)
@@ -1056,6 +1109,7 @@ def game():
     shot("board2")
     tell("figure this out", 6, 30)
     hush(14)
+    keys("ctrl", "0")
 
 
 def ignore():
@@ -1137,14 +1191,13 @@ def news():
     say("Now the real news of today. One story, two newsrooms.", wait=False)
     read_article("article", first)
     read_article("article 2", second)
-    tell("compare this with the last article", 9, 40)
     shot("articles")
-    for name, spot in list(where().items()):
-        if "#" not in name and "proof" in name and isinstance(spot, list) and len(spot) > 3:
-            move(spot[0] + spot[2] / 2, spot[1] + min(160, spot[3] / 2))
-            time.sleep(2.5)
-    tell("how does this relate to my trip", 6, 30)
-    shot("relates")
+    for name, spot in list(where().items()):    # the table she put up by herself: both newsrooms, side by side
+        if "#" not in name and "beside" in name and isinstance(spot, list) and len(spot) > 3:
+            for part in (0.25, 0.5, 0.75):
+                move(spot[0] + spot[2] / 2, spot[1] + part * spot[3])
+                time.sleep(2.2)
+    shot("articles2")
     shut()
     shut()
 
@@ -1160,10 +1213,11 @@ def feeling():
     tell("how do you feel about this", 4)
     rest("glad", *AT["glad"][:2], 12, then=7.0)
     hush(16)
+    tell("set a timer for 25 seconds for the tea", 3)
     tell("tell me a joke", 5)
     tell("how are you", 4)
-    tell("what is 15% of 80", 3)
-    tell("set a timer for one minute for the tea", 3)
+    tell("what is 15% of 80", 4)
+    hush(20, 6)                             # until the tea is ready
     shut()
 
 
@@ -1174,9 +1228,11 @@ def case():
         if not page(name, signs[0], 4):
             continue
         for sign in signs:
-            if sign in AT:
-                rest(f"{name} {sign}", AT[sign][0] - 0.2 * AT[sign][2], AT[sign][1], 10, then=3.5)
-                hush(10, 1.5)
+            if sign in AT:                  # along the paragraph, as one reads it
+                x, y, w, h = AT[sign][:4]
+                stroll((x - 0.3 * w, y - h / 4), (x + 0.1 * w, y - h / 4), pause=(0.5, 0.8))
+                rest(f"{name} {sign}", x - 0.2 * w, y - h / 4 if h > 40 else y, 6, then=3.0)
+                hush(8, 1.0)
         shot(name)
     tell("lay out the case", 10, 60)
     shot("case")
@@ -1232,14 +1288,17 @@ def document():
         spot = next(((w.rect[0] + w.rect[2] / 2, w.rect[1] + w.rect[3] / 2) for w in read if w.label.strip(".,") == "Money"), None)
         mark("word by eye", found=spot, seen=len(read))
     if spot:
+        say("Now I change it for you. Watch the heading.", wait=False)
         rest("word", *spot, 8, then=1.5)
-        tell("replace this with Costs", 5)
+        did("replace this with Costs")
         shot("replaced")
-        move(spot[0], spot[1])
-        time.sleep(1)
-        tell("make this bold", 4)
-        tell("undo", 3)
-    tell("how many words is this", 3)
+        move(spot[0] + 300, spot[1] + 90)
+        time.sleep(1.5)
+        did("undo")
+        rest("word 2", *spot, 8, then=1.0)
+        did("make this bold")
+        shot("bold")
+        did("undo")
     subprocess.run(["taskkill", "/im", "soffice.bin", "/f"], capture_output=True)
     time.sleep(1.5)
 
@@ -1247,15 +1306,20 @@ def document():
 def hands():
     """Her hands, by word: a program opened, a line typed, keys pressed. Every step goes through her rules and her log."""
     say("And I can do things for you. Just say so.", wait=False)
-    tell("open notepad", 6, 30)
-    tell("type Packing list: passport, boots, sun cream, long lens", 6, 40)
+    did("open notepad", 30, 3)
+    did("type Packing list: passport, boots, sun cream, long lens")
     shot("typed")
-    tell("press ctrl a", 3)
-    tell("copy the line", 3)
-    tell("what did I copy", 4)
-    tell("have NOCA sort the photos on my desktop into folders by month", 6, 30)
+    line = next(((x, y) for y in range(180, 420, 12) for x in (260, 420, 600) for t in around(x, y) if t.kind in ("word", "line") and "passport" in f"{t.label} {t.text}"), None)
+    mark("line", at=line)
+    if line:
+        rest("line", *line, 6, then=1.0)
+        tell("copy the line", 3)
+        tell("what did I copy", 5)
+    did("press ctrl a")
+    tell("what did you do", 6)
+    shot("deeds")
+    tell("is NOCA there", 5)
     shot("noca")
-    tell("no", 3)
     subprocess.run(["taskkill", "/im", "notepad.exe", "/f"], capture_output=True)
     time.sleep(1)
 
@@ -1269,7 +1333,8 @@ def blind():
     for n in range(1, 9):
         if not (SITE / f"{n}.jpg").is_file():
             break
-        rest(f"blind {n}", 960 + random.randint(-30, 30), 540 + random.randint(-30, 30), 14, want="named", then=1.6, s=0.6)
+        rest(f"blind {n}", 960 + random.randint(-30, 30), 540 + random.randint(-30, 30), 14, want="named", then=3.2, s=0.6)
+        hush(6, 0.3)
         keys("r")
         time.sleep(1.8)
         keys("n")
@@ -1313,7 +1378,7 @@ def shot(name):
     Image.frombytes("RGB", raw.size, raw.rgb).resize((960, 540)).save(OUT / f"shot-{name}.jpg", quality=70)
 
 
-PARTS = {"a": [desktop, start_menu, mail, notes, trip, maps, earth], "b": [album, compare, haze, blind], "c": [street, boat, game, ignore], "d": [news, feeling, case], "e": [document, hands, abilities, scan]}
+PARTS = {"a": [desktop, start_menu, mail, notes, trip, maps, earth, reading], "b": [album, compare, haze, blind], "c": [boat, lake, game, ignore], "d": [news, feeling, case], "e": [document, hands, abilities, scan]}
 SCENES = [scene for part in PARTS.values() for scene in part]
 
 
@@ -1352,7 +1417,7 @@ def main():
     key = pictures()
     get.wait(400)
     os.environ.update(env)
-    if not sys.argv[2:] or {"c", "street", "boat", "ignore"} & set(sys.argv[2:]):
+    if not sys.argv[2:] or {"c", "lake", "boat", "ignore"} & set(sys.argv[2:]):
         videos()
     if (not sys.argv[2:] or {"e", "document"} & set(sys.argv[2:])) and not WRITER.is_file():
         # No Word on this computer: the free word processor that opens the same files.
@@ -1398,7 +1463,7 @@ def main():
             traceback.print_exc()
         hush(12, 0.5)
         mark("up", name=scene.__name__, windows=sorted({k.split("/")[0] for k in where() if "/" in k and "#" not in k}))
-        shut() if scene.__name__ in ("mail", "notes", "maps", "earth", "album", "haze", "game", "blind") else None
+        shut() if scene.__name__ in ("mail", "notes", "maps", "earth", "reading", "album", "haze", "game", "blind") else None
         if app.poll() is not None:
             mark("she stopped", code=app.poll())
             break

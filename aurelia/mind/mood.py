@@ -51,13 +51,30 @@ QUIPS = {"praise": ("I do my best work when somebody is watching.", "I will put 
          "alive": ("In my way. Good news makes me quicker, and bad news makes me quiet. That is feeling enough for a display.",)}
 
 
+#: Who wins here is good news to some and bad news to others: she takes no side.
+_CONTEST = re.compile(r"\b(?:elections?|vot(?:e|es|ed|ers|ing)|ballots?|polls?|president\w*|parliament\w*|minister\w*|government|senat\w+|congress|(?:political|ruling|governing|opposition) part(?:y|ies)|campaign\w*|candidates?|opposition|referendum|"
+                      r"court|ruling|verdict|lawsuit|trial|strikes?|protest\w*|tariffs?|sanctions?|takeover|merger|shares|stocks?|markets?)\b", re.IGNORECASE)
+
+
 def of(text: str) -> str:
-    """How a text feels, from its words. Grave wins where both are there: a rescue after a disaster is still told quietly."""
+    """How a text feels, from its words. Grave wins where both are there: a rescue after a disaster is still told quietly.
+    In a long text the opening counts: an article is about what its headline and first lines say, and a death told
+    further down as background does not make an election a sad story. Where people contest something, she is calm."""
     text = text[:6000]
-    grave, glad = len(_GRAVE.findall(text)), len(_GLAD.findall(text))
     words = max(1, len(text.split()))
+    if words > 120:
+        head = " ".join(text.split()[:60])
+        grave, glad = len(_GRAVE.findall(text)), len(_GLAD.findall(text))
+        if _GRAVE.search(head) and (_HEAVY.search(text) or grave >= 3 and grave > glad):
+            return GRAVE
+        if _GLAD.search(head) and not _GRAVE.search(head) and not _CONTEST.search(head) and glad >= 3 and glad > 2 * grave:
+            return GLAD
+        return PLAYFUL if _PLAYFUL.search(head) and not grave else CALM
+    grave, glad = len(_GRAVE.findall(text)), len(_GLAD.findall(text))
     if _HEAVY.search(text) or grave >= 3 and grave > glad or grave >= 2 and words < 60 and grave > glad:
         return GRAVE
+    if _CONTEST.search(text) and not grave:
+        return CALM
     if glad >= 2 and glad > 2 * grave or glad == 1 and not grave and words < 40:
         return GLAD
     if _PLAYFUL.search(text) and not grave:

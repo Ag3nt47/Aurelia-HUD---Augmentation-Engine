@@ -31,7 +31,7 @@ from . import articles, code, games, mood, pages, signs
 from .knowledge import Knowledge
 from .origins import age, footnotes
 from .lookup import TAIL, Found, Lookup, brief, same_story, sentences, shop_links, spoken, spot_in_address
-from .places import Place, distance_km, find, heading, nearest
+from .places import Place, distance_km, find, heading, nearest, sights
 from .record import Record
 from .sureness import doubt, with_doubt
 from .understanding import subject_of, tells_nothing
@@ -693,8 +693,9 @@ class Scholar:
             return []
         if look.page is None:
             return list(look.ties)
+        told = {p.title[:80] for p in self.articles_read() if look.beside is not None and p.address in (look.beside.one.address, look.beside.two.address)}      # the same story told twice is no tie
         with self.braid._lock:
-            threads = [(brief(t.name), list(t.names)) for t in self.braid.threads.values() if t.name not in look.target.window and t.name != look.page.title[:80] and t.name != OWN_DEEDS]
+            threads = [(brief(t.name), list(t.names)) for t in self.braid.threads.values() if t.name not in look.target.window and t.name != look.page.title[:80] and t.name != OWN_DEEDS and t.name not in told]
         seen = [n.name for n in self.knowledge.about(f"{look.page.title} {look.page.about} {look.page.text[:3000]}", 8) if n.sort not in ("page", "game", "") and n.name != look.name]
         return articles.relate(self.article_of(look.page), threads, seen)
 
@@ -1054,10 +1055,9 @@ class Scholar:
             said = f"This is {name}, {'a text file' if kind == 'TXT file' else _an(kind)}."
             if look.why_file == ICON:           # an icon says no more than this by itself: it is no answer that was looked up
                 said = f"{said[:-1]}, {_size_of(look.file)}."
-        seen, now = (brief(look.target.window), name), time.monotonic()
-        if look.same or not again and look.detail is None and now - self._lately.get(seen, -1e9) < 60:
-            look.told.append(said[:300])                # said a moment ago, of the same thing
-        self._lately = {**{k: t for k, t in self._lately.items() if now - t < 60}, seen: now}
+        seen, now = (brief(look.target.window) if look.about != "map" else "a map", name), time.monotonic()
+        lately = look.same or not again and look.detail is None and now - self._lately.get(seen, -1e9) < (240 if look.about == "map" else 60)
+        self._lately = {**{k: t for k, t in self._lately.items() if now - t < 240}, seen: now}
         if picture:
             story.card("picture", "image_canvas", (found.title or name)[:110], {"alt": (found.title or name)[:110], "image": picture, "caption": found.line[:200], "regions": []}, slot="primary_left")
         rows = {**({"How sure": doubt(look.chance)} if doubt(look.chance) else {}), **({"Or perhaps": look.sight.guesses[1].name} if look.sight and 0 < look.chance < 75 and len(look.sight.guesses) > 1 else {}), **{k[:60]: _clip(v) for k, v in list(look.rows.items())[:9]}}
@@ -1079,7 +1079,10 @@ class Scholar:
             place = Place("here", lat=look.spot[0], lon=look.spot[1])
             near = nearest(*look.spot)
             km = distance_km(place, near) if near else 0
+            sight = next((s for s in sights() if distance_km(place, s) < 4), None)     # a place one goes to see is named before the town next to it
             said = f"This is {name}." if km < 12 else f"This is {km:,.0f} kilometres {heading(near, place)} of {name}."
+            if sight is not None and sight.name != name:
+                said = f"This is {sight.name}, {km:,.0f} kilometres {heading(near, place)} of {name}." if km >= 12 else f"This is {sight.name}, in {name}."
             if look.rows.get("Around here"):
                 said += f" Around it: {_and(look.rows['Around here'].split(', ')[:2])}."
         if look.about == "page":
@@ -1091,6 +1094,9 @@ class Scholar:
             said = f"This is {rows.get('Language', '')} code. " + (f"There is a problem in {rows['Problem']}." if "Problem" in rows else f"In it: {rows['In it']}." if "In it" in rows else "")
         elif look.about == "game":
             said = f"This is the game {name}. " + (games.TIPS[name][0] if name in games.TIPS else "I have its guides ready.")
+        if lately:                                      # said a moment ago, of the same thing: the windows are enough
+            look.told.append(said[:300])
+            tell = lambda sentence, window, beat="": look.told.append(sentence)        # noqa: E731
         tell(said[:300], focus)
         if look.beside is not None:
             both = look.beside
@@ -1111,7 +1117,7 @@ class Scholar:
             story.card("where", "map_pin", title, {"pins": pins, "region": found.facts.get("Seen in", "")[:200], **({"routes": routes} if routes else {})}, slot="primary_left")
             if found.facts.get("Seen in"):
                 tell(f"It has been seen in {_and(found.facts['Seen in'].split(', ')[:3])}.", "where")
-        if look.ties:
+        if look.ties and look.beside is None:           # two articles on one story: the comparison has said it
             tell(f"{'This touches something you read' if look.about in ('page', 'map') else 'You met this before'}: {look.ties[0].replace('“', '').replace('”', '')}."[:300], "facts")
         if found and found.news:
             story.timeline("news", ("Others on this" if look.about == "page" else f"In the news: {name}")[:110], [{"id": f"n{n}", "ts": (row["at"] or "lately")[:40], "label": f"{row['title']}  ·  {row['source']}"[:160], "severity": "info"} for n, row in enumerate(found.news[:5])], slot="secondary_right")

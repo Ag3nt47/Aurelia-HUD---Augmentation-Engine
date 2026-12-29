@@ -484,21 +484,22 @@ class Proof(QObject):
         from ..sense import files
         host, look = self.host, self.research.scholar.look
         target, attention = (look.target if look else None), host.attention
-        name, text = (attention.subject if attention else ""), ""
+        name, text, exact = (attention.subject if attention else ""), "", False
         label = target.label if target is not None and target.kind in ("control", "link") else ""
         named = files.NAME.search(label) or files.NAME.search(name or "")
         if named and Path(named.group()).suffix.lower() in document.READS and not self.research.scholar.eyes_only:
             path = files.find(label, target.window if target else "", look.address if look else "")
             if path is not None:
-                name, text = path.name, document.text_of(path)
+                text = document.text_of(path)
+                name, exact = (name or path.name), bool(text.strip())
         shown = max(((host.box.text if host.box is not None else ""), (attention.text if attention else "")), key=len)
-        if len(shown) > len(text) * 0.9:
+        if len(shown) > len(text) * 0.9 and not exact:
             text = shown
         if len(text.split()) < 12:
             host.say("Rest on the document first, or on its file. I read what is there." if not text.strip() else "There is too little text there to go through.")
             return True
         found = document.analyse(text, brief(re.sub(r" [-–—|] [^-–—|]+$", "", name)) if name else "")
-        crossings = host.braid.add(name or "A document", found.first, kind="read", app=attention.app if attention else "", more=text)
+        crossings = host.braid.add(name or "A document", found.first, kind="read", app=attention.app if attention else "", more=text, exact=exact)
         self.research.record.add("document", name=name, words=found.words, outline=found.outline[:12], open=found.open[:8], figures=found.figures[:8])
         story = Story(f"{STORY}-document", "The document", ttl_seconds=600)
         story.card("read", "table", (name or "This document")[:110], {"columns": ["What", "In it"], "rows": [[a or "–", b] for a, b in found.rows()], "caption": "Read from the text, word for word. Nothing is added."}, slot="primary_left")

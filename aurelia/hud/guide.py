@@ -367,12 +367,12 @@ class Guide(QObject):
             QTimer.singleShot(0, self, lambda: self.standing.get(showing.story) is showing and self.host.manager.handle(scene))
 
     def _how_far(self, text: str) -> bool:
-        """From one place to another: both named, or one named and the other what the reticle is on, the last map, or home."""
+        """From one place to another: both named, or one named and the other home, what the reticle is on, or the last map."""
         named = ends_of(text) if re.search(r"\b(?:from|to|and)\b", text, re.IGNORECASE) else []
         there = named[1] if len(named) > 1 else look_up(re.sub(r"^(?:from|to)\s+", "", text, flags=re.IGNORECASE))
         if there is None:
             return False
-        near = named[0] if len(named) > 1 else next((p for p in (self._here(), self._last_place, self.foresight.atlas.home) if p is not None and p.key != there.key), None)
+        near = named[0] if len(named) > 1 else next((p for p in (self.foresight.atlas.home, self._here(), self._last_place) if p is not None and p.key != there.key), None)       # from home, where she knows it
         if near is None:
             self.host.say(f"From where? Say how far is {there.name} from another place, or tell me where home is.")
             return True

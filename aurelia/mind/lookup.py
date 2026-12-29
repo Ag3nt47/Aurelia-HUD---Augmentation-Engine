@@ -40,7 +40,7 @@ NEWS = {"animal": "(wildlife OR zoo OR conservation OR species)", "bird": "(bird
 #: Pages of these are no answer to what a thing is: Tyre is a city in Lebanon.
 _NO_THING = re.compile(r"\b(?:city|town|village|municipality|commune|county|district|surname|given name|family name|album|song|single|film|band|rapper|singer|footballer|politician|disambiguation)\b", re.IGNORECASE)
 #: Where the word she says is not the one the encyclopedia uses.
-CALLED = {"tyre": "tire", "number plate": "vehicle registration plate", "grille": "car grille", "badge": "car badge", "bench": "Bench (furniture)", "boots": "boot"}
+CALLED = {"tyre": "tire", "number plate": "vehicle registration plate", "grille": "car grille", "badge": "car badge", "bench": "Bench (furniture)", "boots": "boot", "pitcher": "Pitcher (container)", "jug": "Jug"}
 #: What is never put on somebody's screen unasked, whatever name led there.
 _NOT_SHOWN = re.compile(r"\b(?:porn\w*|erotic\w*|hentai|sex (?:act|position|toy|worker)s?|adult (?:film|website|video)s?|fetish)\b", re.IGNORECASE)
 LIVING = {"animal", "bug", "plant", "bird"}

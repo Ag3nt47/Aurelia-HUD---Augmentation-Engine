@@ -34,6 +34,9 @@ _STARTS = ((b"\xff\xd8\xff", "JPEG picture"), (b"\x89PNG", "PNG picture"), (b"GI
            (b"PK\x03\x04", "ZIP archive"), (b"Rar!", "RAR archive"), (b"7z\xbc\xaf", "7-Zip archive"), (b"\x1f\x8b", "GZip archive"), (b"MZ", "Windows program"), (b"\x7fELF", "Linux program"), (b"ID3", "MP3 sound"),
            (b"fLaC", "FLAC sound"), (b"OggS", "Ogg media"), (b"\x1aE\xdf\xa3", "Matroska or WebM video"), (b"SQLite format 3", "SQLite database"), (b"{\\rtf", "Rich text"), (b"\xd0\xcf\x11\xe0", "Old Office document"),
            (b"wOFF", "Web font"), (b"\0\1\0\0", "Font"), (b"OTTO", "Font"), (b"glTF", "3D model"), (b"8BPS", "Photoshop picture"), (b"L\0\0\0\x01\x14\x02", "Windows shortcut"))
+#: Files that are an archive inside, and something else to whoever opens them.
+_PACKED = {"docx": "Word document", "docm": "Word document", "xlsx": "Excel workbook", "pptx": "PowerPoint presentation", "odt": "OpenDocument text", "ods": "OpenDocument spreadsheet",
+           "odp": "OpenDocument presentation", "epub": "EPUB book", "jar": "Java archive", "apk": "Android app", "kmz": "Google Earth places", "3mf": "3D print file"}
 _ENDINGS = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "gif": "GIF", "bmp": "BMP", "pdf": "PDF", "mp3": "MP3", "txt": "", "docx": "ZIP", "xlsx": "ZIP", "pptx": "ZIP", "zip": "ZIP", "exe": "Windows program", "dll": "Windows program"}
 
 
@@ -173,7 +176,7 @@ def read(path: Path, full: bool = False) -> dict[str, str]:
             start = file.read(64)
             sort = next((name for sign, name in _STARTS if start.startswith(sign)), "")
             sort = "MP4 or QuickTime media" if start[4:8] in (b"ftyp", b"moov", b"wide", b"mdat") else {b"WAVE": "WAV sound", b"AVI ": "AVI video", b"WEBP": "WebP picture"}.get(start[8:12], "RIFF file") if start[:4] == b"RIFF" else sort
-            rows["Kind"] = sort or (f"{ending.upper()} file" if ending else "File")
+            rows["Kind"] = sort.startswith("ZIP") and _PACKED.get(ending) or sort or (f"{ending.upper()} file" if ending else "File")
             expected = _ENDINGS.get(ending)
             if sort and expected is not None and (not expected or not sort.startswith(expected)):
                 rows["Careful"] = f"The name ends in .{ending}, but inside it is a {sort}."

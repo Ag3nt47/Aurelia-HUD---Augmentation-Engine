@@ -27,7 +27,7 @@ for number, box in (("9c9417e24b422e47", (512, 0, 512, 512)), ("6022a450df278025
     x, y, w, h = box
     large = cv2.resize(picture[y:y + h, x:x + w], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)[..., ::-1].copy()
     print("MADE", number, Scholar._made_by(me, picture, Guess("Bicycle helmet", "thing", 0.12), box).name, "| read:", [t.label for t in me.reader.read(large, (0, 0)) if t.kind == "word"][:14], flush=True)
-planes = json.loads((Path(__file__).parent / "photos.json").read_text(encoding="utf-8"))["planes"]
+planes = json.loads((Path(__file__).parent / "photos.json").read_text(encoding="utf-8")).get("planes", [])
 for number, _ in planes[:70]:
     try:
         words = [t.label.upper().strip(" .,:;|'\"") for t in me.reader.read(photo(number)[..., ::-1].copy(), (0, 0)) if t.kind == "word"]

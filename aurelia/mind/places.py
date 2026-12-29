@@ -196,6 +196,14 @@ def _sights() -> tuple[dict[str, Place], re.Pattern]:
     return out, re.compile(rf"(?<!\w)(?:{'|'.join(re.escape(form) for form in sorted(out, key=len, reverse=True))})(?!\w)")
 
 
+def sights() -> list[Place]:
+    """The places one goes to see, each once."""
+    seen: dict[str, Place] = {}
+    for place in _sights()[0].values():
+        seen.setdefault(place.name, place)
+    return list(seen.values())
+
+
 def _short(name: str) -> str:
     """"John F Kennedy International Airport" is "John F Kennedy Airport"."""
     name = re.sub(r"\s+(?:International|Intercontinental|National|Regional)(?=\s)", "", name)
@@ -333,6 +341,10 @@ def find(text: str, most: int = 8, around: str = "") -> list[Place]:
         if place:
             out.setdefault(place.key, place)
     sights = [(found.start(), found.end(), found.group()) for found in _sights()[1].finditer(text)]
+    for n, (start, end, name) in enumerate(sights):         # "Machu Picchu, Peru": the country says where the sight is, and is no town of that name
+        beyond = _AFTER.match(text, end)
+        if beyond and _region(beyond.group(1)):
+            sights[n] = (start, beyond.end(), name)
     for start, end, name in sights:
         place = replace(_sights()[0][name], said=name)
         if not _PERSONAL.search(text[max(0, start - 32):start]):

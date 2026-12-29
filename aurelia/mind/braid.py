@@ -135,14 +135,19 @@ class Braid:
             del self.threads[idle.id]
             self.crossings = [c for c in self.crossings if idle.id not in (c.a, c.b)]
 
-    def add(self, name: str, text: str, *, kind: str = "seen", app: str = "", more: str = "", at: Optional[float] = None) -> list[Crossing]:
-        """A bead on a thread. ``more`` is the text around it, read for facts but not shown.
+    def add(self, name: str, text: str, *, kind: str = "seen", app: str = "", more: str = "", at: Optional[float] = None, exact: bool = False) -> list[Crossing]:
+        """A bead on a thread. ``more`` is the text around it, read for facts but not shown. ``exact`` says that it is the
+        thing's own text, from its file: what was read of it off the screen before, misreadings included, gives way.
         Returns the crossings it made."""
         now = at or time.time()
         text, more = redact(" ".join(text.split()))[:300], redact(more)[:20000]
         with self._lock:
             thread = self.thread(name, app, now)
             have = self.texts.pop(thread.name, "")
+            if exact and more.strip():
+                have = ""
+                thread.facts.clear()
+                self.crossings = [c for c in self.crossings if thread.id not in (c.a, c.b)]
             if more.strip() and " ".join(more.split()) not in " ".join(have.split()):       # read piece by piece, it adds up in the order it was read
                 have = more if " ".join(have.split()) in " ".join(more.split()) else f"{have}\n{more}"
             if have:

@@ -199,9 +199,30 @@ def ways_in(text: str) -> dict[frozenset, float]:
     return out
 
 
+def _one_matter(sources: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Only the papers of one matter. Whatever else was read today, the news and a mail, has times and names in it too,
+    and none of it belongs here: kept is what shares a person or a place with the paper that tells of the incident,
+    or else with the one read last, and what shares one with those."""
+    if len(sources) < 2:
+        return sources
+    marks = []
+    for _, text in sources:
+        places = {_plain(found[1]) for found in _PLACE.finditer(text)}
+        marks.append({*_people([text]), *(p for p in places if p and len(p) > 3 and p.split()[-1] not in _NOT_A_PLACE)})
+    core = next((n for n, (_, text) in enumerate(sources) if _WINDOW.search(text) and _INCIDENT.search(text)), len(sources) - 1)
+    kept, grown = {core}, True
+    while grown:
+        grown = False
+        for n in range(len(sources)):
+            if n not in kept and any(marks[n] & marks[k] for k in kept):
+                kept.add(n)
+                grown = True
+    return [sources[n] for n in sorted(kept)]
+
+
 def build(sources: Iterable[tuple[str, str]]) -> Case:
     """``sources`` are a name and its text, in the order they were read."""
-    sources = [(name, text) for name, text in sources if text and _TIME.search(text)]
+    sources = _one_matter([(name, text) for name, text in sources if text and _TIME.search(text)])
     case = Case(people=_people(text for _, text in sources))
     places: list[str] = []
     for _, text in sources:

@@ -10,7 +10,7 @@ from pathlib import Path
 
 W, H = 1600, 900                    # what the picture is drawn in
 SCREEN_W, SCREEN_H = 1920, 1080
-NOTE = """Peru
+NOTE = """Trip to Peru
 
 Fly from Denver to Lima, Peru on 14 May 2027.
 Hostel: Cusco, 15 to 19 May.
@@ -99,7 +99,7 @@ def wallpaper(path: Path) -> None:
 def desktop() -> Path:
     folder = Path(os.path.expandvars("%USERPROFILE%")) / "Desktop"
     folder.mkdir(exist_ok=True)
-    (folder / "Peru.txt").write_text(NOTE, encoding="utf-8")
+    (folder / "Trip to Peru.txt").write_text(NOTE, encoding="utf-8")
     (folder / "Peru costs.txt").write_text(BUDGET, encoding="utf-8")
     docx(folder / "Peru notes.docx")
     (folder / "Photos").mkdir(exist_ok=True)

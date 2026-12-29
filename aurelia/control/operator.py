@@ -135,6 +135,7 @@ class Operator:
         self.views: dict[str, View] = {}
         self.evidence: dict[str, dict] = {}
         self._numbers = itertools.count(1)
+        self._display: Optional[dict] = None
         self._asks = itertools.count(1)
         self._stop = threading.Event()
         self._worded = threading.local()
@@ -254,12 +255,23 @@ class Operator:
         return self._observed(view)
 
     def _see_screen(self, picture: bool) -> Outcome:
-        reply = self.computer.call("GET", "/accessibility/roots")
-        root = next((r for r in reply.data.get("roots", []) if r["kind"] == "display"), None)
-        if root is None:
-            return Outcome(False, f"The screen cannot be seen: {reply.error or 'no display was found'}.", result="failed")
-        box = tuple(int(root["bounds"][name]) for name in ("x", "y", "width", "height"))
-        return self._observed(self._view({"title": "", "app": "", "pid": 0, "rect": box, "roots": {"visual": root["root_id"]}}, picture))
+        """The whole screen. Which display that is does not change between two looks, and asking for it costs seconds
+        where an app answers slowly about itself: it is asked for once, and again only when the look fails."""
+        view = None
+        for again in (False, True):
+            root = self._display
+            if root is None:
+                reply = self.computer.call("GET", "/accessibility/roots")
+                root = next((r for r in reply.data.get("roots", []) if r["kind"] == "display"), None)
+                if root is None:
+                    return Outcome(False, f"The screen cannot be seen: {reply.error or 'no display was found'}.", result="failed")
+                self._display = root
+            box = tuple(int(root["bounds"][name]) for name in ("x", "y", "width", "height"))
+            view = self._view({"title": "", "app": "", "pid": 0, "rect": box, "roots": {"visual": root["root_id"]}}, picture)
+            if view.visual or again:
+                break
+            self._display = None
+        return self._observed(view)
 
     def _view(self, window: dict, picture: bool = True) -> View:
         view = View(f"v{next(self._numbers)}", window["app"], window["title"], window["pid"], window["rect"], corner=window["rect"][:2])

@@ -51,3 +51,10 @@ def test_her_voice_slows_over_something_grave_and_stays_within_bounds():
 
 def test_a_model_is_told_the_tone():
     assert "No jokes" in mood.for_a_model(mood.GRAVE) and "pleased" in mood.for_a_model(mood.GLAD) and "never over anyone's suffering" in mood.for_a_model(mood.CALM)
+
+
+def test_an_election_is_no_glad_story_and_background_deaths_make_no_sad_one():
+    long = ("Serbia's student-led movement declares victory in presidential election. " + "The candidate thanked voters and promised reform. " * 30
+            + "The protests began after a station canopy collapsed and killed 16 people. Critics said the deaths were avoidable. Families of the victims mourn.")
+    assert mood.of(long) == mood.CALM and mood.of("The mayor won the election on Sunday.") == mood.CALM
+    assert mood.of("Bombing kills at least 20 in the capital. " + "Officials said the rescue continues. " * 40) == mood.GRAVE

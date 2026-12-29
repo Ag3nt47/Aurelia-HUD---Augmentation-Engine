@@ -178,7 +178,7 @@ def subject_of(title: str, app: str = "") -> str:
     """The document or page in a window's title: "*notes.txt (/tmp) - gedit" is notes.txt."""
     name = re.sub(r"^[*●•]\s*|^\(\d+\)\s*", "", title.strip())
     shorter = _TAIL.sub("", name)
-    if shorter and (app and app.lower() in name[len(shorter):].lower() or re.search(r"chrome|firefox|edge|safari|brave|opera|studio|word|excel|powerpoint|notepad|mozilla", name[len(shorter):], re.IGNORECASE)):
+    if shorter and (app and app.lower() in name[len(shorter):].lower() or re.search(r"chrome|firefox|edge|safari|brave|opera|studio|word|excel|powerpoint|notepad|mozilla|office|writer|calc|impress|acrobat|reader|paint|photos|player|viewer|editor", name[len(shorter):], re.IGNORECASE)):
         name = shorter
     name = re.sub(r"\s*\((?:[A-Za-z]:\\|/|~)[^)]*\)\s*$", "", name)
     return re.sub(r"\s*\(\d+\)$", "", name.strip())[:120]  # "Inbox (3)" is the inbox, however much is in it

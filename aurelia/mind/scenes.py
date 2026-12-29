@@ -20,9 +20,13 @@ from .places import Place, country_name, find, look_up
 from .sureness import doubt
 
 #: Scripts that one country alone, or a few, write in.
-SCRIPTS = ((r"[\u3040-\u30ff]", ("Japan",), "Japanese"), (r"[\uac00-\ud7af]", ("South Korea",), "Korean"), (r"[\u0e00-\u0e7f]", ("Thailand",), "Thai"), (r"[\u0370-\u03ff]{3}", ("Greece", "Cyprus"), "Greek"),
-           (r"[\u0590-\u05ff]", ("Israel",), "Hebrew"), (r"[\u10a0-\u10ff]", ("Georgia",), "Georgian"), (r"[\u0530-\u058f]", ("Armenia",), "Armenian"), (r"[\u1780-\u17ff]", ("Cambodia",), "Khmer"),
-           (r"[\u0980-\u09ff]", ("Bangladesh", "India"), "Bengali"), (r"[\u0900-\u097f]", ("India", "Nepal"), "Devanagari"), (r"[\u0e80-\u0eff]", ("Laos",), "Lao"), (r"[\u4e00-\u9fff]", ("China", "Taiwan", "Hong Kong", "Japan", "Singapore"), "Chinese characters"),
+#: One stray sign of a script is what a reader makes of a smudge, or of a script it does not know. A few together are writing.
+SCRIPTS = ((r"[\u3040-\u30ff]{2}", ("Japan",), "Japanese"), (r"[\uac00-\ud7af]{2}", ("South Korea",), "Korean"), (r"[\u0e00-\u0e7f]{3}", ("Thailand",), "Thai"), (r"[\u0370-\u03ff]{3}", ("Greece", "Cyprus"), "Greek"),
+           (r"[\u0590-\u05ff]{2}", ("Israel",), "Hebrew"), (r"[\u10a0-\u10ff]{3}", ("Georgia",), "Georgian"), (r"[\u0530-\u058f]{3}", ("Armenia",), "Armenian"), (r"[\u1780-\u17ff]{3}", ("Cambodia",), "Khmer"),
+           (r"[\u0980-\u09ff]{3}", ("Bangladesh", "India"), "Bengali"), (r"[\u0900-\u097f]{3}", ("India", "Nepal"), "Devanagari"), (r"[\u0e80-\u0eff]{3}", ("Laos",), "Lao"),
+           (r"[\u0d00-\u0d7f]{3}", ("India",), "Malayalam"), (r"[\u0b80-\u0bff]{3}", ("India", "Sri Lanka", "Singapore", "Malaysia"), "Tamil"), (r"[\u0c00-\u0c7f]{3}", ("India",), "Telugu"), (r"[\u0c80-\u0cff]{3}", ("India",), "Kannada"),
+           (r"[\u0a80-\u0aff]{3}", ("India",), "Gujarati"), (r"[\u0a00-\u0a7f]{3}", ("India",), "Gurmukhi"), (r"[\u0d80-\u0dff]{3}", ("Sri Lanka",), "Sinhala"),
+           (r"[\u4e00-\u9fff]{2}(?=.*[\u4e00-\u9fff]{2})", ("China", "Taiwan", "Hong Kong", "Japan", "Singapore"), "Chinese characters"),
            (r"[\u0400-\u04ff]{3}", ("Russia", "Ukraine", "Bulgaria", "Serbia", "North Macedonia", "Kazakhstan", "Kyrgyzstan", "Mongolia", "Belarus"), "Cyrillic"),
            (r"[\u0600-\u06ff]{2}", ("United Arab Emirates", "Egypt", "Jordan", "Morocco", "Oman", "Qatar", "Saudi Arabia", "Tunisia", "Algeria", "Iran", "Pakistan"), "Arabic"))
 #: Words on signs that tell the language, and where it is spoken.
@@ -77,7 +81,7 @@ class Scenes:
         out = Whereabouts(looks=len(looks))
         text = " ".join(words)
         for pattern, lands, language in (*SCRIPTS, *((p, l, w) for p, l, w in WORDS)):
-            if re.search(pattern, text, re.IGNORECASE):
+            if re.search(pattern, text, re.IGNORECASE | re.DOTALL):
                 if language == "Chinese characters" and any("Japanese" == said for _, said in out.clues):
                     continue
                 here = np.array([name in lands for name in names])

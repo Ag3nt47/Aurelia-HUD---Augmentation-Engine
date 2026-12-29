@@ -129,6 +129,7 @@ def started(self, *a, **k):
             at["box"] = [list(r) for r in self.research.rows()] if look else None
             at["state"] = look.state if look else ""
             at["squares"] = [[*rect, tone] for rect, tone in self.research.squares] if look else []
+            at["hands"] = HANDS[0]
             follower = self.research.follower
             at["following"] = len(follower.tracker.shown) + bool(follower.ball) if follower.area else 0
             up, area = 1 / (follower._scale or 1), follower.area
@@ -158,12 +159,20 @@ def started(self, *a, **k):
         except (RuntimeError, OSError, AttributeError) as error:
             note(kind="tell", error=repr(error))
     self.sounds.played = lambda name: note(kind="sound", name=name)
+    add = self.research.record.add
+
+    def added(kind, **more):
+        if kind == "by hand":
+            HANDS[0] += 1
+        return add(kind, **more)
+    self.research.record.add = added
     self._film, self._film_had, self._film_state = QTimer(), set(), None
     self._film.timeout.connect(tell)
     self._film.start(200)
     return out
 
 
+HANDS = [0]                             # steps her hands have finished, done or refused
 assistant.Assistant.start = started
 from aurelia.spatial.__main__ import main  # noqa: E402
 
