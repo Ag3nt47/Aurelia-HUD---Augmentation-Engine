@@ -497,6 +497,8 @@ The model only proposes. What happens next is decided outside it:
 of the screen that must still be true, the rules, the log, and stop. Because you said it in so many words, she does not ask again for
 routine and medium-risk steps; what is high risk is still asked, `advisor` asks about everything, and `observer` does nothing.
 A private window is not brought forward by name.
+Where the screen moved between her look and the step, as a map or a globe does, she looks afresh and tries twice more before she
+says that nothing was done. *What did you do* reads her last steps back from her log, on a card.
 
 Passwords, password managers, security prompts and Aurelia's own windows are never operated. Move the
 mouse yourself and it waits. A spoken yes is enough for medium risk; high risk needs a click or a typed
