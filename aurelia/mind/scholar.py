@@ -103,6 +103,7 @@ class Look:
     frame: Optional[tuple] = None           # the whole window it is in
     around: Optional[tuple] = None           # the whole picture, where what was cut out is only a piece of it
     drawn: bool = False                     # a drawing, a cartoon: flat colours, and nothing to look into for craters or a make
+    context: str = ""                       # what around it said what it is, where that named it
     story: str = STORY
     # -- the deep dive (aurelia.mind.dive)
     details: list = field(default_factory=list)                 # what she locked on to in the picture
@@ -131,6 +132,8 @@ class Look:
             return self.detail.chance
         if self.better:
             return self.better
+        if self.context:
+            return 0                            # named by what stands around it: the model's guess at the thing alone no longer counts
         return self.sight.chance if self.sight and self.about == "picture" and self.sort != "own" and self.sure in ("sure", "likely") else 0
 
     @property
@@ -579,7 +582,7 @@ class Scholar:
         look.drawn = seen.drawn
         if not seen.name:
             return False
-        look.name, look.sort, look.sure = seen.name, "sky", "sure"
+        look.name, look.sort, look.sure, look.context = seen.name, "sky", "sure", seen.why
         look.trait = f"in a drawing of a {seen.sky} sky" if seen.drawn else f"going by the {seen.sky} sky around it"
         self.record.add("in context", name=seen.name, why=seen.why, drawn=seen.drawn, of=look.record)
         return True

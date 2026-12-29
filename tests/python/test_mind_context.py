@@ -63,6 +63,7 @@ def test_she_says_a_drawn_moon_is_one_and_does_not_look_for_its_craters(tmp_path
     made.diver = SimpleNamespace(around=lambda rect: View(picture, 0.0, 0.0, 1.0))
     look = Look(Target("shape", (x, y, w, h), label="", window="Desktop", app="explorer"), ("k",), time.monotonic(), about="picture")
     look.picture = picture[y:y + h, x:x + w]
+    look.sight = made.eyes.see(look.picture)     # by itself she would call it "Sun or circle", and be half sure
     assert made._in_context(look)
     assert (look.name, look.sort, look.sure, look.drawn) == ("Moon", "sky", "sure", True)
-    assert Scholar._called(look) == "This is the Moon, in a drawing of a night sky."
+    assert Scholar._called(look) == "This is the Moon, in a drawing of a night sky." and look.chance == 0
