@@ -120,6 +120,24 @@ def settle_half(side: str) -> str:
     return f"window {window} of {pid.value} from {at.left}, {at.top} to {left}, {work.top}, {half} by {tall}: {'done' if done else 'refused'}"
 
 
+def bare_desktop() -> bool:
+    """Whether nothing but the desktop itself has the keyboard. Only Windows is asked; elsewhere the answer is no."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.WinDLL("user32")
+    user.GetForegroundWindow.restype = wintypes.HWND
+    user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    name = ctypes.create_unicode_buffer(64)
+    front = user.GetForegroundWindow()
+    return bool(front) and bool(user.GetClassNameW(front, name, 64)) and name.value in DESKTOP
+
+
+#: The window classes of the Windows desktop itself: the wallpaper with its icons.
+DESKTOP = ("Progman", "WorkerW")
+
+
 def bring_forward(pid: int, title: str) -> bool:
     if sys.platform == "win32":
         return _bring_windows(pid, title)

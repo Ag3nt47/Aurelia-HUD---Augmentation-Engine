@@ -97,7 +97,7 @@ def test_what_everybody_knows_is_not_explained_and_orders_are_taken_as_heard():
 
 
 def test_with_only_the_desktop_in_front_nothing_is_edited():
-    from types import SimpleNamespace as View
+    from aurelia.control.desktop import DESKTOP, bare_desktop
     from aurelia.hud.steps import no_document
-    assert no_document(View(app="explorer.exe", window="Program Manager")).result == "refused"
-    assert no_document(View(app="soffice.bin", window="Convoy report.docx — LibreOffice Writer")) is None and no_document(None) is None
+    assert no_document(True).result == "refused" and no_document(False) is None
+    assert "Progman" in DESKTOP and bare_desktop() is False        # asked on Windows only
