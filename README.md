@@ -81,6 +81,12 @@ with your approval.
 | **Windows it makes** | Cards, tables, charts and forms, drawn while it talks |
 | **Instruments** | What you lock onto and what is known about it, your day on a scale, and where your attention went |
 | **Her voice** | Her own conversational voice, made on the processor, so the graphics card stays free. 240 MB, once |
+| **News, side by side** | *Compare this with the last article* shows what two newsrooms both say, what only one says, and where their figures differ. *How does this relate to my trip* ties it to what you looked at |
+| **A case** | *Lay out the case* puts everything you read into one timeline and says what does not fit together. Asked who did it, she names nobody |
+| **Documents** | *Analyse this document* gives its outline, names, figures, dates and open points. *Replace this with …*, *make this bold* and *undo* change the word under the reticle |
+| **Maps by word** | *Search the map for Cusco*, *zoom in*, *pan left*, in Google Maps and Google Earth |
+| **Games** | She reads a board off the screen. In Mines she marks the squares that are proven safe. A game she was never taught is recognised by how it is built, or she reads its rules off the page |
+| **Moods** | Her voice and her words go with what she reads: grave over bad news, glad over good. She jokes when asked, and not over a grave page |
 | **Updates** | Checks, downloads, installs and restarts by itself, and goes back when the new version does not start |
 
 ![The Moon, laid against her map: its seas and craters named, each tied to its place](media/assistant-moon.jpg)

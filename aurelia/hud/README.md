@@ -210,6 +210,26 @@ How far to trust them, measured on pictures she had never seen:
 - **The country,** of 114, from one street view without readable signs: her first guess was right 3 times in 10, one of her first three 5 times in 10.
 - **What differs** between two versions of a photo: 27 of 27 changes found, none invented.
 
+## Articles, cases, documents, maps and games
+
+All of this works without an AI model. What she says is worked out from the text and the picture, and is as good as her reading of them.
+
+| Say | |
+|---|---|
+| *Compare this with the last article* | Two articles on one story: what both say, what only one says, and figures that differ. Rest on the text of each first |
+| *How does this relate to my trip* | What the article or the place has to do with what you read before |
+| *Lay out the case* · *What does not add up* | One timeline from all you read, and what does not fit: times, ways too long for the time, a door log against a statement |
+| *Who did it* | She names nobody. She says what does not fit, and where she would look next |
+| *Analyse this document* | Outline, names, figures, dates, open points. From the file when the window names one she can read (.docx, .odt, .rtf, .txt, .md), else from the screen |
+| *Replace this with Costs* · *Delete this* · *Make this bold* · *Undo* | Changes the word under the reticle, with her hands and through her rules |
+| *Search the map for Cusco* · *Zoom in* · *Pan left* | Steers the map in front |
+| *What is the best move* · *Figure this out* | A board she can read: the move, proven. Anything else goes to an AI model, if one is connected |
+
+- **Mines:** squares proven safe are marked green, proven mines red. Where nothing can be proven she says so, and gives the odds.
+- **Games she was never taught:** a helper is chosen by how the board is built, not by the page's name. Without one, she reads the rules off the page. Past that she needs a model.
+- **Moods:** grave, glad, playful or calm, from the text in front of her. They set her pace and her opening words. *Tell me a joke* is declined over a grave page.
+- **Pieces add up:** paragraphs of one page, read one after the other, are kept together for as long as she runs. Nothing of it is written to disk.
+
 ## What she can add to herself
 
 Little is fetched at the start. She knows what else there is and what each is for, and fetches it the first time it is of use,
