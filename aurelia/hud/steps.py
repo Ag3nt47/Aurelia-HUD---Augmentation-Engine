@@ -130,7 +130,7 @@ class Steps(QObject):
         if keys in ("win+left", "win+right"):
             from ..control import desktop
             time.sleep(0.4)
-            desktop.settle_half(keys[4:])
+            log.info("Half of the screen: %s", desktop.settle_half(keys[4:]))
         return done
 
     @staticmethod

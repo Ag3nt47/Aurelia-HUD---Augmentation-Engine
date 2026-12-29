@@ -136,3 +136,14 @@ def test_stop_ends_what_was_still_to_come(app, hands):  # noqa: F811
         thread.join(10)
     app.processEvents()
     assert not any(d[0] == "type" for d in hands.done)
+
+
+def test_what_people_say_without_thinking_is_understood_too():
+    said = {"save this": ("keys", "ctrl+s"), "copy": ("keys", "ctrl+c"), "next page": ("keys", "pagedown"), "hide the windows": ("clear_windows", ""), "headlines": ("news", ""),
+            "take me to Tokyo": ("take_me", "Tokyo"), "go to the Eiffel Tower": ("take_me", "the Eiffel Tower"), "go to youtube": ("visit", "https://www.youtube.com")}
+    for text, (name, begins) in said.items():
+        order = understand(text)
+        assert order is not None and order.name == name and order.text.startswith(begins) or name in ("clear_windows", "news") and order.name == name, (text, order)
+    assert [(o.name, o.text.split()[0]) for o in orders("select all and copy")] == [("edit", "select"), ("keys", "ctrl+c")]
+    for text in ("take me to the cleaners", "go to sleep", "go to work", "save me some time", "copy the style of this writer"):
+        assert (understand(text) or type("", (), {"name": ""})).name not in ("take_me", "keys"), text

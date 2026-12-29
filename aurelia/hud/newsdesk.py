@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from ..mind import articles, newsroom
 from ..mind.articles import Article
-from ..mind.scholar import OWN_DEEDS
+from ..mind.scholar import BROWSERS, OWN_DEEDS
 from ..mind.commands import Command
 from ..mind.lookup import brief
 from ..spatial.storyteller import Story
@@ -148,8 +148,9 @@ class NewsDesk:
         if look is not None:
             return self.research.scholar.article_of(look.page)
         text = max((self.host.box.text if self.host.box is not None else "", self.host.attention.text if self.host.attention else ""), key=len)
-        if len(text.split()) >= 60 and len(newsroom.topic_of(Article("", text=text))) >= 2:
-            title = re.sub(r" [-–—|] [^-–—|]+$", "", self.host.attention.subject) if self.host.attention else ""
+        title = re.sub(r"(?: [-–—|] [^-–—|]+)+$", "", self.host.attention.subject) if self.host.attention else ""
+        browsing = self.host.attention is not None and re.sub(r"\.exe$", "", self.host.attention.app.lower()) in BROWSERS
+        if (len(text.split()) >= 60 or browsing and len(text.split()) >= 8 and len(title.split()) >= 4) and len(newsroom.topic_of(Article(title if browsing else "", text=text))) >= 2:
             return Article(title or text[:80], "", "", "", text)
         read = [] if near else self.research.scholar.articles_read()
         return self.research.scholar.article_of(read[-1]) if read else None

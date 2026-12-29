@@ -35,6 +35,9 @@ KEYS = (
     (r"(?:switch|next|flip|change|swap) windows?|(?:go )?back to the (?:last|previous|other) (?:window|app)", "alt+tab", "the other window"),
     (r"(?:open |show )?(?:the )?start(?: menu)?|open start", "win", "the Start menu"),
     (r"(?:open |show )?(?:the )?task ?view|(?:show )?all my windows", "win+tab", "all windows"),
+    (r"(?:save|store)(?: (?:this|that|my work|my changes))?(?: now)?", "ctrl+s", "what is in front saved"),
+    (r"copy|copy what (?:is|i) (?:have )?selected", "ctrl+c", "the selection copied"),
+    (r"(?:go to |show me )?(?:the )?next page|turn (?:the|this) page", "pagedown", "the next page"),
     (r"new line|next line", "enter", "a new line"),
     (r"new paragraph|next paragraph", "enter|enter", "a new paragraph"),
     (r"(?:delete|erase|remove|scratch) (?:the )?(?:last|previous) word", "ctrl+backspace", "the last word taken out"),
@@ -139,6 +142,14 @@ def written(text: str, start: bool = True) -> str:
     return text[:1].upper() + text[1:] if start else text
 
 
+def _place(text: str) -> bool:
+    """Whether this is a place, as it is said: Tokyo, the Eiffel Tower."""
+    from .places import find
+    words = " ".join(w if w.lower() in ("the", "of", "de", "la", "in", "and") else w[:1].upper() + w[1:] for w in text.split())
+    found = find(words)
+    return len(found) >= 1 and len(found[0].name) >= 0.4 * len(re.sub(r"(?i)^the ", "", text))
+
+
 # -- one order
 def understand(text: str) -> Optional[tuple[str, str]]:
     """The name of the order and what it takes, or None."""
@@ -168,6 +179,8 @@ def understand(text: str) -> Optional[tuple[str, str]]:
             return "folder", folder[1].lower().rstrip("s").replace("photo", "picture")
         if app := APPS.get(found[1].lower()):
             return ("visit" if app.startswith("https:") else "start"), app if app.startswith("https:") else f"{app} {found[1]}"
+    if (found := re.fullmatch(r"(?:take me|fly me|fly|go|navigate|bring me)(?: over)? to (.{2,60})", text, re.IGNORECASE)) and _place(found[1]):
+        return "take_me", found[1]
     if found := _FIND.fullmatch(text):
         return "find_text", found[1]
     if found := _WEB.fullmatch(text):

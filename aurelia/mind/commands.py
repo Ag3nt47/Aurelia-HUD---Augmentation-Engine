@@ -40,7 +40,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
              r"(who|which one) (is lying|lied)|open the case|work the case)"),
     ("headline", r"((open|read|show( me)?|go to|research|dig into) (the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|last) (story|article|headline|report)( (further|in depth|deeper))?|(open|read|research|dig into) (the )?(story|article|headline|report) (number )?\d{1,2}( (further|in depth|deeper))?|"
                  r"(open|read) (the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|last) one)"),
-    ("news", r"((open|go to|pull up|bring up|show( me)?|get( me)?|read( me)?|check) (the |today'?s |some |me the )*(latest |top |world )*(news|headlines)( (page|site|today|now))?( (about|on|from) .{2,80})?|"
+    ("news", r"(what are )?(the |today'?s |latest )*headlines|((open|go to|pull up|bring up|show( me)?|get( me)?|read( me)?|check) (the |today'?s |some |me the )*(latest |top |world )*(news|headlines)( (page|site|today|now))?( (about|on|from) .{2,80})?|"
              r"what('s| is) (in |new in )?(the )?(latest |top )?(news|headlines)( today| now)?( (about|on|from) .{2,80})?|what('s| is) (happening|going on|new) in the world( today| now)?)"),
     ("articles", r"(compare (the|these|those|both|the two|two|these two) (articles|stories|reports|pages)|(how|where) do (they|these|the (two )?(articles|stories|reports|pages)) (differ|disagree)|"
                  r"what do (they|these|the (two )?(articles|stories|reports|pages)) (agree|disagree) on|compare (this|it|that)( (article|story|report))? (with|to) (the )?(last|other|previous|first) (article|story|report|page)|"
@@ -95,7 +95,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("details_off", r"(hide|turn off|close|no)( the| your)? (details?|detail box(es)?|info box(es)?)"),
     ("scan", r"(scan( (the|my|this))?( (screen|desktop|everything|all))?|what('s| is) on (the|my|this) screen|(show|mark|number|find) (me )?everything( (you (can )?see|on (the|my) screen))?|what (can|do) you see)"),
     ("forget", r"(clear|forget|erase|wipe) the (story ?board|story|braid|board)"),
-    ("clear_windows", r"(close|clear|dismiss|put away|remove) (all |everything|every |the |your |these |those |of )*(windows?|cards?|panels?|maps?|screen|hud|everything)|(close|clear|dismiss) (everything|it all|them all|all)|clean up( the screen)?"),
+    ("clear_windows", r"(close|clear|dismiss|hide|put away|remove) (all |everything|every |the |your |these |those |of )*(windows?|cards?|panels?|maps?|screen|hud|everything)|(close|clear|dismiss) (everything|it all|them all|all)|clean up( the screen)?"),
     ("clear_marks", r"(clear|remove|hide) (the |your |all )*(marks|drawings|annotations|arrows)"),
     ("voice_natural", r"(use|speak with|give me|turn on) (your|the|a) (own|natural|real|nice(r)?|better) voice"),
     ("voice_faster", r"(speak|talk|go)( a (bit|little))? (faster|quicker|more quickly)|speed up your voice"),
@@ -211,7 +211,7 @@ _OPEN = re.compile(r"(?:open|launch|fire up)(?: up)? (?!this\b|that\b|it\b|the (
 def understand(text: str) -> Optional[Command]:
     """The command this is, or None when it is something to think about."""
     text = spoken.numbers(called(text)[1])
-    if (first := spoken.understand(text)) and first[0] not in ("click_on", "quit", "by_words", "visit"):
+    if (first := spoken.understand(text)) and first[0] not in ("click_on", "quit", "by_words", "visit", "take_me"):
         return Command(*first)
     for name, pattern in _COMPILED:
         if pattern.fullmatch(text):

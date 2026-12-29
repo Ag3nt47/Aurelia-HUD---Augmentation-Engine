@@ -26,7 +26,7 @@ from ..control.operator import Ask, Operator
 from ..control.policy import AUTONOMY
 from ..mind.braid import Braid, topic
 from ..mind.brain import BrainError, choose_brain
-from ..mind import mood, natural, sums
+from ..mind import mood, natural, spoken, sums
 from ..mind.agenda import local_now
 from ..mind.commands import Command, called, orders, understand
 from ..mind.places import distance_km, far
@@ -752,6 +752,8 @@ class Assistant(QObject):
                 self.say(sentence)
         elif name == "zoom" and not self.on_a_map() and re.fullmatch(r"zoom (in|out)", order.text.lower().strip()):
             self.senses.ask("climb", 1 if "out" in order.text.lower() else -1)         # off a map it is her hold that goes wider or narrower, as before
+        elif name == "take_me":                 # over the globe or map that is open, or on one of hers
+            return self.by_hand("search_here", order.text) if self.on_a_map() else self.guide.obey(Command("map", order.text))
         elif name in ("click", "scroll", "type", "press", "switch", "open_app", "close_window", "edit", "replace", "zoom", "pan", "search_here"):
             return self.by_hand(name, order.text)
         elif name == "copy":
@@ -1160,6 +1162,13 @@ class Assistant(QObject):
         there = [*self.manager.surfaces(), self.research.panel, *([self.visor.card] if self.visor.card.aside else [])]
         return [piece.geometry() for piece in there if piece is not self.manager.overlay and piece.isVisible()]
 
+    def _reading(self, target) -> bool:
+        """Whether it is in a page or a document, where a box beside it would lie on the lines one reads next. On the
+        desktop, the taskbar and the buttons of a program there is room beside it."""
+        if target.app.lower().removesuffix(".exe") in ("explorer", "desktop", "startmenuexperiencehost", "searchhost", "shellexperiencehost"):
+            return False
+        return target.kind in ("word", "line", "text", "link", "field", "shape") or target.rect[2] * target.rect[3] > 160_000
+
     def _on_picture(self) -> Optional[tuple]:
         """The picture, video, map or game that is looked at, or that what is looked at is a part of. In screen pixels."""
         on, look = self._on, self.research.scholar.look
@@ -1270,7 +1279,7 @@ class Assistant(QObject):
         self.visor.hold(rect, space.from_pixels((*on.point, 0, 0)).topLeft(), over=space.from_pixels(over) if over else None,
                         others=[space.from_pixels(box).toAlignedRect() for box in self._solid],
                         reading=space.from_pixels(read.rect) if read is not None and read is not on.target and read.area < 900_000 else None,
-                        aside=not over and self._on_picture() is not None)
+                        aside=not over and (self._on_picture() is not None or self._reading(on.target)))
 
     def _set_motion(self, on: bool) -> None:
         self.reticle.set_motion(on)
@@ -1440,7 +1449,7 @@ class Assistant(QObject):
                         amount = int(much.group()) if much else 15 if "lot" in low else 2 if re.search(r"bit|little", low) else 5
                         done = hand.scroll(view.id, way, amount, x=(point[0] - view.corner[0]) / view.scale, y=(point[1] - view.corner[1]) / view.scale)
                     elif what == "type":
-                        done = hand.type_text(view.id, said, intent="typed where the cursor is, as the person said")
+                        done = hand.type_text(view.id, spoken.written(said, start=False), intent="typed where the cursor is, as the person said")
                     elif what in ("edit", "replace"):
                         done = self._edit(hand, view, what, said, low, point)
                     elif what == "zoom":

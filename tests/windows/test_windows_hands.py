@@ -211,16 +211,17 @@ def test_a_program_is_opened_by_what_people_call_it(hands, steps):
     from aurelia.control import desktop
     from aurelia.mind.commands import understand
     print("hands: start menu", len(desktop._in_start_menu("notepad") and desktop._start_menu), sorted(desktop._start_menu)[:40])
-    order = understand("open Character Map")
+    order = understand("open 7-Zip File Manager")
     name = order.text
     before = {w["title"] for w in hands.windows()}
     with hands.at_a_word():
         done = steps._opened(hands, name)
     ends = time.monotonic() + 15
-    while time.monotonic() < ends and not any("Character Map" in w["title"] for w in hands.windows()):
+    while time.monotonic() < ends and not any(("7-Zip" in w["title"] or "7zFM" in w["app"]) for w in hands.windows()):
         time.sleep(0.4)
     print("hands: opened by name", done.ok, done.text[:120], [w["title"] for w in hands.windows() if w["title"] not in before])
-    assert done.ok and any("Character Map" in w["title"] for w in hands.windows() if w["title"] not in before)
+    assert done.ok and any(("7-Zip" in w["title"] or "7zFM" in w["app"]) for w in hands.windows() if w["title"] not in before)
+    subprocess.run(["taskkill", "/IM", "7zFM.exe", "/F"], capture_output=True)
     with pytest.raises(ValueError):
         desktop.open_thing("Nothing of this name at all")
 
@@ -234,6 +235,9 @@ def test_a_window_is_moved_and_put_away_by_word(hands, pad, steps):
         with hands.at_a_word():
             done = steps._press(hands, keys, words)
         time.sleep(1.0)
+        if keys in ("win+left", "win+right"):
+            from aurelia.control import desktop
+            print("hands: half:", desktop.settle_half(keys[4:]), [(w["title"], w["rect"]) for w in hands.windows()[:3]])
         rect = next((w["rect"] for w in hands.windows() if w["title"].startswith("Aurelia pad")), None)
         print("hands: by word:", said, done.ok, done.text[:100], rect)
         assert done.ok, done.text

@@ -88,11 +88,11 @@ def volume(way: str, steps: int = 3) -> str:
     return {"up": "Louder.", "down": "Quieter.", "mute": "The sound is switched."}[way]
 
 
-def settle_half(side: str) -> None:
+def settle_half(side: str) -> str:
     """After Win+Left or Win+Right: Windows gives a window that was at its largest only its old place back, and on some
-    computers snaps none at all. If the one in front is not on that half by then, it is put there."""
+    computers snaps none at all. If the one in front is not on that half by then, it is put there. Says what it found."""
     if sys.platform != "win32":
-        return
+        return ""
     import ctypes
     from ctypes import wintypes
     user = ctypes.WinDLL("user32")          # an own handle: the types set here are nobody else's
@@ -109,13 +109,15 @@ def settle_half(side: str) -> None:
     window, pid, at, screen = user.GetForegroundWindow(), wintypes.DWORD(), wintypes.RECT(), Screen(size=ctypes.sizeof(Screen))
     user.GetWindowThreadProcessId(window, ctypes.byref(pid))
     if not window or pid.value == os.getpid() or not user.GetWindowRect(window, ctypes.byref(at)) or not user.GetMonitorInfoW(user.MonitorFromWindow(window, 2), ctypes.byref(screen)):
-        return
+        return f"no window to move: {window}, {pid.value}"
     work = screen.work
     half, tall = (work.right - work.left) // 2, work.bottom - work.top
     left = work.left if side == "left" else work.left + half
-    if abs(at.left - left) > 24 or abs(at.bottom - at.top - tall) > 40:
-        user.ShowWindow(window, 9)
-        user.SetWindowPos(window, None, left, work.top, half, tall, 0x0014)     # its place among the windows stays, and so does the focus
+    if abs(at.left - left) <= 24 and abs(at.bottom - at.top - tall) <= 40:
+        return "it is there"
+    user.ShowWindow(window, 9)
+    done = user.SetWindowPos(window, None, left, work.top, half, tall, 0x0014)      # its place among the windows stays, and so does the focus
+    return f"window {window} of {pid.value} from {at.left}, {at.top} to {left}, {work.top}, {half} by {tall}: {'done' if done else 'refused'}"
 
 
 def bring_forward(pid: int, title: str) -> bool:

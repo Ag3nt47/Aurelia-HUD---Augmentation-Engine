@@ -146,7 +146,7 @@ class Look:
 
 
 FURTHER = ("article", "product", "video", "event", "recipe")        # pages that others have more on
-BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium"}
+BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium", "chromium-browser", "google-chrome"}
 
 
 def picture_like(target: Target) -> bool:
