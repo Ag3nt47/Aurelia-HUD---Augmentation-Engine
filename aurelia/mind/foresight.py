@@ -225,6 +225,11 @@ class Foresight:
         if clashes:
             said.append(f"You already have {clashes[0].title} then.")
             story.say(said[1], "day", next(f"e{n}" for n, e in enumerate(around) if e.id == clashes[0].id))
+        elif far := self.agenda.too_far(event):
+            other, takes, free = far
+            left = "no time at all" if free < 0.25 else f"about {max(1, round(free))} hour{'s' if round(free) > 1 else ''}"
+            said.append(f"You cannot keep both that and {other.title}: the way between them takes about {round(takes)} hour{'s' if round(takes) != 1 else ''}, and there is {left}.")
+            story.say(said[-1], "day", mine)
         if event.origin:
             story.source(event.origin[:100])
         return Showing(f"day|{event.id}", story.build(), "day", said, event=event)

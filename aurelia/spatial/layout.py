@@ -36,6 +36,8 @@ def card_size(component: str, data) -> tuple[int, int] | None:
         if not any(len(value) > 18 for value in values):
             return 320, tall(108 + 16 * bool(data.subtitle) + 24 * len(values) + 22 * bool(data.tags))
         return 360, tall(108 + 16 * bool(data.subtitle) + 22 * bool(data.tags) + sum(24 if len(value) <= 22 else 24 + 16 * min(4, _lines(value, 40)) for value in values))
+    if component == "timeline":             # a long line runs on, up to three
+        return 360, tall(54 + sum(max(40, 10 + 16 * min(3, _lines(event.label, 26))) for event in data.events))
     if component == "chart":
         return 470, 310
     if component == "table":

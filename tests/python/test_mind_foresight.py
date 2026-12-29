@@ -278,6 +278,15 @@ def test_a_date_that_clashes_says_so():
     assert "You already have Dentist then." in shown.said
 
 
+def test_two_that_are_too_far_apart_cannot_both_be_kept():
+    s = Setup()
+    s.agenda.note("Falcon review in Lisbon on Monday at 9:00")
+    shown = s.guess.day(s.agenda.see("Dinner in Tokyo on Monday at 18:00", "mail")[0])
+    assert any(said.startswith("You cannot keep both that and Falcon review") and "hours" in said for said in shown.said), shown.said
+    near = s.guess.day(s.agenda.see("Lunch in Porto on Monday at 14:00", "mail")[0])
+    assert not any("Falcon review" in said for said in near.said), near.said
+
+
 def test_getting_ready_lists_everything_before_anything_opens():
     s = Setup()
     s.read("mail", MAIL)

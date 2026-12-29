@@ -12,12 +12,27 @@ from .base_frame import SceneContent
 
 ROW = 40
 RAIL = 14
+LINE, MOST = 16, 3              # what happened is told in up to three lines, where there is room for them
 
 
 class TimelineView(SceneContent):
+    def _times(self, area: QRectF) -> float:
+        """As wide as the longest time, so that none is cut; the words get the rest."""
+        measure = paint.metrics(self.tokens, -2)
+        return min(max(44.0, *(measure.horizontalAdvance(event.ts) * 1.08 + 8.0 for event in self.data.events)), area.width() * 0.45) if self.data.events else 78.0
+
     def layout(self, area: QRectF) -> None:
-        self.regions = {event.id: QRectF(area.left(), area.top() + index * ROW, area.width(), ROW)
-                        for index, event in enumerate(self.data.events)}
+        events, self.lines = self.data.events, {}
+        wide, measure = area.width() - RAIL - 26 - self._times(area), paint.metrics(self.tokens, -1)
+        for most in range(MOST, 0, -1):         # as many lines each as the window has room for
+            self.lines = {event.id: paint.wrap(measure, event.label, wide * 0.94, most) or [""] for event in events}
+            tall = {event.id: max(ROW, 10 + LINE * len(self.lines[event.id]) + (15 if event.entity_ref else 0)) if len(self.lines[event.id]) > 1 else ROW for event in events}
+            if sum(tall.values()) <= area.height() + 1:
+                break
+        self.regions, top = {}, area.top()
+        for event in events:
+            self.regions[event.id] = QRectF(area.left(), top, area.width(), tall[event.id])
+            top += tall[event.id]
 
     def anchor_rect(self, key: str) -> Optional[QRectF]:
         rect = self.regions.get(key)
@@ -32,8 +47,7 @@ class TimelineView(SceneContent):
         last = min(area.bottom(), self.regions[events[-1].id].center().y())
         painter.setPen(QPen(paint.color(tokens["grid"]), 1.4))
         painter.setFont(paint.font(tokens, -2, bold=True))
-        # As wide as the longest time, so that none is cut; the words get the rest.
-        ts = min(max(78.0, *(painter.fontMetrics().horizontalAdvance(event.ts) + 2.0 for event in data.events)), area.width() * 0.45)
+        ts = self._times(area)
         painter.drawLine(QPointF(area.left() + RAIL, self.regions[events[0].id].center().y()), QPointF(area.left() + RAIL, last))
         for event in events:
             rect = self.regions[event.id]
@@ -56,8 +70,10 @@ class TimelineView(SceneContent):
             paint.text(painter, QRectF(left, rect.top() + 3, ts, 17), event.ts)
             painter.setFont(paint.font(tokens, -1, bold=True))
             painter.setPen(bright)
-            paint.text(painter, QRectF(left + ts + 6, rect.top() + 3, area.right() - left - ts - 6, 17), event.label)
+            lines = self.lines.get(event.id) or [event.label]
+            for n, line in enumerate(lines):
+                paint.text(painter, QRectF(left + ts + 6, rect.top() + 3 + n * LINE, area.right() - left - ts - 6, 17), line)
             if event.entity_ref:
                 painter.setFont(paint.font(tokens, -3))
                 painter.setPen(dim)
-                paint.text(painter, QRectF(left + ts + 6, rect.top() + 19, area.right() - left - ts - 6, 15), event.entity_ref)
+                paint.text(painter, QRectF(left + ts + 6, rect.top() + 3 + LINE * len(lines), area.right() - left - ts - 6, 15), event.entity_ref)

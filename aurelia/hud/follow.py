@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QWidget
 
 from ..mind.flight import FLIES, Flights, flies
 from ..mind.nets import Seen
-from ..mind.tracks import Track, Tracker, fits, meant
+from ..mind.tracks import fits, meant, Rounds, Track, Tracker
 from ..reticle import space
 from ..reticle.window import glass, keep_out_of_captures
 from ..spatial.comfort import no_full_screen_app
@@ -276,6 +276,7 @@ class Follower(QObject):
         self.area: Optional[tuple[int, int, int, int]] = None
         self.tracker = Tracker()
         self.counted: Counter = Counter()                   # everything that came by, by its kind
+        self._rounds, self._came = Rounds(), []             # whether the clip goes round, and when each was counted
         self.sheet: Optional[_Sheet] = None
         self._lock, self._fresh = threading.RLock(), threading.Condition()
         self._newest: Optional[tuple[float, Any, Any]] = None        # when, the picture for finding, the same as sharp as it is
@@ -318,6 +319,7 @@ class Follower(QObject):
         self.area, self.began, self._moved = area, time.monotonic(), time.monotonic()
         self.looks = self.frames = 0
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
+        self._rounds, self._came = Rounds(), []
         self._met, self._names, self.refused, self._left_alone, self._last = set(), {}, {}, None, {}
         if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
             self.counted = before[0]
@@ -471,6 +473,8 @@ class Follower(QObject):
                 if last is None or abs(tiny - last).mean() > 0.6:
                     self._moved = began
                 last = tiny
+                if self._rounds.next(tiny, began):
+                    self._uncount(self._rounds.began)
                 with self._lock:
                     on_ball = self.ball is not None and self.tracker.locked == self.ball.number
                     self.tracker.next(picture, began)
@@ -493,6 +497,15 @@ class Follower(QObject):
         except Exception:
             log.exception("Following stopped")
             self._over.emit(run)
+
+    def _uncount(self, since: float) -> None:
+        """The clip has begun again at that time: who came by from then on was counted before."""
+        with self._lock:
+            for at, name in self._came:
+                if at >= since - 0.5 and self.counted[name] > 0:
+                    self.counted[name] -= 1
+            self._came, self.counted = [], +self.counted
+        log.info("The clip goes round again: the count stands.")
 
     def _watching(self, now: float) -> bool:
         """Whether a ball is about: one was asked for, or seen not long ago."""
@@ -587,8 +600,9 @@ class Follower(QObject):
                         if track.hits >= STAYED and track.number not in self._met:     # a glimpse of something is not yet one that came by
                             self._met.add(track.number)
                             again = same_one(track.name, track.box, seen_at, {n: v for n, v in self._last.items() if n not in showing})
-                            if not again:               # lost for a moment and found again, it is not counted twice
+                            if not again and not self._rounds.again:       # lost for a moment and found again, or the clip began anew: it is not counted twice
                                 self.counted[track.name] += 1
+                                self._came.append((track.since or seen_at, track.name))
                             self.met.emit(track)
                         if track.number in self._met:
                             self._last[track.number] = (track.name, tuple(track.box), tuple(track.speed), seen_at)

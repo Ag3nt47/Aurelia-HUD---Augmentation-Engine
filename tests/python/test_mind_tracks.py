@@ -138,3 +138,35 @@ def test_her_own_label_read_back_off_the_screen_is_told_from_lettering():
     from aurelia.mind.tracks import own_label
     assert own_label("3 person") and own_label("12 white car") and own_label("[VID] 7 boat") and own_label("4 persons")
     assert not own_label("769") and not own_label("PH-KZR") and not own_label("Exit 12 Springfield") and not own_label("3 for 2 today")
+
+
+def road(at, cars, length=0.0):
+    """A tiny picture of a road with cars that come by, as a still camera sees it. ``length``: after so long it begins again."""
+    at = at % length if length else at
+    out = np.full((27, 48, 3), 90, np.int16) + np.random.default_rng(int(at * 1000)).integers(-3, 4, (27, 48, 3))
+    for begins, lane, shade in cars:
+        x = int((at - begins) * 14)
+        if 0 <= x < 44:
+            out[lane:lane + 3, x:x + 5] = shade
+    return out
+
+
+def watched(length, seconds, step=0.09):
+    from aurelia.mind.tracks import Rounds
+    draw = np.random.default_rng(5)
+    cars = [(t + draw.uniform(0, 1.2), int(draw.choice([6, 12, 18])), int(draw.choice([20, 150, 230]))) for t in np.arange(0, 200, 1.6)]
+    rounds = Rounds()
+    found = [t for t in np.arange(100.0, 100.0 + seconds, step) if rounds.next(road(t - 100, cars, length), t)]
+    return rounds, found
+
+
+@pytest.mark.parametrize("length", [6.4, 13.0, 31.7])
+def test_a_clip_that_begins_again_is_noticed_once(length):
+    rounds, found = watched(length, length + 12)
+    assert len(found) == 1 and rounds.again
+    assert abs(rounds.began - (100 + length)) < 1.0 and found[0] < 100 + length + 4
+
+
+def test_traffic_that_goes_on_is_no_clip_that_begins_again():
+    rounds, found = watched(0, 90)
+    assert found == [] and not rounds.again

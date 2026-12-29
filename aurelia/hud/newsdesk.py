@@ -150,7 +150,7 @@ class NewsDesk:
         text = max((self.host.box.text if self.host.box is not None else "", self.host.attention.text if self.host.attention else ""), key=len)
         title = re.sub(r"(?: [-–—|] [^-–—|]+)+$", "", self.host.attention.subject) if self.host.attention else ""
         browsing = self.host.attention is not None and re.sub(r"\.exe$", "", self.host.attention.app.lower()) in BROWSERS
-        if (len(text.split()) >= 60 or browsing and len(text.split()) >= 8 and len(title.split()) >= 4) and len(newsroom.topic_of(Article(title if browsing else "", text=text))) >= 2:
+        if (len(text.split()) >= 60 or browsing and len(title.split()) >= 4) and len(newsroom.topic_of(Article(title if browsing else "", text=text))) >= 2:
             return Article(title or text[:80], "", "", "", text)
         read = [] if near else self.research.scholar.articles_read()
         return self.research.scholar.article_of(read[-1]) if read else None
@@ -208,8 +208,8 @@ class NewsDesk:
             story.map("where", "Where", [{"id": f"p{n}", "label": clean(said, 60), "lat": place.lat, "lon": place.lon, **({"severity": "warning"} if h.kind == "Attack" else {})} for n, (place, said, h) in enumerate(spots)],
                       region="The latest reported at each place", slot="secondary_right")
         if found.outlook:
-            rows = [[_KNOWN[o.kind], clean(o.what, 155), o.chance.capitalize(), clean(o.rests if o.kind == "estimate" else f"{articles._list(o.outlets[:2])}, {o.rests}", 110)] for o in found.outlook]
-            story.card("next", "table", "What may come, none of it certain", {"columns": ["Known as", "What", "Chance", "Rests on"], "rows": rows,
+            rows = [[clean(f"{_KNOWN[o.kind]}, {o.chance}: {o.rests if o.kind == 'estimate' else f'{articles._list(o.outlets[:2])}, {o.rests}'}", 110), clean(o.what, 155)] for o in found.outlook]
+            story.card("next", "table", "What may come, none of it certain", {"columns": ["How it is known", "What may come"], "rows": rows,
                                                                               "caption": "My estimates count what was reported lately and carry it forward. They know nothing else, and can be wrong."}, slot="secondary_right")
         rows = [[f"Differs: {what}"[:60], clean("; ".join(f"{o}: {v}" for o, v in who.items()), 150)] for what, who in found.differ[:4]]
         rows += [[f"Agree: {what}"[:60], clean(f"{figure} ({articles._list(who[:3])})", 150)] for what, figure, who in found.agree[:3]]

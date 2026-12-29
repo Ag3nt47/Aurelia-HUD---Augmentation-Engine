@@ -314,6 +314,27 @@ class Agenda:
             return [o for o in self._everything() if o.id != event.id and not o.all_day and not _alike(o, event)
                     and o.start < end and event.start < (o.end or o.start + timedelta(minutes=30))]
 
+    def too_far(self, event: Event) -> Optional[tuple[Event, float, float]]:
+        """Another one that leaves no time to get there and back: which, the hours the way takes, and the hours there are.
+        The way is by air, rail or road as the distance asks for."""
+        here = _place_of(event)
+        if event.all_day or here is None:
+            return None
+        from .trip import leg_between
+        with self._lock:
+            near = [o for o in self._everything() if o.id != event.id and not o.all_day and not _alike(o, event) and abs(o.start - event.start) < timedelta(hours=30)]
+        worst = None
+        for other in near:
+            there = _place_of(other)
+            if there is None or (there.lat, there.lon) == (here.lat, here.lon):
+                continue
+            first, then = sorted((event, other), key=lambda e: e.start)
+            free = (then.start - (first.end or first.start + timedelta(minutes=30))).total_seconds() / 3600
+            takes = leg_between(here, there).hours
+            if takes >= 1 and free < takes and (worst is None or takes - free > worst[1] - worst[2]):
+                worst = (other, takes, max(0.0, free))
+        return worst
+
     def due(self) -> list[tuple[Event, str]]:
         """What to speak up about now, once each: ``soon`` a quarter of an hour ahead, ``today`` on
         the morning of something due."""
@@ -401,6 +422,12 @@ def _kept_calendars(folder: Optional[Path], given: list[str]) -> list[str]:
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
             out.write("# The calendars Aurelia reads, one a line\n" + "".join(f"{c}\n" for c in whole))
     return whole
+
+
+def _place_of(event: Event):
+    """Where it is, as far as its place or its title says."""
+    from .places import find
+    return next((p for text in (event.where, event.title) if text for p in find(text)[:1]), None)
 
 
 def _alike(a: Event, b: Event) -> bool:
