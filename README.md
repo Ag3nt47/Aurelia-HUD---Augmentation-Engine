@@ -80,7 +80,7 @@ with your approval.
 | **Schedule and tasks** | It speaks up before what you kept begins, and gets the files and links for a task ready |
 | **Windows it makes** | Cards, tables, charts and forms, drawn while it talks |
 | **Instruments** | What you lock onto and what is known about it, your day on a scale, and where your attention went |
-| **Her voice** | Her own conversational voice, made on the processor, so the graphics card stays free. 240 MB, once |
+| **Her voice** | Angerona: warm, bright and quick, made on the processor, so the graphics card stays free. 94 MB, once. Four more voices to choose from |
 | **News, side by side** | *Compare this with the last article* shows what two newsrooms both say, what only one says, and where their figures differ. *How does this relate to my trip* ties it to what you looked at |
 | **A case** | *Lay out the case* puts everything you read into one timeline and says what does not fit together. Asked who did it, she names nobody |
 | **Documents** | *Analyse this document* gives its outline, names, figures, dates and open points. *Replace this with …*, *make this bold* and *undo* change the word under the reticle |

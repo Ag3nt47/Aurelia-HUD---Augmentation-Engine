@@ -54,13 +54,14 @@ assistant = [
   # knowing what is in a picture, on the processor
   "onnxruntime>=1.20",
   "tokenizers>=0.20,<1",
-  # her own voice (on Linux PyTorch would bring the graphics card's libraries along: see natural-voice)
+  # her own voice, Angerona, and the others (on Linux PyTorch would bring the graphics card's libraries along: see natural-voice)
+  "kokoro-onnx>=0.6,<1",
   "pocket-tts>=4.0.1,<5; platform_system != 'Linux'",
   # thinking with Claude, only when it is chosen
   "anthropic>=1.0",
 ]
 # Aurelia's own voice, where the assistant does not bring it.
-natural-voice = ["pocket-tts>=4.0.1,<5", "tokenizers>=0.20,<1", "PySide6-Addons>=6.8", "numpy>=1.26"]
+natural-voice = ["kokoro-onnx>=0.6,<1", "pocket-tts>=4.0.1,<5", "tokenizers>=0.20,<1", "PySide6-Addons>=6.8", "numpy>=1.26"]
 test = ["icalendar>=6", "recurring-ical-events>=3.3", "psutil>=6", "pytest>=8", "PySide6-Essentials>=6.8", "Pillow>=11", "jsonschema>=4.23"]
 
 [project.scripts]

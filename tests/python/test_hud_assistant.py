@@ -1242,3 +1242,28 @@ def test_a_word_is_changed_and_a_map_is_steered_and_searched_by_word(helper):
     assert ask("search the map for Cusco") == [("type", "Cusco", "e7", True), ("press", ["enter"])]             # the app's own search field, and never the address bar
     view.elements = {"e1": bar}
     assert ask("fly to Lima on the map") == [("press", ["/"]), ("type", "Lima", "", False), ("press", ["enter"])]
+
+
+def test_another_voice_that_is_not_here_yet_is_fetched_and_said_so(app, helper, monkeypatch):
+    from aurelia.mind import natural
+    monkeypatch.setattr(natural.style, "name", natural.ANGERONA)
+    monkeypatch.setattr(helper.guide, "keep", lambda name, value: None)
+    said, fetched = [], []
+    monkeypatch.setattr(helper, "say", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(helper, "_fetch_voice", lambda: fetched.append(natural.style.name))
+    helper.voice_choice, helper._fetching = "natural", False
+    monkeypatch.setattr(natural, "vera_installed", lambda: False)
+    helper.set_style("jane")
+    assert "one more package" in said[-1] and not fetched
+    monkeypatch.setattr(natural, "vera_installed", lambda: True)
+    monkeypatch.setattr(natural, "ready", lambda: False)
+    monkeypatch.setattr(natural, "megabytes", lambda: 240)
+    helper.set_style("anna")
+    for _ in range(50):
+        if fetched:
+            break
+        time.sleep(0.01)
+    assert "fetching that voice, 240 megabytes" in said[-1] and fetched == ["anna"]
+    helper._fetching = False
+    helper.set_style(natural.ANGERONA)              # her own needs nothing more
+    assert said[-1] == "This is how I sound now."

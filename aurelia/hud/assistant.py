@@ -441,7 +441,16 @@ class Assistant(QObject):
         self.guide.keep("voice_name", natural.style.name)
         self.guide.keep("voice_pace", round(natural.style.pace, 2))
         self.changed.emit()
-        self.say("This is how I sound now." if name else "Like this?")
+        other = name and natural.style.name != natural.ANGERONA and self.voice_choice == "natural"
+        if other and not natural.vera_installed():
+            self.say("That voice needs one more package. Install Aurelia with the natural-voice extra, then choose it again.")
+        elif other and not natural.ready():
+            if not self._fetching:          # until it is here, the one she has speaks
+                self._fetching = True
+                self.say(f"I am fetching that voice, {natural.megabytes()} megabytes. I will use it as soon as it is here.")
+                threading.Thread(target=self._fetch_voice, name="aurelia-voice-fetch", daemon=True).start()
+        else:
+            self.say("This is how I sound now." if name else "Like this?")
 
     def _fetch_voice(self) -> None:
         from ..mind import natural

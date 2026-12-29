@@ -319,14 +319,15 @@ loading does not count. Maps and games change while they stay what they are, and
 
 ## Her voice
 
-She has a voice of her own, bright, conversational and quick, and begins to speak while the rest of the sentence is still being made: about
-0.7 seconds after she decides to, on a test computer. About 240 MB are fetched for it from Hugging Face, once; until then the computer's
-voice speaks. The tray menu under *Voice*, or `--voice system`, goes back to that one. On Linux it needs
+She has a voice of her own, **Angerona**: warm, bright, conversational and quick. A short sentence is heard about half a second after she
+decides to say it, on two cores of a test computer; a long one is cut where one would breathe, so that its first part is heard while the
+rest is being made. About 94 MB are fetched for it from Hugging Face, once; until then the computer's voice speaks. The tray menu under *Voice*, or `--voice system`, goes back to that one. On Linux it needs
 `python -m pip install -e ".[assistant,natural-voice]"`.
 
-It is [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai (program MIT, model CC BY 4.0) with the voice *Jane*, from the
-[VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0), a fifth faster than it comes and at the same pitch. *How she sounds* in the
-tray menu has three more voices, *How fast she speaks* four speeds, and "speak faster", "speak slower" and "use another voice" do the same. It runs on two processor cores, so the graphics card stays free for
+Angerona is two voices of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), *af_heart* and *af_sarah*, in equal parts, a good
+third faster than they come. *How she sounds* in the tray menu has four more voices, from [Pocket TTS](https://github.com/kyutai-labs/pocket-tts)
+by Kyutai (program MIT, model CC BY 4.0; 240 MB, fetched when one is chosen): *Jane*, from the
+[VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0), and three others; *How fast she speaks* four speeds, and "speak faster", "speak slower" and "use another voice" do the same. It runs on two processor cores, so the graphics card stays free for
 the model that thinks.
 
 **Sounds.** Each kind of action has its own: a lock snaps shut, something found rings like fine glass, a window ticks open, a warning

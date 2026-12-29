@@ -1,6 +1,7 @@
 """Aurelia's own voice: a bright young woman's who talks rather than reads, made on this computer's processor.
 
-The first choice is **Pocket TTS** by Kyutai (MIT; its weights CC BY 4.0), about 100 million parameters, with
+Her voice is **Angerona**: two voices of **Kokoro** (82 million parameters, Apache-2.0), "af_heart" and
+"af_sarah", in equal parts, a good third faster than they come. The other voices are from **Pocket TTS** by Kyutai (MIT; its weights CC BY 4.0), about 100 million parameters, with
 the voice "Jane" from the VCTK corpus (CC BY 4.0), a fifth faster than it comes, at the same pitch. It speaks as it goes along: the first sound comes after about a
 third of a second. Where it is not installed, **Kokoro** (82 million parameters, Apache-2.0) speaks. Either is
 fetched once from Hugging Face, from a fixed version; after that nothing about it touches the internet. The
@@ -30,18 +31,22 @@ SOURCE = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/193
 #: What is fetched: where from, how large, and its SHA-256.
 FILES = {
     "kokoro.onnx": ("onnx/model_quantized.onnx", 92361116, "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478"),
-    "emma.bin": ("voices/bf_emma.bin", 522240, "669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73"),
+    "heart.bin": ("voices/af_heart.bin", 522240, "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b"),
+    "sarah.bin": ("voices/af_sarah.bin", 522240, "4409fbc125afabacc615d94db5398d847006a737b0247d6892b7a9a0007a2f0a"),
 }
+#: Angerona is made of these, in equal parts.
+BLEND = ("heart.bin", "sarah.bin")
+ANGERONA = "angerona"
 RATE, THREADS = 24000, 2
 #: Her voices: how each sounds, and how freely it moves. The first is hers unless another is chosen.
-VOICES = {"jane": ("bright and lively", 1.0), "anna": ("warm and British", 0.85), "eve": ("low, then lively", 0.7), "vera": ("calm", 0.7)}
+VOICES = {ANGERONA: ("warm and bright, quick", 1.0), "jane": ("bright and lively", 1.0), "anna": ("warm and British", 0.85), "eve": ("low, then lively", 0.7), "vera": ("calm", 0.7)}
 SLOWEST, FASTEST = 0.9, 1.6
 
 
 class style:
     """How she speaks just now."""
 
-    name, pace = "jane", 1.2
+    name, pace = ANGERONA, 1.35
     feeling = 1.0                      # slower over something grave, quicker over good news
 
 
@@ -72,22 +77,31 @@ def vera_ready() -> bool:
     return vera_installed() and any((folder() / f"{name}.ready").is_file() for name in VOICES)
 
 
+def kokoro_installed() -> bool:
+    return find_spec("kokoro_onnx") is not None
+
+
+def blended() -> bool:
+    """Whether the voice that speaks now is Angerona, or Kokoro for want of the other: not one of Pocket TTS."""
+    return kokoro_installed() and (style.name == ANGERONA or not vera_installed())
+
+
 def installed() -> bool:
-    return vera_installed() or find_spec("kokoro_onnx") is not None
+    return vera_installed() or kokoro_installed()
 
 
 def ready() -> bool:
-    return vera_ready() or not vera_installed() and find_spec("kokoro_onnx") is not None and web.here(folder(), FILES)
+    return web.here(folder(), FILES) if blended() else vera_ready()
 
 
 def megabytes() -> int:
     """How much is fetched for it, about."""
-    return 240 if vera_installed() else 93
+    return 94 if blended() else 240
 
 
 def fetch(told: Callable[[int], None] = lambda percent: None, source: str = SOURCE) -> None:
     """Gets what is missing. A file is only put in its place once it is whole and the right one."""
-    if vera_installed() and source == SOURCE:
+    if vera_installed() and not blended() and source == SOURCE:
         load_vera()
         return
     web.fetch(folder(), FILES, source, told)
@@ -153,7 +167,7 @@ class Synth:
     def __init__(self) -> None:
         self._jobs: queue.SimpleQueue = queue.SimpleQueue()
         self._made: deque[tuple[str, bytes]] = deque(maxlen=24)      # short things are said again and again
-        self._engine, self._name = None, ""
+        self._engine, self._name, self._kokoro = None, "", None
         threading.Thread(target=self._run, name="aurelia-voice", daemon=True).start()
 
     def make(self, text: str, wanted: Callable[[], bool], got: Callable[[bytes, bool], None], failed: Callable[[], None]) -> None:
@@ -164,7 +178,7 @@ class Synth:
         while True:
             text, wanted, got, failed = self._jobs.get()
             try:
-                parts = pieces(aloud(text))
+                parts = pieces(aloud(text), 90 if blended() else 160)      # Angerona makes a piece whole before it is heard: shorter ones start sooner
                 for number, part in enumerate(parts, 1):
                     flows, held = vera_ready(), None    # what flows is passed on at once; else one piece behind, to know the last
                     for sound in self._stream(part):
@@ -188,7 +202,7 @@ class Synth:
 
     def _stream(self, text: str) -> Iterator[bytes]:
         """The sound of this, in as many parts as it comes."""
-        if not vera_ready():
+        if blended() or not vera_ready():
             yield self._sound(text)
             return
         key = f"{style.name} {_pace():.2f} {text}"
@@ -219,10 +233,10 @@ class Synth:
         if known is not None:
             return known
         import numpy as np
-        if self._engine is None:
-            self._engine = self._load()
-        engine, voice = self._engine
-        samples, _ = engine.create(text, voice, 0.92 * _pace(), "en-gb")
+        if self._kokoro is None:
+            self._kokoro = self._load()
+        engine, voice = self._kokoro
+        samples, _ = engine.create(text, voice, min(1.7, _pace()), "en-us")
         sound = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
         self._made.append((key, sound))
         return sound
@@ -234,9 +248,9 @@ class Synth:
         from kokoro_onnx import Kokoro
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = THREADS
-        style = np.fromfile(folder() / "emma.bin", np.float32).reshape(-1, 1, 256)
+        style = sum(np.fromfile(folder() / name, np.float32).reshape(-1, 1, 256) for name in BLEND) / len(BLEND)
         shelf = folder() / "voices.npz"         # the library wants one, and gets the only voice there is
-        np.savez(shelf, emma=style)
+        np.savez(shelf, angerona=style)
         return Kokoro.from_session(quiet.workers(lambda: onnxruntime.InferenceSession(str(folder() / "kokoro.onnx"), options, providers=["CPUExecutionProvider"])), str(shelf)), style
 
 

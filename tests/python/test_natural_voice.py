@@ -157,3 +157,36 @@ def test_another_voice_and_another_speed_stay_within_reason(monkeypatch):
     assert (natural.style.name, natural.style.pace) == ("jane", natural.FASTEST)
     natural.choose("anna")
     assert (natural.style.name, natural.style.pace) == ("anna", natural.FASTEST)
+
+
+def test_her_voice_is_angerona_two_voices_in_equal_parts(tmp_path, monkeypatch):
+    import sys
+    import types
+    import numpy as np
+    assert natural.style.name == natural.ANGERONA == next(iter(natural.VOICES)) and natural.style.pace > 1.25
+    monkeypatch.setattr(natural, "folder", lambda: tmp_path)
+    np.full((510, 1, 256), 1.0, np.float32).tofile(tmp_path / "heart.bin")
+    np.full((510, 1, 256), 3.0, np.float32).tofile(tmp_path / "sarah.bin")
+    said = []
+
+    class Kokoro:
+        @classmethod
+        def from_session(cls, session, shelf):
+            return cls()
+
+        def create(self, text, voice, speed, lang):
+            said.append((text, float(voice.mean()), speed, lang))
+            return np.zeros(240, np.float32), 24000
+
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", types.SimpleNamespace(Kokoro=Kokoro))
+    monkeypatch.setitem(sys.modules, "onnxruntime", types.SimpleNamespace(SessionOptions=lambda: types.SimpleNamespace(), InferenceSession=lambda *a, **k: object()))
+    monkeypatch.setattr(natural.quiet, "workers", lambda make: make())
+    monkeypatch.setattr(natural, "kokoro_installed", lambda: True)
+    monkeypatch.setattr(natural, "vera_installed", lambda: True)       # the other voices being there changes nothing: she is asked for by name
+    monkeypatch.setattr(natural.style, "name", natural.ANGERONA)
+    assert natural.blended()
+    made = natural.Synth.__new__(natural.Synth)
+    made._made, made._kokoro = [], None
+    assert b"".join(made._stream("Hello there.")) and said == [("Hello there.", 2.0, pytest.approx(min(1.7, natural._pace())), "en-us")]
+    monkeypatch.setattr(natural.style, "name", "jane")
+    assert not natural.blended()
