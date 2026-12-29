@@ -61,7 +61,7 @@ jobs:
       fail-fast: false
       matrix:
         # "[film c]" in the commit message films that part alone
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[film a]') && '["a"]' || contains(github.event.head_commit.message, '[film b]') && '["b"]' || contains(github.event.head_commit.message, '[film c]') && '["c"]' || contains(github.event.head_commit.message, '[film d]') && '["d"]' || contains(github.event.head_commit.message, '[film e]') && '["e"]' || '["a", "b", "c", "d", "e"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[film bc]') && '["b","c"]' || contains(github.event.head_commit.message, '[film a]') && '["a"]' || contains(github.event.head_commit.message, '[film b]') && '["b"]' || contains(github.event.head_commit.message, '[film c]') && '["c"]' || contains(github.event.head_commit.message, '[film d]') && '["d"]' || contains(github.event.head_commit.message, '[film e]') && '["e"]' || '["a", "b", "c", "d", "e"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
