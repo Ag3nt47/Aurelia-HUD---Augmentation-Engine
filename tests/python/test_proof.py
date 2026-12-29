@@ -386,7 +386,8 @@ def test_a_case_is_laid_out_from_what_was_read(app, helper):  # noqa: F811
     assert any("3 things do not fit" in said for said in helper.said) and helper.said[-1] == "That is where I would look next."
     helper.said.clear()                 # asked who did it, she names nobody
     assert helper.research.obey(understand("who did it")) and helper.said[0].startswith("That I cannot tell you, and I will not guess.")
-    assert not any(said.startswith("I have ") and "moments" in said for said in helper.said) and helper.said[-1] == "That is where I would look next."
+    assert not any(said.startswith("I have ") and "moments" in said for said in helper.said) and helper.said[-1].endswith("That is where I would look next.")
+    assert len(helper.said) == 2        # she has just gone through it: it is not all said again
     assert "texts" not in helper.braid.path.read_text(encoding="utf-8") if helper.braid.path and helper.braid.path.is_file() else True      # what was read in full is written nowhere
 
 

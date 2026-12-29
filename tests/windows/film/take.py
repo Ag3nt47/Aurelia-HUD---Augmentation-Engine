@@ -1341,7 +1341,7 @@ def hands():
     did("press ctrl a")
     tell("what did you do", 6)
     shot("deeds")
-    tell("is NOCA there", 5)
+    tell("is NOCA there", 6)
     shot("noca")
     subprocess.run(["taskkill", "/im", "notepad.exe", "/f"], capture_output=True)
     time.sleep(1)

@@ -397,6 +397,8 @@ def test_a_field_of_mines_is_read_and_only_what_is_proven_is_said():
     rows = games.advise_mines(field)
     assert rows["A mine for certain"] == "row 3, column 3; row 3, column 7" and rows["Safe to open"].startswith("row 3, column 8") and rows["Closed"] == "55"
     assert games.read_mines(np.zeros((300, 300, 3), np.uint8)) is None and games.read_mines(draw_2048(BOARD)) is None
+    for larger, how in ((0.75, cv2.INTER_AREA), (1.5, cv2.INTER_CUBIC), (2, cv2.INTER_NEAREST), (2.5, cv2.INTER_LINEAR)):       # the page shown smaller or larger: the same field
+        assert games.read_mines(cv2.resize(cv2.imread(str(MINES)), None, fx=larger, fy=larger, interpolation=how))[0] == field, larger
     closed = tuple(tuple(games.CLOSED for _ in range(9)) for _ in range(9))
     assert games.advise_mines(closed)["Next"].startswith("Open a square near the middle") and games.solve_mines(closed) == (set(), set())
     # Where nothing is proven she says so, and gives the odds and no certainty.
@@ -1086,4 +1088,20 @@ def test_a_second_article_on_a_story_is_laid_beside_the_first(tmp_path, monkeypa
     assert table["columns"] == ["What", "The Courier", "The Herald"] and table["rows"][0] == ["Differs: the death toll", "15", "12"]
     assert any("Peru notes" in tie and "Cusco" in tie for tie in made.relations(look))
     assert [p.site for p in made.articles_read()] == ["The Herald", "The Courier"]
+    made.on(None)                           # looked at again, from another line of it: it is still laid beside the first
+    made.on(Target("line", (0, 60, 300, 20), label="Rescuers reached", window="Peru earthquake: death toll rises - Chrome", app="chrome"), "https://www.courier.example.com/2026/dec/28/peru-earthquake")
+    until(lambda: made.look is not look and made.look.state == "ready")
+    assert made.look.beside is not None and made.look.rows["Also read"] == "The Herald: differs on the death toll"
+    made.close()
+
+
+def test_a_second_look_at_the_same_thing_does_not_repeat_what_was_just_said(tmp_path, monkeypatch):
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("lion", "animal", 0.2), ("tiger", "animal", 0.1)]), monkeypatch)
+    for number, rect in enumerate(((0, 0, 400, 300), (10, 10, 380, 280))):         # the same animal, in another window a moment later
+        made.on(None)
+        made.on(Target("image", rect, window=f"Photos {number} - Chrome", app="chrome"))
+        until(lambda: made.look is not None and made.look.state == "ready" and made.standing is made.look, 8)
+        time.sleep(0.4)
+    beats = [b["say"] for scene in shown for b in (scene.get("briefing") or {}).get("beats", [])]
+    assert beats.count("The lion is a large cat native to Africa and India.") == 1 and sum(say.startswith("This is a lion") for say in beats) == 2, beats
     made.close()

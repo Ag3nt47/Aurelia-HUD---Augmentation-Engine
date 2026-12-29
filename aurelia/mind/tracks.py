@@ -366,7 +366,10 @@ KINDS = {"car": {"car", "auto", "automobile", "vehicle", "sedan", "suv", "taxi",
          "bus": {"bus", "coach", "vehicle"}, "person": {"person", "man", "woman", "guy", "lady", "pedestrian", "runner", "player", "rider", "someone", "somebody", "kid", "child", "boy", "girl"},
          "motorcycle": {"motorcycle", "motorbike", "bike"}, "bicycle": {"bicycle", "bike", "cycle"}, "airplane": {"airplane", "aeroplane", "plane", "jet", "aircraft"},
          "television": {"television", "tv", "screen"}, "cell phone": {"phone", "cell phone", "mobile"}, "couch": {"couch", "sofa"},
-         "sports ball": FLIES["sports ball"], "frisbee": FLIES["frisbee"]}
+         "sports ball": FLIES["sports ball"], "frisbee": FLIES["frisbee"],
+         # Whatever kind of boat she takes it for, "the boat" means it.
+         **{name: {name, "boat", "ship", "vessel", "watercraft"} for name in ("boat", "gondola", "canoe", "kayak", "ferry", "barge", "ship", "sailboat", "speedboat", "yacht", "watercraft", "rowboat", "motorboat", "houseboat")},
+         "van": {"van", "vehicle", "minivan"}, "taxi": {"taxi", "cab", "car", "vehicle"}, "tram": {"tram", "streetcar", "trolley", "train"}}
 COLOURS = {"white": "white", "black": "black", "dark": "black", "grey": "grey", "gray": "grey", "silver": "grey", "red": "red", "blue": "blue", "green": "green", "yellow": "yellow",
            "orange": "orange", "brown": "brown", "purple": "purple", "pink": "pink"}
 NEAR = {"white": {"grey"}, "grey": {"white", "black"}, "black": {"grey", "blue"}, "orange": {"red", "yellow", "brown"}, "red": {"orange", "pink"}, "brown": {"orange", "red"}}

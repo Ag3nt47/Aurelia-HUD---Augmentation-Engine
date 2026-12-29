@@ -133,6 +133,7 @@ class Proof(QObject):
         self._held_name = ""
         self._over = ""
         self._up = ""                           # the story of the last answer
+        self._case_told: tuple = ((), -1e9)     # the case as she last went through it aloud, and when
         self._links: dict[str, tuple[str, str]] = {}
         self._open_file.connect(lambda path: QDesktopServices.openUrl(QUrl.fromLocalFile(path)))
 
@@ -532,9 +533,14 @@ class Proof(QObject):
         if found.window and found.during:
             story.card("during", "table", f"Between {case.clock(found.window[0])} and {case.clock(found.window[1])}", {"columns": ["Who", "What places them"], "rows": [[who[:60], what[:200]] for who, what in found.during[:10]]}, slot="secondary_right")
         self._show(story)
+        words, heard = found.words(), time.monotonic() - self._case_told[1] < 180 and self._case_told[0] == found.words()
         if guilt:
             self.host.say("That I cannot tell you, and I will not guess. Papers show what does not fit. They do not show who did it.")
-        for line in found.words()[1 if guilt else 0:]:
+            if heard:                               # she has just gone through it: where she would look is enough
+                self.host.say(" ".join(words[-2:])[:300] if len(words) > 2 else "What does not fit is on the card.")
+                return True
+        self._case_told = (words, time.monotonic())
+        for line in words[1 if guilt else 0:]:
             self.host.say(line[:300])
         return True
 

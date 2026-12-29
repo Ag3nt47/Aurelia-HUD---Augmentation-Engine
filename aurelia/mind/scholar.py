@@ -180,6 +180,7 @@ class Scholar:
         self._last: Optional[tuple["Look", float]] = None
         self.is_up: Callable[[str], bool] = lambda story: False         # whether the windows of a story are still there
         self._lately: dict[tuple[str, str], float] = {} # what was said of which window, so as not to say it twice
+        self._said: dict[str, float] = {}               # each sentence of hers and when, so that a second look does not repeat the first
 
     def close(self) -> None:
         with self._wake:
@@ -638,6 +639,12 @@ class Scholar:
             if look.page:
                 look.name, look.rows = look.page.title, self._of_page(look.page)
                 look.ties = self._ties_of_page(look)
+                if look.page.kind == "article":         # looked at again: what it was laid beside, and how it reads, hold
+                    look.mood = mood.of(f"{look.page.title}. {look.page.about} {look.page.text[:2500]}")
+                    look.beside = self.beside(look.page)
+                    if look.beside is not None:
+                        both = look.beside
+                        look.rows = {"Also read": f"{both.two.site}: {('differs on ' + articles.plain(both.differ[0][0])) if both.differ else ('agrees on ' + articles.plain(both.agree[0][0])) if both.agree else 'the same story'}"[:110], **look.rows}
                 self._state(look, "ready")
             return bool(self.online and look.page and look.page.kind in FURTHER and address not in self._dug)
         began = time.monotonic()
@@ -909,10 +916,25 @@ class Scholar:
         self._state(look, "ready")
         if look.about == "page" and look.page.kind == "article":
             return                          # its windows come with what others wrote, after a longer rest
-        if not self._still(look) or not (look.found and not look.found.empty or look.rows):
+        if not self._still(look):
+            return
+        if not (look.found and not look.found.empty or look.rows):
+            if look.about == "picture" and look.name and not look.told:      # nothing to show for it: she still says what she takes it for
+                look.told.append(said := self._called(look))
+                self._tell("speak", (look, said))
             return
         self.standing = look
         self._put(look)
+
+    @staticmethod
+    def _called(look: Look) -> str:
+        """What she takes it for, in a sentence, and how sure she is where that is in doubt."""
+        name = look.name
+        many = look.sort == "thing" and _PLURAL.search(name) is not None and name[1:].islower()
+        said = f"{('These are' if many else 'This is') if look.sure != 'likely' else 'These look like' if many else 'This looks like'} {name.lower() if many else _an(name, look.sort)}" + (f", {look.trait}" if look.trait else "") + "."
+        if doubt(look.chance) and look.detail is None:
+            said += f" I am {look.chance} percent sure."
+        return said
 
     # -- 3: digging
     def _dig(self, look: Look) -> None:
@@ -1032,20 +1054,21 @@ class Scholar:
         story = Story(look.story, name[:100], ttl_seconds=240)
         again = bool(look.told)
 
-        def tell(sentence: str, window: str, beat: str = "") -> None:
+        def tell(sentence: str, window: str, beat: str = "", first: bool = False) -> None:
             if sentence in look.told:
                 return
             look.told.append(sentence)
+            at = time.monotonic()
+            heard, self._said = at - self._said.get(sentence, -1e9) < 150, {**{k: t for k, t in self._said.items() if at - t < 150}, sentence: at}
+            if heard and not first:                     # the same words a moment ago, from another look at the same thing: once is enough
+                return
             if again:
                 look.unsaid.append(sentence)
             else:
                 story.say(sentence, window, beat) if beat else story.say(sentence, window)
         picture = found.picture if found and found.picture else ""
         guess = 0 < look.chance < 60                    # then nothing is built on it: no lecture, and no news
-        many = look.sort == "thing" and _PLURAL.search(name) is not None and name[1:].islower()
-        said = f"{('These are' if many else 'This is') if look.sure != 'likely' else 'These look like' if many else 'This looks like'} {name.lower() if many else _an(name, look.sort)}" + (f", {look.trait}" if look.trait else "") + "."
-        if doubt(look.chance) and look.detail is None:
-            said += f" I am {look.chance} percent sure."
+        said = self._called(look)
         if look.sort == "words" and look.detail is not None:
             said = f"It says {name.strip('“”')}."
         elif look.about == "words":
@@ -1092,7 +1115,7 @@ class Scholar:
             if look.rows.get("Around here"):
                 said += f" Around it: {_and(look.rows['Around here'].split(', ')[:2])}."
         if look.about == "page":
-            said = f"I read the page. {look.page.site[:1].upper() + look.page.site[1:]} wrote this{f' on {_day(look.page.at)}' if look.page.at else ''}." if look.page.kind == "article" else f"I read the page: {name}."[:300]
+            said = f"I read the page. {(lambda called: called[:1].upper() + called[1:])(articles.site_name(look.page.site))} wrote this{f' on {_day(look.page.at)}' if look.page.at else ''}." if look.page.kind == "article" else f"I read the page: {name}."[:300]
             said = f"{mood.lead(look.mood, len(self._read))} {said}".strip()
         elif look.about == "error":
             said = f"That is a {name}. {look.rows.get('Means', '')}".strip()
@@ -1102,8 +1125,8 @@ class Scholar:
             said = f"This is the game {name}. " + (games.TIPS[name][0] if name in games.TIPS else "I have its guides ready.")
         if lately:                                      # said a moment ago, of the same thing: the windows are enough
             look.told.append(said[:300])
-            tell = lambda sentence, window, beat="": look.told.append(sentence)        # noqa: E731
-        tell(said[:300], focus)
+            tell = lambda sentence, window, beat="", first=False: look.told.append(sentence)        # noqa: E731
+        tell(said[:300], focus, first=True)
         if look.beside is not None:
             both = look.beside
             story.card("beside", "table", f"{both.one.site or 'This one'} | {both.two.site or 'The other'}"[:110], {"columns": ["What", (both.one.site or "This one")[:40], (both.two.site or "The other")[:40]], "rows": both.rows()[:14],

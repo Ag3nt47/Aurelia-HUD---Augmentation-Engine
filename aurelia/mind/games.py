@@ -186,8 +186,10 @@ def read_mines(picture: Any) -> Optional[tuple[Field, tuple[int, int, int, int]]
     if len(xs) < 4 or len(ys) < 4:
         return None
     step = float(np.median(np.diff(xs)))
-    if step < 10 or abs(float(np.median(np.diff(ys))) - step) > 2 or np.abs(np.diff(xs) - step).max() > 3 or np.abs(np.diff(ys) - step).max() > 3:
+    slack = max(3.0, 0.09 * step)       # a page shown larger has thicker lines, and squares that differ by more
+    if step < 10 or abs(float(np.median(np.diff(ys))) - step) > max(2.0, 0.05 * step) or np.abs(np.diff(xs) - step).max() > slack or np.abs(np.diff(ys) - step).max() > slack:
         return None
+    rim, edge = max(5, round(step * 0.125)), max(9, round(step * 0.22))
     if xs[0] > step * 0.6:              # the first line is the field's own edge, or the first square has none on its left
         xs.insert(0, int(xs[0] - step))
     if ys[0] > step * 0.6:
@@ -200,12 +202,12 @@ def read_mines(picture: Any) -> Optional[tuple[Field, tuple[int, int, int, int]]
     for y0, y1 in zip(ys, ys[1:]):
         row = []
         for x0, x1 in zip(xs, xs[1:]):
-            cell = rgb[top + y0 + 5:top + y1 - 4, left + x0 + 5:left + x1 - 4]
+            cell = rgb[top + y0 + rim:top + y1 - rim + 1, left + x0 + rim:left + x1 - rim + 1]
             if cell.size == 0:
                 return None
             middle = cell[cell.shape[0] // 6:-(cell.shape[0] // 6) or None, cell.shape[1] // 6:-(cell.shape[1] // 6) or None].reshape(-1, 3)
             coloured = middle[(np.abs(middle[:, 0] - middle[:, 1]) > 60) | (np.abs(middle[:, 1] - middle[:, 2]) > 60)]
-            strip = rgb[top + y0 + 8:top + y1 - 8, left + x0:left + x0 + 9].mean(axis=(0, 2))       # a closed square has a light edge on its left
+            strip = rgb[top + y0 + rim + 3:top + y1 - rim - 3, left + x0:left + x0 + edge].mean(axis=(0, 2))       # a closed square has a light edge on its left
             raised = strip.max() > 244 and float(np.median(middle)) < 242
             if raised:
                 red = len(coloured) > 4 and coloured[:, 0].mean() > 170 and coloured[:, 2].mean() < 90

@@ -126,3 +126,9 @@ def test_a_small_blurred_thing_goes_where_the_hand_goes():
     moved, = carry_along(before, after, [box], 1.0, [True])
     assert moved is not None and abs(moved[0] - 136) < 1.5 and abs(moved[1] - 90) < 1.5
     assert carry_along(before, after, [box], 1.0, [False]) == [None]
+
+
+def test_the_boat_is_meant_whatever_kind_of_boat_she_takes_it_for():
+    from aurelia.mind.tracks import fits
+    assert fits("lock onto the boat", "Gondola") and fits("the boat", "canoe") and fits("that ship", "Ferry") and fits("the gondola", "gondola")
+    assert not fits("the boat", "Person") and not fits("the car", "gondola")
