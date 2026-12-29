@@ -85,3 +85,12 @@ def test_a_town_heard_a_little_wrong_is_still_found():
     from aurelia.mind.places import heard_as
     assert heard_as("Kiv").name == "Kyiv" and heard_as("Lisbun").name == "Lisbon"
     assert heard_as("Bern") is None and heard_as("Xyzzy") is None and heard_as("Ky") is None     # a real name is left alone, and so is nonsense
+
+
+def test_what_everybody_knows_is_not_explained_and_orders_are_taken_as_heard():
+    from aurelia.mind.commands import understand
+    from aurelia.mind.places import ends_of
+    from aurelia.mind.scholar import EVERYDAY
+    assert {"car", "street", "highway", "street light"} <= EVERYDAY and "lion" not in EVERYDAY and "moon" not in EVERYDAY
+    assert understand("Add the globe to concillium.").name == "globe_consilium" and understand("Where was this one taken?").name == "where_taken"
+    assert [p.name for p in ends_of("Krakow to Zapporizia")] == ["Kraków", "Zaporizhzhya"]

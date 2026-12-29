@@ -65,11 +65,17 @@ def since(began, kind):
     return [e for e in map(json.loads, (OUT / "voice.jsonl").read_text(encoding="utf-8").splitlines()) if e["kind"] == kind and e["t"] >= began]
 
 
-def ask(text, stay=1.5, most=30, hands=False):
+PLACED = r"stand by|This is (?:the )?[A-Z]|hemisphere|cannot tell where|Perhaps "
+
+
+def ask(text, stay=1.5, most=30, hands=False, until=""):
     """Said to her aloud. When she did not hear it, or did not take it as said to her, it is said once more, with her name.
-    ``hands``: waits until her hands are done, as well."""
+    After a pause in the talk her name comes first, as one would say it. ``hands``: waits until her hands are done, as well.
+    ``until``: what her answer has in it; she is given the time to get to it."""
+    import re
     was = where().get("hands", 0)
-    for words in (text, named(text)):
+    last = max((e["t"] for e in since(time.time() - 60, "clip")), default=0)
+    for words in ((named(text),) if time.time() - last > 9 else (text, named(text))):
         name, long = spoken(words)
         began = time.time()
         (OUT / "ear.new").write_text(f"{name}\t{words}", encoding="utf-8")
@@ -82,6 +88,10 @@ def ask(text, stay=1.5, most=30, hands=False):
         if any(e["addressed"] for e in got):
             break
         note("missed", text=words)
+    if until:
+        ends = time.time() + most
+        while time.time() < ends and not any(re.search(until, e.get("text", "")) for e in since(began, "clip")):
+            time.sleep(0.3)
     hush(most, 5)
     if hands:
         ends = time.time() + 40
@@ -147,9 +157,8 @@ addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='It was taken here: 
         (SITE / f"u{n}.jpg").write_bytes((HERE / "places" / "blind" / f"{name}.jpg").read_bytes())
         take.CREDITS.append(f"Photo {name}: Mapillary {unseen[name]['mapillary']}, CC BY-SA 4.0")
     named_ = [", ".join(unseen[n]["told"].split(", ")[:-1] + [country_name(unseen[n]["told"].split(", ")[-1])]) for n in BLIND]
-    score = """<div id=s style="position:absolute;right:28px;top:18px;font:24px Consolas;color:#38e8ff;text-align:right;line-height:1.5"></div><script>let c={y:0,x:0,s:0,g:0,h:0};
-addEventListener('keydown',e=>{if(e.key in c){c[e.key]++;document.getElementById('s').innerHTML='Random photos, never shown to her<br>What she stood by: right '+c.y+' of '+(c.y+c.x)+
-(c.s?' &nbsp;(stood by nothing: '+c.s+')':'')+'<br>Her first guess of the country: right '+c.g+' of '+(c.g+c.h)}})</script>"""
+    score = """<div id=s style="position:absolute;left:24px;bottom:14px;font:17px Consolas;color:#38e8ff;line-height:1.45"></div><script>let c={y:0,x:0,s:0,g:0,h:0};
+addEventListener('keydown',e=>{if(e.key in c){c[e.key]++;document.getElementById('s').innerHTML='STOOD BY: '+c.y+' / '+(c.y+c.x)+' RIGHT'+(c.s?' &nbsp;('+c.s+' NOT STOOD BY)':'')+'<br>FIRST GUESS: '+c.g+' / '+(c.g+c.h)+' RIGHT'}})</script>"""
     page = (SITE / "where.html").read_text(encoding="utf-8").replace(told, json.dumps(named_, ensure_ascii=False)).replace("'m'+(n+1)", "'u'+(n+1)").replace("<title>Photos", "<title>Drawn at random")
     (SITE / "blind.html").write_text(page.replace("</body>", score + "</body>"), encoding="utf-8")
     (SITE / "traffic.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{take.DARK};background:#000;overflow:hidden"><video src="traffic.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:contain"></video></body></html>""", encoding="utf-8")
@@ -277,7 +286,6 @@ def news():
     shot("depth")
     for part in ("latest", "sources", "outlook", "map"):
         show(part, stay=2.4)
-    ask("What happens next?", 2.5, 60)
     ask("How does this affect the convoy?", 2.5, 50)
     shot("affects")
     ask("What is flying over Warsaw?", 4.0, 40)
@@ -324,12 +332,11 @@ def goodbye():
 def deduction():
     open_page("where", 4)
     move(960, 520)
-    questions = {1: "Aurelia, where was this taken?", 2: "And this one?", 3: "What about this one?", 4: "And this one?", 5: "Aurelia, where was this taken?"}
+    questions = {1: "Where was this taken?", 2: "Where was this one taken?", 3: "And this one?", 4: "What about this one?", 5: "And this one?"}
     for n in range(1, len(MYSTERY) + 1):
         spot = (random.randint(800, 1080), random.randint(380, 560))
         rest(f"photo {n}", *spot, 7, then=0.5)
-        {1: lambda: ask("Aurelia, where was this taken?", 3.0, 70), 2: lambda: ask("And this one?", 2.0, 60), 3: lambda: ask("What about this one?", 2.0, 60),
-         4: lambda: ask("Aurelia, and this one?", 2.0, 60), 5: lambda: ask("Aurelia, where was this taken?", 2.0, 60)}[n]()
+        ask(questions[n].removeprefix("Aurelia, ").capitalize() if False else questions[n], 2.5, 130 if n == 1 else 90, until=r"The spot|The camera looked" if n == 1 else PLACED)
         shot(f"where{n}")
         show("where", stay=2.5)
         if n == 1:
@@ -359,8 +366,9 @@ def reasoning():
     while time.time() - began < 600 and not any(globe.answers(port) for port in globe.PORTS):
         time.sleep(2)                           # she fetches it, which takes minutes the first time; the film is cut there
     mark("globe", up=any(globe.answers(port) for port in globe.PORTS), after=round(time.time() - began))
-    hush(60, 8)
-    time.sleep(28)                              # a globe drawn without a graphics card takes its time
+    hush(60, 6)
+    keys("win", "up")                           # its window comes up small: made as large as the screen, as one would
+    time.sleep(30)                              # a globe drawn without a graphics card takes its time
     shot("globe")
     move(900, 500)
     wheel(-2, 0.5)
@@ -385,7 +393,7 @@ def judged(said, truth):
         stood = m[1].strip()
         lands = next((set(codes.split()) for name, codes in deduce.PARTS if name.lower() == stood.lower()), None) or {NAMED[n] for n in re.split(r" or ", stood) if n in NAMED} or {NAMED.get(stood.removeprefix("The "), "")}
         right = truth in lands
-    elif "I stand by no more than" not in said and (m := re.search(r"This is (?:the )?([^,.]+)", said)):
+    elif "I stand by no more than" not in said and (m := next((m for m in re.finditer(r"This is (?:the )?([^,.]+)", said) if m[1].strip() in NAMED or "The " + m[1].strip() in NAMED), None)):
         stood = m[1].strip()
         right = NAMED.get(stood, NAMED.get("The " + stood, "")) == truth
     spots = sorted((said.find(name), name) for name in NAMED if re.search(rf"\b{re.escape(name)}\b", said))
@@ -399,10 +407,10 @@ def blind():
     open_page("blind", 4)
     tally = {"y": 0, "x": 0, "s": 0, "g": 0, "h": 0}
     for n in range(1, len(BLIND) + 1):
-        began = time.time()
         rest(f"unseen {n}", random.randint(800, 1080), random.randint(380, 560), 7, then=0.5)
-        ask("Aurelia, where was this taken?" if n in (1, 5) else "And this one?", 2.0, 70)
-        said = " ".join(e.get("text", "") for e in since(began, "clip"))
+        asked = time.time()
+        ask("Where was this taken?" if n in (1, 5) else "And this one?", 2.0, 100, until=PLACED)
+        said = " ".join(e.get("text", "") for e in since(asked, "clip"))
         stood, right, guess, fits = judged(said, LANDS[n - 1])
         mark("blind", n=n, photo=BLIND[n - 1], truth=LANDS[n - 1], stood=stood, right=right, guess=guess, fits=fits, said=said[:400])
         shot(f"blind{n}")
@@ -421,7 +429,7 @@ def blind():
         time.sleep(1.2)
     mark("blind score", **tally)
     if tally["y"] + tally["x"]:
-        ask(f"Aurelia, that was {tally['y']} of {tally['y'] + tally['x']}.", 1.5, 30)
+        ask(f"Aurelia, you got {tally['y']} out of {tally['y'] + tally['x']} right.", 1.5, 30)
 
 
 def traffic():

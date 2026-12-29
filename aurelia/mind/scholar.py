@@ -160,6 +160,13 @@ def holds_a_picture(target: Target) -> bool:
     return target.kind in ("link", "control") and target.source == "access" and min(w, h) >= 80 and max(w, h) <= 1400
 
 
+#: What everybody knows: it is named and shown, and neither explained aloud nor followed by news of its kind.
+EVERYDAY = frozenset("""car|truck|bus|van|taxi|bicycle|motorcycle|street|road|highway|motorway|street light|traffic light|traffic sign|stop sign|car mirror|sidewalk|pavement|
+crosswalk|fence|wall|door|window|roof|house|building|tree|grass|sky|cloud|field|parking lot|parking meter|bench|chair|table|couch|bed|desk|lamp|bottle|cup|fork|knife|spoon|bowl|
+book|clock|vase|keyboard|mouse|laptop|television|cell phone|backpack|umbrella|handbag|suitcase|power line|utility pole|bridge|person|pickup truck|minivan|jeep|sedan|
+sports car|convertible|trailer truck|garbage truck|tow truck|police van|moving van|limousine|station wagon|cab|streetcar|tram|sign|pole|curb|lane|intersection|driveway""".replace("\n", "").split("|"))
+
+
 class Scholar:
     """``see(rect)`` gives (blue-green-red pixels, JPEG) of a place on the screen, or None.
     ``tell(what, look)`` with what one of state, say, notice; ``show(scene)`` puts windows up."""
@@ -189,6 +196,7 @@ class Scholar:
         self.is_up: Callable[[str], bool] = lambda story: False         # whether the windows of a story are still there
         self._lately: dict[tuple[str, str], float] = {} # what was said of which window, so as not to say it twice
         self._said: dict[str, float] = {}               # each sentence of hers and when, so that a second look does not repeat the first
+        self.hold_until = 0.0                           # while she works on a question that was asked, what nobody asked for is shown and not said
 
     def close(self) -> None:
         with self._wake:
@@ -1122,10 +1130,13 @@ class Scholar:
                 return
             if again:
                 look.unsaid.append(sentence)
+            elif at < self.hold_until and not first or everyday and window in ("facts", "news") and not first:
+                look.unsaid.append(sentence)            # a question is being answered, or it is a car: what a car is, nobody needs to be told
             else:
                 story.say(sentence, window, beat) if beat else story.say(sentence, window)
         picture = found.picture if found and found.picture else ""
         guess = 0 < look.chance < 60                    # then nothing is built on it: no lecture, and no news
+        everyday = look.about == "picture" and name.lower() in EVERYDAY
         said = self._called(look)
         if look.sort == "words" and look.detail is not None:
             said = f"It says {name.strip('“”')}."

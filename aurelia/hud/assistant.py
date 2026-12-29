@@ -242,7 +242,7 @@ class Assistant(QObject):
         self._scene.connect(self._on_scene)
         self._back.connect(self._take_back)
         self._heard.connect(self._on_heard)
-        self._asked: Optional[tuple[Command, float]] = None
+        self._of_this: Optional[tuple[Command, float]] = None   # the last question about what the reticle is on, for "and this one?"
         self.hearing.names = self._names_at_hand
         self._began.connect(self._on_began)
         self._level.connect(self._on_level)
@@ -626,10 +626,10 @@ class Assistant(QObject):
                 self.steps.take(several, typed)
                 return
         order = understand(text)
-        if order is None and self._asked is not None and AND_THIS.fullmatch(text) and time.monotonic() - self._asked[1] < 240:
-            order = self._asked[0]      # "and this one?": the same question, about what is under the pointer now
+        if order is None and self._of_this is not None and AND_THIS.fullmatch(text) and time.monotonic() - self._of_this[1] < 600:
+            order = self._of_this[0]    # "and this one?": the same question, about what is under the pointer now
         if order is not None and order.name in ASKED_OF_THIS:
-            self._asked = (order, time.monotonic())
+            self._of_this = (order, time.monotonic())
         if order is not None and order.name not in ("yes", "no"):
             self.chat.offer = None      # what she offered a moment ago is not what a later yes is about
         if order is not None and self._obey(order, typed):

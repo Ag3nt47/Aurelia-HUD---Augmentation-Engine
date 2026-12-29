@@ -126,6 +126,7 @@ class Whereabouts:
                 threading.Thread(target=self._later, args=(turn, subject, list(pictures), name, setting), name="aurelia-places", daemon=True).start()
             return False
         began, eyes = time.monotonic(), self.research.eyes
+        self.research.scholar.hold_until = began + 120       # the question comes first: what she notices meanwhile is shown, and not said over the answer
         self._began, self._took, self._grows, self._doing, self.evidence = began, {}, {}, "", []
         words = self._read(pictures)
         logs = self.hunch.look(pictures)
@@ -137,6 +138,7 @@ class Whereabouts:
         self._doing = "Looking closer: the road, the spot, the direction" if closer and self.research.scholar.online else "Looking for what grows and stands there"
         self._show(found, subject, len(pictures))
         self.research._say.emit(deduce.sentence(found, self._sure) + self.proof._read_of(found.step(COUNTRY).name if found.step(COUNTRY) else ""))
+        self.research.scholar.hold_until = time.monotonic() + (60 if closer and self.research.scholar.online else 10)
         if closer and turn == self._turn and self.research.scholar.online:
             self._closer(found, pictures[0], subject, len(pictures), turn, words)
         self._doing = "Looking for what grows and stands there" if found.step(SPOT) is None else ""

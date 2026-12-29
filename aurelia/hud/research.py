@@ -32,7 +32,7 @@ from ..mind.lookup import Lookup, brief
 from ..mind.record import Record
 from ..mind.scholar import OWN_DEEDS, STORY, Look, Scholar, _an
 from ..mind.sureness import doubt, with_doubt
-from ..mind.tracks import COLOURS, KINDS, is_one
+from ..mind.tracks import COLOURS, KINDS, NEAR, is_one
 from ..mind.understanding import subject_of
 from ..reticle import space
 from ..sense.profile import burst_threads
@@ -1005,6 +1005,10 @@ class Research(QObject):
             return True
         self.host.sounds.play("found")
         what = " ".join(filter(None, (track.colour if track.name.lower() != "person" else "", track.name.lower())))
+        said = words.lower().replace("-", " ").split()     # the person's own word for it, where it fits what she sees: their "white van" is her "grey truck" in the shade
+        kind = next((word.rstrip("s") for word in said if word.rstrip("s") in KINDS.get(track.name.lower(), ()) and word.rstrip("s") not in ("vehicle", "one", "thing")), track.name.lower())
+        colour = next((COLOURS[word] for word in said if word in COLOURS and (COLOURS[word] == track.colour or track.colour in NEAR.get(COLOURS[word], ()))), track.colour)
+        what = " ".join(filter(None, (colour if track.name.lower() != "person" else "", kind))) if track.name.lower() != "person" else what
         self.host.say(f"Locked on to the {what}." if what != "person" else "I am following them. Who somebody is, I do not work out.")
         return True
 

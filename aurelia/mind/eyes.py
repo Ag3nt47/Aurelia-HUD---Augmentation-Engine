@@ -131,7 +131,7 @@ class Sight:
         words, alive = set(first.lower().split()), self.guesses[0].sort in ALIVE
         close = [g.name for g in self.guesses[1:3] if g.name.lower() not in KINDS_ONLY and self.guesses[0].score - g.score < 0.006 and alive == (g.sort in ALIVE)
                  and not words <= set(g.name.lower().split()) and not words >= set(g.name.lower().split())]     # "Bicycle helmet or helmet" are one
-        return first if self.sure == "sure" or not close else f"{first} or {close[0]}"
+        return first if self.sure == "sure" or not close else f"{first} or {close[0].lower() if close[0][1:].islower() and ' ' not in close[0] else close[0]}"   # "minivan or billboard": a list wrote it with a capital
 
 
 #: What may be the name of something that is known to be this already: a mirror seen on a car is not the car.

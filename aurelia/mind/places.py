@@ -193,6 +193,11 @@ def heard_as(name: str) -> Optional[Place]:
             place = _place(lines[0])
             if place.people >= 300_000 and (like, place.people) > best[:2]:
                 best = (like, place.people, place)
+    for other in _ALSO:                         # and the other ways a town is written: "Zaporizhia" for Zaporizhzhya
+        if other[:1] == key[:1] and abs(len(other) - len(key)) <= 2 and (like := SequenceMatcher(None, key, other).ratio()) >= 0.8:
+            place = next(iter(_named(other)), None)
+            if place is not None and place.people >= 300_000 and (like, place.people) > best[:2]:
+                best = (like, place.people, place)
     return best[2]
 
 
@@ -316,7 +321,7 @@ def look_up(name: str) -> Optional[Place]:
 
 def ends_of(text: str) -> list[Place]:
     """The stops of a way that was asked for: "from JFK to Heathrow", "between Oslo and Bergen via Voss"."""
-    named = [look_up(part) for part in re.split(r"\s+(?:to|and|via|from|then)\s+|\s*(?:→|->)\s*", re.sub(r"^\s*(?:from|between)\s+", "", text, flags=re.IGNORECASE)) if part.strip()]
+    named = [look_up(part) or heard_as(part.strip(" .?!")) for part in re.split(r"\s+(?:to|and|via|from|then)\s+|\s*(?:→|->)\s*", re.sub(r"^\s*(?:from|between)\s+", "", text, flags=re.IGNORECASE)) if part.strip()]
     if any(p is None for p in named):
         return []
     if re.search(r"\bto\b.*\bvia\b", text, re.IGNORECASE) and len(named) > 2:   # the end was said before what lies between
