@@ -1,0 +1,83 @@
+"""Lists free videos and photos the film could use, with a small sheet of each in the log. Shows nothing to Aurelia."""
+
+import base64
+import json
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+import cv2
+import numpy as np
+
+AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
+API = "https://commons.wikimedia.org/w/api.php"
+VIDEOS = ("street traffic cars dashcam", "highway traffic cars overpass", "city street traffic cars crossing", "convoy trucks road")
+PHOTOS = ("Reine Lofoten aurora moon", "Lofoten village mountains winter night", "aurora borealis over mountains village lights")
+
+
+def get(url, params=None, most=40_000_000):
+    time.sleep(1.2)
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=40) as reply:
+        return reply.read(most)
+
+
+def pages(words, kind, props):
+    got = json.loads(get(API, {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrlimit": 14, "gsrsearch": f"filetype:{kind} {words}", **props}))
+    return sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
+
+
+def show(name, picture):
+    data = base64.b64encode(cv2.imencode(".jpg", picture, [1, 62])[1].tobytes()).decode()
+    print("\n".join(f"PIC {name} {data[i:i + 16000]}" for i in range(0, len(data), 16000)), flush=True)
+
+
+n = 0
+seen = set()
+for words in VIDEOS:
+    taken = 0
+    for page in pages(words, "video", {"prop": "videoinfo", "viprop": "url|size|derivatives|extmetadata", "viextmetadatafilter": "LicenseShortName|Artist"}):
+        info = (page.get("videoinfo") or [{}])[0]
+        sizes = [d for d in info.get("derivatives") or [] if "webm" in d.get("type", "") and 400 <= (d.get("height") or 0) <= 800]
+        long = info.get("duration") or 0
+        if page["title"] in seen or not sizes or not 12 <= long <= 400 or taken >= 3:
+            continue
+        seen.add(page["title"])
+        try:
+            body = get(max(sizes, key=lambda d: d["height"])["src"])
+            open("one.webm", "wb").write(body)
+            film, tiles = cv2.VideoCapture("one.webm"), []
+            rate, whole = film.get(5) or 30, []
+            for k in range(8):
+                film.set(1, int(min(long, 90) * rate * k / 8))
+                ok, frame = film.read()
+                if ok:
+                    tiles.append(cv2.resize(frame, (400, 225)))
+            if len(tiles) == 8:
+                n += 1
+                taken += 1
+                show(f"v{n:02}.jpg", np.vstack([np.hstack(tiles[:4]), np.hstack(tiles[4:])]))
+                extra = info.get("extmetadata") or {}
+                print(f"MEDIA v{n:02} {page['title']} {long:.0f}s {len(body) // 1000}kB {(extra.get('LicenseShortName') or {}).get('value')} {re.sub('<[^>]+>', '', (extra.get('Artist') or {}).get('value', ''))[:60]!r}", flush=True)
+        except Exception as error:
+            print("MEDIA failed", page["title"], repr(error)[:90], flush=True)
+for words in PHOTOS:
+    taken = 0
+    for page in pages(words, "bitmap", {"prop": "imageinfo", "iiprop": "url|size|extmetadata", "iiurlwidth": 1920, "iiextmetadatafilter": "LicenseShortName|Artist"}):
+        info = (page.get("imageinfo") or [{}])[0]
+        if page["title"] in seen or info.get("width", 0) < 2400 or not 1.4 <= info["width"] / info["height"] <= 1.9 or taken >= 4:
+            continue
+        seen.add(page["title"])
+        try:
+            picture = cv2.imdecode(np.frombuffer(get(info["thumburl"]), np.uint8), 1)
+            n += 1
+            taken += 1
+            show(f"p{n:02}.jpg", cv2.resize(picture, (640, 360)))
+            extra = info.get("extmetadata") or {}
+            print(f"MEDIA p{n:02} {page['title']} {info['width']}x{info['height']} {(extra.get('LicenseShortName') or {}).get('value')} {re.sub('<[^>]+>', '', (extra.get('Artist') or {}).get('value', ''))[:60]!r}", flush=True)
+        except Exception as error:
+            print("MEDIA failed", page["title"], repr(error)[:90], flush=True)
+sys.exit(0)

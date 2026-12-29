@@ -144,6 +144,11 @@ class Whereabouts:
         sign = roads.board(words, code) if code and country.chance >= 50 else None
         if sign is not None and self._from_sign(found, sign, code, subject, count, turn):
             return
+        advert = next((s for s in found.steps if s.level == AREA and s.why and s.why[0].startswith("a board gives")), None)
+        if advert is not None:
+            found.stopped = "the board says where the shop is, and not where the camera stood"
+            self.research._say.emit(f"The board gives an address in {found.spot.name}. It says where the shop is, and not where the camera stood, so I leave it at that town.")
+            return
         if found.names and code and country.chance >= 50:
             self.research._say.emit(f"There {'is a name' if len(found.names) == 1 else 'are names'} in it: {deduce._and(found.names[:3])}. Checking the map.")
             places = spot.candidates(found.names, code)
@@ -188,14 +193,15 @@ class Whereabouts:
         if best is None or turn != self._turn:
             return turn != self._turn
         town = nearest(best.lat, best.lon)
-        where = f"road {best.on}" + (f", near {town.name}" if town else "")
+        road = f"Highway {best.on.split()[-1]}" if code == "US" else f"road {best.on}"
+        where = road + (f", near {town.name}" if town else "")
         found.names = [n for n in found.names if n not in {t.name for t in sign.towns}]
         found.steps = [s for s in found.steps if s.level != AREA]
-        found.steps.append(Step(ROAD, where, best.chance, (f"the sign: {sign.said()}", f"{best.to} turns off {best.on} there")))
+        found.steps.append(Step(ROAD, where, best.chance, (f"the sign: {sign.said()}", f"{best.to} turns off {road} there")))
         found.steps.append(Step(SPOT, f"{best.lat:.5f}, {best.lon:.5f}", best.chance, ((f"of {best.others + 1} places where the sign fits, the land looks most like this one" if best.others else "the only place where the sign is true"),)))
         found.facing = best.heading
         found.steps.append(Step(FACING, f"{deduce.wind(best.heading)}, {round(best.heading)}°", best.chance, (f"from there {best.to} is on the {sign.turn}" if sign.turn else f"on the way to {best.to}",)))
-        found.spot, found.within = Place(f"Road {best.on}", code, lat=best.lat, lon=best.lon, exact=True), 0.3
+        found.spot, found.within = Place(road[0].upper() + road[1:], code, lat=best.lat, lon=best.lon, exact=True), 0.3
         found.stopped = ""
         self._show(found, subject, count)
         how = "Got it" if best.chance > 60 else "My best guess"

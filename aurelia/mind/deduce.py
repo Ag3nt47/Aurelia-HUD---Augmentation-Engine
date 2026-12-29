@@ -23,7 +23,7 @@ import numpy as np
 
 from .cluebook import CLUES, LEFT, Clue
 from .hunch import World, km, unit
-from .places import Place, country_name, find
+from .places import Place, _named, country_name, find
 from .scenes import SCRIPTS, WORDS
 from .signs import _FAR, _ROUTE, _the, _towns, plate
 
@@ -129,7 +129,7 @@ def written(words: Iterable[str]) -> list[Written]:
     for pattern, lands, coin in _MONEY:
         if re.search(pattern, text):
             out.append(Written("A price is in", coin, frozenset(lands.split()), 4.0 if " " not in lands else 2.5))
-    if re.search(r"\b\d{1,3}\s?(?:mph|miles?)\b|\bmi\b", text, re.IGNORECASE):
+    if re.search(r"\b\d{1,3}\s?(?:mph|miles?|mi)\b", text, re.IGNORECASE):
         out.append(Written("Distances are in", "miles", frozenset({"US", "GB", "LR", "PR"}), 3.0))
     for line in lines:
         if (road := _ROUTE.search(line) or re.search(r"\b(?:BR-\d{3}|RN-?\d{1,3}|Ruta \d+|[NS]H-?\d{1,3})\b", line)):
@@ -140,6 +140,12 @@ def written(words: Iterable[str]) -> list[Written]:
         if (sign := plate(line)).rows.get("Registered in", "").endswith("pattern") and re.fullmatch(r"[A-Z0-9 .-]{6,10}", line.upper()):
             lands = frozenset(codes.get(n.strip(), "US") for n in sign.rows["Registered in"].split(", by")[0].split(" or "))
             out.append(Written("A number plate is from", sign.rows["Registered in"].split(", by")[0], lands, 2.5))
+    # an address on a board: what is advertised is near, but the camera did not stand there
+    for before, line in zip(["", *lines], lines):
+        town = next(iter(_named(re.sub(r"\s*\([A-Z]{2}\)?$", "", line))), None)
+        if town is not None and (re.search(r"\([A-Z]{2}\)?$", line) or _street(before)):
+            out.append(Written("An address on a board is in", f"{town.full}", frozenset({town.country}), 5.0, town, ADDRESS_KM))
+            break
     # towns: on a sign with a distance the picture is that far away at the most; just named, it may be a restaurant
     for n, line in enumerate(lines):
         far = _FAR.search(line)
@@ -207,7 +213,7 @@ def percent(share: float) -> int:
 #: The clue as the reason for something.
 _BY = {"The writing is": "the writing, which is {}", "The words are": "the words, which are {}", "A web address ends in": "a web address that ends in {}", "A price is in": "a price in {}",
        "A telephone number starts with": "a telephone number that starts with {}", "Distances are in": "distances in {}", "A road is called": "a road called {}", "A number plate is from": "a number plate from {}",
-       "A sign names": "a sign that names {}"}
+       "A sign names": "a sign that names {}", "An address on a board is in": "an address in {}"}
 
 
 def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = (), read: Sequence[Written] = (), closer: bool = True) -> Deduction:
@@ -269,10 +275,10 @@ def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = 
         out.stopped = "I go no closer where a person or a home is in the picture"
         return out
     middle, within = _spread(inside, world.at)
-    named = next((w for w in read if w.near is not None and w.near.country == best), None)
+    named = next((w for w in sorted(read, key=lambda w: -w.weight) if w.near is not None and w.near.country == best), None)
     if named is not None and named.weight >= 5:
         out.spot, out.within = named.near, named.far
-        out.steps.append(Step(AREA, f"near {named.near.name}", percent(0.85 * share[order[0]]), (f"a sign says {named.said}",)))
+        out.steps.append(Step(AREA, f"near {named.near.name}", percent(0.85 * share[order[0]]), (f"a sign says {named.said}" if named.far != ADDRESS_KM else f"a board gives an address in {named.near.name}, and such a board stands not far from it",)))
     else:
         town = _nearest_large(world, best, middle)
         within *= WIDER
@@ -349,6 +355,15 @@ _ANYWHERE = re.compile(r"(?:speed|limit|stop|yield|give way|slow|exit|entrance|e
                        r"ambulance|for rent|for sale|do not enter|keep (?:left|right|out)|bus stop|street|road|avenue|north|south|east|west|[\W\d]|\s)+", re.IGNORECASE)
 
 
+ADDRESS_KM = 12.0                               # so far from a shop stands the board that points to it
+
+
+def _street(line: str) -> bool:
+    from .signs import STREET, read
+    sign = read(line.strip()) if line.strip() else None
+    return sign is not None and sign.kind == STREET
+
+
 def names_in(lines: Iterable[str]) -> list[str]:
     """What a map can be asked for: streets, numbered roads, shops and hotels. The telling ones first."""
     from .signs import BUILDING, ROAD, STREET, read
@@ -356,8 +371,8 @@ def names_in(lines: Iterable[str]) -> list[str]:
     for line in lines:
         said = " ".join(line.split()).strip(" .,:;|-")
         sign = read(said)
-        if sign is None or not 3 <= len(said) <= 60 or _ANYWHERE.fullmatch(said):
-            continue
+        if sign is None or not 3 <= len(said) <= 60 or _ANYWHERE.fullmatch(said) or re.search(r"[a-z]\.[a-z]|-[A-Z]$|\w-\w+-", said):
+            continue                            # small print that was half read is no name
         if sign.kind == STREET:
             streets.append(sign.rows["Street"])
         elif sign.kind == ROAD and "Road" in sign.rows:

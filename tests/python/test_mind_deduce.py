@@ -194,3 +194,13 @@ def test_one_camera_with_a_poor_compass_is_not_believed():
     assert spot.agreed([spot.Match(view, 40, 100.0), spot.Match(view, 30, 112.0), spot.Match(view, 20, 250.0)]) == pytest.approx(105, abs=3)
     assert spot.agreed([spot.Match(view, 40, 100.0), spot.Match(view, 30, 200.0)]) is None and spot.agreed([]) is None
     assert spot.agreed([spot.Match(view, 200, 100.0)]) == pytest.approx(100)
+
+
+def test_an_address_on_a_board_gives_the_town_and_not_the_spot():
+    from aurelia.mind.deduce import names_in, written
+    lines = ["MERCATC", "Via Ada Negri", "Abbiategrasso (MI", "Cel1.320.350524", "Abbiglsmoalo-Bigiottona-B", "Cassleghl-oiocato.scon"]
+    read = written(lines)
+    board = next(w for w in read if w.label == "An address on a board is in")
+    assert board.near.name == "Abbiategrasso" and board.lands == {"IT"}
+    assert not [w for w in read if w.said == "miles"]                       # (MI) is Milan
+    assert names_in(lines)[0] == "Via Ada Negri" and not any("oiocato" in n or "Bigiott" in n for n in names_in(lines))        # small print is no name
