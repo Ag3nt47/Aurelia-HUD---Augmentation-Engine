@@ -236,7 +236,11 @@ def test_she_does_not_grow(her):
     kernel.CloseHandle(handle)
     first, last = seen[len(seen) // 3], seen[-1]
     assert last["drawing"] < first["drawing"] + 150 and last["windows"] < first["windows"] + 150 and last["handles"] < first["handles"] + 400
-    assert last["MB"] < first["MB"] + 250
+    # Her picture model comes when she looks at a picture and is let go again: some 470 MB that are there at one reading
+    # and gone at the next. What grows for good raises the lowest reading, so the lowest of the last third is held
+    # against the lowest before it.
+    early, late = seen[:2 * len(seen) // 3], seen[2 * len(seen) // 3:]
+    assert min(one["MB"] for one in late) < min(one["MB"] for one in early) + 250, seen
 
 
 def test_when_she_falls_over_she_is_back_and_it_is_written_down(tmp_path):
