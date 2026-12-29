@@ -18,10 +18,11 @@ _NO_PERSON = re.compile(r"\b(?:Museum|Street|Road|Lane|Avenue|Square|Caf[eé]|Ho
 _PERSON = re.compile(r"\b((?:Dr|Mr|Mrs|Ms|Prof|Officer|Inspector|Detective|Sergeant)\.? )?([A-Z][a-z'’-]+(?: [A-Z][a-z'’-]+){1,2})\b")
 _SPEAKER = re.compile(r"^(?:witness |written |signed )?statement (?:of|by|from) (.+?)[:.,]?$|^(.+?) (?:says|said|states|stated|told (?:us|police|the police|officers))\b|^interview with (.+?)[:.,]?$", re.IGNORECASE)
 _RECORD = re.compile(r"\b(?:log|record|cctv|camera|badge|receipt|ticket|timestamp|register|ledger|sensor|alarm system|system|file data|metadata|exif|printout)\b", re.IGNORECASE)
+_PAPER = re.compile(r"\W*(?:the )?(?:(?:door|gate|badge|cctv|camera|entry|access|visitor|phone|call|key|alarm|till|parking) )?(?:log|logs|record|records|register|ledger|printout|receipts?|footage)\b", re.IGNORECASE)
 _PLACE = re.compile(r"\b(?:at|in|into|from|to|near|outside|inside|through|behind|reached|entered|left|by|on|of) ((?:the|a|an|my|her|his|their) (?:[a-z][a-z'’-]+ ){0,2}[a-z][a-z'’-]+|[A-Z][\w'’-]+(?: [A-Z][\w'’-]+){0,3})")
 _NOT_A_PLACE = frozenset("time moment evening night morning afternoon day week way end start same latest earliest police officer officers phone call question car van bike taxi bus train ferry badge key keys bag "
                          "alarm painting trophy necklace watch ring money statement report log record others rest".split())
-_ACTS = (("left", r"left|leave|leaving|went out|walked out|badge(?:d)? out|\bout\b|exit(?:ed)?|departed|drove off|drove away"), ("arrived", r"arrived|arrive|got (?:there|in|to)|reached|came (?:in|back|home)|entered|enter|badge(?:d)? in|\bin\b(?=\s*$)|returned"),
+_ACTS = (("left", r"left|leave|leaving|went out|walked out|badge(?:d)? out|\bout\b|exit(?:ed)?|departed|drove off|drove away"), ("arrived", r"arrived|arrive|got (?:there|in|to)|reached|came (?:in|back|home)|entered|enter|badge(?:d)? in|\bin\b(?=[\s.]*$)|returned"),
          ("saw", r"saw|seen|noticed|spotted|watched"), ("called", r"called|phoned|rang|texted|messaged"), ("paid", r"paid|bought|ordered|receipt"), ("locked", r"locked|closed|shut|armed"), ("opened", r"opened|unlocked|disarmed"),
          ("alarm", r"alarm|triggered|went off|set off"), ("parked", r"parked|pulled up"))
 _WINDOW = re.compile(r"between (\S+(?: ?[ap]\.?m\.?)?) and (\S+(?: ?[ap]\.?m\.?)?)", re.IGNORECASE)
@@ -86,6 +87,7 @@ class Case:
     clashes: list[Clash] = field(default_factory=list)
     window: Optional[tuple[int, int]] = None
     during: list[tuple[str, str]] = field(default_factory=list)    # each person, and what places them within the window
+    there: list[str] = field(default_factory=list)                 # whom a record has on the spot within it
     people: list[str] = field(default_factory=list)
 
     def timeline(self) -> list[dict]:
@@ -102,10 +104,15 @@ class Case:
         if self.window and self.during:
             loose, own = [who for who, what in self.during if what == "nothing places them"], [who for who, what in self.during if what.startswith("only")]
             between = f"Between {clock(self.window[0])} and {clock(self.window[1])}"
+            if self.there:
+                said.append(f"{between}, the records have {_and(self.there[:3], 'and')} on the spot. That alone is no proof of anything.")
+                between = "In that time"
             if loose:
                 said.append(f"{between}, nothing I have read places {_and(loose[:3])}.")
             if own:
                 said.append(f"{between if not loose else 'In that time'}, I have only {_and(own[:3], 'and')}'s own word for where they were.")
+            self.clashes and said.append("That is where I would look next.")
+            return said
         if count or self.window:
             said.append("That is where I would look next. By itself it proves nothing.")
         return said
@@ -141,18 +148,17 @@ def _act(sentence: str) -> str:
 def events_in(text: str, source: str, people: list[str], places: list[str]) -> list[Event]:
     out: list[Event] = []
     speaker, record, site = "", bool(_RECORD.search(source)), ""
-    for line in (l.strip() for l in re.split(r"\n+|(?<=[.!?])\s+(?=[A-Z\"“])", text) if l.strip()):
+    for line in (l.strip() for l in re.split(r"\n+|(?<=[.!?])\s+(?=[A-Z\"“\d])", text) if l.strip()):
         head = _SPEAKER.match(line)
         if head:
             named = next((p for p in people if p in line), "")
             if named:
-                speaker = named
-        elif re.fullmatch(r"[^.!?]{3,60}:?", line) and not _TIME.search(line):        # a heading: whose words follow, or what kind of paper this is
-            named = next((p for p in people if p in line), "")
-            speaker = named or ("" if _RECORD.search(line) else speaker)
-            record = record or bool(_RECORD.search(line))
-            if _RECORD.search(line):            # "Door log of the museum": what it records happened there
-                site = next((p for p in places if re.search(rf"\b{re.escape(p)}\b", line.lower())), site)
+                speaker, record = named, bool(_RECORD.search(source))
+        elif _PAPER.match(line) and not _TIME.search(line):        # "Door log of the museum": a record, and what it records happened there
+            speaker, record = "", True
+            site = next((p for p in places if re.search(rf"\b{re.escape(p)}\b", line.lower())), site)
+        elif re.fullmatch(r"[^.!?]{3,60}:?", line) and not _TIME.search(line) and (named := next((p for p in people if p in line), "")):       # a heading with a name: whose words follow
+            speaker = named
         at = minutes(line)
         if at is None:
             continue
@@ -250,7 +256,15 @@ def build(sources: Iterable[tuple[str, str]]) -> Case:
         for who in case.people:
             mine = [e for e in case.events if e.who == who and a <= e.at <= b]
             by_record = [e for e in mine if e.record or not e.own]
-            if by_record:
+            kept = [e for e in case.events if e.who == who and e.record and e.act in ("arrived", "left")]
+            came = next((e for e in reversed(kept) if e.act == "arrived" and e.at <= b), None)
+            went = next((e for e in kept if came is not None and e.act == "left" and e.at > came.at), None)
+            if came is not None and went is not None and went.at >= a and came.where:      # in before it ended and out after it began
+                case.during.append((who, f"inside the {came.where} from {clock(came.at)} to {clock(went.at)}, by {came.source}"))
+                case.there.append(who)
+            elif by_record:
+                if by_record[0].record:
+                    case.there.append(who)
                 e = by_record[0]
                 case.during.append((who, f"{clock(e.at)}{' at the ' + e.where if e.where else ''}, by {e.source}"))
             elif mine:

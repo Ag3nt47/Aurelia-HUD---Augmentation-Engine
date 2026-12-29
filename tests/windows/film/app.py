@@ -128,6 +128,7 @@ def started(self, *a, **k):
             look = self.research.scholar.look
             at["box"] = [list(r) for r in self.research.rows()] if look else None
             at["state"] = look.state if look else ""
+            at["squares"] = [[*rect, tone] for rect, tone in self.research.squares] if look else []
             follower = self.research.follower
             at["following"] = len(follower.tracker.shown) + bool(follower.ball) if follower.area else 0
             up, area = 1 / (follower._scale or 1), follower.area

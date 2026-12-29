@@ -125,6 +125,7 @@ class Research(QObject):
         self.scholar = Scholar(eyes=self.eyes, lookup=lookup or Lookup(), knowledge=self.knowledge, braid=host.braid, record=self.record, see=self._see, tell=self._told.emit,
                                show=self._show, online=online, **({"rest": rest} if rest else {}))
         self._squares: list = []            # marks on a game board: what is safe, and what is not
+        self.squares: list = []             # the same, as places on the screen
         self.abilities = Abilities(tell=lambda line: self._told.emit("notice", line), allowed=lambda: self.scholar.online, done=self._got)
         self.nets = Nets(self.abilities, host.profile.threads)
         self.scholar.diver = Diver(self.scholar, self.abilities, self.nets, self._view)
@@ -485,7 +486,9 @@ class Research(QObject):
             look, squares = data
             for mark in self._squares:
                 host.marks.drop(mark)
-            self._squares = [host.marks.add("box", rect, severity=tone, seconds=40) for rect, tone in squares] if self.scholar.look is look and not host.ignoring else []
+            shown = self.scholar.look is look and not host.ignoring
+            self._squares = [host.marks.add("box", rect, severity=tone, seconds=40) for rect, tone in squares] if shown else []
+            self.squares = [(tuple(rect), tone) for rect, tone in squares] if shown else []
         elif what == "state":
             natural.feel(mood.pace(data.mood))          # her voice follows what is in front of her
             if data.story != STORY:

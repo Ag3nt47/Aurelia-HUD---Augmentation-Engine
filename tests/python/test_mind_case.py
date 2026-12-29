@@ -38,8 +38,10 @@ def test_a_statement_is_checked_against_a_record_and_against_the_way():
     assert "Ivo Brandt left at 21:30, by their own account. The door log has Ivo again at 21:58 and 22:26." in texts
     assert "Mara Lind left at 21:40, by their own account. The door log says 22:14." in texts and "That is 9 minutes for a way of about 14 minutes." in texts
     assert dict(found.during)["Jonas Reed"] == "nothing places them" and dict(found.during)["Mara Lind"] == "22:14 at the museum, by Door log"
+    assert dict(found.during)["Ivo Brandt"] == "inside the museum from 21:58 to 22:26, by Door log" and found.there == ["Ivo Brandt", "Mara Lind"]
     said = found.words()
-    assert said[0] == "I have 9 moments from 2 sources, in one timeline. 3 things do not fit." and said[-1] == "That is where I would look next. By itself it proves nothing."
+    assert said[0] == "I have 9 moments from 2 sources, in one timeline. 3 things do not fit." and said[-1] == "That is where I would look next."
+    assert "Between 22:00 and 22:20, the records have Ivo Brandt and Mara Lind on the spot. That alone is no proof of anything." in said and "In that time, nothing I have read places Jonas Reed." in said
     assert not any(word in " ".join(said).lower() for word in ("guilty", "culprit", "did it", "lying", "thief"))
     assert all(len(e["label"]) <= 160 and len(e["ts"]) == 5 for e in found.timeline())
 

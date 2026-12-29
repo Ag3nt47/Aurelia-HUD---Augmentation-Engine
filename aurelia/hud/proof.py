@@ -220,7 +220,7 @@ class Proof(QObject):
         if name == "relates":
             return self.relates()
         if name == "case":
-            return self.case()
+            return self.case(guilt=bool(re.match(r"who\b", text, re.IGNORECASE)))
         if name == "document":
             return self.document()
         subject = self.subject()
@@ -511,8 +511,9 @@ class Proof(QObject):
             host.say(host.braid.say(crossing)[:300])
         return True
 
-    def case(self) -> bool:
-        """Who was where and when, from all that was read, and what does not fit together. It names no culprit."""
+    def case(self, guilt: bool = False) -> bool:
+        """Who was where and when, from all that was read, and what does not fit together. It names no culprit: asked
+        who did it, she says so first, and then what she would look at."""
         braid, scholar = self.host.braid, self.research.scholar
         with braid._lock:
             sources = [(brief(name), text) for name, text in braid.texts.items()]
@@ -530,7 +531,9 @@ class Proof(QObject):
         if found.window and found.during:
             story.card("during", "table", f"Between {case.clock(found.window[0])} and {case.clock(found.window[1])}", {"columns": ["Who", "What places them"], "rows": [[who[:60], what[:200]] for who, what in found.during[:10]]}, slot="secondary_right")
         self._show(story)
-        for line in found.words():
+        if guilt:
+            self.host.say("That I cannot tell you, and I will not guess. Papers show what does not fit. They do not show who did it.")
+        for line in found.words()[1 if guilt else 0:]:
             self.host.say(line[:300])
         return True
 

@@ -142,11 +142,13 @@ class Braid:
         text, more = redact(" ".join(text.split()))[:300], redact(more)[:20000]
         with self._lock:
             thread = self.thread(name, app, now)
-            if len(more) > len(self.texts.get(thread.name, "")):
-                self.texts.pop(thread.name, None)
-                self.texts[thread.name] = more[:8000]
-                for old in list(self.texts)[:-MAX_THREADS]:
-                    del self.texts[old]
+            have = self.texts.pop(thread.name, "")
+            if more.strip() and " ".join(more.split()) not in " ".join(have.split()):       # read piece by piece, it adds up in the order it was read
+                have = more if " ".join(have.split()) in " ".join(more.split()) else f"{have}\n{more}"
+            if have:
+                self.texts[thread.name] = have[-12000:]
+            for old in list(self.texts)[:-MAX_THREADS]:
+                del self.texts[old]
             if kind == "seen" or self.focus is None:  # where the person is, not what was done or said elsewhere
                 self.focus = thread.id
             if text and not any(bead.text == text for bead in thread.beads[-6:]):

@@ -60,8 +60,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # "[film f]" in the commit message films that part alone
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[film f]') && '["f"]' || '["a", "b", "c", "d", "e", "f"]') }}
+        # "[film c]" in the commit message films that part alone
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[film a]') && '["a"]' || contains(github.event.head_commit.message, '[film b]') && '["b"]' || contains(github.event.head_commit.message, '[film c]') && '["c"]' || contains(github.event.head_commit.message, '[film d]') && '["d"]' || contains(github.event.head_commit.message, '[film e]') && '["e"]' || '["a", "b", "c", "d", "e"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,4 +71,4 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: python -m pip install -q -e ".[assistant,test]" imageio-ffmpeg
       - run: python -u tests/windows/film/take.py ${{ runner.temp }}/film ${{ matrix.part }}
-        env: {PYTHONUTF8: "1", FILM_WITHOUT: "${{ matrix.part == 'd' && 'sharpener' || '' }}"}
+        env: {PYTHONUTF8: "1"}

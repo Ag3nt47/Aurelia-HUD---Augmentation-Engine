@@ -34,7 +34,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("zoom", r"zoom (in|out)( (here|there|on (this|that|it|the map)))?( a (bit|little|lot)| more| further| closer)?( on the map)?|(closer|further (out|away))( on the map)?"),
     ("pan", r"((pan|drag)( the)?( map| globe| view)?|(move|go|scroll)( on)? the (map|globe|view)|(move|go|head)) (to the )?(north|south|east|west)( on the map| a (bit|little|lot))?|"
             r"((pan|drag)( the)?( map| globe| view)?|(move|go|scroll)( on)? the (map|globe|view)) (to the )?(left|right|up|down)( on the map| a (bit|little|lot))?"),
-    ("case", r"(what (does not|doesn't|does n't) (add up|fit( together)?|match)|what (is|'s) (wrong|off|odd) (with|in) (this|the|their) (story|case|statements?|alibis?|account)|(lay|set) out the case|"
+    ("case", r"(who (did|done|has done) (it|this)|who (is|was) (the (thief|culprit|killer|murderer)|guilty|lying)|who(dunn?it| stole (it|this)| took (it|this))|what (does not|doesn't|does n't) (add up|fit( together)?|match)|what (is|'s) (wrong|off|odd) (with|in) (this|the|their) (story|case|statements?|alibis?|account)|(lay|set) out the case|"
              r"(build|make|show)( me)? (a|the) timeline( of (this|the case|events|the evening|the night))?|who was where( and when| when)?|(cross[- ]?check|check) (the |their |these )?(statements|alibis|story|stories|case|accounts)|"
              r"(who|which one) (is lying|lied)|open the case|work the case)"),
     ("articles", r"(compare (the|these|those|both|the two|two|these two) (articles|stories|reports|pages)|(how|where) do (they|these|the (two )?(articles|stories|reports|pages)) (differ|disagree)|"

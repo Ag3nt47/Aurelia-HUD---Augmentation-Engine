@@ -109,17 +109,16 @@ def cut(source, name, start, long):
 
 
 def videos():
-    drive = fetch("https://raw.githubusercontent.com/udacity/CarND-Vehicle-Detection/master/project_video.mp4")
-    if len(drive) > 1_000_000:
-        (OUT / "drive.mp4").write_bytes(drive)
-        cut(OUT / "drive.mp4", "street", 17, 32)
-        CREDITS.append("project_video.mp4 (Udacity, Self-Driving Car Engineer, MIT licence)")
-    old = film("old", ["(4k, 60 fps) San Francisco, a Trip down Market Street, April 14, 1906.webm"])
-    if old:
-        cut(old[0][0], "old", 210, 40)
-        CREDITS.append(old[0][1])
-    if not sys.argv[2:] or {"f", "ball"} & set(sys.argv[2:]):
-        balls()
+    for name, source, start, long in (("street", "car-detection", 0, 30),):
+        drive = fetch(f"https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/{source}.mp4")
+        if len(drive) > 500_000:
+            (OUT / f"{source}.mp4").write_bytes(drive)
+            cut(OUT / f"{source}.mp4", name, start, long)
+            CREDITS.append(f"{source}.mp4 (Intel IoT DevKit, sample-videos, CC BY 4.0)")
+    boat = film("boat", ["Boat sailing in Alappuzha canal, Kerala.webm"])
+    if boat:
+        cut(boat[0][0], "boat", 0, 40)
+        CREDITS.append(boat[0][1])
 
 
 FLYING = {}
@@ -191,8 +190,8 @@ def commons(search, most=1, order="relevance", kind="bitmap", least=1000):
 #: From Open Images (CC BY 2.0). The album was chosen for this film; the eight of the blind test were drawn by chance by a
 #: program, which left out photos with words in them, and two that show somebody's face were left out by hand.
 PHOTOS = json.loads((HERE / "photos.json").read_text(encoding="utf-8"))
-THINGS = ("puffin", "lion", "car", "cyclist", "plane", "helicopter", "dog")
-ALONE = ("moon", "hazy", "car", "second", "beetle", "edited", "made", "fjord", "airliner", "road", "corner", "british")           # on a page of their own
+THINGS = ("elephant", "van", "lighthouse", "owl", "camera")
+ALONE = ("hazy", "van", "second")           # on a page of their own
 
 
 def photo(number):
@@ -334,26 +333,13 @@ def from_commons(name, *searches):
 def pictures():
     key = {}
     wanted = set(sys.argv[2:]) or set(PARTS)
-    # Only what this part of the film shows: Commons answers those who ask for much more and more slowly.
-    if wanted & {"b", "album"} and not titled("puffin", "Puffin (Fratercula arctica)"):
-        from_commons("puffin", "Atlantic puffin Fratercula arctica", "puffin")
-    if wanted & {"d", "place"} and not titled("fjord", "Geirangerfjord from Ørnesvingen, 2013 June"):
-        from_commons("fjord", "Norway road fjord village", "Geirangerfjord Norway")
-    for name in THINGS[1:]:
-        body, credit = plane() if name == "plane" else (photo(PHOTOS["album"][name][0]), PHOTOS["album"][name][1])
-        if body:
-            (SITE / f"{name}.jpg").write_bytes(body)
-            CREDITS.append(credit)
-    for name in ALONE:
-        space = Path(os.environ["TEMP"], "moon.jpg")
-        if name == "moon" and space.is_file():
-            (SITE / "moon.jpg").write_bytes(space.read_bytes())
-            continue
-        body = photo(PHOTOS["album"]["beetle" if name == "edited" else name][0]) if name in (*PHOTOS["album"], "edited") and not (SITE / f"{name}.jpg").is_file() else b""
-        if body:
-            (SITE / f"{name}.jpg").write_bytes(hazy(body) if name == "hazy" else edited(body) if name == "edited" else body)
-            CREDITS.append(PHOTOS["album"][name][1] if name != "edited" else "The ladybird with one spot too many was edited for this film")
-    for number, (photo_id, label, credit) in enumerate(PHOTOS["blind"], 1):
+    if wanted & {"b", "album", "compare", "haze"}:
+        for name, (number, credit) in PHOTOS["album"].items():
+            body = photo(number)
+            if body:
+                (SITE / f"{name}.jpg").write_bytes(hazy(body) if name == "hazy" else body)
+                CREDITS.append(credit)
+    for number, (photo_id, label, credit) in enumerate(PHOTOS["blind"] if wanted & {"b", "blind"} else [], 1):
         (SITE / f"{number}.jpg").write_bytes(photo(photo_id))
         key[number] = label
         CREDITS.append(credit)
@@ -365,12 +351,25 @@ def pictures():
 DARK = "margin:0;background:#0e1116;color:#e8eaed;font-family:'Segoe UI',sans-serif"
 MAIL = """<!doctype html><html><head><meta charset=utf-8><title>Inbox - Demo Mail</title></head><body style="margin:0;background:#f6f8fc;color:#202124;font:17px 'Segoe UI'">
 <div style="display:flex"><div style="width:300px;padding:28px"><b style="font-size:24px">Demo Mail</b><p style="background:#d3e3fd;border-radius:20px;padding:10px 18px">Inbox</p><p style="padding:0 18px">Sent</p><p style="padding:0 18px">Drafts</p></div>
-<div style="background:#fff;margin:18px;padding:34px 44px;border-radius:18px;width:1000px;line-height:1.7"><h1 id=subject style="font-weight:500;font-size:28px">Our road trip in Norway</h1>
-<p style="color:#5f6368"><b id=sender style="color:#202124">Priya</b> to me</p>
-<p>Our flight lands in <span id=bergen>Bergen</span>, Norway on <span id=when>5 March 2027</span> at 14:20.</p>
-<p>The cabin is in <span id=tromso>Tromsø</span>, from 6 to 11 March.</p>
-<p>Everybody hopes to see a <span id=puffin>puffin</span>. Bring the long lens.</p>
-<p>On the way home we could stop in <span id=copenhagen>Copenhagen</span> for a night.</p><p>Priya</p></div></div>SPOTS</body></html>"""
+<div id=body style="background:#fff;margin:18px;padding:34px 44px;border-radius:18px;width:1000px;line-height:1.7"><h1 id=subject style="font-weight:500;font-size:28px">Machu Picchu in May</h1>
+<p style="color:#5f6368"><b id=sender style="color:#202124">Mateo</b> to me</p>
+<p>Our flight lands in <span id=lima>Lima</span>, Peru on <span id=when>14 May 2027</span> at 06:40.</p>
+<p>The hostel is in <span id=cusco>Cusco</span>, from 15 to 19 May.</p>
+<p>Everybody hopes to see a <span id=condor>condor</span>. Bring the long lens.</p>
+<p>On the way home we could stop in <span id=bogota>Bogotá</span> for a night.</p><p>Mateo</p></div></div>SPOTS</body></html>"""
+PAPER = "margin:0;background:#eceff1;color:#1d2226;font:19px 'Segoe UI',sans-serif"
+SHEET = "background:#fff;margin:26px auto;padding:30px 48px;border-radius:10px;width:1000px;line-height:1.65"
+MADE_UP = '<p style="color:#8a5a00;background:#fff4d6;padding:6px 12px;border-radius:6px;display:inline-block">Made up for this film. Nobody in it is real.</p>'
+SHEETS = {
+    "report": ("Incident report - Harbour Museum", """<h1>Incident report</h1><p id=r1>Harbour Museum, Friday evening. The silver compass was taken from its case between 22:00 and 22:20.</p>
+<p id=r2>The glass was not broken: the case was opened with a key. The ferry terminal is 9 km from the museum.</p>"""),
+    "statements": ("Witness statements - Harbour Museum", """<h1>Witness statements</h1><p id=s1>Statement of Mara Lind, curator. I locked the gallery and left the museum at 21:40. I was at the ferry terminal by 22:05 and took the 22:15 ferry.</p>
+<p id=s2>Statement of Jonas Reed, guard. I started my round at 21:50. I saw Ivo Brandt in the car park at 21:55. The alarm did not go off.</p>
+<p id=s3>Statement of Ivo Brandt, restorer. I left at 21:30 and went home. I was at home all evening.</p>"""),
+    "doorlog": ("Door log - Harbour Museum", """<h1>Door log</h1><p id=d1>Door log of the museum, back door. 21:31 badge 0562, Ivo Brandt, out. 21:58 badge 0562, Ivo Brandt, in. 22:14 badge 0417, Mara Lind, out. 22:26 badge 0562, Ivo Brandt, out.</p>"""),
+    "notices": ("Notices - Harbour Gazette", """<h1>Harbour Gazette</h1><h2>Storm in the bay</h2><p id=grave>Three people died and dozens were injured when a footbridge collapsed during the storm on Friday night. Rescue teams are still searching for the missing.</p>
+<h2>Good news from the harbour</h2><p id=glad>The rescued seal pup was released today, healthy and strong. Children cheered as it swam away, and the shelter celebrated its hundredth rescue.</p>"""),
+}
 #: The page tells this script where its things are on the screen, so that the pointer finds them. She is not told.
 SPOTS = """<script>setInterval(()=>{if(document.hidden)return;const at={},bx=screenX+(outerWidth-innerWidth)/2,by=screenY+outerHeight-innerHeight;for(const e of document.querySelectorAll('[id]')){const r=e.getBoundingClientRect();if(r.width)at[e.id]=[bx+r.x+r.width/2,by+r.y+r.height/2,r.width,r.height]}
 fetch('/spots',{method:'POST',body:JSON.stringify(at)})},400)</script>"""
@@ -379,6 +378,8 @@ AT = {}
 
 def pages(key):
     (SITE / "mail.html").write_text(MAIL.replace("SPOTS", SPOTS), encoding="utf-8")
+    for name, (title, body) in SHEETS.items():
+        (SITE / f"{name}.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>{title}</title></head><body style="{PAPER}"><div style="{SHEET}">{MADE_UP}{body}</div>{SPOTS}</body></html>', encoding="utf-8")
     cells = "".join(f'<div style="margin:0 0 240px 90px"><img id="{n}" src="{n}.jpg" style="height:600px;border-radius:10px"></div>' for n in THINGS if (SITE / f"{n}.jpg").is_file())
     (SITE / "album.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photos</title></head><body style="{DARK};padding:30px 60px">{cells}<div style="height:700px"></div>{SPOTS}</body></html>', encoding="utf-8")
     (SITE / "test.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Photos</title></head><body style="{DARK};overflow:hidden">
@@ -387,7 +388,7 @@ def pages(key):
 addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='The answer key says: '+key[n];if(e.key=='n'){{n++;go()}}}})</script></body></html>""", encoding="utf-8")
     for name in ALONE:
         (SITE / f"{name}.html").write_text(f'<!doctype html><html><head><meta charset=utf-8><title>Photo</title></head><body style="{DARK};background:#000;overflow:hidden"><img id=p src="{name}.jpg" style="position:absolute;left:40px;top:20px;max-height:calc(100vh - 70px);max-width:1120px">{SPOTS}</body></html>', encoding="utf-8")
-    for name in ("street", "ball", "old"):
+    for name in ("street", "boat"):
         (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{DARK};background:#000;overflow:hidden"><video src="{name}.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -729,11 +730,12 @@ def seek(box, name="", kind="", least=0, step=(70, 46)):
 def desktop():
     say("Hi, I'm Aurelia! Point at anything, and I'll tell you what it is.", wait=False)
     stroll((47, 55), (47, 146), (47, 237), (47, 328), (47, 420), (47, 237))
-    rest("chrome", 47, 237, 9, then=1.5)
+    rest("icon", 47, 237, 9, then=1.5)
     say("Watch the reticle. It snaps on, and it lets go.", wait=False)
-    on_and_off((1344, 252), (1240, 640), (930, 720), (47, 146), (47, 420), empty=((640, 330), (1010, 300), (560, 560)))
-    rest("moon", 1344, 252, 14, then=5.0)
-    rest("gate", 1240, 640, 18, then=3.0)
+    on_and_off((1344, 252), (1340, 700), (924, 560), (47, 146), (47, 420), empty=((500, 330), (1040, 250), (560, 560)))
+    rest("sun", 1344, 252, 14, then=4.0)
+    rest("terraces", 1340, 700, 16, then=3.0)
+    rest("peak", 924, 560, 12, then=2.5)
     rest("words", 800, 862, 9, then=3.0)
     stroll(*[(x, 1055) for x in range(735, 1190, 48)], pause=(0.25, 0.5))
     rest("clock", 1840, 1052, 6, then=0.8)
@@ -753,26 +755,37 @@ def start_menu():
     time.sleep(0.8)
 
 
-def mail():
-    browse(f"http://127.0.0.1:{PORT}/mail.html", 6)
-    ends = time.time() + 25                 # a browser that starts for the first time takes its time
-    while time.time() < ends and "puffin" not in AT:
+def page(name, sign, wait=5, most=25):
+    """One of the film's own pages, and where its things are."""
+    AT.clear()
+    browse(f"http://127.0.0.1:{PORT}/{name}.html", wait)
+    ends = time.time() + most                # a browser that starts for the first time takes its time
+    while time.time() < ends and sign not in AT:
         time.sleep(0.3)
-    time.sleep(1)
-    say("A mail from Priya. Let's read it together.", wait=False)
+    time.sleep(0.8)
+    return sign in AT
+
+
+def mail():
+    page("mail", "condor", 6)
+    say("A mail from Mateo. Let's read it together.", wait=False)
     stroll(*[AT.get(name) for name in ("sender", "subject", "when")])
-    for name in ("bergen", "tromso", "puffin"):
+    for name in ("lima", "cusco", "condor"):
         if name in AT:
             rest(name, *AT[name][:2], 11, then=3.0)
             hush(14)
+    if "body" in AT:                        # the whole mail, laid out as a card of hers
+        rest("mail", AT["body"][0], AT["body"][1] + 30, 8, then=1.0)
+        tell("lay this out", 6, 30)
+        shot("laid-out")
 
 
 def notes():
     """Two notes on the desktop that do not agree. She reads both, and says so."""
-    for name, words in (("Norway", "Two notes about the same trip."), ("Trip budget", "")):
+    for name, words in (("Peru", "Two notes about the same trip."), ("Peru costs", "")):
         keys("win", "d")
         time.sleep(1.8)
-        spot = seek((20, 20, 700, 980), name, step=(44, 34))
+        spot = seek((20, 20, 700, 980), name + ".txt", step=(44, 34)) or seek((20, 20, 700, 980), name, step=(44, 34))
         mark("note", name=name, at=spot)
         if not spot:
             continue
@@ -785,24 +798,25 @@ def notes():
         if words:
             say(words, wait=False)
         lines = [(x, y) for y in range(140, 900, 24) for x in (300, 500, 760) for t in around(x, y)[:1] if t.kind in ("word", "line") and t.label.strip()]
-        text = next(((x, y) for x, y in lines for t in around(x, y) if re.search("budget for|cabin in", t.label, re.I)), (420, 330))
+        text = next(((x, y) for x, y in lines for t in around(x, y) if re.search("budget for|hostel in", t.label, re.I)), (420, 330))
         stroll(*lines[:6:2])
         rest("note " + name, *text, 9, then=4.0)
         hush(16)
-        shot("note-" + name.split()[0])
+        shot("note-" + name.replace(" ", "-"))
 
 
 def trip():
     """What she read in the mail and in the notes is enough to plan with."""
-    tell("my home is Boston", 2)
-    tell("plan the Norway trip", 6, 40)
+    tell("my home is Denver", 2)
+    tell("plan the Peru trip", 6, 40)
     shot("trip")
     for name, spot in list(where().items()):
         if "#" not in name and "trip" in name and isinstance(spot, list) and len(spot) > 3:
             move(spot[0] + spot[2] / 2, spot[1] + min(120, spot[3] / 2))
             time.sleep(1.8)
     tell("which budget is right", 3)
-    tell("what is my schedule", 4)
+    tell("how far is Lima", 3)
+    tell("what time is it in Lima", 3)
     tell("brief me", 4, 45)
     shot("brief")
     keys("ctrl", "alt", "b")
@@ -810,55 +824,84 @@ def trip():
     keys("ctrl", "alt", "b")
 
 
+def wander(turns, box=(520, 300, 1500, 880)):
+    """Over a map as someone who looks around: a pull this way, a turn of the wheel, a pull that way."""
+    for turn in range(turns):
+        x, y = random.randint(box[0] + 200, box[2] - 200), random.randint(box[1] + 120, box[3] - 120)
+        move(x, y)
+        time.sleep(0.4)
+        if turn % 3 == 1:
+            wheel(random.choice((2, 3, -2)), 0.2)
+        else:
+            drag(max(box[0], min(box[2], x + random.randint(-360, 360))), max(box[1], min(box[3], y + random.randint(-220, 220))), 1.1)
+        time.sleep(1.6)
+
+
+def maps():
+    """Google Maps, looked around in by hand, and then steered by word."""
+    browse("https://www.google.com/maps/@-13.5320,-71.9675,13z?hl=en", 4)
+    move(960, 1052)
+    time.sleep(9)
+    keys("esc")
+    say("A map! Scroll anywhere. I'll tell you where we are.", wait=False)
+    wander(4)
+    rest("map", 1000, 600, 14, then=6.0)
+    hush(16)
+    shot("maps")
+    tell("search the map for Machu Picchu", 7, 30)
+    shot("maps-search")
+    move(1100, 620)
+    tell("zoom in", 4)
+    tell("pan left", 4)
+    wander(3, (620, 300, 1700, 900))
+    rest("map 2", 1150, 600, 14, then=6.0)
+    hush(16)
+    shot("maps2")
+
+
+def earth():
+    browse("https://earth.google.com/web/@-13.1631,-72.5450,2400a,3000d,35y,0h,45t,0r", 4)
+    move(960, 1052)                         # out of the way until it has loaded
+    time.sleep(22)
+    move(1628, 114)                         # "Explore Earth"
+    click()
+    time.sleep(18)
+    for _ in range(2):                      # what Google wants to tell first
+        keys("esc")
+        time.sleep(1.2)
+    shot("earth")
+    say("And the same place from above.", wait=False)
+    rest("earth", 900, 560, 16, then=8.0)
+    hush(20)
+    wander(5, (300, 260, 1600, 900))
+    rest("earth 2", 1000, 600, 14, then=6.0)
+    hush(16)
+    shot("earth2")
+    tell("search the map for Lima, Peru", 12, 30)
+    move(700, 640)
+    time.sleep(6)
+    rest("earth 3", 700, 640, 14, then=6.0)
+    hush(16)
+    shot("earth3")
+    tell("how does this relate to my trip", 5, 30)
+
+
 def one_photo(name, wait=4.0):
-    AT.clear()
     move(1560, 980)                         # off the last one, so that she lets go of it
     if not (SITE / f"{name}.jpg").is_file():
         return mark("no picture", name=name)
-    browse(f"http://127.0.0.1:{PORT}/{name}.html", wait)
-    ends = time.time() + 15
-    while time.time() < ends and "p" not in AT:
-        time.sleep(0.3)
+    page(name, "p", wait, 15)
     return AT.get("p")
 
 
-def moon():
-    """The longer she looks, the deeper she goes."""
-    p = one_photo("moon")
-    if not p:
-        return
-    side = p[3] / 754                       # of the photo as it was measured: the disc's middle is at (0.55, 0.49) of it
-    say("The Moon! Watch what happens when I keep looking.", wait=False)
-    rest("moon photo", p[0] - 0.02 * p[2], p[1] - 0.06 * p[3], 26, then=10.0)
-    shot("moon")
-    found = where().get("details") or {}
-    for name in sorted(found, key=lambda n: n not in ("Mare Crisium", "Tycho", "Copernicus", "Mare Tranquillitatis"))[:3]:
-        spot = found[name]
-        mark("place", name=name, at=spot, side=round(side, 2))
-        if spot:
-            rest(name, *spot, 12, then=4.5)
-    shot("moon2")
-    tell("where else does this picture appear", 6, 40)
-    shot("elsewhere")
-    tell("who says so", 5)
-    shot("sources")
-
-
-def haze():
-    p = one_photo("hazy")
-    if not p:
-        return
-    say("Somebody made this photo hazy on purpose. Let's see what I can still read.", wait=False)
-    rest("hazy", p[0] - 0.24 * p[2], p[1] - 0.06 * p[3], 30, then=14.0)
-    shot("hazy")
-    hush(25, 5)
+PARTS_OF = {"elephant": [("ear", -0.2, -0.08), ("tusk", 0.12, 0.12)], "van": [("wheel", -0.2, 0.3), ("headlight", 0.2, 0.08)], "lighthouse": [("lantern", 0.0, -0.36)], "camera": [("screen", 0.0, 0.1)]}
 
 
 def album():
     AT.clear()
     browse(f"http://127.0.0.1:{PORT}/album.html", 4)
     ends = time.time() + 15
-    while time.time() < ends and "car" not in AT:
+    while time.time() < ends and THINGS[0] not in AT:
         time.sleep(0.3)
     say("Pictures next! No captions, and no names in the files.", wait=False)
     for name in [n for n in THINGS if (SITE / f"{n}.jpg").is_file()]:
@@ -867,100 +910,54 @@ def album():
                 break
             wheel(-1 if name not in AT or AT[name][1] >= 720 else 1, 0.05)
             time.sleep(0.45)
-        if name in AT and name in ("puffin", "helicopter", "dog"):
-            stroll(*[(AT[name][0] + a * AT[name][2], AT[name][1] + b * AT[name][3]) for a, b in ((-0.3, -0.25), (0.28, 0.2))], pause=(0.2, 0.4))
-        if name in AT:
-            deep = name in ("lion", "cyclist", "plane", "car")
-            rest(name, AT[name][0], AT[name][1] + (0.1 * AT[name][3] if name != "cyclist" else 0), 15, then=12.0 if deep else 3.5)
-            hush(22 if deep else 10)
-            if deep:
-                shot(name)
-            # And what exactly is under the pointer: the helmet of the cyclist, the wheel of the car.
-            for part, across, down in {"cyclist": [("helmet", 0.17, -0.39), ("handlebar", -0.02, 0.34)], "lion": [("mane", 0.02, -0.12)], "car": [("wheel", 0.05, 0.22), ("headlight", -0.11, 0.06)]}.get(name, []):
-                rest(f"{name}: {part}", AT[name][0] + across * AT[name][2], AT[name][1] + down * AT[name][3], 12, then=4.5)
-                shot(f"{name}-{part}")
+        if name not in AT:
+            continue
+        stroll(*[(AT[name][0] + a * AT[name][2], AT[name][1] + b * AT[name][3]) for a, b in ((-0.3, -0.25), (0.28, 0.2))], pause=(0.2, 0.4))
+        rest(name, AT[name][0], AT[name][1] + 0.05 * AT[name][3], 15, then=11.0)
+        hush(22)
+        shot(name)
+        # And what exactly is under the pointer: the ear of the elephant, the wheel of the van.
+        for part, across, down in PARTS_OF.get(name, []):
+            rest(f"{name}: {part}", AT[name][0] + across * AT[name][2], AT[name][1] + down * AT[name][3], 12, then=4.5)
+            shot(f"{name}-{part}")
+        if name == "van":
+            tell("find one for sale", 8, 30)
+            shot("sale")
+            subprocess.run(["taskkill", "/IM", "msedge.exe"], capture_output=True)
+            time.sleep(2)
+            front()
+        if name == "camera":
+            tell("how sure are you", 4)
 
 
-def search():
-    """Google asks computers in a data centre to prove that they are people, so this is another search engine."""
-    for words in ("Porsche 911 car", "Border Collie dog", "monarch butterfly insect"):
-        browse(f"https://www.bing.com/images/search?q={urllib.parse.quote_plus(words)}&setlang=en&cc=us", 5)
-        shot("search-" + words.split()[0])
-        wheel(-3)
-        time.sleep(1.2)
-        stroll(*[(x, random.randint(380, 760)) for x in (330, 700, 1080, 1480)])
-        for n in range(2):
-            spot = seek(((260, 420, 900, 900), (1000, 380, 1700, 900))[n], kind="image", least=16000, step=(110, 90))
-            mark("found", words=words, at=spot)
-            if spot:
-                rest(f"{words} {n + 1}", *spot[:2], 11, then=2.5)
+def compare():
+    """Two vans, and a guess of hers that is put right."""
+    p = one_photo("van")
+    if not p:
+        return
+    say("Two vans, side by side. First this one.", wait=False)
+    rest("first van", p[0] - 0.02 * p[2], p[1] - 0.06 * p[3], 14, then=6.0)
+    hush(18)
+    p = one_photo("second", 2.5)
+    if not p:
+        return
+    rest("second van", p[0] - 0.02 * p[2], p[1] + 0.1 * p[3], 14, then=5.0)
+    hush(18)
+    tell("no, that is a Mercedes Sprinter", 5)
+    shot("wrong")
+    tell("compare this with the last one", 8, 30)
+    shot("compare")
+    shut()
 
 
-def news():
-    browse("https://www.bbc.com/news/science_and_environment", 7)
-    shot("news")
-    stroll((480, 420), (900, 470), (1350, 430))
-    wheel(-3)
-    time.sleep(0.8)
-    found = link([(x, y) for y in range(330, 900, 70) for x in (480, 760, 1100)])
-    mark("link", found=found)
-    if found:
-        rest("headline", *found[:2], 9, then=3.0)
-        click()
-        time.sleep(5)
-    wheel(-3)
-    time.sleep(0.6)
-    text = next((spot for y in range(400, 900, 40) for t in around(700, y) if t.kind in ("word", "line") and re.search(r"\w{4}", t.label) and (spot := (700, y))), (700, 640))
-    rest("article", *text, 20, then=10.0)
-    hush(24)
-    wheel(-5)
-    rest("further", 700, 520, 9, then=2.0)
-
-
-def earth():
-    browse("https://earth.google.com/web/@60.3930,5.3242,40a,38000d,35y,0h,0t,0r", 4)
-    move(960, 1052)                         # out of the way until it has loaded
-    time.sleep(20)
-    for _ in range(3):                      # what Google wants to tell first
-        keys("esc")
-        time.sleep(1.2)
-    for spot in ((1174, 330), (43, 234)):
-        move(*spot)
-        click()
-        time.sleep(1.2)
-    shot("earth")
-    rest("earth", 900, 560, 16, then=8.0)
-    hush(20)
-    drag(700, 420, 1.4)
-    time.sleep(3)
-    rest("earth 2", 1000, 600, 12, then=4.0)
-    hush(14)
-    shot("earth2")
-
-
-def game():
-    browse("https://gabrielecirulli.github.io/2048/", 5)
-    keys("f11")
-    time.sleep(2)
-    shot("game")
-    say("A game! I'll read the board, and find you the best move.", wait=False)
-    move(960, 760)
-    click()                                 # the keys belong to the board from here on
-    time.sleep(3)
-    rest("game", 960, 640, 14, then=2.0)
-    shot("board")
-    last, moves = None, 0
-    until = time.time() + 34
-    while time.time() < until:
-        best = next((r[1] for r in where().get("box") or [] if r[0] == "Best move"), "")
-        way = best.split(":")[0].lower()
-        if way in KEYS and best != last or way in KEYS and random.random() < 0.12:
-            keys(way)
-            moves, last = moves + 1, best
-            time.sleep(0.45)
-        time.sleep(0.1)
-    mark("moves", n=moves, box=where().get("box"))
-    keys("f11")
+def haze():
+    p = one_photo("hazy")
+    if not p:
+        return
+    say("Somebody made this photo hazy on purpose. Let's see what I can still read.", wait=False)
+    rest("hazy", p[0], p[1] - 0.05 * p[3], 30, then=14.0)
+    shot("hazy")
+    hush(25, 5)
 
 
 def playing(name, words, wait=3):
@@ -986,78 +983,84 @@ def playing(name, words, wait=3):
     return True
 
 
-def followed(most=30):
-    """Waits until she goes along with what plays."""
-    ends = time.time() + most
-    while time.time() < ends and not where().get("following"):
-        time.sleep(0.3)
-
-
 def street():
-    """Everything on the road at once, then the one that was asked for."""
-    if not playing("street", "A video! I'll follow everything that moves."):
+    """Everything that drives by, seen from above, then the one that was asked for."""
+    if not playing("street", "A new video! I'll follow everything that moves."):
         return
     rest("street", 960, 600, 12, then=9.0)
     shot("street")
-    chase("car|sedan|suv|truck")
-    chase("black|white|grey")
-    tell("unlock", 3)
-    tell("lock onto the black car", 7)
+    chase("car|sedan|suv|truck|van|vehicle")
+    chase("white|red|grey|silver")
     tell("unlock", 3)
     tell("lock onto the white car", 9)
     shot("white")
-    tell("find one for sale", 8, 30)
-    stroll((420, 420), (520, 640))
-    shot("sale")
-    time.sleep(1.5)
-    subprocess.run(["taskkill", "/IM", "msedge.exe"], capture_output=True)      # that page has been seen: back to the road
-    time.sleep(2)
-    front()
-    move(960, 600)
-    time.sleep(3)
+    tell("unlock", 3)
+    tell("lock onto the red car", 8)
+    shot("red")
     tell("how many cars went by", 4)
-    tell("where was this taken", 5, 30)
-    shot("street-where")
     tell("is this video real", 5, 30)
     shot("street-real")
     keys("f11")
     shut()
 
 
-def ball(name="ball", words="Now something fast. A ball, thrown right through the picture!"):
-    """The clip is made of two photos: no free one of a throw was at hand."""
-    if not playing(name, words):
+def boat():
+    if not playing("boat", "And a boat on a canal. Watch me hold on to it."):
         return
-    what = FLYING.get(name, "ball")
-    move(420, 860)
-    followed()
-    time.sleep(3)
-    mark("following", what=what, number=where().get("following"))
-    tell(f"lock onto the {what}", 20)
-    shot(name)
-    time.sleep(20)
-    shot(f"{name}-later")
+    rest("boat", 960, 620, 12, then=8.0)
+    chase("boat|ship|ferry|canoe|vessel")
+    tell("lock onto the boat", 8)
+    shot("boat")
+    tell("where was this taken", 6, 30)
+    shot("boat-where")
+    tell("unlock", 3)
     keys("f11")
     shut()
 
 
-def old():
-    """San Francisco in 1906: people, horses, trams and the first cars."""
-    if not playing("old", "And this street was filmed in 1906."):
-        return
-    rest("old", 960, 640, 12, then=5.0)
-    followed()
-    time.sleep(3)
-    shot("old")
-    tell("lock onto a horse", 30)
-    shot("horse")
-    keys("f11")
-    shut()
+def squares(tone="success"):
+    return [(s[0] + s[2] / 2, s[1] + s[3] / 2) for s in where().get("squares") or [] if s[4] == tone]
+
+
+def game():
+    """Mines. She reads the board off the screen and proves which squares are safe; the hand only opens those."""
+    browse("https://www.chiark.greenend.org.uk/~sgtatham/puzzles/js/mines.html", 12)
+    shot("game")
+    say("A new game! Nobody told me its rules. Let me look at the board.", wait=False)
+    move(955, 655)
+    click()                                 # the first square, which can never be a mine in this game
+    time.sleep(2)
+    move(1300, 640)
+    rest("game", 1160, 520, 16, then=3.0)
+    hush(16)
+    shot("board")
+    tell("what is the best move", 5, 30)
+    opened, until, idle = 0, time.time() + 75, 0
+    while time.time() < until and idle < 14:
+        safe = squares()
+        if not safe:
+            idle += 1
+            move(1210 + random.randint(-20, 20), 560 + random.randint(-30, 30))        # beside the board, so that she sees all of it
+            time.sleep(1.5)
+            continue
+        idle = 0
+        for x, y in safe[:3]:
+            move(x, y)
+            time.sleep(0.25)
+            click()
+            opened += 1
+            time.sleep(0.5)
+        move(1210, 560)
+        time.sleep(2.2)
+    mark("opened", n=opened, box=where().get("box"))
+    shot("board2")
+    tell("figure this out", 6, 30)
+    hush(14)
 
 
 def ignore():
     """Nothing of her is left on the screen, until she is called back."""
-    if not playing("street", "Watching a film, or doing homework? Press Control, Alt and I, and I'm gone!"):
+    if not playing("boat", "Watching a film, or doing homework? Press Control, Alt and I, and I'm gone!"):
         return
     hush(12, 5)
     keys("ctrl", "alt", "i")
@@ -1076,109 +1079,185 @@ def ignore():
     shut()
 
 
-def abilities():
-    """One was left out on purpose: she knows of it, and gets it when asked."""
-    tell("what can you add", 6)
-    shot("abilities")
-    tell("get clearing pictures", 8, 30)
-    shot("abilities2")
-    tell("how is the computer", 4)
+FEEDS = {"BBC": "https://feeds.bbci.co.uk/news/world/rss.xml", "The Guardian": "https://www.theguardian.com/world/rss", "NPR": "https://feeds.npr.org/1004/rss.xml", "Al Jazeera": "https://www.aljazeera.com/xml/rss/all.xml",
+         "DW": "https://rss.dw.com/rdf/rss-en-world", "ABC Australia": "https://www.abc.net.au/news/feed/51120/rss.xml", "France 24": "https://www.france24.com/en/rss"}
 
 
-def compare():
-    """Two cars, and a guess of hers that is put right."""
-    p = one_photo("car")
-    if not p:
-        return
-    say("Two cars, side by side. First this one.", wait=False)
-    rest("first car", p[0] - 0.02 * p[2], p[1] - 0.06 * p[3], 14, then=7.0)
-    hush(18)
-    p = one_photo("second", 2.5)
-    if not p:
-        return
-    rest("second car", p[0] - 0.02 * p[2], p[1] + 0.14 * p[3], 14, then=5.0)
-    hush(18)
-    tell("no, that is a BMW M6", 5)
-    shot("wrong")
-    tell("compare this with the last one", 8, 30)
-    shot("compare")
-    shut()
-
-
-def real():
-    """One photo as it was taken, and the same with something put in."""
-    p = one_photo("beetle")
-    if not p:
-        return
-    say("Here is a ladybird, as it was photographed.", wait=False)
-    rest("ladybird", p[0], p[1], 12, then=3.0)
-    hush(14)
-    p = one_photo("edited", 2.5)
-    say("And here is the same photo, after somebody changed it. Do you see where?", wait=False)
-    rest("edited", p[0], p[1], 12, then=2.0)
-    hush(14)
-    shot("edited")
-    tell("compare this with the last one", 7, 30)
-    shot("differs")
-    shut()
-
-
-def place():
-    p = one_photo("fjord")
-    if not p:
-        return
-    say("Where in the world is this? I'll go by what I see.", wait=False)
-    stroll(*[(p[0] + a * p[2], p[1] + b * p[3]) for a, b in ((-0.3, 0.2), (0.25, -0.2))])
-    rest("fjord", p[0], p[1], 12, then=2.0)
-    tell("where was this taken", 8, 30)
-    shot("where")
-    shut()
-
-
-def skies():
-    """From the number on a photo to where that very aircraft is now, then all that flies over a town, and one flight as it goes."""
-    from aurelia.mind.lookup import Lookup
-    from aurelia.mind.skies import AIRLINE
-    p = one_photo("airliner")
-    if p:
-        say("A plane! Let's see whose it is, and where it is right now.", wait=False)
-        rest("airliner", p[0], p[1], 60, then=40.0)
-        shot("airliner")
-        tell(f"where is {TOLD['airliner']['tail']}", 9, 40)
-        shot("airliner-now")
-        shut()
-    tell("what is flying over London", 10, 40)
-    shot("overhead")
-    look, call = Lookup(), ""
-    for one in look.skies.near(51.47, -0.45):
-        if AIRLINE.fullmatch(one.call) and not one.ground and (one.feet or 0) > 4000:
-            found = look.flight(one.call)
-            if "From" in found.facts and "Now" in found.facts:
-                call = one.call
-                break
-    shut()
-    mark("flight", call=call)
-    if call:
-        tell(f"track flight {call}", 30, 40)            # long enough to see it move on twice
-        shot("flight")
-        shut()
-
-
-def signposts():
-    """What stands on signs and plates: where a road leads, a street on the map, where a car comes from. Never whose it is."""
-    for name, words, spot, (dx, dy) in (("road", "Road signs. I read where they lead.", 26, (-0.013, 0.02)), ("corner", "And this corner has a name.", 24, (0, -0.16)),
-                                       ("british", "A number plate tells a country, and sometimes a year. Whose car it is stays private.", 24, (0, 0))):
-        p = one_photo(name)
-        if not p:
+def same_story():
+    """Two articles of today on one story, from two newsrooms: found as she would find them, in their feeds."""
+    import itertools
+    import xml.etree.ElementTree as ET
+    from aurelia.mind import pages
+    from aurelia.mind.lookup import Lookup, same_story as alike
+    look, items = Lookup(), []
+    for site, feed in FEEDS.items():
+        try:
+            root = ET.fromstring(fetch(feed))
+        except Exception as error:
+            print("FEED", site, "fails", type(error).__name__, flush=True)
             continue
-        say(words, wait=False)
-        rest(name, p[0] + dx * p[2], p[1] + dy * p[3], spot, then=18.0)
-        for label, at_ in list((where().get("details") or {}).items())[:12]:
-            if at_ and re.search(r"sign|plate", label, re.I):
-                rest(f"{name}: {label}", *at_, 9, then=3.5)
-                break
+        items += [(site, (item.findtext("title") or item.findtext("{http://purl.org/rss/1.0/}title") or "").strip(), (item.findtext("link") or item.findtext("{http://purl.org/rss/1.0/}link") or "").strip()) for item in root.iter() if item.tag.endswith("item")][:30]
+    stems = lambda title: {re.sub(r"(?:'s|’s|ies|es|s|ing|ed)$", "", w)[:7] for w in re.findall(r"[^\W\d_][\w'’-]{3,}", title.lower())} - {"with", "from", "that", "after", "over", "says", "said", "what", "will", "have", "about", "into", "their", "this", "amid", "live", "news", "world", "year", "more"}
+    pairs = sorted(((len(stems(a[1]) & stems(b[1])), a, b) for a, b in itertools.combinations(items, 2) if a[0] != b[0] and alike(a[1], b[1])), key=lambda p: -p[0])
+    for score, a, b in pairs[:10]:
+        if score < 2 or "live" in (a[2] + b[2]).lower().split("/"):
+            continue
+        try:
+            both = [pages.read_page(link, look.raw) for _, _, link in (a, b)]
+        except Exception as error:
+            print("READ fails", type(error).__name__, flush=True)
+            continue
+        if all(both) and all(len(p.text) > 600 for p in both):
+            print("STORY", score, a, b, flush=True)
+            return a, b
+    print("STORY none of", len(pairs), flush=True)
+    return None
+
+
+def read_article(name, address, wait=8):
+    browse(address, wait)
+    for _ in range(2):                      # what the newsroom asks first
+        keys("esc")
+        time.sleep(0.6)
+    wheel(-3)
+    time.sleep(1.0)
+    text = next((spot for y in range(380, 900, 40) for x in (700, 560, 860) for t in around(x, y) if t.kind in ("word", "line") and re.search(r"\w{4}", t.label) and (spot := (x, y))), (700, 640))
+    rest(name, *text, 22, then=9.0)
+    hush(24)
+    shot(name)
+
+
+def news():
+    """Two newsrooms on one story of today: what both say, what only one says, and where they differ."""
+    found = same_story()
+    if not found:
+        return mark("no pair of articles today")
+    (one, title, first), (two, _, second) = found
+    CREDITS.append(f"News shown: {one} and {two}, on “{title[:80]}”, as published on the day of filming")
+    say("Now the real news of today. One story, two newsrooms.", wait=False)
+    read_article("article", first)
+    read_article("article 2", second)
+    tell("compare this with the last article", 9, 40)
+    shot("articles")
+    for name, spot in list(where().items()):
+        if "#" not in name and "proof" in name and isinstance(spot, list) and len(spot) > 3:
+            move(spot[0] + spot[2] / 2, spot[1] + min(160, spot[3] / 2))
+            time.sleep(2.5)
+    tell("how does this relate to my trip", 6, 30)
+    shot("relates")
+    shut()
+    shut()
+
+
+def feeling():
+    """A grave notice and a glad one, both made up: her voice and her words go with what she reads."""
+    if not page("notices", "glad"):
+        return
+    say("These two notices are made up for this film.", wait=False)
+    rest("grave", *AT["grave"][:2], 12, then=7.0)
+    hush(16)
+    tell("tell me a joke", 4)
+    tell("how do you feel about this", 4)
+    rest("glad", *AT["glad"][:2], 12, then=7.0)
+    hush(16)
+    tell("tell me a joke", 5)
+    tell("how are you", 4)
+    tell("what is 15% of 80", 3)
+    tell("set a timer for one minute for the tea", 3)
+    shut()
+
+
+def case():
+    """A made-up theft: three papers, read one after the other. She lays out who was where, and what does not fit."""
+    say("Now a case! It is made up. Three papers: a report, three statements, and a door log.", wait=False)
+    for name, signs in (("report", ("r1", "r2")), ("statements", ("s1", "s2", "s3")), ("doorlog", ("d1",))):
+        if not page(name, signs[0], 4):
+            continue
+        for sign in signs:
+            if sign in AT:
+                rest(f"{name} {sign}", AT[sign][0] - 0.2 * AT[sign][2], AT[sign][1], 10, then=3.5)
+                hush(10, 1.5)
         shot(name)
+    tell("lay out the case", 10, 60)
+    shot("case")
+    for name, spot in list(where().items()):
+        if "#" not in name and "case" in name and isinstance(spot, list) and len(spot) > 3:
+            move(spot[0] + spot[2] / 2, spot[1] + min(160, spot[3] / 2))
+            time.sleep(3)
+    tell("who did it", 5, 30)
+    shot("case2")
+    for _ in range(3):
         shut()
+
+
+WRITER = Path(r"C:\Program Files\LibreOffice\program\swriter.exe")
+
+
+def document():
+    """Research notes in a word processor: gone through, and then changed by word."""
+    paper = Path(os.path.expandvars("%USERPROFILE%")) / "Desktop" / "Peru notes.docx"
+    if not WRITER.is_file():
+        return mark("no word processor")
+    subprocess.Popen([str(WRITER), "--norestore", "--nologo", str(paper)])
+    time.sleep(14)
+    front("SALFRAME", 25)
+    keys("esc")
+    for _ in range(4):                      # larger, so that it can be read in a film
+        user.keybd_event(0x11, 0, 0, 0)
+        wheel(1, 0.2)
+        user.keybd_event(0x11, 0, 2, 0)
+        time.sleep(0.4)
+    shot("document")
+    say("Research notes, in a word processor. I'll go through them.", wait=False)
+    stroll((700, 300), (900, 380), (760, 470))
+    rest("document", 800, 420, 12, then=3.0)
+    tell("analyse this document", 9, 40)
+    shot("document2")
+    for name, spot in list(where().items()):
+        if "#" not in name and "document" in name and isinstance(spot, list) and len(spot) > 3:
+            move(spot[0] + spot[2] / 2, spot[1] + min(160, spot[3] / 2))
+            time.sleep(3)
+    say("clear", wait=False)
+    time.sleep(1.5)
+    words = [(x, y, t.label) for y in range(240, 900, 22) for x in range(420, 1300, 60) for t in around(x, y) if t.kind == "word"]
+    spot = next(((x, y) for x, y, label in words if label.strip(".,") == "Money"), None)
+    mark("word", found=spot, seen=len(words))
+    if not spot:                            # where her eyes read the words and Windows does not
+        from aurelia.sense.shapes import WordReader
+        import mss
+        import numpy
+        with mss.mss() as eye:
+            picture = numpy.asarray(eye.grab(eye.monitors[1]))[:, :, :3]
+        read = WordReader().read(numpy.ascontiguousarray(picture[200:920, 400:1500]), (400, 200))
+        spot = next(((w.rect[0] + w.rect[2] / 2, w.rect[1] + w.rect[3] / 2) for w in read if w.label.strip(".,") == "Money"), None)
+        mark("word by eye", found=spot, seen=len(read))
+    if spot:
+        rest("word", *spot, 8, then=1.5)
+        tell("replace this with Costs", 5)
+        shot("replaced")
+        move(spot[0], spot[1])
+        time.sleep(1)
+        tell("make this bold", 4)
+        tell("undo", 3)
+    tell("how many words is this", 3)
+    subprocess.run(["taskkill", "/im", "soffice.bin", "/f"], capture_output=True)
+    time.sleep(1.5)
+
+
+def hands():
+    """Her hands, by word: a program opened, a line typed, keys pressed. Every step goes through her rules and her log."""
+    say("And I can do things for you. Just say so.", wait=False)
+    tell("open notepad", 6, 30)
+    tell("type Packing list: passport, boots, sun cream, long lens", 6, 40)
+    shot("typed")
+    tell("press ctrl a", 3)
+    tell("copy the line", 3)
+    tell("what did I copy", 4)
+    tell("have NOCA sort the photos on my desktop into folders by month", 6, 30)
+    shot("noca")
+    tell("no", 3)
+    subprocess.run(["taskkill", "/im", "notepad.exe", "/f"], capture_output=True)
+    time.sleep(1)
 
 
 def blind():
@@ -1186,7 +1265,7 @@ def blind():
     keys("f11")
     time.sleep(1.5)
     tell("eyes only", 3)
-    say("Now a blind test. Eight random photos. I answer first, then you see what the answer key says.")
+    say("Now a blind test. Eight new photos, drawn at random. I answer first, then you see what the answer key says.")
     for n in range(1, 9):
         if not (SITE / f"{n}.jpg").is_file():
             break
@@ -1199,6 +1278,16 @@ def blind():
         while time.time() < ends and any("aurelia-found" in k and "#" not in k for k in where()):
             time.sleep(0.2)
     keys("f11")
+    tell("use everything you've got", 3)
+
+
+def abilities():
+    """One was left out on purpose: she knows of it, and gets it when asked."""
+    tell("what can you add", 6)
+    shot("abilities")
+    tell("how is the computer", 4)
+    tell("check your work", 6, 30)
+    shot("review")
 
 
 def scan():
@@ -1224,7 +1313,7 @@ def shot(name):
     Image.frombytes("RGB", raw.size, raw.rgb).resize((960, 540)).save(OUT / f"shot-{name}.jpg", quality=70)
 
 
-PARTS = {"a": [desktop, start_menu, mail, notes, trip, earth], "b": [moon, album, haze, search], "c": [street, game, ignore], "d": [news, compare, real, place, blind, abilities, scan], "e": [skies, signposts], "f": [ball]}
+PARTS = {"a": [desktop, start_menu, mail, notes, trip, maps, earth], "b": [album, compare, haze, blind], "c": [street, boat, game, ignore], "d": [news, feeling, case], "e": [document, hands, abilities, scan]}
 SCENES = [scene for part in PARTS.values() for scene in part]
 
 
@@ -1260,18 +1349,16 @@ def main():
     (HOME / "welcomed").touch()
     (OUT / "voice.jsonl").touch()
     get = subprocess.Popen([sys.executable, "-c", "import os\nfrom aurelia.mind import natural, eyes; natural.fetch(); eyes.fetch_eyes(); print('fetched', natural.ready(), eyes.ready())\nfrom aurelia.mind.abilities import Abilities, CATALOGUE\na = Abilities()\nfor one in CATALOGUE:\n    if one.key != os.environ.get('FILM_WITHOUT') and not a.has(one.key): a.fetch(one.key)\nprint('abilities', [one.key for one in CATALOGUE if a.has(one.key)])"], env=env)
-    moon = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "titles": "File:Moon nearside LRO.jpg", "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 1280}) or b"{}")
-    for page in (moon.get("query") or {}).get("pages") or []:
-        if page.get("imageinfo"):
-            Path(os.environ["TEMP"], "moon.jpg").write_bytes(fetch(page["imageinfo"][0]["thumburl"]))
-            CREDITS.append(page["title"][5:] + " (" + re.sub(r"<[^>]+>", "", str({k: v.get("value") for k, v in page["imageinfo"][0]["extmetadata"].items() if k in ("Artist", "LicenseShortName")}))[:160] + ")")
     key = pictures()
     get.wait(400)
     os.environ.update(env)
-    if {"e", "skies", "signposts"} & set(sys.argv[2:]) or not sys.argv[2:]:
-        outside()
-    if not sys.argv[2:] or {"c", "f", "street", "ball", "old"} & set(sys.argv[2:]):
+    if not sys.argv[2:] or {"c", "street", "boat", "ignore"} & set(sys.argv[2:]):
         videos()
+    if (not sys.argv[2:] or {"e", "document"} & set(sys.argv[2:])) and not WRITER.is_file():
+        # No Word on this computer: the free word processor that opens the same files.
+        began = time.time()
+        done = subprocess.run(["choco", "install", "libreoffice-fresh", "-y", "--no-progress", "--limit-output"], capture_output=True, text=True, timeout=900)
+        print("WRITER", done.returncode, round(time.time() - began), WRITER.is_file(), flush=True)
     print("ALL", json.dumps(CREDITS, ensure_ascii=False), sorted(f.name for f in SITE.iterdir()))
     pages(key)
     stage.ready()
@@ -1311,7 +1398,7 @@ def main():
             traceback.print_exc()
         hush(12, 0.5)
         mark("up", name=scene.__name__, windows=sorted({k.split("/")[0] for k in where() if "/" in k and "#" not in k}))
-        shut() if scene.__name__ in ("moon", "haze", "search", "news", "earth", "game", "blind") else None
+        shut() if scene.__name__ in ("mail", "notes", "maps", "earth", "album", "haze", "game", "blind") else None
         if app.poll() is not None:
             mark("she stopped", code=app.poll())
             break
