@@ -1160,3 +1160,17 @@ def test_back_on_a_picture_she_goes_on_where_she_stopped(tmp_path, monkeypatch):
     assert made.look is first
     assert (len(seen), len(asked)) == times and made.look.state == "ready"
     made.close()
+
+
+def test_what_a_car_is_stands_in_its_window_and_is_not_read_out(tmp_path, monkeypatch):
+    lookup = Lookup(web, raw)
+    lookup.about = lambda name, sort="", news=True: Found(name, sort, name, text="A car is a motor vehicle with wheels. Most carry people.", sources=["Wikipedia"],
+                                                           news=[{"title": "The car of tomorrow", "link": "https://example.com/c", "source": "The Post", "at": "25 Dec 2026"}])
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("car", "vehicle", 0.2)]), monkeypatch, lookup=lookup)
+    made.on(PICTURE)
+    until(lambda: shown and "news" in {w["id"] for w in shown[-1]["windows"]})
+    time.sleep(0.3)
+    said = " ".join([*(b["say"] for scene in shown for b in scene.get("briefing", {}).get("beats", ())), *(s for w, s in told if w == "speak")])
+    assert "This is a car" in said and "motor vehicle" not in said and "The car of tomorrow" not in said
+    assert "motor vehicle" in str(shown) and "The car of tomorrow" in str(shown)      # shown, all the same
+    made.close()

@@ -38,9 +38,9 @@ HINT = {"car": "car", "dog": "dog breed", "cat": "cat breed", "bug": "insect", "
 NEWS = {"animal": "(wildlife OR zoo OR conservation OR species)", "bird": "(birds OR wildlife)", "bug": "(insect OR insects)", "plant": "(plant OR garden OR species)", "dog": "dog", "cat": "cat", "game": "game", "car": "car",
         "sky": "(astronomy OR space OR NASA)"}
 #: Pages of these are no answer to what a thing is: Tyre is a city in Lebanon.
-_NO_THING = re.compile(r"\b(?:city|town|village|municipality|commune|county|district|surname|given name|family name|album|song|single|film|band|rapper|singer|footballer|politician|disambiguation)\b", re.IGNORECASE)
+_NO_THING = re.compile(r"\b(?:city|town|village|municipality|commune|county|district|surname|given name|family name|album|song|single|film|band|rapper|singer|footballer|politician|disambiguation|blog|website|magazine|newspaper|novel|podcast|television series|TV series|record label)\b", re.IGNORECASE)
 #: Where the word she says is not the one the encyclopedia uses.
-CALLED = {"tyre": "tire", "number plate": "vehicle registration plate", "grille": "car grille", "badge": "car badge", "bench": "Bench (furniture)", "boots": "boot", "pitcher": "Pitcher (container)", "jug": "Jug"}
+CALLED = {"tyre": "tire", "number plate": "vehicle registration plate", "grille": "car grille", "badge": "car badge", "bench": "Bench (furniture)", "boots": "boot", "pitcher": "Pitcher (container)", "jug": "Jug", "power line": "Overhead power line"}
 #: What is never put on somebody's screen unasked, whatever name led there.
 _NOT_SHOWN = re.compile(r"\b(?:porn\w*|erotic\w*|hentai|sex (?:act|position|toy|worker)s?|adult (?:film|website|video)s?|fetish)\b", re.IGNORECASE)
 LIVING = {"animal", "bug", "plant", "bird"}

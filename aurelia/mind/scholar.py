@@ -161,7 +161,7 @@ def holds_a_picture(target: Target) -> bool:
 
 
 #: What everybody knows: it is named and shown, and neither explained aloud nor followed by news of its kind.
-EVERYDAY = frozenset("""car|truck|bus|van|taxi|bicycle|motorcycle|street|road|highway|motorway|street light|traffic light|traffic sign|stop sign|car mirror|sidewalk|pavement|
+EVERYDAY = frozenset(("power line", "utility pole", "fence", "sidewalk", "crosswalk", "road", "sky", "cloud", "grass", "wall", "house", "roof")) | frozenset("""car|truck|bus|van|taxi|bicycle|motorcycle|street|road|highway|motorway|street light|traffic light|traffic sign|stop sign|car mirror|sidewalk|pavement|
 crosswalk|fence|wall|door|window|roof|house|building|tree|grass|sky|cloud|field|parking lot|parking meter|bench|chair|table|couch|bed|desk|lamp|bottle|cup|fork|knife|spoon|bowl|
 book|clock|vase|keyboard|mouse|laptop|television|cell phone|backpack|umbrella|handbag|suitcase|power line|utility pole|bridge|person|pickup truck|minivan|jeep|sedan|
 sports car|convertible|trailer truck|garbage truck|tow truck|police van|moving van|limousine|station wagon|cab|streetcar|tram|sign|pole|curb|lane|intersection|driveway""".replace("\n", "").split("|"))
@@ -1131,7 +1131,7 @@ class Scholar:
             if again:
                 look.unsaid.append(sentence)
             elif at < self.hold_until and not first or everyday and window in ("facts", "news") and not first:
-                look.unsaid.append(sentence)            # a question is being answered, or it is a car: what a car is, nobody needs to be told
+                pass                                    # a question is being answered, or it is a car: what a car is, nobody needs to be told. It stands in the window
             else:
                 story.say(sentence, window, beat) if beat else story.say(sentence, window)
         picture = found.picture if found and found.picture else ""
