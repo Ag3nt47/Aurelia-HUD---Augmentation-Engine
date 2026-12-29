@@ -168,7 +168,8 @@ class Foresight:
                 said.append((f"It is {zone:%H:%M} {_at(place)} and {there:%H:%M} {_at(end)}, {_hours(abs(apart))} {'ahead' if apart > 0 else 'behind'}.", "p1"))
         else:
             said.append((first + ".", "p0"))
-        for number, other in enumerate([] if way else others[:2], 1):
+        named = [o for o in others if not re.fullmatch(r"-?\d+(\.\d+)?, ?-?\d+(\.\d+)?", o.place.short.strip())]      # a spot that has no name is nothing to measure from aloud
+        for number, other in enumerate([] if way else named[:2], 1):
             km = distance_km(place, other.place)
             # On the far side of the world the way there begins in a direction that says nothing: Anchorage is not north of Oslo.
             line = f"It is {far(km)} {heading(other.place, place) + ' of' if km < 5000 else 'from'} {other.place.short}" if km > 1 else f"{other.place.name} is right there"

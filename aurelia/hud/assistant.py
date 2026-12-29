@@ -1734,6 +1734,12 @@ class Assistant(QObject):
         Written by rule in the same language a model writes cards in, so a model can change it where it stands."""
         scene = self._scene_now()
         program = card_of(scene.box, scene.subject) if scene.box else ""
+        on = self._on
+        if not program and scene.looking and on is not None and on.target is not None and not on.target.private and not any(r.private for r in on.rungs):
+            # No box of its own, as in a mail of short lines: then the page it stands in is laid out.
+            whole = max((r.text for r in (on.target, *on.rungs) if r.text and r.kind != "word"), key=len, default="")
+            program = card_of(whole, scene.subject) if whole else ""
+            scene = replace(scene, box=whole) if program else scene
         if not program:
             self.say("Rest the reticle on the text you mean, and I will lay it out." if scene.looking else "I am not looking at the screen just now.")
             return

@@ -546,6 +546,13 @@ def test_a_detail_gets_brackets_and_an_enlarged_picture(app, helper):
     helper.research._on_told("clearing", (look, number))
     assert "aurelia-clearing" in helper.manager.stories
     assert until(app, lambda: any(s.endswith("It reads P H - K Z R.") for s in helper.said)) and not any("percent" in s for s in helper.said)
+    asked = Look(Target("image", (60, 60, 400, 300)), ("q",), 0.0, about="picture", name="tram")      # asked for, and no longer what is looked at
+    hazy = Detail("Number 769", "number", 86, (10, 100, 60, 14), rect=(70, 160, 60, 14), rows={"Read": "769", "How sure": "7 of 8 ways agree"}, how="lettering", crop=hat.crop)
+    hazy.cleared = Cleared("769", 0.86, hat.crop, hat.crop, [("Enlarged", "769"), ("Sharpened", "769")])
+    asked.details = [hazy]
+    helper.research._asked_to_clear = asked
+    helper.research._on_told("clearing", (asked, hazy))
+    assert until(app, lambda: any(s.startswith("It reads 7 6 9.") for s in helper.said)) and helper.research._asked_to_clear is None
     helper.research.scholar.look = None
     closeups.about = closeups.about.translated(5000, 0)     # the pointer is elsewhere
     helper.research._details_go()

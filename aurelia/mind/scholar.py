@@ -745,7 +745,7 @@ class Scholar:
             if self._still(look):
                 self.standing = look
                 self._put(look)
-        last = None
+        last, told = None, set()
         while self._still(look) and look.name == "minesweeper":
             view = self.diver._view(look.frame or look.target.rect, 2600) if self.diver is not None else None          # as sharp as the screen: its lines are one pixel wide
             read = games.read_mines(view.picture) if view is not None else None
@@ -758,13 +758,17 @@ class Scholar:
                 where = lambda p: view.on_screen((left + p[1] * size + 3, top + p[0] * size + 3, size - 6, size - 6))      # noqa: E731,B023
                 self._tell("squares", (look, [(where(p), "success") for p in sorted(safe)[:12]] + [(where(p), "critical") for p in sorted(mines)[:12]]))
                 self._state(look, "ready")
-                if safe:
-                    first = sorted(safe)[0]
+                new = set(safe) - told                   # the marks say the rest: she speaks when there is something new to open
+                if new:
+                    first = sorted(new)[0]
                     self._tell("speak", (look, f"{games.square(first).capitalize()} is safe" + (f", and {len(safe) - 1} more. I have marked them." if len(safe) > 1 else ". I have marked it.")))
-                elif mines:
+                elif mines and not safe and ("mine", sorted(mines)[0]) not in told:
+                    told.add(("mine", sorted(mines)[0]))
                     self._tell("speak", (look, f"There is a mine at {games.square(sorted(mines)[0])}. Nothing else is certain yet."))
-                elif any(v >= 0 for row in last for v in row) and "Nothing is certain" in look.rows:
+                elif not safe and not mines and any(v >= 0 for row in last for v in row) and "Nothing is certain" in look.rows and "nothing" not in told:
+                    told.add("nothing")
                     self._tell("speak", (look, look.rows["Nothing is certain"]))
+                told |= set(safe)
             with self._wake:
                 self._wake.wait(0.7)
         while self._still(look) and look.name == "2048":
@@ -1088,7 +1092,7 @@ class Scholar:
             if look.rows.get("Around here"):
                 said += f" Around it: {_and(look.rows['Around here'].split(', ')[:2])}."
         if look.about == "page":
-            said = f"I read the page. {look.page.site} wrote this{f' on {_day(look.page.at)}' if look.page.at else ''}." if look.page.kind == "article" else f"I read the page: {name}."[:300]
+            said = f"I read the page. {look.page.site[:1].upper() + look.page.site[1:]} wrote this{f' on {_day(look.page.at)}' if look.page.at else ''}." if look.page.kind == "article" else f"I read the page: {name}."[:300]
             said = f"{mood.lead(look.mood, len(self._read))} {said}".strip()
         elif look.about == "error":
             said = f"That is a {name}. {look.rows.get('Means', '')}".strip()

@@ -115,7 +115,7 @@ def videos():
         CREDITS.append(boat[0][1])
     lake = film("lake", ["Motor boat sailing in Vembanad lake.webm"])
     if lake:
-        cut(lake[0][0], "lake", 4, 44)
+        cut(lake[0][0], "lake", 4, 30)        # while the boat is in the picture
         CREDITS.append(lake[0][1])
 
 
@@ -356,7 +356,7 @@ MAIL = """<!doctype html><html><head><meta charset=utf-8><title>Inbox - Demo Mai
 <p>Everybody hopes to see a <span id=condor>condor</span>. Bring the long lens.</p>
 <p>On the way home we could stop in <span id=bogota>Bogotá</span> for a night.</p><p>Mateo</p></div></div>SPOTS</body></html>"""
 PAPER = "margin:0;background:#eceff1;color:#1d2226;font:19px 'Segoe UI',sans-serif"
-SHEET = "background:#fff;margin:26px auto;padding:30px 48px;border-radius:10px;width:1000px;line-height:1.65"
+SHEET = "background:#fff;margin:26px auto;padding:30px 48px;border-radius:10px;width:1560px;line-height:1.9;white-space:nowrap"     # a paragraph is one line: she reads it whole
 MADE_UP = '<p style="color:#8a5a00;background:#fff4d6;padding:6px 12px;border-radius:6px;display:inline-block">Made up for this film. Nobody in it is real.</p>'
 SHEETS = {
     "report": ("Incident report - Harbour Museum", """<h1>Incident report</h1><p id=r1>Harbour Museum, Friday evening. The silver compass was taken from its case between 22:00 and 22:20.</p>
@@ -364,7 +364,8 @@ SHEETS = {
     "statements": ("Witness statements - Harbour Museum", """<h1>Witness statements</h1><p id=s1>Statement of Mara Lind, curator. I locked the gallery and left the museum at 21:40. I was at the ferry terminal by 22:05 and took the 22:15 ferry.</p>
 <p id=s2>Statement of Jonas Reed, guard. I started my round at 21:50. I saw Ivo Brandt in the car park at 21:55. The alarm did not go off.</p>
 <p id=s3>Statement of Ivo Brandt, restorer. I left at 21:30 and went home. I was at home all evening.</p>"""),
-    "doorlog": ("Door log - Harbour Museum", """<h1>Door log</h1><p id=d1>Door log of the museum, back door. 21:31 badge 0562, Ivo Brandt, out. 21:58 badge 0562, Ivo Brandt, in. 22:14 badge 0417, Mara Lind, out. 22:26 badge 0562, Ivo Brandt, out.</p>"""),
+    "doorlog": ("Door log - Harbour Museum", """<h1>Door log</h1><p id=d1>Door log of the museum, back door. 21:31 badge 0562, Ivo Brandt, out. 21:58 badge 0562, Ivo Brandt, in.</p>
+<p id=d2>22:14 badge 0417, Mara Lind, out. 22:26 badge 0562, Ivo Brandt, out.</p>"""),
     "notices": ("Notices - Harbour Gazette", """<h1>Harbour Gazette</h1><h2>Storm in the bay</h2><p id=grave>Three people died and dozens were injured when a footbridge collapsed during the storm on Friday night. Rescue teams are still searching for the missing.</p>
 <h2>Good news from the harbour</h2><p id=glad>The rescued seal pup was released today, healthy and strong. Children cheered as it swam away, and the shelter celebrated its hundredth rescue.</p>"""),
 }
@@ -1051,13 +1052,18 @@ def lake():
         return
     rest("lake", 960, 600, 12, then=9.0)
     shot("lake")
-    chase("boat|ship|ferry|canoe|vessel|person")
+    boats = "boat|ship|ferry|canoe|vessel|gondola|barge"
+    ends = time.time() + 45                 # the clip plays round: the order is given while the boat is in the picture
+    while time.time() < ends and not any(re.search(boats, t[0], re.I) and t[3] > 60 and 200 < t[1] < 1300 for t in where().get("things") or []):
+        time.sleep(0.2)
+    chase(boats)
     tell("lock onto the boat", 2)
     ends = time.time() + 22                 # what is not there this moment is taken when it comes by
     while time.time() < ends and not any(t[4] for t in where().get("things") or []):
         time.sleep(0.2)
     time.sleep(2.5)
     shot("lake-locked")
+    chase(boats, 5.0)
     hush(10, 2)
     tell("how many boats went by", 4)
     tell("is this video real", 5, 30)
@@ -1240,14 +1246,14 @@ def feeling():
 def case():
     """A made-up theft: three papers, read one after the other. She lays out who was where, and what does not fit."""
     say("Now a case! It is made up. Three papers: a report, three statements, and a door log.", wait=False)
-    for name, signs in (("report", ("r1", "r2")), ("statements", ("s1", "s2", "s3")), ("doorlog", ("d1",))):
+    for name, signs in (("report", ("r1", "r2")), ("statements", ("s1", "s2", "s3")), ("doorlog", ("d1", "d2"))):
         if not page(name, signs[0], 4):
             continue
         for sign in signs:
             if sign in AT:                  # along the paragraph, as one reads it
                 x, y, w, h = AT[sign][:4]
-                stroll((x - 0.3 * w, y - h / 4), (x + 0.1 * w, y - h / 4), pause=(0.5, 0.8))
-                rest(f"{name} {sign}", x - 0.2 * w, y - h / 4 if h > 40 else y, 6, then=3.0)
+                stroll((x - 0.42 * w, y), (x - 0.12 * w, y), pause=(0.5, 0.8))
+                rest(f"{name} {sign}", x - 0.3 * w, y, 6, then=3.0)
                 hush(8, 1.0)
         shot(name)
     tell("lay out the case", 10, 60)
@@ -1306,10 +1312,7 @@ def document():
     if spot:
         say("Now I change it for you. Watch the heading.", wait=False)
         rest("word", *spot, 8, then=1.5)
-        if not did("replace this with Costs"):      # a first step can be refused while the app still answers slowly about itself
-            hush(8, 1)
-            rest("word again", *spot, 8, then=1.0)
-            did("replace this with Costs")
+        did("replace this with Costs", 150)         # the first step in a large program: it takes a while to answer about itself
         shot("replaced")
         move(spot[0] + 300, spot[1] + 90)
         time.sleep(1.5)
@@ -1328,7 +1331,8 @@ def hands():
     did("open notepad", 30, 3)
     did("type Packing list: passport, boots, sun cream, long lens")
     shot("typed")
-    line = next(((x, y) for y in range(180, 420, 12) for x in (260, 420, 600) for t in around(x, y) if t.kind in ("word", "line") and "passport" in f"{t.label} {t.text}"), None)
+    time.sleep(1.5)
+    line = next(((x, y) for y in range(120, 520, 10) for x in (200, 330, 460, 600, 760) for t in around(x, y) if t.kind in ("word", "line", "text", "field") and "passport" in f"{t.label} {t.text}"), None)
     mark("line", at=line)
     if line:
         rest("line", *line, 6, then=1.0)
@@ -1352,7 +1356,7 @@ def blind():
     for n in range(1, 9):
         if not (SITE / f"{n}.jpg").is_file():
             break
-        rest(f"blind {n}", 960 + random.randint(-30, 30), 540 + random.randint(-30, 30), 14, want="named", then=3.2, s=0.6)
+        rest(f"blind {n}", 960 + random.randint(-30, 30), 540 + random.randint(-30, 30), 18, want="ready", then=2.0, s=0.6)      # until she has said what it is, sure or not
         hush(6, 0.3)
         keys("r")
         time.sleep(1.8)

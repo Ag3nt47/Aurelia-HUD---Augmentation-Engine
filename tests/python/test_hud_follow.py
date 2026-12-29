@@ -599,3 +599,23 @@ def test_the_brackets_go_on_with_the_ball_between_two_pictures():
     now = where_now(ball, 10.0 + 0.16 - 0.012)
     assert abs(now.x() - 180) < 0.5 and abs(now.y() - 116) < 0.5
     assert where_now(ball, 99.0).x() < 301 and isinstance(now, QPointF)
+
+
+def test_her_own_labels_over_a_video_are_no_signs():
+    from types import SimpleNamespace
+    from aurelia.hud.research import Research
+    me = SimpleNamespace(follower=SimpleNamespace(sheet=SimpleNamespace(things=[(27, "27 person", None), (3, "grey gondola", None)]), counted={"Person": 3, "Boat": 1}))
+    own = lambda text: Research._own_label(me, text)
+    assert own("27 person") and own("29 persor") and own("[viD] grey gondola gondola") and own("22 pers") and own("3 Gondola")
+    assert not own("EXIT 12 Springfield") and not own("Hotel Riverside") and not own("KL 07 AB 1234")
+
+
+def test_one_that_is_lost_and_found_again_is_not_counted_twice():
+    from aurelia.hud.follow import same_one
+    past = {3: ("Boat", (400, 500, 300, 90), (60.0, 0.0), 10.0)}
+    assert same_one("Gondola", (520, 505, 280, 84), 12.0, past)         # two seconds on, where it would be, under another name
+    assert same_one("Boat", (410, 498, 310, 92), 10.4, past)
+    assert not same_one("Person", (520, 505, 60, 120), 12.0, past)      # not of its kind
+    assert not same_one("Boat", (1500, 300, 300, 90), 12.0, past)       # another one, elsewhere
+    assert not same_one("Boat", (520, 505, 280, 84), 40.0, past)        # long after: the next one
+    assert not same_one("Boat", (520, 505, 900, 300), 12.0, past)       # far larger

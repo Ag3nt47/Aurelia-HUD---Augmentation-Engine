@@ -159,6 +159,7 @@ class Research(QObject):
         self._gone.timeout.connect(self._details_go)
         self._cleared_at = 0.0
         self._cleared_last = ""
+        self._asked_to_clear: Any = None
         self.advisers = advisers or Advisers(host.profile, allow=self._allow, council=host._consult, url=host._url, model=host._model)
         self._told.connect(self._on_told)
         self._say.connect(host.say)
@@ -401,7 +402,12 @@ class Research(QObject):
             self.host.sounds.play("clear")
             return
         self.host.sounds.play("fail" if detail.vain else "found")
-        if not detail.vain and done.text == self._cleared_last:
+        if look is self._asked_to_clear:                # asked for: the answer is given, whatever else is looked at by now
+            self._asked_to_clear = None
+            self._cleared_last = done.text if not detail.vain else self._cleared_last
+            self.host.say(f"It reads {' '.join(done.text)}" + (f", and I am {detail.chance} percent sure." if doubt(detail.chance) else f". {done.agree.capitalize()}.") if not detail.vain
+                          else f"I cannot read it for certain. {('My best guess is ' + ' '.join(done.text) + '. ') if done.text else ''}The ways of clearing it do not agree.")
+        elif not detail.vain and done.text == self._cleared_last:
             pass                                            # the same number again, seen from beside it
         elif not detail.vain:
             self._cleared_last = done.text
@@ -711,6 +717,7 @@ class Research(QObject):
             if lines:
                 near = min(lines, key=lambda l: abs(view.left + l.middle[0] * view.scale - on.point[0]) + abs(view.top + l.middle[1] * view.scale - on.point[1]))
                 inner = Look(replace(on.target, rect=rect), look.key, look.began, story=look.story, name=look.name, sort=look.sort, about=look.about)
+                self._asked_to_clear = inner
                 diver.clear_up(inner, view, near, "Number" if any(c.isdigit() for c in near.text) else "Words")
                 self._told.emit("clearing", (inner, inner.details[-1])) if inner.details else None
             elif self.abilities.want("sharpener", "to clear it up", wait=True):
@@ -864,7 +871,8 @@ class Research(QObject):
             mine.update(re.findall(r"[a-z]+", label.lower()))
         for name in (getattr(self.follower, "counted", None) or {}):
             mine.update(re.findall(r"[a-z]+", str(name).lower()))
-        return all(word in mine for word in words)
+        near = lambda word: word in mine or len(word) >= 3 and any(m.startswith(word[:4]) or word.startswith(m[:4]) for m in mine if len(m) >= 4)     # "persor", "pers": read off her own small letters
+        return all(near(word) for word in words)
 
     def _sign_came(self, sign: signs.Sign) -> None:
         """Its window grows. One that names a place of a mail or a note is said."""
@@ -1072,6 +1080,8 @@ class Research(QObject):
         best: dict[str, Any] = {}
         for picture in pictures[:3]:
             for one in self.nets.writing(picture, 0.7):
+                if self._own_label(one.text) or _OWN_TAG.search(one.text):
+                    continue                    # her own label, drawn beside the thing
                 if one.text not in best or best[one.text].score < one.score:
                     best[one.text] = one
         words = " ".join(best)

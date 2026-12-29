@@ -47,6 +47,24 @@ REST_S = 1.5
 READ_S, AGAIN_S = 4.0, 180.0
 #: Seen so often before it counts among those that came by.
 STAYED = 6
+SAME_S = 9.0                    # one that is lost and found again this soon, where it would be by now, is the same one
+ALIKE = ({"boat", "gondola", "canoe", "ship", "ferry", "barge", "watercraft", "kayak"}, {"car", "van", "taxi", "truck", "bus", "land vehicle", "vehicle"},
+         {"bicycle", "motorcycle"}, {"person", "man", "woman", "boy", "girl"})
+
+
+def same_one(name: str, box: tuple, at: float, past: dict) -> bool:
+    """Whether something that just came into the count was in it a moment ago under another number: of a kind with it,
+    about as large, and about where that one would be by now."""
+    kind = next((k for k in ALIKE if name.lower() in k), {name.lower()})
+    x, y, w, h = box
+    for was, (bx, by, bw, bh), (vx, vy), seen in past.values():
+        gone = at - seen
+        if not 0.0 <= gone <= SAME_S or was.lower() not in kind or not 0.4 <= (w * h) / max(1.0, bw * bh) <= 2.5:
+            continue
+        far = ((x + w / 2 - (bx + bw / 2 + vx * gone)) ** 2 + (y + h / 2 - (by + bh / 2 + vy * gone)) ** 2) ** 0.5
+        if far <= 1.2 * max(w, h, bw, bh) + 30 * gone:
+            return True
+    return False
 
 
 class _Sheet(QWidget):
@@ -263,6 +281,7 @@ class Follower(QObject):
         self._newest: Optional[tuple[float, Any, Any]] = None        # when, the picture for finding, the same as sharp as it is
         self._threads: list[threading.Thread] = []
         self._met: set[int] = set()
+        self._last: dict[int, tuple] = {}                   # of each one that was counted: its name, box, speed and when it was last seen
         self._run, self._scale = 0, 1.0
         self._pid, self._beneath = 0, None                  # the program it plays in, and what tells whose window is where
         self._wanted = ""
@@ -299,7 +318,7 @@ class Follower(QObject):
         self.area, self.began, self._moved = area, time.monotonic(), time.monotonic()
         self.looks = self.frames = 0
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
-        self._met, self._names, self.refused, self._left_alone = set(), {}, {}, None
+        self._met, self._names, self.refused, self._left_alone, self._last = set(), {}, {}, None, {}
         if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
             self.counted = before[0]
         self.tracker.keen = lambda name: bool(words := self._looked_for) and fits(words, name)
@@ -563,11 +582,17 @@ class Follower(QObject):
                     plain = [one for one in plain if _is_there_yet(one.box, picture, self._newest[1])] if self._newest is not None else []
                     self.tracker.found([one for one in seen if one not in balls or one in plain] if self._watching(began) else seen, seen_at)
                     self.looks += 1
+                    showing = {track.number for track in self.tracker.shown}
                     for track in self.tracker.shown:
                         if track.hits >= STAYED and track.number not in self._met:     # a glimpse of something is not yet one that came by
                             self._met.add(track.number)
-                            self.counted[track.name] += 1
+                            again = same_one(track.name, track.box, seen_at, {n: v for n, v in self._last.items() if n not in showing})
+                            if not again:               # lost for a moment and found again, it is not counted twice
+                                self.counted[track.name] += 1
                             self.met.emit(track)
+                        if track.number in self._met:
+                            self._last[track.number] = (track.name, tuple(track.box), tuple(track.speed), seen_at)
+                    self._last = {n: v for n, v in self._last.items() if seen_at - v[3] <= 2 * SAME_S}
                     if self._throws and not self._wanted and self.locked is None:
                         self.tracker.locked, self._wanted = None, self._throws      # gone for longer: it is taken again when it comes back
                     if self._wanted and (track := self._meant(self._wanted, picture.shape[1], self._asked_at)):
