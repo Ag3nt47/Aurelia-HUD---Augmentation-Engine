@@ -1129,3 +1129,14 @@ def test_bare_figures_read_off_a_picture_are_not_looked_up_as_a_year(tmp_path, m
         except Exception:
             assert looked                       # what comes after the look-up is not this test's business
         assert bool(asked) == looked
+
+
+def test_an_app_is_named_with_its_maker_and_its_dates_are_shown_not_read_out(tmp_path, monkeypatch):
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch)
+    monkeypatch.setattr("aurelia.mind.scholar.apps.about", lambda name: {"App": "Google Chrome", "Made by": "Google LLC", "Installed": "2026-12-14", "Updated": "2026-12-02", "Version": "143.0"})
+    made.on(Target("control", (10, 10, 60, 60), label="Google Chrome", window="Desktop", app="explorer"))
+    beats = lambda: [b["say"] for scene in shown for b in (scene.get("briefing") or {}).get("beats", [])]
+    until(lambda: any("Made by" in say for say in beats()), 6)
+    said = " ".join(beats())
+    assert "Made by Google LLC." in said and "Installed" not in said and "updated" not in said.lower()
+    assert any("2026" in json.dumps(w) or "14 December" in json.dumps(w) for w in shown)      # the dates are in its window all the same

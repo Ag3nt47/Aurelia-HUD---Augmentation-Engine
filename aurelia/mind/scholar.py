@@ -27,7 +27,7 @@ from ..sense.snap import Target, overlap
 from ..spatial.storyteller import Story
 from .braid import Braid
 from .eyes import FLIES, KINDS_ONLY, OF_SCREENS, PEOPLE, PLAIN, Eyes, Guess, Sight, fitting, ready
-from . import articles, code, games, mood, pages, signs
+from . import articles, code, context, games, mood, pages, signs
 from .knowledge import Knowledge
 from .origins import age, footnotes
 from .lookup import TAIL, Found, Lookup, brief, same_story, sentences, shop_links, spoken, spot_in_address
@@ -102,6 +102,7 @@ class Look:
     beside: Optional[articles.Compared] = None                 # the article laid beside one that was read before
     frame: Optional[tuple] = None           # the whole window it is in
     around: Optional[tuple] = None           # the whole picture, where what was cut out is only a piece of it
+    drawn: bool = False                     # a drawing, a cartoon: flat colours, and nothing to look into for craters or a make
     story: str = STORY
     # -- the deep dive (aurelia.mind.dive)
     details: list = field(default_factory=list)                 # what she locked on to in the picture
@@ -542,6 +543,8 @@ class Scholar:
             diver.keep(look)
         self.record.add("looked", picture=look.jpeg, of=look.record, ms=round(look.sight.ms))
         best = look.sight.best
+        if self._in_context(look):
+            return True
         number = None
         if best and (FLIES.search(" ".join(g.name for g in look.sight.guesses[:3])) or best.sort in self.eyes.packs):
             number = TAIL.search(label.upper()) or self._painted(look.picture)
@@ -559,7 +562,26 @@ class Scholar:
             look.name, look.sure = "", "no"
             return False
         look.name, look.sort, look.sure = best.name if look.sight.sure == "sure" else look.sight.words(), best.sort, look.sight.sure
-        look.trait = self.eyes.traits(look.sight)
+        look.trait = self.eyes.traits(look.sight) or ("in a drawing" if look.drawn else "")
+        return True
+
+    def _in_context(self, look: Look) -> bool:
+        """What stands around it says what it is: a bright disc in a dark sky is the Moon, and in flat colours it is a drawn one."""
+        x, y, w, h = look.target.rect
+        view = None
+        if (diver := getattr(self, "diver", None)) is not None and look.around is None:
+            try:
+                view = diver.around((max(0.0, x - w), max(0.0, y - h), 3.0 * w, 3.0 * h))
+            except Exception as error:              # without the wider view she has the thing itself, as before
+                self.record.add("error", where="the wider view", error=f"{type(error).__name__}: {error}", of=look.record)
+        box = None if view is None else (round((x - view.left) / view.scale), round((y - view.top) / view.scale), round(w / view.scale), round(h / view.scale))
+        seen = context.read(look.picture, None if view is None else view.picture, box)
+        look.drawn = seen.drawn
+        if not seen.name:
+            return False
+        look.name, look.sort, look.sure = seen.name, "sky", "sure"
+        look.trait = f"in a drawing of a {seen.sky} sky" if seen.drawn else f"going by the {seen.sky} sky around it"
+        self.record.add("in context", name=seen.name, why=seen.why, drawn=seen.drawn, of=look.record)
         return True
 
     def _main(self, look: Look) -> bool:
@@ -1138,7 +1160,7 @@ class Scholar:
         if text and not guess:
             tell(spoken(found.text), "facts")
         elif look.about == "app":
-            tell(" ".join(f"{label} {_day(rows[key])}." for key, label in (("Made by", "Made by"), ("Installed", "Installed on"), ("Updated", "Last updated on"), ("Verified", "Signature:")) if key in rows)[:300] or said, "facts")
+            tell(" ".join(f"{label} {_day(rows[key])}." for key, label in (("Made by", "Made by"),) if key in rows)[:300] or said, "facts")     # when it was installed and updated stands in its window: nobody wants that read out
         if look.file:
             self._file_window(look, story, tell)
         if found and found.spots:

@@ -745,7 +745,7 @@ def desktop():
     rest("icon", 47, 237, 9, then=1.5)
     say("Watch the reticle. It snaps on, and it lets go.", wait=False)
     on_and_off((1344, 252), (1340, 700), (924, 560), (47, 146), (47, 420), empty=((500, 330), (1040, 250), (560, 560)))
-    rest("sun", 1344, 252, 14, then=4.0)
+    rest("moon", 1344, 252, 14, then=4.0)
     rest("terraces", 1340, 700, 16, then=3.0)
     rest("peak", 924, 560, 12, then=2.5)
     rest("words", 800, 862, 9, then=3.0)

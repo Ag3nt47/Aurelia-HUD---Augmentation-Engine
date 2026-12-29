@@ -293,6 +293,8 @@ class Diver:
     # -- each thing in it
     def _details(self, look: "Look", view: View) -> None:
         world = "moon" if re.search(r"\bmoon\b|lunar eclipse", look.name, re.I) else "mars" if re.fullmatch(r"(planet )?mars", look.name.strip(), re.I) else ""
+        if getattr(look, "drawn", False):
+            world = ""                          # a drawn Moon has no craters to find
         if world:
             if self._named_places(look, view, world):
                 return
