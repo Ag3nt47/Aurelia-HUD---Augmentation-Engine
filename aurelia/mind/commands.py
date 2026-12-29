@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from . import spoken
 from .abilities import CATALOGUE
 
 CALLED = re.compile(r"^\s*(?:hey |ok(?:ay)? |hi )?(?:aurelia|orelia|aurellia|aurelia's)\b[\s,.!:?-]*", re.IGNORECASE)
@@ -176,6 +177,21 @@ class Command:
     text: str = ""
 
 
+def orders(text: str) -> list[Command]:
+    """All that was asked in one sentence, in turn: "open Word and type Dear Sam". Empty when it is one order or none."""
+    from .chat import asks_about_text
+    parts = spoken.split(called(text)[1], lambda part: understand(part) is not None or asks_about_text(part))
+    out, on = [], ""
+    for part in parts if len(parts) > 1 else []:
+        order = understand(part) or Command("hear", part)
+        if order.name == "visit":
+            if order.text.startswith(spoken.SEARCH[""].format("")) and on:      # "open YouTube and search for tigers": there, and not on the whole web
+                order = Command("visit", spoken.SEARCH[on].format(order.text[len(spoken.SEARCH[""].format("")):]))
+            on = next((name for name in spoken.SEARCH if name and order.text == spoken.SITES.get(name)), "")
+        out.append(order)
+    return out
+
+
 def ability_called(words: str) -> Optional[str]:
     """Which of the things she can add to herself is meant, if one."""
     words = words.lower().strip()
@@ -194,7 +210,9 @@ _OPEN = re.compile(r"(?:open|launch|fire up)(?: up)? (?!this\b|that\b|it\b|the (
 
 def understand(text: str) -> Optional[Command]:
     """The command this is, or None when it is something to think about."""
-    text = called(text)[1]
+    text = spoken.numbers(called(text)[1])
+    if (first := spoken.understand(text)) and first[0] not in ("click_on", "quit", "by_words", "visit"):
+        return Command(*first)
     for name, pattern in _COMPILED:
         if pattern.fullmatch(text):
             return Command(name, text)
@@ -212,6 +230,8 @@ def understand(text: str) -> Optional[Command]:
             return Command(name, f"{where.upper()}:\\Aurelia" if len(where) == 1 else f"{where.rstrip(chr(92))}\\Aurelia" if re.fullmatch(r"[A-Za-z]:\\?", where) else where)
         if found:
             return Command(name, next((part for part in found.groups() if part), "").strip())
+    if first:                           # "search the map for" and "open the news" are taken before a page or a button of that name
+        return Command(*first)
     if (found := _OPEN.fullmatch(text)) and len(text.split()) <= 8:
         return Command("open_app", found[1].strip())
     return None

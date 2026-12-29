@@ -22,7 +22,13 @@ def open_thing(what: str) -> str:
     is_url, path = bool(re.match(r"https?://", what, re.IGNORECASE)), os.path.expanduser(what)
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "env": safe_environment()}
     if sys.platform == "win32":
-        os.startfile(what if is_url else path)  # finds apps by name as well, as the Run box does
+        try:
+            os.startfile(what if is_url else path)      # finds apps by name as well, as the Run box does
+        except OSError:
+            app = _in_start_menu(what)
+            if not app:
+                raise ValueError(f"No app, file or folder is called {what}.") from None
+            os.startfile(f"shell:AppsFolder\\{app}")
         return f"Opened {what}."
     if sys.platform == "darwin":
         run = ["open", what] if is_url or os.path.exists(path) else ["open", "-a", what]
@@ -38,6 +44,48 @@ def open_thing(what: str) -> str:
         raise ValueError("This desktop has nothing to open it with.")
     subprocess.Popen(["xdg-open", what if is_url else path], start_new_session=True, **quiet)
     return f"Opened {what}."
+
+
+_start_menu: dict[str, str] = {}
+
+
+def _in_start_menu(name: str) -> str:
+    """The key of the app that the Start menu lists under this name, or under the nearest one to it. Any installed app is there."""
+    if not _start_menu:
+        try:
+            done = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ForEach-Object { $_.Name + \"`t\" + $_.AppID }"], capture_output=True, timeout=20,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        _start_menu.update(line.split("\t", 1) for line in done.stdout.decode("utf-8", "replace").splitlines() if "\t" in line)
+    return nearest(name, _start_menu)
+
+
+def nearest(name: str, apps: dict[str, str]) -> str:
+    wanted = re.findall(r"[a-z0-9]+", name.lower())
+    fits = [(len(shown), key) for shown, key in apps.items() if wanted and all(word in re.findall(r"[a-z0-9]+", shown.lower()) for word in wanted)]
+    if not fits:                        # "note pad", "power point"
+        run = "".join(wanted)
+        fits = [(len(shown), key) for shown, key in apps.items() if len(run) > 3 and run in re.sub(r"[^a-z0-9]", "", shown.lower())]
+    return min(fits)[1] if fits else ""
+
+
+def volume(way: str, steps: int = 3) -> str:
+    """Louder, quieter, or no sound at all and back."""
+    if sys.platform == "win32":
+        import ctypes
+        key = {"up": 0xAF, "down": 0xAE, "mute": 0xAD}[way]
+        for _ in range(1 if way == "mute" else steps):
+            ctypes.windll.user32.keybd_event(key, 0, 0, 0)
+            ctypes.windll.user32.keybd_event(key, 0, 2, 0)
+    else:
+        run = (["osascript", "-e", {"up": f"set volume output volume (output volume of (get volume settings) + {6 * steps})", "down": f"set volume output volume (output volume of (get volume settings) - {6 * steps})",
+                                    "mute": "set volume output muted not (output muted of (get volume settings))"}[way]] if sys.platform == "darwin" else
+               ["pactl", *(["set-sink-mute", "@DEFAULT_SINK@", "toggle"] if way == "mute" else ["set-sink-volume", "@DEFAULT_SINK@", f"{'+' if way == 'up' else '-'}{2 * steps}%"])])
+        if not shutil.which(run[0]):
+            raise ValueError("I cannot reach the volume on this computer.")
+        subprocess.run(run, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+    return {"up": "Louder.", "down": "Quieter.", "mute": "The sound is switched."}[way]
 
 
 def bring_forward(pid: int, title: str) -> bool:

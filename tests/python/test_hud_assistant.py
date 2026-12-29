@@ -1039,7 +1039,7 @@ def test_everyday_orders_are_understood_and_sayings_are_left_alone():
     for said, (name, text) in wanted.items():
         order = understand(said)
         assert order is not None and order.name == name and (text is None or order.text == text), (said, order)
-    for said in ("go to sleep", "run the tests", "open this", "type", "start the engine", "press on regardless", "why is the sky blue"):
+    for said in ("go to sleep", "run the tests", "type", "start the engine", "press on regardless", "why is the sky blue"):
         assert understand(said) is None, said
 
 

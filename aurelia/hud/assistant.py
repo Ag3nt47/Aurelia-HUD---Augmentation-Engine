@@ -14,7 +14,7 @@ from datetime import timedelta
 import threading
 import time
 from dataclasses import replace
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QRect, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QClipboard, QCursor, QGuiApplication
@@ -28,7 +28,7 @@ from ..mind.braid import Braid, topic
 from ..mind.brain import BrainError, choose_brain
 from ..mind import mood, natural, sums
 from ..mind.agenda import local_now
-from ..mind.commands import Command, called, understand
+from ..mind.commands import Command, called, orders, understand
 from ..mind.places import distance_km, far
 from ..mind.consilium import Answer, Consilium
 from ..mind.conversation import SMALL_SYSTEM, SYSTEM, Conversation
@@ -51,7 +51,6 @@ from ..spatial.comfort import less_motion, on_motion_change, over_everything
 from ..spatial.narrator import SilentVoice, default_voice
 from ..spatial.paths import data_dir
 from ..spatial.scene_manager import SceneManager
-from ..spatial.schema import SceneError, accept
 from ..spatial.storyteller import Story
 from .ask import Asker
 from ..spatial.streets import streets
@@ -68,6 +67,8 @@ from .research import Research
 from .storyboard import Storyboard
 from .sounds import Sounds
 from .startup import Startup, Watchman, checks
+from .steps import ORDERS as STEPS
+from .steps import Steps
 from .sweep import Sweep, in_words, named
 from .update import Updater
 from .visor import Blip, Mark, Readings, Visor
@@ -172,6 +173,8 @@ class Assistant(QObject):
         manager.guests.append(card)
         self._wants_visor = visor
         self.sweep = Sweep(tokens, self, self._redraw)
+        self.steps = Steps(self)                    # what is said and done by hand, one thing after the other
+        self.stumbled, self._then = False, ""       # whether the last thing done by hand went wrong; what follows once a thing is found by its name
         self.wants_details = True               # the ring and the box on whatever is rested on
         self._told_blind = False
         self._scanned.connect(self._on_scanned)
@@ -573,7 +576,10 @@ class Assistant(QObject):
     def _on_heard(self, text: str, addressed: bool) -> None:
         self.reticle.set_state("seek" if not self.talk.busy else "think")
         in_bar = self.bar.isVisible()
-        if not (addressed or in_bar):
+        if self.steps.dictating and self.steps.heard(text):
+            self.bar.heard(text)
+            return
+        if not (addressed or in_bar or self.steps.dictating):
             return
         self.bar.heard(text)
         if in_bar:
@@ -594,6 +600,11 @@ class Assistant(QObject):
         if self.ignoring and (typed or called(text)[0]):
             self._answering = time.monotonic() + 6      # asked outright: that is no interruption, and she answers
         text = called(text)[1]
+        if several := orders(text):
+            if self.talk.brain is None or not any(one.name == "open_app" for one in several):       # with a model, "open the report from yesterday and …" is the model's to work out
+                self.chat.offer = None
+                self.steps.take(several, typed)
+                return
         order = understand(text)
         if order is not None and order.name not in ("yes", "no"):
             self.chat.offer = None      # what she offered a moment ago is not what a later yes is about
@@ -754,6 +765,8 @@ class Assistant(QObject):
         elif name in ("look_up", "call_it", "ask", "figure", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek", "eyes_only", "all_tools", "file_facts",
                       "follow", "follow_off", "follow_one", "passed", "for_sale", "track_flight", "overhead", *PROOFS):
             return self.research.obey(order)
+        elif name in STEPS:
+            return self.steps.obey(order)
         elif name.startswith("noca_"):
             return self.noca.obey(order)
         elif name == "lay_out":
@@ -1056,6 +1069,7 @@ class Assistant(QObject):
 
     def stop_everything(self, quiet: bool = False) -> None:
         busy = self.talk.busy
+        self.steps.stop()
         self.speaker.stop()
         self.manager.director.stop()
         if quiet:
@@ -1265,12 +1279,13 @@ class Assistant(QObject):
         self.research.closeups.motion = on
 
     # -- everything at once --------------------------------------------------------------------------------------
-    def scan(self, find: str = "") -> None:
+    def scan(self, find: str = "", then: str = "") -> None:
         """Marks all there is on the screen, or looks for one thing in it."""
         if self.senses.paused:
             self.say("I am not looking just now. Say look again first.")
             return
         self.sweep.clear()
+        self._then = then
         self.reticle.set_state("think")
         threading.Thread(target=lambda: self._scan(find), name="aurelia-scan", daemon=True).start()
 
@@ -1289,10 +1304,15 @@ class Assistant(QObject):
             return
         kind = re.sub(r"\s+(button|link|field|box|icon|menu|tab|checkbox|setting)$", "", find, flags=re.IGNORECASE)
         target = named(targets, find) or named(targets, kind)
+        then, self._then = self._then, ""
         if target is None:
+            self.stumbled = True
             self.say(f"I do not see {kind} on the screen.")
         else:
             self._lock_on(target)
+            if then:                            # the pointer goes there, takes hold, and then clicks: one sees what is meant
+                QTimer.singleShot(420, self, lambda: self.by_hand("click", f"{then} click"))
+                return
             self.say(f"Here: {target.label[:80]}.")
 
     def _lock_on(self, target) -> None:
@@ -1336,7 +1356,7 @@ class Assistant(QObject):
         self._scene.emit(story.build())
         self.say(f"{'One step' if len(steps) == 1 else f'My last {len(steps)} steps'}. The last: {steps[-1][1][:120]}.")
 
-    def by_hand(self, what: str, said: str) -> bool:
+    def by_hand(self, what: str, said: str, do: Optional[Callable] = None) -> bool:
         """One thing done with the mouse or the keyboard because the person said so, with no model in between: a click
         where the reticle is, a turn of the wheel, a key, a few words typed, an app opened. It goes through the same
         operator as everything she does: what is risky is asked about first, and where she may only look, nothing is done."""
@@ -1352,6 +1372,7 @@ class Assistant(QObject):
         if self.talk.busy:
             self.say("I am in the middle of something. Say stop, and ask again.")
             return True
+        before = [t for t in threading.enumerate() if t.name == "aurelia-hand"]         # one after the other, in the order they were said
         low = said.lower()
         point = self._on.point if self._on is not None else space.to_pixels(QCursor.pos())
         on_a_map = self.on_a_map()
@@ -1370,6 +1391,8 @@ class Assistant(QObject):
 
         def work() -> None:
             hand = self.operator
+            for earlier in before:
+                earlier.join(30)
             try:
                 hand.begin()
                 with hand.at_a_word():
@@ -1381,15 +1404,19 @@ class Assistant(QObject):
                         done = act(hand)
             except Exception as error:      # stopped by the person, or no hands on this computer
                 log.info("Not done by hand: %s", error)
-                self._speak.emit("Stopped." if type(error).__name__ == "Stopped" else "I could not do that: my hands are not working on this computer.")
+                self.stumbled = True
+                self._speak.emit("Stopped." if type(error).__name__ == "Stopped" else str(error)[:200] if isinstance(error, ValueError) else "I could not do that: my hands are not working on this computer.")
                 return
             self.research.record.add("by hand", what=what, went=done.ok)
+            self.stumbled = not done.ok
             if not done.ok:
                 self._speak.emit(re.split(r"(?<=[.!?])\s", done.text.strip(), maxsplit=1)[0][:200])
-            elif what in ("open_app", "switch"):
-                self._speak.emit(f"{'Opening' if what == 'open_app' else 'Here is'} {said}.")
+            elif what in ("open_app", "switch", "start", "folder"):
+                self._speak.emit(f"{'Here is' if what == 'switch' else 'Opening'} {said}.")
 
         def act(hand):
+            if do is not None:
+                return do(hand)
             if True:
                 if what == "open_app":
                     done = hand.open(re.sub(r"^the\s+", "", said, flags=re.IGNORECASE))

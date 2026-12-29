@@ -91,6 +91,11 @@ _ASKS_FOR = (
 )
 
 
+def asks_about_text(text: str) -> bool:
+    """"Read this to me", "sum it up": answered from the text under the reticle, without a model."""
+    return bool(_READ.fullmatch(text) or _GIST.fullmatch(text))
+
+
 def _a(name: str) -> str:
     """With its article, where it takes one: a lion, an owl, the Moon as it is."""
     if not name or name[0].isupper() or name.split()[0].lower() in ("a", "an", "the", "some") or name.endswith("s") and not name.endswith("ss"):

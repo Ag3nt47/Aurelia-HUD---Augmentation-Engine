@@ -194,6 +194,75 @@ def test_she_opens_an_app_and_brings_it_forward(hands, pad):
     hands.press(view.id, ["alt", "f4"], intent="close it")
 
 
+@pytest.fixture(scope="module")
+def steps():
+    from PySide6.QtCore import QObject
+    from PySide6.QtWidgets import QApplication
+
+    from aurelia.hud.steps import Steps
+    app = QApplication.instance() or QApplication([])
+    host = QObject()
+    yield Steps(host)
+    del app
+
+
+def test_a_program_is_opened_by_what_people_call_it(hands, steps):
+    """"Open the calculator", "open the registry editor": some by their short name, the rest as the Start menu lists them."""
+    from aurelia.control import desktop
+    from aurelia.mind.commands import understand
+    print("hands: start menu", len(desktop._in_start_menu("notepad") and desktop._start_menu), sorted(desktop._start_menu)[:40])
+    order = understand("open Character Map")
+    name = order.text
+    before = {w["title"] for w in hands.windows()}
+    with hands.at_a_word():
+        done = steps._opened(hands, name)
+    print("hands: opened by name", done.ok, done.text[:120], [w["title"] for w in hands.windows()])
+    assert done.ok and any("Character Map" in w["title"] for w in hands.windows() if w["title"] not in before)
+    with pytest.raises(ValueError):
+        desktop.open_thing("Nothing of this name at all")
+
+
+def test_a_window_is_moved_and_put_away_by_word(hands, pad, steps):
+    from aurelia.mind.commands import understand
+
+    def do(said):
+        keys, _, words = understand(said).text.partition(" ")
+        assert hands.focus("Aurelia pad").ok
+        with hands.at_a_word():
+            done = steps._press(hands, keys, words)
+        time.sleep(1.0)
+        rect = next((w["rect"] for w in hands.windows() if w["title"].startswith("Aurelia pad")), None)
+        print("hands: by word:", said, done.ok, done.text[:100], rect)
+        assert done.ok, done.text
+        return rect
+    was = next(w["rect"] for w in hands.windows() if w["title"].startswith("Aurelia pad"))
+    big = do("maximize this window")
+    assert big[2] > was[2] * 1.4
+    left = do("snap this to the left")
+    assert left[0] < 40 and left[2] < big[2] * 0.75
+
+
+def test_words_are_found_and_changed_in_a_document(hands, steps, tmp_path):
+    """"Replace Monday with Tuesday", in Notepad, with its own search."""
+    file = tmp_path / "plan.txt"
+    file.write_text("We meet on Monday at nine.\nBring the maps.\n", encoding="utf-8")
+    assert hands.open(str(file)).ok
+    ends = time.monotonic() + 20
+    while time.monotonic() < ends and not any("plan" in w["title"] for w in hands.windows()):
+        time.sleep(0.4)
+    assert hands.focus("plan").ok
+    with hands.at_a_word():
+        done = steps._by_words(hands, "replace", "Monday", "Tuesday")
+        print("hands: replaced", done.ok, done.text[:160])
+        assert done.ok, done.text
+        assert steps._press(hands, "ctrl+s", "saved").ok
+    ends = time.monotonic() + 5
+    while time.monotonic() < ends and "Tuesday" not in file.read_text(encoding="utf-8"):
+        time.sleep(0.3)
+    print("hands: the file now", repr(file.read_text(encoding="utf-8")))
+    assert file.read_text(encoding="utf-8").replace("\r", "") == "We meet on Tuesday at nine.\nBring the maps.\n"
+
+
 def test_a_stop_ends_a_command_at_once(hands):
     import threading
     threading.Timer(3, hands.stop).start()
