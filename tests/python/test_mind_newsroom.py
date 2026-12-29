@@ -75,6 +75,28 @@ def test_what_may_come_is_never_told_as_known(brief):
     assert not any("will" in line for line in said if line.startswith("The latest"))
 
 
+def test_a_photo_caption_and_an_opinion_are_no_events():
+    report = n.Report("Alpha", Article("Strikes on Bergen", "Alpha", "2026-12-29", "", "People check their cars after a strike in Bergen on Sunday. (Ola Berg/Reuters)\nAnalysts say the war in Bergen has killed thousands since autumn began there."), True)
+    found = n.Briefing("Bergen", ["Bergen"], [report])
+    assert n.happenings([report], ["Bergen"], TODAY) == [] and [o for o in n.outlook(found, TODAY) if o.kind == "expected"] == []
+
+
+def test_the_dead_of_two_different_days_are_not_set_against_each_other():
+    texts = [("Alpha", "Three people were killed in Bergen on Sunday, the mayor said."), ("Beta", "At least 1,500 people have been killed in Trondheim this year, the ministry said."), ("Gamma", "Eleven people were killed in Bergen on Friday, the mayor said.")]
+    found = n.Briefing("Bergen", ["Bergen"], [n.Report(o, Article(f"{o} on Bergen", o, "2026-12-29", "", t), True) for o, t in texts])
+    n._figures(found, TODAY)
+    assert found.differ == [] and found.agree == []
+
+
+def test_an_announced_truce_changes_what_she_expects():
+    days = ("24 December", "26 December", "28 December")
+    reports = [n.Report(o, Article("Bergen under fire", o, "2026-12-29", "", f"Drones struck Bergen again on {d}, the mayor of the city said. Talks were held in Oslo on {d} about Bergen and its port. A truce around Bergen will begin on 31 December, both sides say."), True) for o, d in zip(("Alpha", "Beta", "Gamma"), days)]
+    found = n.Briefing("Bergen", ["Bergen"], reports)
+    found.happenings = n.happenings(reports, ["Bergen"], TODAY)
+    mine = [o.what for o in n.goes_on(found, TODAY)]
+    assert any("until the truce announced for 31 December" in what for what in mine) and any(what.startswith("The fighting eases for the truce") for what in mine)
+
+
 def test_they_differ_on_the_injured(brief):
     what, who = next(d for d in brief.differ if "injured" in d[0])
     assert who["Alpha"].startswith("12") and who["Beta"].startswith("15")
@@ -100,3 +122,8 @@ def test_an_outlet_that_does_not_answer_is_left_out():
         return raw(url)
     room = n.Newsroom(refused, {"Alpha": "https://a.example/rss", "Beta": "https://b.example/rss"})
     assert {r.outlet for r in room.latest()} == {"Beta"}
+
+
+def test_a_town_is_known_by_another_spelling_within_the_country_of_the_story():
+    assert [p.name for p in n.places_in("Three were killed in Zaporizhzhia on Tuesday.", {"UA"})] == ["Zaporizhzhya"]
+    assert n.places_in("Three were killed in Zaporizhzhia on Tuesday.", {"US"}) == []

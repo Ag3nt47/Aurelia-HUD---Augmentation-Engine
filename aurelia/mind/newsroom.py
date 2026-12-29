@@ -18,14 +18,16 @@ import time
 import xml.etree.ElementTree as ET
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from difflib import get_close_matches
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
+from functools import lru_cache
 from typing import Callable, Iterable, Optional, Sequence
 
-from .articles import _BOILER, Article, _day, _list, _short, compare, names_in, plain, sentences_of, site_name
+from .articles import _BOILER, Article, _day, _list, _short, figures_in, names_in, sentences_of, site_name
 from .pages import read_page
-from .places import Place, _named, country_name, find
+from .places import Place, _named, _place, _table, country_name, find
 from .places import plain as plain_name
 
 log = logging.getLogger("aurelia.mind")
@@ -33,6 +35,7 @@ FEEDS = {"BBC": "https://feeds.bbci.co.uk/news/world/rss.xml", "The Guardian": "
          "Al Jazeera": "https://www.aljazeera.com/xml/rss/all.xml", "DW": "https://rss.dw.com/rdf/rss-en-all", "France 24": "https://www.france24.com/en/rss", "Sky News": "https://feeds.skynews.com/feeds/rss/world.xml",
          "ABC Australia": "https://www.abc.net.au/news/feed/51120/rss.xml", "CBC": "https://www.cbc.ca/webfeed/rss/rss-world", "BBC Business": "https://feeds.bbci.co.uk/news/business/rss.xml",
          "BBC Science": "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "Guardian Technology": "https://www.theguardian.com/technology/rss", "NPR News": "https://feeds.npr.org/1001/rss.xml"}
+_OUTLET = re.compile(r" (?:Business|Science|Technology|News)$")
 KEEP_S = 600.0                  # a feed is asked again after so long
 MOST = 6                        # so many reports are read in full
 
@@ -54,11 +57,14 @@ _MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
 _DATE = re.compile(rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)? (?:of )?({_MONTH})\.?|({_MONTH})\.? (\d{{1,2}})(?:st|nd|rd|th)?)(?:,? (\d{{4}}))?\b(?!\s?(?:percent|%))", re.IGNORECASE)
 _WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 _WEEKDAY = re.compile(rf"\b(next |last |this |coming )?({'|'.join(_WEEK)})\b", re.IGNORECASE)
-_NEAR = ((re.compile(r"\b(?:today|this morning|this afternoon|this evening|tonight|earlier today)\b", re.IGNORECASE), 0), (re.compile(r"\b(?:yesterday|overnight|last night)\b", re.IGNORECASE), -1), (re.compile(r"\btomorrow\b", re.IGNORECASE), 1))
+_NEAR = ((re.compile(r"\b(?:today|this morning|this afternoon|this evening|tonight|earlier today)\b", re.IGNORECASE), 0), (re.compile(r"\byesterday\b", re.IGNORECASE), -1), (re.compile(r"\btomorrow\b", re.IGNORECASE), 1))
 _AHEAD = re.compile(r"\b(?:will|(?:is|are) (?:due|set|scheduled|expected|likely|planning|poised|preparing) to|plans? to|(?:is|are) to (?:meet|vote|hold|begin|start|open|visit|decide|resume)|would|due (?:on|in|to)|scheduled for|expected (?:on|in)|"
                     r"could|may|might|ahead of|next (?:week|month|year)|in the coming (?:days|weeks|months)|by the end of)\b", re.IGNORECASE)
 _HEDGED = re.compile(r"\b(?:could|may|might|would|possibl[ey]|unless|if|risk|fears?|hopes?|unclear)\b", re.IGNORECASE)
 _EXPECTS = re.compile(r"\b(?:expects?|expected|warn(?:s|ed|ing)?|predict(?:s|ed)?|forecast(?:s|ed)?|analysts?|experts?|economists?|estimates?|believes?|likely|fears?)\b", re.IGNORECASE)
+_CAPTION = re.compile(r"\((?:[^()]{0,40}[:/] ?)?[^()]{2,40}(?:/[^()]{2,30})?\)\W*$|^(?:photos?|images?|pictures?|video|footage|satellite images)\b", re.IGNORECASE)
+_FORESEES = re.compile(r"\b(?:expects?|predict(?:s|ed)?|forecast(?:s|ed)?|warn(?:s|ed) (?:of|that))\b", re.IGNORECASE)
+_TRUCE = re.compile(r"\b(?:truce|cease-?fire|pause in (?:the )?fighting|armistice)\b", re.IGNORECASE)
 _PAST = re.compile(r"\bwould have\b|\bcould have\b|\bmay have\b|\bmight have\b|\bwas due to\b|\bhad been due\b|\bwere due to\b")
 
 
@@ -149,7 +155,7 @@ def read_feed(outlet: str, body: bytes) -> list[Report]:
             at = ""
         text = html.unescape(re.sub(r"<[^>]+>", " ", html.unescape(got.get("description", ""))))
         if got.get("title") and got.get("link", "").startswith("https://"):
-            out.append(Report(outlet.replace(" Business", "").replace(" Science", "").replace(" News", "") if outlet not in ("Sky News",) else outlet,
+            out.append(Report(_OUTLET.sub("", outlet).replace("Guardian", "The Guardian") if outlet not in ("Sky News", "The Guardian") else outlet,
                               Article(html.unescape(got["title"]), outlet, at, "", " ".join(text.split())[:900], got["link"])))
     return out
 
@@ -188,7 +194,7 @@ class Newsroom:
             hits = [name for name in names if re.search(rf"\b{re.escape(name)}", text, re.IGNORECASE)]
             first = 2.0 if names and names[0] in hits else 0.0
             score = first + len(hits) + 0.25 * len(want & _stems(report.article.title))
-            if score >= (2 if len(names) < 3 else 3):
+            if score >= (2 if len(names) < 3 else 3.5):           # the country alone is not the story
                 ranked.append((-score, n, report))
         picked: list[Report] = []
         for lap in (1, 2, 3):                   # one from each outlet first, then a second
@@ -221,7 +227,7 @@ class Newsroom:
         own = [Report(site_name(article.site) or "This article", article, True)] if article is not None and len(article.text) > 200 else []
         out.reports = own + found
         out.happenings = happenings(out.reports, names, today)
-        _figures(out)
+        _figures(out, today)
         out.outlook = outlook(out, today)
         return out
 
@@ -244,7 +250,10 @@ def day_of(sentence: str, written: date) -> tuple[Optional[date], bool]:
     for pattern, shift in _NEAR:
         if pattern.search(sentence):
             return written + timedelta(days=shift), shift > 0
-    if found := _WEEKDAY.search(sentence):
+    found = _WEEKDAY.search(sentence)
+    if not found and re.search(r"\b(?:overnight|last night)\b", sentence, re.IGNORECASE):
+        return written - timedelta(days=1), False
+    if found:
         back = (written.weekday() - _WEEK.index(found[2].lower())) % 7
         ahead = (found[1] or "").strip().lower() in ("next", "coming") or bool(_AHEAD.search(sentence[:found.start()])) and not _PAST.search(sentence)
         if ahead:
@@ -292,8 +301,16 @@ def places_in(sentence: str, lands: set[str]) -> list[Place]:
     return out[:5]
 
 
+@lru_cache(maxsize=8)
+def _towns(lands: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(name for name, lines in _table().items() if len(name) >= 7 and any(_place(line).country in lands for line in lines))
+
+
 def _town(said: str, lands: set[str]) -> Optional[Place]:
-    found = [p for p in _named(plain_name(said)) if p.country in lands]
+    found = [p for p in _named(said) if p.country in lands]
+    if not found and len(said) >= 7:            # Zaporizhzhia stands as Zaporizhzhya in the table: within one country, nearly the same name is the same town
+        near = get_close_matches(plain_name(said), _towns(tuple(sorted(lands))), 1, 0.88)
+        found = [p for p in _named(near[0]) if p.country in lands] if near else []
     return replace(max(found, key=lambda p: p.people), said=said) if found else None
 
 
@@ -310,11 +327,11 @@ def happenings(reports: Iterable[Report], names: Sequence[str], today: date, bac
     for report in reports:
         written = report.day or today
         for n, sentence in enumerate(sentences_of(f"{report.article.text}" if report.whole else f"{_short(report.article.title)}. {report.article.text}")):
-            if len(sentence) > 340 or _BOILER.search(sentence):
+            if len(sentence) > 340 or _BOILER.search(sentence) or _CAPTION.search(sentence):
                 continue
             kind = kind_of(sentence)
             day, ahead = day_of(sentence, written)
-            if not kind or ahead or day is None and n > 1 or _AHEAD.search(sentence) and day is None:
+            if not kind or ahead or day is None and (n > 1 or _EXPECTS.search(sentence)) or _AHEAD.search(sentence) and day is None:
                 continue
             when = day or written
             if not today - timedelta(days=back) <= when <= today + timedelta(days=1):
@@ -336,25 +353,38 @@ def happenings(reports: Iterable[Report], names: Sequence[str], today: date, bac
     return sorted(out, key=lambda h: (h.day, -len(h.outlets)))
 
 
-def _figures(out: Briefing) -> None:
+_AT = re.compile(r"\b(?:in|at|on|near|outside|around) (?:the (?:city|town|village|region|port) of )?([A-Z][\w'’-]{3,})\b(?!,? \d)")
+
+
+@lru_cache(maxsize=1)
+def _COUNTRIES() -> frozenset:
+    from .places import _countries
+    return frozenset(n.title() for n in _countries().values()) | {w.title() for w in (*_WEEK, *_MONTHS)}
+
+
+def _figures(out: Briefing, today: date) -> None:
     """Which figures several outlets give, where they differ, and what one alone has."""
-    whole = [r for r in out.reports if r.whole][:5]
-    agree: dict[tuple[str, str], list[str]] = {}
-    differ: dict[str, dict[str, str]] = {}
-    for n, one in enumerate(whole):
-        for two in whole[n + 1:]:
-            if one.outlet == two.outlet:
+    lands = lands_of(out.reports)
+    counted: dict[tuple, dict[str, tuple[str, float]]] = {}
+    for report in out.reports:
+        for sentence in sentences_of(report.article.whole):
+            if _CAPTION.search(sentence):
                 continue
-            both = compare(one.article, two.article)
-            if both.alike < 20:
-                continue
-            for what, figure in both.agree:
-                who = agree.setdefault((plain(what), figure), [])
-                who += [o for o in (one.outlet, two.outlet) if o not in who]
-            for what, a, b in both.differ:
-                differ.setdefault(plain(what), {}).update({one.outlet: a, two.outlet: b})
-    out.agree = [(what, figure, who) for (what, figure), who in sorted(agree.items(), key=lambda a: -len(a[1]))][:6]
-    out.differ = list(differ.items())[:5]
+            day = day_of(sentence, report.day or today)[0] or (report.day or today)
+            for spot in {p.name for p in places_in(sentence, lands) if p.name != country_name(p.country)} | {m[1] for m in _AT.finditer(sentence)} - _COUNTRIES():
+                for figure in figures_in(sentence):
+                    if figure.unit in ("dead", "injured", "missing", "magnitude"):        # one number of one happening: the same day, the same spot
+                        counted.setdefault((figure.unit, spot, day), {}).setdefault(report.outlet, (figure.said, figure.amount))
+    for (unit, spot, day), who in sorted(counted.items(), key=lambda c: (-len(c[1]), -c[0][2].toordinal())):
+        if len(who) < 2:
+            continue
+        what = f"{ {'dead': 'the death toll', 'injured': 'the injured', 'missing': 'the missing', 'magnitude': 'the magnitude'}[unit]} in {spot}, {_said(day)}"
+        if len({amount for _, amount in who.values()}) == 1:
+            out.agree.append((what, next(iter(who.values()))[0], list(who)))
+        else:
+            out.differ.append((what, {o: said for o, (said, _) in who.items()}))
+    out.agree, out.differ = out.agree[:4], out.differ[:4]
+    whole = [r for r in out.reports if r.whole]
     several = {h.said for h in out.happenings if len(h.outlets) > 1}
     if len(whole) > 1:
         for h in reversed(out.happenings):
@@ -383,7 +413,7 @@ def outlook(brief: Briefing, today: date) -> list[Outlook]:
         for sentence in sentences_of(report.article.text):
             if not 40 <= len(sentence) <= 300 or not (_AHEAD.search(sentence) or _EXPECTS.search(sentence)) or _PAST.search(sentence) or _BOILER.search(sentence) or sentence.rstrip("\"”’'").endswith("?"):
                 continue
-            if not _concerns(brief.names, sentence) and not kind_of(sentence):
+            if _CAPTION.search(sentence) or not _concerns(brief.names[:5], sentence) and not kind_of(sentence):
                 continue
             day, ahead = day_of(sentence, written)
             same = next((o for o in announced + expected if o.day == day and len(_stems(o.what) & _stems(sentence)) >= 5), None)
@@ -396,7 +426,7 @@ def outlook(brief: Briefing, today: date) -> list[Outlook]:
             if ahead and day is not None and day >= today:
                 hedged = bool(_HEDGED.search(sentence))
                 announced.append(Outlook(sentence, "announced", "possible" if hedged else "likely", f"for {_said(day)}", [report.outlet], day))
-            elif _EXPECTS.search(sentence):
+            elif (_FORESEES.search(sentence) or _EXPECTS.search(sentence) and _AHEAD.search(sentence)) and _concerns(brief.names[:5], sentence):
                 who = _who(sentence)
                 expected.append(Outlook(sentence, "expected", "possible" if _HEDGED.search(sentence) else "likely", f"according to {who}" if who else "the report says so", [report.outlet]))
     announced.sort(key=lambda o: (o.day or today, -len(o.outlets)))
@@ -404,10 +434,16 @@ def outlook(brief: Briefing, today: date) -> list[Outlook]:
     return announced[:4] + expected[:3] + goes_on(brief, today)[:2]
 
 
+def _truce(brief: Briefing, today: date) -> Optional[date]:
+    """The day a truce is announced for, if one is."""
+    days = [day for r in brief.reports for s in sentences_of(r.article.text) if _TRUCE.search(s) and _AHEAD.search(s) for day, ahead in [day_of(s, r.day or today)] if ahead and day and day >= today]
+    return min(days) if days else None
+
+
 def goes_on(brief: Briefing, today: date) -> list[Outlook]:
     """What follows if things go on as they did. It takes three happenings of one kind on two days, from two outlets."""
     out = []
-    lately = [h for h in brief.happenings if (today - h.day).days <= 10]
+    lately, pause = [h for h in brief.happenings if (today - h.day).days <= 10], _truce(brief, today)
     for kind, _ in Counter(h.kind for h in lately).most_common():
         mine = [h for h in lately if h.kind == kind]
         who, days = {o for h in mine for o in h.outlets}, {h.day for h in mine}
@@ -418,12 +454,15 @@ def goes_on(brief: Briefing, today: date) -> list[Outlook]:
         half = [h for h in mine if (today - h.day).days <= 4]
         pace = "more often of late" if len(half) > 0.65 * len(mine) and len(mine) > 4 else "at the same pace" if half else "less often of late"
         word = {"Movement": "More movement", "Attack": "More attacks", "Talks": "More talks", "Nature": "More of the same weather or tremors", "Protest": "More protests"}[kind]
-        spoken = f"{word}{f' around {_list(where)}' if where else ''} in the days ahead"
+        spoken = f"{word}{f' around {_list(where)}' if where else ''} {f'until the truce announced for {_said(pause)}' if pause and kind in ('Attack', 'Movement') else 'in the days ahead'}"
         chance = "likely" if pace != "less often of late" and len(who) > 2 else "possible"
         out.append(Outlook(spoken, "estimate", chance, f"{len(mine)} reports in {max(2, (today - min(days)).days + 1)} days, {pace}", sorted(who)))
+    truce = _truce(brief, today)
     talks, fights = ([h for h in lately if h.kind in kinds] for kinds in (("Talks",), ("Movement", "Attack")))
     if len(talks) >= 2 and len(fights) >= 2:
-        out.append(Outlook("Talks and fighting side by side for now, with no end of the fighting before a date for a truce is named", "estimate", "possible", f"{len(talks)} reports of talks and {len(fights)} of fighting in the last ten days", sorted({o for h in talks + fights for o in h.outlets})))
+        rests, who = f"{len(talks)} reports of talks and {len(fights)} of fighting in the last ten days", sorted({o for h in talks + fights for o in h.outlets})
+        out.append(Outlook(f"The fighting eases for the truce announced for {_said(truce)}, if both sides keep to it, and goes on after it unless it is made longer" if truce else
+                           "Talks and fighting go on side by side until a date for a truce is named", "estimate", "possible", rests, who))
     return out
 
 
@@ -456,7 +495,7 @@ def words(brief: Briefing) -> list[str]:
     said = [f"{len(others)} outlet{'s' if len(others) != 1 else ''} on this: {_list(others[:4])}."]
     last = [h for h in brief.happenings if h.dated] or brief.happenings
     if last:
-        newest = max(last, key=lambda h: (h.day, len(h.outlets), h.kind in ("Movement", "Attack")))
+        newest = max(last, key=lambda h: (h.day, _concerns(brief.names[:3], h.said), len(h.outlets), h.kind in ("Movement", "Attack")))
         said.append(f"The latest, {_said(newest.day)}, from {_list(newest.outlets[:2])}: {cut(newest.said, 220)}")
     moves = [p for p in pins(brief) if p[2].kind == "Movement"]
     if moves:
