@@ -26,6 +26,10 @@ def app():
     ("JFK to LHR is far.", "J F K to L H R is far."),
     ("See https://www.example.com/a?b=1 for “more”.", "See example.com for more."),
     ("Version 3.14 at 99:99", "Version 3.14 at 99:99"),
+    ("Opened Trip to Peru.txt for you.", "Opened the Trip to Peru file for you."),
+    ("I keep it in notes.txt file.", "I keep it in the notes file."),
+    ("It moves at 12 km/h, or 60 mph.", "It moves at 12 kilometres an hour, or 60 miles an hour."),
+    ("It is 5°C, tonight -3 °C, 30% rain.", "It is 5 degrees, tonight minus 3 degrees, 30 percent rain."),
 ])
 def test_what_is_written_is_said_as_one_would_say_it(written, said):
     assert natural.aloud(written) == said

@@ -78,23 +78,22 @@ class Whereabouts:
         if closer and turn == self._turn and self.research.scholar.online:
             self._closer(found, pictures[0], subject, len(pictures), turn)
         if found.step(SPOT) is None and turn == self._turn and (seen := self._clues(pictures[0], looks)) and turn == self._turn:
-            before, names = found.step(COUNTRY), found.names           # what grows and stands there, once it is found in the picture
-            found = deduce.deduce(world, logs, seen, read, closer)
-            found.names = names
-            self._show(found, subject, len(pictures))
-            self.research._say.emit(self._also(seen, before, found.step(COUNTRY)))
+            before, after = found.step(COUNTRY), deduce.deduce(world, logs, seen, read, closer)     # what grows and stands there, once it is found in the picture
+            now, codes = after.step(COUNTRY), deduce._codes()
+            if now is not None and (before is None or now.name != before.name or any(codes.get(now.name, "") in c.lands for c, _ in seen)):
+                after.names, found = found.names, after         # one that fits nowhere near is more likely misread than telling, and is not told
+                self._show(found, subject, len(pictures))
+                self.research._say.emit(self._also(seen, before, now))
         self._keep(found, subject, time.monotonic() - began)
         return True
 
     @staticmethod
-    def _also(seen: Sequence[tuple[Any, float]], before: Optional[Step], now: Optional[Step]) -> str:
+    def _also(seen: Sequence[tuple[Any, float]], before: Optional[Step], now: Step) -> str:
         """What the clues add to an answer that was given already."""
         codes = deduce._codes()
-        land = codes.get(now.name, "") if now else ""
+        land = codes.get(now.name, "")
         fits = [c for c, _ in seen if land in c.lands]
         said = f"I also see {deduce._and([c.said for c in (fits or [c for c, _ in seen])[:2]])}"
-        if now is None:
-            return f"{said}, but that is not enough to name a country."
         if before is None or before.name != now.name:
             return f"{said}. That makes it {deduce._the(now.name)}, I think."
         note = next((c.note for c in fits if c.note), "")

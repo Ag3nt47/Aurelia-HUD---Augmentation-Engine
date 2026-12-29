@@ -88,6 +88,36 @@ def volume(way: str, steps: int = 3) -> str:
     return {"up": "Louder.", "down": "Quieter.", "mute": "The sound is switched."}[way]
 
 
+def settle_half(side: str) -> None:
+    """After Win+Left or Win+Right: Windows gives a window that was at its largest only its old place back, and on some
+    computers snaps none at all. If the one in front is not on that half by then, it is put there."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.WinDLL("user32")          # an own handle: the types set here are nobody else's
+    user.GetForegroundWindow.restype = user.MonitorFromWindow.restype = wintypes.HANDLE
+    user.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+
+    class Screen(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("whole", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+    user.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Screen)]
+    window, pid, at, screen = user.GetForegroundWindow(), wintypes.DWORD(), wintypes.RECT(), Screen(size=ctypes.sizeof(Screen))
+    user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+    if not window or pid.value == os.getpid() or not user.GetWindowRect(window, ctypes.byref(at)) or not user.GetMonitorInfoW(user.MonitorFromWindow(window, 2), ctypes.byref(screen)):
+        return
+    work = screen.work
+    half, tall = (work.right - work.left) // 2, work.bottom - work.top
+    left = work.left if side == "left" else work.left + half
+    if abs(at.left - left) > 24 or abs(at.bottom - at.top - tall) > 40:
+        user.ShowWindow(window, 9)
+        user.SetWindowPos(window, None, left, work.top, half, tall, 0x0014)     # its place among the windows stays, and so does the focus
+
+
 def bring_forward(pid: int, title: str) -> bool:
     if sys.platform == "win32":
         return _bring_windows(pid, title)

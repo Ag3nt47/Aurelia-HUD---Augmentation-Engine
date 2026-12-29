@@ -127,3 +127,19 @@ def test_an_outlet_that_does_not_answer_is_left_out():
 def test_a_town_is_known_by_another_spelling_within_the_country_of_the_story():
     assert [p.name for p in n.places_in("Three were killed in Zaporizhzhia on Tuesday.", {"UA"})] == ["Zaporizhzhya"]
     assert n.places_in("Three were killed in Zaporizhzhia on Tuesday.", {"US"}) == []
+
+
+def test_many_reports_of_one_happening_are_no_trend():
+    reports = [n.Report(o, Article("Strike on Bergen harbour", o, "2026-12-29", "", f"A strike hit the harbour of Bergen on Monday, {w}. The strike on Bergen on Monday damaged a shipyard, {w}. Bergen was struck on Monday before dawn, {w}."), True)
+               for o, w in (("Alpha", "the mayor said"), ("Beta", "officials said"), ("Gamma", "residents told us"))]
+    found = n.Briefing("Bergen", ["Bergen"], reports)
+    found.happenings = n.happenings(reports, ["Bergen"], TODAY)
+    mine = n.goes_on(found, TODAY)
+    assert mine and mine[0].chance == "open" and "one happening is no trend" in mine[0].what and not any("More attacks" in o.what for o in mine)
+
+
+def test_the_latest_is_about_the_story_and_not_beside_it():
+    reports = [n.Report("Alpha", Article("Strike on Bergen", "Alpha", "2026-12-29", "", "Rescuers searched the harbour of Bergen after the strike."), True), n.Report("Beta", Article("Mining firm and Bergen", "Beta", "2026-12-29", "", "Shares rose. The firm holds its meeting in Toronto on Tuesday."), True)]
+    found = n.Briefing("Bergen", ["Bergen"], reports)
+    found.happenings = n.happenings(reports, ["Bergen"], TODAY)
+    assert "Toronto" not in next(line for line in n.words(found) if line.startswith("The latest"))

@@ -1161,7 +1161,8 @@ class Research(QObject):
         mine = next((rows[k] for k in ("Safe to open", "Best move", "A mine for certain", "Nothing is certain", "Next") if k in rows), "")
         self.record.add("figured", name=look.name, built=built, rules=rules[:3], own=mine)
         if mine:
-            host.say(f"By its build this is {built or look.name}. {mine if mine[-1:] in '.!?' else mine + '.'}"[:300])
+            named, first = built or look.name, mine[:1].upper() + mine[1:]
+            host.say(f"By its build this is {named[:1].upper() + named[1:]}. {first if first[-1:] in '.!?' else first + '.'}"[:300])
             return True
         who = next((w for w in self.advisers.ready() if w != "council"), "")
         if host.talk.brain is None and not who:

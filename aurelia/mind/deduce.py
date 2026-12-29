@@ -258,7 +258,7 @@ def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = 
         from .places import _STATES
         name = next((k.title() for k, v in _STATES.items() if v == str(states[top])), "")
         if name and percent(parts[top] * share[order[0]]) >= ENOUGH:
-            out.steps.append(Step(STATE, name, percent(parts[top] * share[order[0]]), says(for_it) or ("how the land looks",)))
+            out.steps.append(Step(STATE, name, percent(parts[top] * share[order[0]]), ("of all the states it looks most like this one",)))
     if not closer:
         out.stopped = "I go no closer where a person or a home is in the picture"
         return out
@@ -273,7 +273,7 @@ def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = 
         if town is not None and within <= 500:
             out.spot, out.within = town, within
             if within <= 250:
-                out.steps.append(Step(AREA, f"around {town.name}", percent(0.6 * share[order[0]]), (f"it looks like the land within {max(10, round(within, -1)):.0f} km of it",)))
+                out.steps.append(Step(AREA, f"around {town.name}", min(percent(0.6 * share[order[0]]), out.steps[-1].chance), (f"it looks like the land within {max(10, round(within, -1)):.0f} km of it",)))
     return out
 
 
@@ -291,7 +291,7 @@ def _nearest_large(world: World, country: str, middle: np.ndarray) -> Optional[P
 
 def _where(lands: frozenset[str]) -> str:
     names = sorted(country_name(code) for code in lands)
-    return f"found in {', '.join(names[:3])}{f' and {len(names) - 3} more countries' if len(names) > 3 else ''}"
+    return f"found in {', '.join(names[:3])}{f' and {len(names) - 3} more countr' + ('y' if len(names) == 4 else 'ies') if len(names) > 3 else ''}"
 
 
 #: The picture is of these, and where they are is nobody's business.

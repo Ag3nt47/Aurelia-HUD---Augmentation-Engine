@@ -127,6 +127,10 @@ class Steps(QObject):
             done = hand.press(seen.view.id, part.split("+"), intent=f"{said}, as the person said")
             if not done.ok:
                 return done
+        if keys in ("win+left", "win+right"):
+            from ..control import desktop
+            time.sleep(0.4)
+            desktop.settle_half(keys[4:])
         return done
 
     @staticmethod

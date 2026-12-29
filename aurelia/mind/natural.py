@@ -116,10 +116,24 @@ def _clock(m: re.Match) -> str:
     return f"{hour % 12 or 12} {half}" if not minute else f"{hour % 12 or 12} {'oh ' if minute < 10 else ''}{minute} {half}"
 
 
+def _file(m: re.Match) -> str:
+    """"Trip to Peru.txt" is "the Trip to Peru file". Only words with a capital before it, or little ones between them, are of the name."""
+    return f"the {re.sub('[_-]+', ' ', m[1])} file"
+
+
 _MONEY = {"$": "dollars", "€": "euros", "£": "pounds"}
 _ALOUD: tuple[tuple[re.Pattern, object], ...] = tuple((re.compile(pattern), say) for pattern, say in (
     (r"https?://(?:www\.)?([^/\s]+)\S*", r"\1"),
-    (r"\b([\w-]+)\.(?:txt|md|docx?|pdf|xlsx?|csv|py|js|ts|html|json)\b", lambda m: f"the {re.sub('[_-]+', ' ', m[1])} file"),
+    (r"\b(?:[Tt]he )?((?!(?:In|On|At|This|That|It|Is|Open|Opened|And|From|I)\b)[A-Z][\w-]*(?: (?:(?:to|of|the|for|and|in|on|a|with) )*[A-Z\d][\w-]*)+)\.(?:txt|md|docx?|pdf|xlsx?|csv|py|js|ts|html|json)\b(?: file\b)?", _file),
+    (r"\b(?:[Tt]he )?([\w-]+)\.(?:txt|md|docx?|pdf|xlsx?|csv|py|js|ts|html|json)\b(?: file\b)?", _file),
+    (r"(?<=\d) ?km/h\b", " kilometres an hour"),
+    (r"(?<=\d) ?mph\b", " miles an hour"),
+    (r"(?<=\d) ?m/s\b", " metres a second"),
+    (r"(?<![\w.])[-−](?=\d+(?:\.\d+)? ?°)", "minus "),
+    (r"(?<=\d) ?°C\b", " degrees"),
+    (r"(?<=\d) ?°F\b", " degrees Fahrenheit"),
+    (r"(?<=\d) ?°", " degrees"),
+    (r"(?<=\d) ?%", " percent"),
     (r"([$€£])\s?(\d[\d,]*(?:\.\d+)?)(k|m|bn)?\b", lambda m: f"{m[2].replace(',', '')}{ {'k': ' thousand', 'm': ' million', 'bn': ' billion'}.get(m[3] or '', '')} {_MONEY[m[1]]}"),
     (r"(?<=\d) ?km\b", " kilometres"),
     (r"(?<![\d.])(-?)(\d{1,3})\.(\d{3,})\b", lambda m: f"{'minus ' if m[1] else ''}{m[2]} point {' '.join(m[3])}"),
@@ -262,20 +276,21 @@ def load_vera(threads: int = 2):
     os.environ.setdefault("HF_HOME", str(where))
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")            # plain downloads, which more networks allow
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-    here = [name for name in (style.name, *VOICES) if (folder() / f"{name}.ready").is_file()]
+    wanted = style.name if style.name != ANGERONA else next(name for name in VOICES if name != ANGERONA)      # Angerona is not one of these: without its package, another speaks
+    here = [name for name in (wanted, *VOICES) if name != ANGERONA and (folder() / f"{name}.ready").is_file()]
     import huggingface_hub.constants
-    huggingface_hub.constants.HF_HUB_OFFLINE = here[:1] == [style.name]         # all of it is here: nobody is asked
+    huggingface_hub.constants.HF_HUB_OFFLINE = here[:1] == [wanted]         # all of it is here: nobody is asked
     import torch
     from pocket_tts import TTSModel
     torch.set_num_threads(threads)
-    model = TTSModel.load_model(temp=VOICES[style.name][1])
+    model = TTSModel.load_model(temp=VOICES[wanted][1])
     try:
-        voice = quiet.workers(lambda: model.get_state_for_audio_prompt(style.name))        # its helpers step back for good
-        (folder() / f"{style.name}.ready").touch()
+        voice = quiet.workers(lambda: model.get_state_for_audio_prompt(wanted))        # its helpers step back for good
+        (folder() / f"{wanted}.ready").touch()
     except Exception as error:
         if not here:
             raise
-        log.warning("The voice %s cannot be fetched now, so %s speaks: %s", style.name, here[0], error)
+        log.warning("The voice %s cannot be fetched now, so %s speaks: %s", wanted, here[0], error)
         voice = model.get_state_for_audio_prompt(here[0])
     return model, voice
 

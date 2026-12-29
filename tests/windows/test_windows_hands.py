@@ -216,7 +216,10 @@ def test_a_program_is_opened_by_what_people_call_it(hands, steps):
     before = {w["title"] for w in hands.windows()}
     with hands.at_a_word():
         done = steps._opened(hands, name)
-    print("hands: opened by name", done.ok, done.text[:120], [w["title"] for w in hands.windows()])
+    ends = time.monotonic() + 15
+    while time.monotonic() < ends and not any("Character Map" in w["title"] for w in hands.windows()):
+        time.sleep(0.4)
+    print("hands: opened by name", done.ok, done.text[:120], [w["title"] for w in hands.windows() if w["title"] not in before])
     assert done.ok and any("Character Map" in w["title"] for w in hands.windows() if w["title"] not in before)
     with pytest.raises(ValueError):
         desktop.open_thing("Nothing of this name at all")
@@ -240,6 +243,8 @@ def test_a_window_is_moved_and_put_away_by_word(hands, pad, steps):
     assert big[2] > was[2] * 1.4
     left = do("snap this to the left")
     assert left[0] < 40 and left[2] < big[2] * 0.75
+    right = do("snap this to the right")
+    assert right[0] > big[2] * 0.4 and right[2] < big[2] * 0.75
 
 
 def test_words_are_found_and_changed_in_a_document(hands, steps, tmp_path):

@@ -371,7 +371,7 @@ def _figures(out: Briefing, today: date) -> None:
             if _CAPTION.search(sentence):
                 continue
             day = day_of(sentence, report.day or today)[0] or (report.day or today)
-            for spot in {p.name for p in places_in(sentence, lands) if p.name != country_name(p.country)} | {m[1] for m in _AT.finditer(sentence)} - _COUNTRIES():
+            for spot in {p.said or p.name for p in places_in(sentence, lands) if p.name != country_name(p.country)} | {m[1] for m in _AT.finditer(sentence)} - _COUNTRIES():
                 for figure in figures_in(sentence):
                     if figure.unit in ("dead", "injured", "missing", "magnitude"):        # one number of one happening: the same day, the same spot
                         counted.setdefault((figure.unit, spot, day), {}).setdefault(report.outlet, (figure.said, figure.amount))
@@ -379,7 +379,10 @@ def _figures(out: Briefing, today: date) -> None:
         if len(who) < 2:
             continue
         what = f"{ {'dead': 'the death toll', 'injured': 'the injured', 'missing': 'the missing', 'magnitude': 'the magnitude'}[unit]} in {spot}, {_said(day)}"
-        if len({amount for _, amount in who.values()}) == 1:
+        amounts = [amount for _, amount in who.values()]
+        if max(amounts) > 6 * max(1.0, min(amounts)):       # the dead of one day and those of a whole war are two numbers, and no difference of opinion
+            continue
+        if len(set(amounts)) == 1:
             out.agree.append((what, next(iter(who.values()))[0], list(who)))
         else:
             out.differ.append((what, {o: said for o, (said, _) in who.items()}))
@@ -447,9 +450,13 @@ def goes_on(brief: Briefing, today: date) -> list[Outlook]:
     for kind, _ in Counter(h.kind for h in lately).most_common():
         mine = [h for h in lately if h.kind == kind]
         who, days = {o for h in mine for o in h.outlets}, {h.day for h in mine}
-        if kind in ("Decision", "Figures") or len(mine) < 3 or len(days) < 2 or len(who) < 2:
+        if kind in ("Decision", "Figures") or len(mine) < 3 or len(who) < 2:
             continue
-        spots = Counter(p.name for h in mine for p in h.places if p.name not in {country_name(p.country)})
+        if len(days) < 3:                       # many reports of one happening are no row of happenings
+            if kind == Counter(h.kind for h in lately).most_common(1)[0][0]:
+                out.append(Outlook(f"Whether more follows is open: the reports are about what happened on {_list([_said(d) for d in sorted(days)])}, and one happening is no trend", "estimate", "open", f"{len(mine)} reports from {len(who)} outlets, all of {'one day' if len(days) == 1 else 'two days'}", sorted(who)))
+            continue
+        spots = Counter(p.said or p.name for h in mine for p in h.places if p.name not in {country_name(p.country)})
         where = [name for name, n in spots.most_common(2) if n > 1] or [name for name, _ in spots.most_common(1)]
         half = [h for h in mine if (today - h.day).days <= 4]
         pace = "more often of late" if len(half) > 0.65 * len(mine) and len(mine) > 4 else "at the same pace" if half else "less often of late"
@@ -477,7 +484,7 @@ def pins(brief: Briefing, most: int = 14) -> list[tuple[Place, str, Happening]]:
     for h in reversed(brief.happenings):
         for place in h.places:
             if place.name and place.name != country_name(place.country) and (place.lat or place.lon) and place.name not in out:
-                out[place.name] = (place, f"{place.name}: {h.kind.lower()}, {h.day.day} {h.day:%b}", h)
+                out[place.name] = (place, f"{place.said or place.name}: {h.kind.lower()}, {h.day.day} {h.day:%b}", h)
     return list(out.values())[:most]
 
 
@@ -493,13 +500,13 @@ def words(brief: Briefing) -> list[str]:
     if len(brief.reports) < 2:
         return [f"I found nothing else on {brief.topic or 'this'} in the latest reports of {len(FEEDS)} feeds."]
     said = [f"{len(others)} outlet{'s' if len(others) != 1 else ''} on this: {_list(others[:4])}."]
-    last = [h for h in brief.happenings if h.dated] or brief.happenings
+    last = brief.happenings
     if last:
-        newest = max(last, key=lambda h: (h.day, _concerns(brief.names[:3], h.said), len(h.outlets), h.kind in ("Movement", "Attack")))
+        newest = max(last, key=lambda h: (h.day, _concerns(brief.names[:3], h.said), h.dated, len(h.outlets), h.kind in ("Movement", "Attack")))
         said.append(f"The latest, {_said(newest.day)}, from {_list(newest.outlets[:2])}: {cut(newest.said, 220)}")
     moves = [p for p in pins(brief) if p[2].kind == "Movement"]
     if moves:
-        said.append(f"Movement is reported at {_list([p[0].name for p in moves[:4]])}.")
+        said.append(f"Movement is reported at {_list([p[0].said or p[0].name for p in moves[:4]])}.")
     if brief.differ:
         what, who = brief.differ[0]
         said.append(f"They differ on {what}: {_list([f'{o} says {v}' for o, v in list(who.items())[:2]])}.")
@@ -508,7 +515,7 @@ def words(brief: Briefing) -> list[str]:
     if told is not None:
         said.append(f"{'Announced' if told.kind == 'announced' else 'Expected'}, by {told.outlets[0]}: {cut(told.what, 200)}")
     if mine is not None:
-        said.append(f"My estimate, and no more than that: {mine.what[0].lower() + mine.what[1:]}. {mine.chance.capitalize()}, going by {mine.rests}.")
+        said.append(f"My estimate, and no more than that: {mine.what[0].lower() + mine.what[1:]}." + (f" {mine.chance.capitalize()}, going by {mine.rests}." if mine.chance != "open" else ""))
     if brief.ties:
         said.append(f"And it touches something of yours: {brief.ties[0]}.")
     return said

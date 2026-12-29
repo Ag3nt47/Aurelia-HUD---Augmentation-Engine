@@ -13,6 +13,11 @@
 
 `tools/build_places.py` makes the first four, `build_things.py`, `build_aspects.py` and `build_atlas.py` in the same folder the others.
 
+`clues.npz` (`tools/build_clues.py`): how each of the clues in `mind/cluebook.py`, such as a birch wood or a kind of kerb,
+reads to the recogniser. The words are written here. From where on each counts was measured on 400 street views of
+*OpenStreetView-5M* (CC BY-SA 4.0), in the selection https://huggingface.co/datasets/giahuy4205/osv5m-im2gps3k-nearby-v1; no
+picture is in the file. Those that said nothing about a country were left out.
+
 `lands.npz` (`tools/build_lands.py`): how the streets and the land of 114 countries would be described to the recogniser.
 The descriptions are written here. How sharply they are to be read was fitted on 324 street views with a known country from
 the dataset *google-streetview-images-by-country* (MIT); no picture is in the file.

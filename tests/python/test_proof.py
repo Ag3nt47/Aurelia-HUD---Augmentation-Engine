@@ -412,7 +412,7 @@ def test_figure_this_out_goes_by_the_build_then_the_page_then_a_model(app, helpe
     look = Look(target, ("k",), 0.0, state="ready", about="game", name="minesweeper")
     look.rows = {"Safe to open": "row 4, column 3; row 5, column 3"}
     helper.research.scholar.look = look
-    assert helper.research.obey(understand("what is the best move")) and helper.said[-1] == "By its build this is minesweeper. row 4, column 3; row 5, column 3."
+    assert helper.research.obey(understand("what is the best move")) and helper.said[-1] == "By its build this is Minesweeper. Row 4, column 3; row 5, column 3."
     page = SimpleNamespace(text="Try to join all the islands into one group. Click a square to turn it black.", title="Islands", kind="game")
     helper.research.scholar.look = Look(target, ("k2",), 0.0, state="ready", about="game", name="Islands", page=page)
     helper.research.scholar._sharp = lambda rect: None
