@@ -114,6 +114,7 @@ begin = assistant.Assistant.start
 
 def started(self, *a, **k):
     out = begin(self, *a, **k)
+    self._heard.connect(lambda text, addressed: note(kind="heard", text=text, addressed=addressed))    # beside her own listener, never in its place
 
     def tell():
         try:
@@ -219,12 +220,6 @@ class Line:
 LINE = []
 if os.environ.get("FILM_EAR"):
     assistant.Microphone = Line
-    on_heard = assistant.Assistant._on_heard
-
-    def heard(self, text, addressed):
-        note(kind="heard", text=text, addressed=addressed)
-        return on_heard(self, text, addressed)
-    assistant.Assistant._on_heard = heard
 
 HANDS = [0, True]                       # steps her hands have finished, and whether the last one was done
 assistant.Assistant.start = started

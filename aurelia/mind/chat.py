@@ -51,7 +51,9 @@ class Reply:
 _HELLO = re.compile(r"(?:hi|hello|hey|good (?:morning|afternoon|evening|day)|morning|evening|yo|greetings)(?: there| aurelia)?[.!\s]*", re.IGNORECASE)
 _THANKS = re.compile(r"(?:thanks?(?: you)?(?: (?:a lot|very much|so much|aurelia))?|cheers|much appreciated|ta|thx|great,? thanks|perfect,? thanks)[.!\s]*", re.IGNORECASE)
 _PRAISE = re.compile(r"(?:(?:well|nicely) done|good (?:job|work|girl|one)|nice(?: one| work)?|great(?: job| work)?|perfect|awesome|brilliant|excellent|you(?:'re| are) (?:the best|great|amazing|good)|love it|impressive)[.!\s]*", re.IGNORECASE)
-_HOW = re.compile(r"(?:how are you(?: doing| today)?|how(?:'s| is) it going|are you (?:ok|okay|alright|there|awake|with me)|you (?:ok|okay|there)|how do you feel)[?.!\s]*", re.IGNORECASE)
+_HOW = re.compile(r"(?:how are you(?: doing| today)?|how(?:'s| is) it going|are you (?:ok|okay|alright)|you (?:ok|okay)|how do you feel)[?.!\s]*", re.IGNORECASE)
+_THERE = re.compile(r"(?:are you (?:there|awake|with me|listening|ready|up)|you there|(?:can|do) you hear me|is (?:this|the microphone) (?:thing )?on|testing|ready)[?.!\s]*", re.IGNORECASE)
+_GREETS = re.compile(r"((?:hi|hello|hey|good (?:morning|afternoon|evening|day)|morning|evening)(?: there)?)[,.!]\s+(.{3,})", re.IGNORECASE)
 _WHO = re.compile(r"(?:who|what) are you|what(?:'s| is) your name|introduce yourself|tell me about yourself", re.IGNORECASE)
 _BYE = re.compile(r"(?:bye|goodbye|good ?night|see you(?: later)?|that(?:'s| is| will be) all(?: for now)?|i(?:'m| am) done(?: for (?:now|today))?|later)[.!\s]*", re.IGNORECASE)
 _SORRY = re.compile(r"(?:sorry|my bad|oops|never ?mind|forget it|ignore that)[.!\s]*", re.IGNORECASE)
@@ -199,6 +201,12 @@ class Chat:
         for name, pattern in _STATES:
             if pattern.fullmatch(text):
                 return Reply([self._vary(*mood.QUIPS[name])], offer=Command("joke", "tell me a joke") if name == "bored" else None)
+        if _THERE.fullmatch(text):
+            return Reply([self._vary("I am here, and I hear you.", "Here, and listening.", "With you. Go ahead.")])
+        if (both := _GREETS.fullmatch(text)) and _THERE.fullmatch(both[2]):
+            return Reply([f"Good {'morning' if now.hour < 12 else 'afternoon' if now.hour < 18 else 'evening'}. I am here, and I hear you."])
+        if (both := _GREETS.fullmatch(text)) and (rest := self._reply(both[2], scene, said)) is not None and (first := self._reply(both[1], scene, said)) is not None:
+            return Reply([*first.say[:1], *rest.say], rest.do, rest.offer)
         if _HOW.fullmatch(text):
             return Reply([{mood.GRAVE: "Quiet, over what is on this page. Otherwise well.", mood.GLAD: "Very well, with good news in front of me.", mood.PLAYFUL: "In a good mood."}.get(feels, self._vary("Well, thank you.", "All good here."))],
                          Command("vitals", "how are you"))

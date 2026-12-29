@@ -235,7 +235,7 @@ def open_page(name, wait=3.5):
 # -- the scenes
 def morning():
     stroll((47, 55), (47, 146), (47, 237), pause=(0.5, 0.8))
-    ask("Good morning, Aurelia. Are you with me?")
+    ask("Hello, Aurelia. Are you with me?")
     ask("Scan the screen.", 3.0)
     ask("Clear the windows.", 0.8)
     ask("What time is it in Kyiv?", 0.5)

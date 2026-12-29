@@ -18,7 +18,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ..mind.agenda import Agenda, local_now
 from ..mind.commands import Command
 from ..mind.foresight import ASKED, DAY, MAP, PLAN, Foresight, Showing, moved
-from ..mind.places import distance_km, ends_of, far, heading, look_up
+from ..mind.places import distance_km, ends_of, far, heard_as, heading, look_up
 from ..mind.trip import KINDS
 from ..mind.understanding import Attention
 from ..mind.workspace import Workspaces, kind_of, what_is_open
@@ -298,17 +298,18 @@ class Guide(QObject):
         elif order.name == "far":
             return self._how_far(text)
         elif order.name == "weather":
-            place = look_up(text) if text else self.foresight.atlas.home or self._last_place
+            place = (look_up(text) or heard_as(text)) if text else self.foresight.atlas.home or self._last_place
             if place is None:
                 say("Where? I do not know your home yet. Say my home is, and the town." if not text else f"I do not know where {text} is.")
                 return True
             self._last_place = place
             threading.Thread(target=self._weather, args=(place,), name="aurelia-weather", daemon=True).start()
         elif order.name == "time_in":
-            place = look_up(text)
+            place = look_up(text) or heard_as(text)
             there = place.clock() if place else None
             if there is None:
-                return False
+                say(f"I do not know where {text} is.")
+                return True
             here = local_now()
             ahead = (there.utcoffset() - here.utcoffset()).total_seconds() / 3600
             apart = "the same time as here" if not ahead else f"{abs(ahead):g} hour{'s' if abs(ahead) != 1 else ''} {'ahead of' if ahead > 0 else 'behind'} you"

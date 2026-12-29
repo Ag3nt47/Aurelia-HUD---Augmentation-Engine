@@ -70,3 +70,18 @@ def test_she_takes_a_score_as_it_is():
     chat = Chat()
     assert chat.reply("That was five of eight.", Scene()).say[0].startswith("Five of eight. About what I expect")
     assert chat.reply("you got none of 8", Scene()).say[0].startswith("None of eight. That is poor")
+
+
+def test_a_greeting_with_a_question_gets_both_answered():
+    from datetime import datetime
+    chat, noon = Chat(), datetime(2026, 5, 4, 9, 30)
+    assert chat.reply("Hello. Are you with me?", Scene(now=noon)).say == ["Good morning. I am here, and I hear you."]
+    assert chat.reply("can you hear me?", Scene(now=noon)).say[0] in ("I am here, and I hear you.", "Here, and listening.", "With you. Go ahead.")
+    both = chat.reply("Good morning. How are you?", Scene(now=noon)).say
+    assert len(both) == 2 and both[0].startswith(("Good morning", "Hello")) and both[1] in ("Well, thank you.", "All good here.")
+
+
+def test_a_town_heard_a_little_wrong_is_still_found():
+    from aurelia.mind.places import heard_as
+    assert heard_as("Kiv").name == "Kyiv" and heard_as("Lisbun").name == "Lisbon"
+    assert heard_as("Bern") is None and heard_as("Xyzzy") is None and heard_as("Ky") is None     # a real name is left alone, and so is nonsense

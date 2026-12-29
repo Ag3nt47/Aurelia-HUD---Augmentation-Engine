@@ -176,6 +176,26 @@ def _named(name: str) -> list[Place]:
     return [_place(line) for line in _table().get(plain(_ALSO[key]) if key in _ALSO else key, ())]
 
 
+@lru_cache(maxsize=256)
+def heard_as(name: str) -> Optional[Place]:
+    """A large town whose name sounds like this: for a name that was heard a little wrong ("Kiv" for Kyiv). Only where the
+    name itself is nobody's, and only towns of 300,000 people and more."""
+    from difflib import SequenceMatcher
+    key = plain(name)
+    if len(key) < 3 or _named(name):
+        return None
+    best: tuple[float, int, Optional[Place]] = (0.0, 0, None)
+    for other, lines in _table().items():
+        if other[:1] != key[:1] or abs(len(other) - len(key)) > 2:
+            continue
+        like = SequenceMatcher(None, key, other).ratio()
+        if like >= 0.8:
+            place = _place(lines[0])
+            if place.people >= 300_000 and (like, place.people) > best[:2]:
+                best = (like, place.people, place)
+    return best[2]
+
+
 @lru_cache(maxsize=1)
 def _airports() -> dict[str, Place]:
     out = {}
