@@ -25,6 +25,13 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("brief", r"(brief me|give me (a |the )?(brief|briefing|rundown|summary)|catch me up|what('s| is) (the story|going on|happening)( so far)?|where (are|were) we|status( report)?|sitrep)"),
     ("what", r"(what('s| is) (this|that|here)|what am i (looking at|pointing at|on))"),
     ("what_changed", r"(what('s| is| has)? (changed|different|new) (here|in (this|the|that) (picture|photo|image|video|page|scene|clip))( since( then| before| i looked)?)?|spot the differences?)"),
+    ("document", r"(analy[sz]e|go through|read through|sum up|summari[sz]e|review|check) (this|that|the|my) (document|doc|file|note|notes|paper|report|essay|draft|research|text|letter)( for me)?|"
+                 r"what (is|'s) (in|open in|left to do in|still open in) (this|that|the|my) (document|doc|file|note|notes|paper|report|draft)|what (is|'s) still open( here| in (this|it))?"),
+    ("edit", r"(delete|remove|erase|cut) (this|that)( word| line| sentence| paragraph)?|(make|turn) (this|that|it)( word| line)? (bold|italic|italics|underlined)|(bold|italici[sz]e|underline) (this|that|it)( word| line)?|"
+             r"select (this|that)( word| line| sentence| paragraph)?|select (all|everything)|undo( that| it)?|redo( that| it)?|save (this|the|my) (document|doc|file|note|notes)|save it"),
+    ("zoom", r"zoom (in|out)( (here|there|on (this|that|it|the map)))?( a (bit|little|lot)| more| further| closer)?( on the map)?|(closer|further (out|away))( on the map)?"),
+    ("pan", r"((pan|drag)( the)?( map| globe| view)?|(move|go|scroll)( on)? the (map|globe|view)|(move|go|head)) (to the )?(north|south|east|west)( on the map| a (bit|little|lot))?|"
+            r"((pan|drag)( the)?( map| globe| view)?|(move|go|scroll)( on)? the (map|globe|view)) (to the )?(left|right|up|down)( on the map| a (bit|little|lot))?"),
     ("case", r"(what (does not|doesn't|does n't) (add up|fit( together)?|match)|what (is|'s) (wrong|off|odd) (with|in) (this|the|their) (story|case|statements?|alibis?|account)|(lay|set) out the case|"
              r"(build|make|show)( me)? (a|the) timeline( of (this|the case|events|the evening|the night))?|who was where( and when| when)?|(cross[- ]?check|check) (the |their |these )?(statements|alibis|story|stories|case|accounts)|"
              r"(who|which one) (is lying|lied)|open the case|work the case)"),
@@ -123,6 +130,9 @@ _WITH = (
     ("remind", re.compile(r"(?:remind me (?:to |about |of |that )?|i have (?:an? |my )?|put on my (?:schedule|calendar|agenda)[:,]?\s*|(?:add|schedule) (?=.{3,200} (?:on|at|for|by|tomorrow|today)\b))(.{3,300})", re.IGNORECASE)),
     ("time_in", re.compile(r"(?:what(?:['’]s| is) the time|what time is it|what(?:['’]s| is) the (?:local )?time|the time)(?: now)? (?:in|at) (.{2,60}?)[?.!\s]*|"
                            r"(?:what(?:['’]s| is) the )?time difference (?:to|with|from here to|between (?:here|me|us) and) (.{2,60}?)[?.!\s]*|how many hours (?:ahead|behind) is (.{2,60}?)[?.!\s]*", re.IGNORECASE)),
+    ("replace", re.compile(r"(?:replace|change|swap|correct) (?:this|that|it)(?: word| line)?(?: here)? (?:with|to|into|for)[:,]?\s+(.{1,300}?)[.!\s]*", re.IGNORECASE | re.DOTALL)),
+    ("search_here", re.compile(r"(?:search (?:here|this (?:page|site|map)|the (?:map|page|site|globe)|(?:on |in )?(?:google )?(?:maps|earth)) for|find on (?:the|this) (?:map|globe)|(?:look up|show me) on (?:the|this) (?:map|globe))[:,]?\s+(.{2,120}?)[.!\s]*|"
+                               r"(?:go|fly|take me|jump|move) to (.{2,80}?) (?:on|in) (?:the|this|google) ?(?:map|maps|globe|earth)[.!\s]*|search for (.{2,120}?) (?:here|on (?:the|this) (?:map|page|site|globe))[.!\s]*", re.IGNORECASE)),
     ("type", re.compile(r"type(?: in| out)?[:,]?\s+(.{1,2000})", re.IGNORECASE | re.DOTALL)),
     ("press", re.compile(r"(?:press|hit|push)(?: the)? ((?:(?:ctrl|control|alt|shift|win|windows|cmd|command|super|meta)[ +-]+)*(?:KEY))(?: key)?[.!\s]*".replace("KEY", 'enter|return|tab|escape|esc|space|backspace|delete|del|insert|home|end|up|down|left|right|page ?up|page ?down|f\\d{1,2}|[a-z0-9]'), re.IGNORECASE)),
     ("close_window", re.compile(r"close (?:this|that|the) (window|app|program|tab)[.!\s]*", re.IGNORECASE)),

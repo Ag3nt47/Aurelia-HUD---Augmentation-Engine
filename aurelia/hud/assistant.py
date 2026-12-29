@@ -716,7 +716,9 @@ class Assistant(QObject):
             self.say("Nothing came up that I have not told you." if not missed else f"{len(missed)} thing{'s' if len(missed) != 1 else ''} came up:")
             for sentence in missed[-5:]:
                 self.say(sentence)
-        elif name in ("click", "scroll", "type", "press", "switch", "open_app", "close_window"):
+        elif name == "zoom" and not self.on_a_map() and re.fullmatch(r"zoom (in|out)", order.text.lower().strip()):
+            self.senses.ask("climb", 1 if "out" in order.text.lower() else -1)         # off a map it is her hold that goes wider or narrower, as before
+        elif name in ("click", "scroll", "type", "press", "switch", "open_app", "close_window", "edit", "replace", "zoom", "pan", "search_here"):
             return self.by_hand(name, order.text)
         elif name == "copy":
             self.copy_this(order.text)
@@ -1308,6 +1310,7 @@ class Assistant(QObject):
             return True
         low = said.lower()
         point = self._on.point if self._on is not None else space.to_pixels(QCursor.pos())
+        on_a_map = self.on_a_map()
 
         def keys_of(words: str) -> list[str]:
             parts = [self.KEYS.get(part, part) for part in re.split(r"[\s+-]+", words.lower().strip()) if part]
@@ -1354,6 +1357,23 @@ class Assistant(QObject):
                         done = hand.scroll(view.id, way, amount, x=(point[0] - view.corner[0]) / view.scale, y=(point[1] - view.corner[1]) / view.scale)
                     elif what == "type":
                         done = hand.type_text(view.id, said, intent="typed where the cursor is, as the person said")
+                    elif what in ("edit", "replace"):
+                        done = self._edit(hand, view, what, said, low, point)
+                    elif what == "zoom":
+                        out = re.search(r"\bout\b|further|away", low) is not None
+                        if on_a_map:
+                            much = 6 if "lot" in low else 2 if re.search(r"bit|little", low) else 4
+                            done = hand.scroll(view.id, "down" if out else "up", much, x=(point[0] - view.corner[0]) / view.scale, y=(point[1] - view.corner[1]) / view.scale)
+                        else:
+                            done = hand.press(view.id, ["ctrl", "-" if out else "="], intent="the page made smaller or larger, as the person said")
+                    elif what == "pan":
+                        way = next(w for w in ("left", "right", "up", "down", "north", "south", "east", "west") if re.search(rf"\b{w}\b", low))
+                        dx, dy = {"left": (1, 0), "west": (1, 0), "right": (-1, 0), "east": (-1, 0), "up": (0, 1), "north": (0, 1), "down": (0, -1), "south": (0, -1)}[way]
+                        far = 520 if "lot" in low else 140 if re.search(r"bit|little", low) else 300        # the map is pulled the other way, as with a hand
+                        x, y = (point[0] - view.corner[0]) / view.scale, (point[1] - view.corner[1]) / view.scale
+                        done = hand.drag(view.id, x, y, x + dx * far / view.scale, y + dy * far / view.scale, intent=f"the map moved {way}, as the person said")
+                    elif what == "search_here":
+                        done = self._search_here(hand, said)
                     elif what == "close_window":
                         done = hand.press(view.id, ["ctrl", "w"] if "tab" in low else ["alt", "f4"], intent=f"the {low.split()[0] if low else 'window'} in front closed, as the person said")
                     else:
@@ -1361,6 +1381,53 @@ class Assistant(QObject):
             return done
         threading.Thread(target=work, name="aurelia-hand", daemon=True).start()
         return True
+
+    def on_a_map(self) -> bool:
+        where = f"{self.attention.subject} {self.attention.app}".lower() if self.attention else ""
+        return re.search(r"\bmaps?\b|\bearth\b|openstreetmap|\bglobe\b", where) is not None
+
+    @staticmethod
+    def _edit(hand, view, what: str, said: str, low: str, point: tuple) -> Any:
+        """The word under the reticle, or its line or paragraph, is selected as a person would: with two or three clicks.
+        Then it is replaced, taken out or set in another face. Every step is aimed at a fresh look at the screen."""
+        x, y = (point[0] - view.corner[0]) / view.scale, (point[1] - view.corner[1]) / view.scale
+        plain = {"undo": ["ctrl", "z"], "redo": ["ctrl", "y"], "save": ["ctrl", "s"]}.get(low.split()[0]) if what == "edit" else None
+        if plain or re.match(r"select (all|everything)", low):
+            return hand.press(view.id, plain or ["ctrl", "a"], intent=f"{low.split()[0]}, as the person said")
+        count = 3 if re.search(r"paragraph|line|sentence", low) and what == "edit" else 2
+        done = hand.click(view.id, x=x, y=y, count=count, intent="what is under the reticle selected, as the person said")
+        if not done.ok or what == "edit" and low.startswith("select"):
+            return done
+        seen = hand.see("screen", picture=False)
+        if not seen.ok or seen.view is None:
+            return seen
+        if what == "replace":
+            return hand.type_text(seen.view.id, said, intent="the selected word replaced, as the person said")
+        keys = ["delete"] if re.match(r"delete|remove|erase|cut", low) else ["ctrl", "b"] if "bold" in low else ["ctrl", "i"] if "ital" in low else ["ctrl", "u"]
+        return hand.press(seen.view.id, keys, intent="the selection changed, as the person said")
+
+    @staticmethod
+    def _search_here(hand, said: str) -> Any:
+        """Typed into the search field of the window in front: the one the app itself calls search. Where it names none,
+        the key that most maps and pages give for it is used. Then Enter."""
+        seen = hand.see("")
+        view = seen.view
+        if not seen.ok or view is None:
+            return seen
+        fields = [e for e in view.elements.values() if not e.protected and re.search(r"edit|text|combo|search", e.role, re.IGNORECASE) and re.search(r"search|find|where to|look ?up", f"{e.name} {e.inside}", re.IGNORECASE)
+                  and "address" not in e.name.lower()]
+        if fields:
+            field = min(fields, key=lambda e: (e.rect[1], e.rect[0]))
+            done = hand.type_text(view.id, said, ref=field.ref, replace_all=True, intent="typed into the search field, as the person said")
+        else:
+            done = hand.press(view.id, ["/"], intent="the search field of the page, as the person said")
+            if done.ok:
+                again = hand.see("")
+                done = hand.type_text(again.view.id, said, intent="typed into the search field, as the person said") if again.ok and again.view is not None else again
+        if not done.ok:
+            return done
+        again = hand.see("")
+        return hand.press(again.view.id, ["enter"], intent="the search started, as the person said") if again.ok and again.view is not None else again
 
     def copy_this(self, said: str) -> None:
         """What the reticle is on goes to the clipboard: the word, its line, or the whole box of text."""

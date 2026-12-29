@@ -13,13 +13,14 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 
 from ..mind import eyes as sight
-from ..mind import articles, case, evidence, scenes
+from ..mind import articles, case, document, evidence, scenes
 from ..mind.commands import Command
 from ..mind.dive import OUTSIDE
 from ..mind.eyes import PEOPLE as PERSONS
@@ -42,7 +43,7 @@ SEARCHES = {
     "bing": ("Bing", "https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIIDP&sbisrc=ImgPicker&idpbck=1", "", {"cbir": "sbi", "imageBin": "{base64}"}),
     "tineye": ("TinEye", "https://tineye.com/search", "image", {}),
 }
-ORDERS = ("where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates", "case")
+ORDERS = ("where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates", "case", "document")
 FRAMES = 6                                      # so many pictures of a video are checked and compared
 
 
@@ -220,6 +221,8 @@ class Proof(QObject):
             return self.relates()
         if name == "case":
             return self.case()
+        if name == "document":
+            return self.document()
         subject = self.subject()
         if name == "side_by_side":
             if self._on_article() and re.search(r"\b(?:last|previous|other|first|before|earlier) ?(?:one|article|story|report|page)?[?.!\s]*$", text, re.IGNORECASE):
@@ -474,6 +477,38 @@ class Proof(QObject):
             self.host.say(piece)
         if ties:
             self.host.say(f"And it touches something of yours: {ties[0]}."[:300])
+        return True
+
+    def document(self) -> bool:
+        """The document the reticle is on, read through: how it is built, what it names, its figures, and what is open."""
+        from ..sense import files
+        host, look = self.host, self.research.scholar.look
+        target, attention = (look.target if look else None), host.attention
+        name, text = (attention.subject if attention else ""), ""
+        label = target.label if target is not None and target.kind in ("control", "link") else ""
+        named = files.NAME.search(label) or files.NAME.search(name or "")
+        if named and Path(named.group()).suffix.lower() in document.READS and not self.research.scholar.eyes_only:
+            path = files.find(label, target.window if target else "", look.address if look else "")
+            if path is not None:
+                name, text = path.name, document.text_of(path)
+        shown = max(((host.box.text if host.box is not None else ""), (attention.text if attention else "")), key=len)
+        if len(shown) > len(text) * 0.9:
+            text = shown
+        if len(text.split()) < 12:
+            host.say("Rest on the document first, or on its file. I read what is there." if not text.strip() else "There is too little text there to go through.")
+            return True
+        found = document.analyse(text, brief(re.sub(r" [-–—|] [^-–—|]+$", "", name)) if name else "")
+        crossings = host.braid.add(name or "A document", found.first, kind="read", app=attention.app if attention else "", more=text)
+        self.research.record.add("document", name=name, words=found.words, outline=found.outline[:12], open=found.open[:8], figures=found.figures[:8])
+        story = Story(f"{STORY}-document", "The document", ttl_seconds=600)
+        story.card("read", "table", (name or "This document")[:110], {"columns": ["What", "In it"], "rows": [[a or "–", b] for a, b in found.rows()], "caption": "Read from the text, word for word. Nothing is added."}, slot="primary_left")
+        if found.open:
+            story.card("open", "steps", "Still open in it", {"steps": [{"id": f"o{n}", "title": line[:160]} for n, line in enumerate(found.open[:8])]}, slot="secondary_right")
+        self._show(story)
+        for line in found.say():
+            host.say(line[:300])
+        for crossing in crossings[:2]:
+            host.say(host.braid.say(crossing)[:300])
         return True
 
     def case(self) -> bool:

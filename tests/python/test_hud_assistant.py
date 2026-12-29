@@ -1178,3 +1178,60 @@ def test_she_names_the_picture_when_asked_what_it_is_and_says_plainly_what_she_l
     helper.attention = None
     helper.hear("what is this", typed=True)
     assert said[-1] == "The reticle is on nothing I can name."
+
+
+def test_a_word_is_changed_and_a_map_is_steered_and_searched_by_word(helper):
+    import threading
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from aurelia.mind.understanding import Attention
+    from aurelia.sense.watch import Focus
+
+    done, said = [], []
+    helper.say = said.append
+    helper._speak = SimpleNamespace(emit=said.append)
+    field = SimpleNamespace(ref="e7", role="ComboBox", name="Search Google Maps", inside="", rect=(40, 60, 300, 30), protected=False)
+    bar = SimpleNamespace(ref="e1", role="Edit", name="Address and search bar", inside="", rect=(200, 10, 900, 30), protected=False)
+    view = SimpleNamespace(id="v1", corner=(0, 0), scale=1.0, elements={"e1": bar, "e7": field})
+    fine = SimpleNamespace(ok=True, text="")
+
+    class Hand:
+        def begin(self): pass
+        def windows(self): return []
+        def see(self, window, picture=True): return SimpleNamespace(ok=True, view=view, text="")
+        def click(self, view, **how): done.append(("click", how["count"])); return fine
+        def scroll(self, view, way, amount, **where): done.append(("scroll", way, amount)); return fine
+        def drag(self, view, x, y, to_x, to_y, intent=""): done.append(("drag", round(to_x - x), round(to_y - y))); return fine
+        def type_text(self, view, text, ref="", replace_all=False, intent=""): done.append(("type", text, ref, replace_all)); return fine
+        def press(self, view, keys, intent=""): done.append(("press", keys)); return fine
+        def close(self): pass
+
+        @contextmanager
+        def at_a_word(self):
+            yield
+
+    helper.operator = Hand()
+    helper.talk.brain = None
+    helper._on = Focus(None, point=(640, 360))
+
+    def ask(text):
+        helper.hear(text, typed=True)
+        for thread in [t for t in threading.enumerate() if t.name == "aurelia-hand"]:
+            thread.join(5)
+        acts = list(done)
+        done.clear()
+        return acts
+    helper.attention = Attention("Peru notes - Writer", "soffice", "Tuesday", "word", "We leave on Tuesday.", "We leave on Tuesday.")
+    assert ask("replace this with Thursday") == [("click", 2), ("type", "Thursday", "", False)]
+    assert ask("delete this word") == [("click", 2), ("press", ["delete"])]
+    assert ask("make this bold") == [("click", 2), ("press", ["ctrl", "b"])]
+    assert ask("select this paragraph") == [("click", 3)] and ask("undo") == [("press", ["ctrl", "z"])] and ask("save the document") == [("press", ["ctrl", "s"])]
+    climbed = []
+    helper.senses.ask = lambda what, *more: climbed.append((what, *more))
+    assert ask("zoom in") == [] and climbed == [("climb", -1)]                          # off a map: her own hold, as it always was
+    helper.attention = Attention("Machu Picchu - Google Maps", "chrome", "", "shape", "", "")
+    assert ask("zoom in") == [("scroll", "up", 4)] and ask("zoom out a lot") == [("scroll", "down", 6)]
+    assert ask("pan left") == [("drag", 300, 0)] and ask("move the map north a bit") == [("drag", 0, 140)]
+    assert ask("search the map for Cusco") == [("type", "Cusco", "e7", True), ("press", ["enter"])]             # the app's own search field, and never the address bar
+    view.elements = {"e1": bar}
+    assert ask("fly to Lima on the map") == [("press", ["/"]), ("type", "Lima", "", False), ("press", ["enter"])]

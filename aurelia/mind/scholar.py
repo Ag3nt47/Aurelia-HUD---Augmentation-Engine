@@ -727,6 +727,27 @@ class Scholar:
                 self.standing = look
                 self._put(look)
         last = None
+        while self._still(look) and look.name == "minesweeper":
+            view = self.diver._view(look.frame or look.target.rect, 2600) if self.diver is not None else None          # as sharp as the screen: its lines are one pixel wide
+            read = games.read_mines(view.picture) if view is not None else None
+            if read and read[0] != last:
+                last, (left, top, wide, _) = read[0], read[1]
+                safe, mines = games.solve_mines(last)
+                look.rows = {**games.advise_mines(last), **({"Tip": tips[0]} if tips and not any(v >= 0 for row in last for v in row) else {})}
+                self.record.add("advised", game="minesweeper", field=[list(row) for row in last], safe=sorted(safe)[:20], mines=sorted(mines)[:20], of=look.record)
+                size = wide / len(last[0])
+                where = lambda p: view.on_screen((left + p[1] * size + 3, top + p[0] * size + 3, size - 6, size - 6))      # noqa: E731,B023
+                self._tell("squares", (look, [(where(p), "success") for p in sorted(safe)[:12]] + [(where(p), "critical") for p in sorted(mines)[:12]]))
+                self._state(look, "ready")
+                if safe:
+                    first = sorted(safe)[0]
+                    self._tell("speak", (look, f"{games.square(first).capitalize()} is safe" + (f", and {len(safe) - 1} more. I have marked them." if len(safe) > 1 else ". I have marked it.")))
+                elif mines:
+                    self._tell("speak", (look, f"There is a mine at {games.square(sorted(mines)[0])}. Nothing else is certain yet."))
+                elif any(v >= 0 for row in last for v in row) and "Nothing is certain" in look.rows:
+                    self._tell("speak", (look, look.rows["Nothing is certain"]))
+            with self._wake:
+                self._wake.wait(0.7)
         while self._still(look) and look.name == "2048":
             got = self._see(look.frame or look.target.rect)
             read = games.read_2048(got[0]) if got else None

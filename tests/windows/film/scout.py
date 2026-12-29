@@ -15,9 +15,9 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent)]
 import take  # noqa: E402
-from take import OUT, browse, click, drag, fetch, keys, mark, move, send, shut, wheel  # noqa: E402
+from take import OUT, browse, click, fetch, keys, move, send, shut  # noqa: E402
 
-take.KEYS.update({"plus": 0xBB, "minus": 0xBD, "0": 0x30})
+take.KEYS.update({"plus": 0xBB, "minus": 0xBD, "0": 0x30, "/": 0xBF, "z": 0x5A})
 FEEDS = {"BBC": "https://feeds.bbci.co.uk/news/world/rss.xml", "The Guardian": "https://www.theguardian.com/world/rss", "NPR": "https://feeds.npr.org/1004/rss.xml", "Al Jazeera": "https://www.aljazeera.com/xml/rss/all.xml",
          "DW": "https://rss.dw.com/rdf/rss-en-world", "ABC Australia": "https://www.abc.net.au/news/feed/51120/rss.xml", "Sky News": "https://feeds.skynews.com/feeds/rss/world.xml", "France 24": "https://www.france24.com/en/rss",
          "BBC Science": "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "Guardian Science": "https://www.theguardian.com/science/rss", "NPR Science": "https://feeds.npr.org/1007/rss.xml"}
@@ -118,34 +118,99 @@ def clips():
                 sent += 1
 
 
+DOCX = {"[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                               '<Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" '
+                       'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'}
+LINES = ((1, "Machu Picchu in May: research notes"), (0, "Mateo lands in Lima on 14 May 2027 at 06:40. The flight on to Cusco takes 85 minutes and costs about $120."),
+         (0, "The train from Ollantaytambo leaves at 07:45. Is the 09:15 one still running in May?"), (1, "Money"), (0, "Budget for the hostel: $350. Entry to the site costs $62 a person."),
+         (0, "TODO: book the tickets for Huayna Picchu, only 400 people a day are let in."))
+
+
+def docx(path):
+    import zipfile
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    body = "".join(f"<w:p>{'<w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>' if head else ''}<w:r>{'<w:rPr><w:b/><w:sz w:val=\"36\"/></w:rPr>' if head else '<w:rPr><w:sz w:val=\"28\"/></w:rPr>'}<w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>" for head, text in LINES)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as file:
+        for name, text in DOCX.items():
+            file.writestr(name, text)
+        file.writestr("word/document.xml", f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{w}"><w:body>{body}</w:body></w:document>')
+
+
+def told(name, points):
+    for x, y in points:
+        print("AT", name, (x, y), json.dumps([(t.kind, t.label[:50], t.text[:90], t.role, [round(v) for v in t.rect]) for t in take.around(x, y)][:7]), flush=True)
+
+
+def run(*command, most=600):
+    began = time.time()
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=most)
+        print("RAN", command[:3], done.returncode, round(time.time() - began), (done.stdout or "")[-300:].replace("\n", " | "), (done.stderr or "")[-200:].replace("\n", " | "), flush=True)
+        return done.returncode == 0
+    except Exception as error:
+        print("RAN", command[:3], "fails", type(error).__name__, error, flush=True)
+        return False
+
+
 def main():
+    import os
     import stage
-    try:
-        news()
-    except Exception:
-        import traceback
-        traceback.print_exc()
-    try:
-        clips()
-    except Exception:
-        import traceback
-        traceback.print_exc()
     stage.ready()
     time.sleep(2)
-    browse("https://www.chiark.greenend.org.uk/~sgtatham/puzzles/js/mines.html", 12)
-    for _ in range(5):
-        keys("ctrl", "plus")
+    path = OUT / "Peru notes.docx"
+    docx(path)
+    from aurelia.mind.document import text_of
+    print("DOCX reads", repr(text_of(path)[:120]), flush=True)
+    have = {name: [str(p) for p in Path(root).glob(pattern)][:2] for name, root, pattern in (("word", r"C:\Program Files\Microsoft Office", "**/WINWORD.EXE"), ("word86", r"C:\Program Files (x86)\Microsoft Office", "**/WINWORD.EXE"),
+                                                                                           ("wordpad", r"C:\Program Files\Windows NT\Accessories", "wordpad.exe"), ("writer", r"C:\Program Files\LibreOffice\program", "swriter.exe")) if Path(root).is_dir()}
+    print("HAVE", json.dumps(have), flush=True)
+    if not have.get("writer"):
+        run("choco", "install", "libreoffice-fresh", "-y", "--no-progress", "--limit-output", most=700)
+    writer = Path(r"C:\Program Files\LibreOffice\program\swriter.exe")
+    print("WRITER", writer.is_file(), flush=True)
+    if writer.is_file():
+        subprocess.Popen([str(writer), "--norestore", "--nologo", "--nofirststartwizard", str(path)])
+        time.sleep(30)
+        take.front("SALFRAME", 20)
+        time.sleep(3)
+        see("writer1")
+        told("writer", ((700, 330), (620, 400), (900, 430), (640, 520), (640, 600), (300, 60), (960, 20)))
+        move(700, 400)
         time.sleep(0.5)
-    time.sleep(1.5)
-    see("mines3")
-    move(960, 520)
-    click()
-    time.sleep(2)
-    see("mines4", (0, 100, 1920, 1030))
-    wheel(-2)
+        click()
+        click()
+        time.sleep(1)
+        see("writer2")
+        take.write("Cusco")
+        time.sleep(1)
+        see("writer3")
+        keys("ctrl", "z")
+        time.sleep(1)
+        try:
+            from aurelia.control.operator import Operator
+            from aurelia.control.policy import Policy
+            print("OPERATOR", [n for n in dir(Operator) if not n.startswith("_")][:30], Policy.__name__, flush=True)
+        except Exception as error:
+            print("OPERATOR import", type(error).__name__, error, flush=True)
+        subprocess.run(["taskkill", "/im", "soffice.bin", "/f"], capture_output=True)
+        time.sleep(2)
+    (OUT / "note.txt").write_text("Budget for the hostel: $350.\nThe train leaves at 07:45.\n", encoding="utf-8")
+    subprocess.Popen(["notepad.exe", str(OUT / "note.txt")])
+    time.sleep(6)
+    see("notepad1")
+    told("notepad", ((300, 200), (400, 230), (200, 60)))
+    subprocess.run(["taskkill", "/im", "notepad.exe", "/f"], capture_output=True)
+    browse("https://www.google.com/maps/@-13.1631,-72.5450,15z", 16)
+    see("maps1")
+    told("maps", ((200, 135), (160, 140), (300, 130), (960, 600)))
+    keys("/")
     time.sleep(1)
-    see("mines5", (0, 100, 1920, 1030))
-    keys("ctrl", "0")
+    take.write("Cusco, Peru")
+    keys("enter")
+    time.sleep(9)
+    see("maps2")
+    print("ADDRESS maps2", address(), flush=True)
     shut()
     browse("https://earth.google.com/web/@-13.1631,-72.5450,2400a,3000d,35y,0h,45t,0r", 4)
     move(960, 1052)
@@ -156,26 +221,17 @@ def main():
     for _ in range(2):
         keys("esc")
         time.sleep(1.2)
-    see("earth2")
-    print("ADDRESS earth2", address(), flush=True)
-    move(960, 600)
-    drag(700, 450, 1.4)
-    time.sleep(7)
-    see("earth3")
-    print("ADDRESS earth3", address(), flush=True)
-    wheel(3, 0.4)
-    time.sleep(7)
-    see("earth4")
-    print("ADDRESS earth4", address(), flush=True)
+    told("earth", ((120, 136), (960, 600), (400, 136)))
+    keys("/")
+    time.sleep(1.5)
+    take.write("Lima, Peru")
+    time.sleep(1)
+    keys("enter")
+    time.sleep(14)
+    see("earth6")
+    print("ADDRESS earth6", address(), flush=True)
     shut()
-    browse("https://earth.google.com/web/search/Machu+Picchu", 4)
-    move(960, 1052)
-    time.sleep(30)
-    see("earth5")
-    print("ADDRESS earth5", address(), flush=True)
-    shut()
-    mark("end")
-
+    print("ENV", os.environ.get("ImageOS"), os.environ.get("ImageVersion"), flush=True)
 
 if __name__ == "__main__":
     main()

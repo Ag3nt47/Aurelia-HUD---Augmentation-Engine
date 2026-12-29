@@ -385,3 +385,13 @@ def test_a_case_is_laid_out_from_what_was_read(app, helper):  # noqa: F811
     assert {"timeline", "clashes", "during"} <= set(frames)
     assert any("3 things do not fit" in said for said in helper.said) and helper.said[-1] == "That is where I would look next. By itself it proves nothing."
     assert "texts" not in helper.braid.path.read_text(encoding="utf-8") if helper.braid.path and helper.braid.path.is_file() else True      # what was read in full is written nowhere
+
+
+def test_a_document_under_the_reticle_is_gone_through(app, helper):  # noqa: F811
+    from test_mind_document import DOC
+    from aurelia.mind.understanding import Attention
+    assert helper.research.obey(understand("analyse this document")) and helper.said[-1].startswith("Rest on the document first")
+    helper.attention = Attention("Peru notes.txt - Notepad", "notepad", "Altitude", "word", "Altitude", DOC)
+    assert helper.research.obey(understand("go through my notes"))
+    frames = shown(app, helper, "aurelia-proof-document").frames
+    assert {"read", "open"} <= set(frames) and any("3 points are still open" in said for said in helper.said)

@@ -5,6 +5,7 @@ import time
 import urllib.error
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -379,6 +380,44 @@ def test_she_plays_along(tmp_path, monkeypatch):
     made.on(Target("shape", (0, 0, 400, 400), window="2048 - Google Chrome", app="chrome"))
     until(lambda: "Best move" in made.look.rows)
     assert "How to win at 2048" in [w["title"] for w in shown[0]["windows"]] and dict((k, v) for k, v, _ in made.rows())["Largest"] == "1024"
+    made.close()
+
+
+MINES = Path(__file__).parent / "pictures" / "mines.png"            # a real board, as a browser on Windows drew it
+
+
+def test_a_field_of_mines_is_read_and_only_what_is_proven_is_said():
+    import cv2
+    field, (left, top, wide, high) = games.read_mines(cv2.imread(str(MINES)))
+    assert len(field) == 9 and all(len(row) == 9 for row in field) and abs(wide - high) < 3
+    assert field[0] == (0, 0, 0, 0, 0, 0, 1, -1, -1) and field[3] == (0, 1, -1, 2, 1, 2, -1, -1, -1) and field[4][:3] == (1, 1, -1)
+    safe, mines = games.solve_mines(field)
+    assert mines == {(2, 2), (2, 6)} and {(3, 2), (4, 2), (2, 7), (3, 6)} <= safe and not safe & mines
+    assert all(field[r][c] == games.CLOSED for r, c in safe | mines)
+    rows = games.advise_mines(field)
+    assert rows["A mine for certain"] == "row 3, column 3; row 3, column 7" and rows["Safe to open"].startswith("row 3, column 8") and rows["Closed"] == "55"
+    assert games.read_mines(np.zeros((300, 300, 3), np.uint8)) is None and games.read_mines(draw_2048(BOARD)) is None
+    closed = tuple(tuple(games.CLOSED for _ in range(9)) for _ in range(9))
+    assert games.advise_mines(closed)["Next"].startswith("Open a square near the middle") and games.solve_mines(closed) == (set(), set())
+    # Where nothing is proven she says so, and gives the odds and no certainty.
+    stuck = ((1, -1), (-1, -1))
+    assert games.solve_mines(stuck) == (set(), set()) and "least bad guess" in games.advise_mines(stuck)["Nothing is certain"]
+    assert games.known("Mines, from Simon Tatham's Portable Puzzle Collection - Google Chrome") == "minesweeper" and games.known("Coal mines of Wales") == ""
+
+
+def test_she_marks_the_safe_squares_of_a_field(tmp_path, monkeypatch):
+    import cv2
+    from aurelia.mind.dive import View
+    lookup = Lookup(web, raw)
+    lookup.about = lambda name, sort="", news=True: Found(name, sort, name, "puzzle video game", "It is a puzzle.", sources=["Wikipedia"])
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, []), monkeypatch, lookup=lookup)
+    made.diver = SimpleNamespace(_view=lambda rect, longest: View(cv2.imread(str(MINES)), 100.0, 50.0, 1.0), close=lambda: None)
+    made.on(Target("shape", (100, 50, 420, 420), window="Mines, from Simon Tatham's Portable Puzzle Collection - Google Chrome", app="chrome"))
+    until(lambda: "Safe to open" in made.look.rows)
+    until(lambda: any(what == "squares" for what, _ in told))
+    squares = next(data[1] for what, data in told if what == "squares")
+    assert [tone for _, tone in squares].count("critical") == 2 and squares[0][1] == "success" and 100 < squares[0][0][0] < 520 and 50 < squares[0][0][1] < 470
+    assert any(what == "speak" and "is safe" in data and "I have marked them" in data for what, data in told)
     made.close()
 
 
