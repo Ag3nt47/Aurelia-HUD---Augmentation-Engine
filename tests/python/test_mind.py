@@ -185,3 +185,12 @@ def test_what_a_file_said_itself_is_not_corrected_by_a_glance_at_the_screen():
     braid.add("Peru notes.docx", "", more="Budget for the hostel: $350\nTrain: $62", exact=True)
     assert braid.add("Peru notes.docx", "Budget for the hostel: $35", more="Budget for the hostel: $35") == []      # a misread off the screen
     assert not [c for c in braid.notable() if c.kind in ("change", "conflict")]
+
+
+def test_two_papers_that_give_different_hours_are_told_apart():
+    from aurelia.mind.braid import Braid
+    braid = Braid()
+    braid.add("Relief convoy 14", "Departure from Krakow on 2 January at 06:00. We reach Lviv the same evening.")
+    made = braid.add("Driver sheet", "The convoy leaves Krakow on 2 January at 7:30 am, with a full tank.")
+    assert "Relief convoy 14 says the departure is 06:00, but Driver sheet says 07:30." in [braid.say(c) for c in made]
+    assert not [c for c in braid.add("Third paper", "The convoy leaves Krakow at 07:30.") if c.kind == "conflict" and "Driver sheet" in braid.say(c)]

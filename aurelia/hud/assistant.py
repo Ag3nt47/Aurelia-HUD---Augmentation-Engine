@@ -28,7 +28,7 @@ from ..mind.braid import Braid, topic
 from ..mind.brain import BrainError, choose_brain
 from ..mind import mood, natural, spoken, sums
 from ..mind.agenda import local_now
-from ..mind.commands import Command, called, orders, understand
+from ..mind.commands import Command, called, orders, understand, straight
 from ..mind.places import distance_km, far
 from ..mind.consilium import Answer, Consilium
 from ..mind.conversation import SMALL_SYSTEM, SYSTEM, Conversation
@@ -36,7 +36,7 @@ from ..mind.tools import ESSENTIAL, Hands, Memory, definitions
 from ..mind.scholar import OWN_DEEDS
 from ..mind.chat import Chat, Scene
 from ..mind.reading import box_of, card_of, read, worth_reading
-from ..mind.understanding import Attention, attend
+from ..mind.understanding import Attention, attend, names
 from ..mind.voice import Hearing, Microphone, Speaker, open_ear
 from ..reticle import space
 from ..reticle.annotate import Marks
@@ -85,6 +85,11 @@ COPIED_S = 120.0
 HELP_READ_S = 12.0          # so long her list of keys stays whatever one does; after that it goes with the next lock            # so long "this" means what was copied and asked about
 INSIGHT_EVERY_S = 18.0
 _DEICTIC = ("this", "that", "these", "those", "here", "screen", "see", "look", "it ", "it?", "window", "page", "picture", "image", "what")
+
+
+#: "Where was this taken?" - "And this one?"
+AND_THIS = re.compile(r"(?:(?:and|now|ok(?:ay)?|then)[, ]*)?(?:(?:what|how) about )?(?:this|that|the (?:next|other|last|second|third))(?: (?:one|picture|photo|image))?(?: here)?[?.!\s]*", re.IGNORECASE)
+ASKED_OF_THIS = frozenset(("where_taken", "what", "is_it_real", "where_else", "how_sure", "sources", "relates", "look_up"))
 
 
 class Assistant(QObject):
@@ -237,6 +242,8 @@ class Assistant(QObject):
         self._scene.connect(self._on_scene)
         self._back.connect(self._take_back)
         self._heard.connect(self._on_heard)
+        self._asked: Optional[tuple[Command, float]] = None
+        self.hearing.names = self._names_at_hand
         self._began.connect(self._on_began)
         self._level.connect(self._on_level)
         self._warp.connect(lambda x, y: QCursor.setPos(space.from_pixels((x, y, 0, 0)).topLeft().toPoint()))
@@ -573,6 +580,17 @@ class Assistant(QObject):
         if cut is not None:
             self.talk.cut_off(cut)
 
+    def _names_at_hand(self) -> str:
+        """What may well be spoken of now: the names in what lies under the pointer, in the last story and on the storyboard.
+        Called from the listener's thread."""
+        look, story = self.research.scholar.look, self.research.proof.desk.last
+        said = f"{look.name}. {look.target.text[:1500]}" if look is not None and look.name else ""
+        held = [*(story.names[:8] if story is not None else ()), *names(said)[:12]]
+        with self.braid._lock:
+            threads = sorted(self.braid.threads.values(), key=lambda t: -t.last)[:4]
+            held += [name for t in threads for name in sorted(t.names, key=lambda n: -t.names[n])[:6]]
+        return ", ".join(list(dict.fromkeys(n for n in held if 2 < len(n) < 40))[:24])
+
     def _on_heard(self, text: str, addressed: bool) -> None:
         self.reticle.set_state("seek" if not self.talk.busy else "think")
         in_bar = self.bar.isVisible()
@@ -599,13 +617,19 @@ class Assistant(QObject):
         natural.feel(mood.pace(self.feels()))           # an answer over something grave is given quietly
         if self.ignoring and (typed or called(text)[0]):
             self._answering = time.monotonic() + 6      # asked outright: that is no interruption, and she answers
-        text = called(text)[1]
+        named, text = called(text)
+        if named and not typed:
+            text = straight(text)
         if several := orders(text):
             if self.talk.brain is None or not any(one.name == "open_app" for one in several):       # with a model, "open the report from yesterday and …" is the model's to work out
                 self.chat.offer = None
                 self.steps.take(several, typed)
                 return
         order = understand(text)
+        if order is None and self._asked is not None and AND_THIS.fullmatch(text) and time.monotonic() - self._asked[1] < 240:
+            order = self._asked[0]      # "and this one?": the same question, about what is under the pointer now
+        if order is not None and order.name in ASKED_OF_THIS:
+            self._asked = (order, time.monotonic())
         if order is not None and order.name not in ("yes", "no"):
             self.chat.offer = None      # what she offered a moment ago is not what a later yes is about
         if order is not None and self._obey(order, typed):
@@ -762,7 +786,7 @@ class Assistant(QObject):
             self.say(self._counted(name, order.text))
         elif name == "notes":
             self.show_notes()
-        elif name in ("agenda", "remind", "home", "map", "route", "far", "time_in", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
+        elif name in ("agenda", "remind", "home", "map", "route", "far", "time_in", "weather", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
             return self.guide.obey(order)
         elif name in ("look_up", "call_it", "ask", "figure", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek", "eyes_only", "all_tools", "file_facts",
                       "follow", "follow_off", "follow_one", "passed", "for_sale", "track_flight", "overhead", *PROOFS):

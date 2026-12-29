@@ -22,7 +22,8 @@ from typing import Iterable, Optional
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 #: What some cities are called in English, or by the people there, where the list has the other name.
-_ALSO = {"cologne": "köln", "kiev": "kyiv", "seville": "sevilla", "ghent": "gent", "bruges": "brugge", "new york": "new york city", "nyc": "new york city",
+_ALSO = {"izium": "izyum", "huliaipole": "hulyaypole", "zaporizhzhia": "zaporizhzhya", "zaporizhia": "zaporizhzhya", "zaporozhye": "zaporizhzhya", "mykolaiv": "mykolayiv", "sloviansk": "slovyansk", "kostiantynivka": "kostyantynivka", "kupiansk": "kupyansk", "kryvyi rih": "kryvyy rih",
+         "kharkov": "kharkiv", "odessa ukraine": "odesa", "cologne": "köln", "kiev": "kyiv", "seville": "sevilla", "ghent": "gent", "bruges": "brugge", "new york": "new york city", "nyc": "new york city",
          "washington dc": "washington", "marrakech": "marrakesh", "bangalore": "bengaluru", "saigon": "ho chi minh city", "frankfurt": "frankfurt am main",
          "lisboa": "lisbon", "munchen": "munich", "roma": "rome", "milano": "milan", "firenze": "florence", "napoli": "naples", "venezia": "venice", "wien": "vienna",
          "praha": "prague", "warszawa": "warsaw", "kobenhavn": "copenhagen", "bombay": "mumbai", "calcutta": "kolkata", "madras": "chennai", "peking": "beijing",

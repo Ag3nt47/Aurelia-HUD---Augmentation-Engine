@@ -144,7 +144,9 @@ def written(text: str, start: bool = True) -> str:
 
 def _place(text: str) -> bool:
     """Whether this is a place, as it is said: Tokyo, the Eiffel Tower."""
-    from .places import find
+    from .places import _named, find
+    if any(p.people > 20_000 for p in _named(text)):
+        return True
     words = " ".join(w if w.lower() in ("the", "of", "de", "la", "in", "and") else w[:1].upper() + w[1:] for w in text.split())
     found = find(words)
     return len(found) >= 1 and len(found[0].name) >= 0.4 * len(re.sub(r"(?i)^the ", "", text))

@@ -90,10 +90,28 @@ def names(text: str) -> list[str]:
     return [name for name, _ in firm.most_common(24)]
 
 
+#: A time of the day, and what happens then: "departure at 06:00" and "leaves at 7:30 am" are both when it departs.
+CLOCK = re.compile(r"\b(?:[01]?\d|2[0-3]):[0-5]\d(?: ?[ap]\.?m\b\.?)?|\b1?\d ?[ap]\.?m\b\.?", re.IGNORECASE)
+_AT = (("departure", r"depart|leav(?:e|es|ing)\b|set(?:s|ting)? off|takes? off|sails"), ("arrival", r"arriv|reach|gets? (?:in|there)|lands?\b"), ("briefing", r"briefing"), ("meeting", r"\bmeet"),
+       ("dinner", r"\bdinner"), ("check-in", r"check[- ]?in"), ("deadline", r"deadline|\bdue\b|no later than"), ("start", r"\bstart|\bbegin|\bopens?\b|kick-?off"), ("end", r"\bends?\b|\bcloses?\b|finish"))
+
+
+HAPPENS = frozenset(key for key, _ in _AT)
+
+
+def _clock(said: str) -> str:
+    """7:30 pm and 19:30 are one time."""
+    found = re.match(r"(\d{1,2})(?::(\d\d))?\s*([ap])?", said.strip(), re.IGNORECASE)
+    hour = int(found[1]) % 12 + (12 if found[3].lower() == "p" else 0) if found[3] else int(found[1])
+    return f"{hour:02}:{found[2] or '00'}"
+
+
 def _value_of(text: str) -> tuple[str, str]:
     """The telling part of a value and what kind it is."""
-    for kind, pattern in (("money", MONEY), ("percent", PERCENT), ("date", DATE), ("version", VERSION), ("measure", MEASURE)):
+    for kind, pattern in (("money", MONEY), ("percent", PERCENT), ("date", DATE), ("version", VERSION), ("time", CLOCK), ("measure", MEASURE)):
         found = pattern.search(text)
+        if found and kind == "time":
+            return _clock(found.group()), kind
         if found:
             return found.group().strip(), kind
     return text.strip(" ."), "text"
@@ -123,6 +141,8 @@ def facts(text: str, subject: str = "") -> list[Fact]:
         stated = False
         for piece in re.split(r"[;|]|(?<=\w),\s+(?=[A-Z][\w ]{1,20}:)", sentence):
             field = _FIELD.match(piece)
+            if field and re.search(r"\d$", field.group(1)) and re.match(r"\d\d\b", field.group(2)):
+                field = None                    # "at 7:30" is a time, and no field called "at 7"
             if field and len(field.group(1).split()) <= 4 and "://" not in piece:
                 if field.group(1).strip().lower() in skipped:
                     stated = True
@@ -138,6 +158,8 @@ def facts(text: str, subject: str = "") -> list[Fact]:
                 found = pattern.search(sentence)
                 if found and found.group() not in who:
                     add(Fact(who[0], _what_kind_of(kind, sentence), found.group(), kind, sentence))
+        if (at := CLOCK.search(sentence)) and (what := min(((m.start(), key) for key, said in _AT if (m := re.search(said, sentence, re.IGNORECASE))), default=None)):
+            add(Fact(who[0] if who else subject, what[1], _clock(at.group()), "time", sentence))
     return list(out.values())[:60]
 
 

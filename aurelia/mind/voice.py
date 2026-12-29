@@ -77,6 +77,10 @@ class Detector:
         self._speech, self.speaking, self._loud, self._still, self._rest = [], False, 0, 0, np.zeros(0, np.int16)
 
 
+#: Without it her own name comes out as "or a liar".
+PRIMER = "Aurelia is the assistant. Hey Aurelia. Aurelia, open the news. Aurelia, scan the screen. Aurelia, what is this? Thank you, Aurelia."
+
+
 class WhisperEar:
     name = "faster-whisper"
 
@@ -85,9 +89,10 @@ class WhisperEar:
         self._model = WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=threads)
         self._english = model.endswith(".en")
 
-    def read(self, sound: np.ndarray) -> str:
+    def read(self, sound: np.ndarray, names: str = "") -> str:
+        """``names``: what may well be spoken of just now, such as the places on the screen. They are then heard as they are written."""
         parts, _ = self._model.transcribe(sound.astype(np.float32) / 32768.0, beam_size=1, language="en" if self._english else None, vad_filter=False,
-                                          condition_on_previous_text=False, initial_prompt="Aurelia, brief me.")
+                                          condition_on_previous_text=False, initial_prompt=PRIMER, hotwords=names or None)
         return " ".join(part.text.strip() for part in parts if part.no_speech_prob < 0.7).strip()
 
 
@@ -178,6 +183,7 @@ class Hearing:
         self._thread: Optional[threading.Thread] = None
         self.ear = None
         self.problem = ""
+        self.names: Callable[[], str] = lambda: ""      # what may be spoken of just now
 
     def start(self) -> None:
         if self._thread is None:
@@ -231,7 +237,7 @@ class Hearing:
         while (item := self._speech.get()) is not None:
             sound, addressed = item
             try:
-                text = self.ear.read(sound).strip()
+                text = (self.ear.read(sound, self.names()) if isinstance(self.ear, WhisperEar) else self.ear.read(sound)).strip()
             except Exception:
                 log.exception("Speech could not be read")
                 continue

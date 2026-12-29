@@ -204,6 +204,12 @@ def percent(share: float) -> int:
     return round(100 * min(0.98, max(0.0, float(share))) ** 1.25) if math.isfinite(share) else 0
 
 
+#: The clue as the reason for something.
+_BY = {"The writing is": "the writing, which is {}", "The words are": "the words, which are {}", "A web address ends in": "a web address that ends in {}", "A price is in": "a price in {}",
+       "A telephone number starts with": "a telephone number that starts with {}", "Distances are in": "distances in {}", "A road is called": "a road called {}", "A number plate is from": "a number plate from {}",
+       "A sign names": "a sign that names {}"}
+
+
 def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = (), read: Sequence[Written] = (), closer: bool = True) -> Deduction:
     """From the hunch and the clues to the steps. ``closer``: whether she may go further than the country or the state."""
     out = Deduction()
@@ -237,7 +243,7 @@ def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = 
             against = next((w for w in sorted(read, key=lambda w: -w.weight) if str(lands[n]) not in w.lands), None)
             if against is not None:
                 out.out.append((country_name(str(lands[n])), f"{against.label.lower()} {against.said}"))
-    for_it = [f"{w.label.lower()} {w.said}" for w in sorted(read, key=lambda w: -w.weight) if best in w.lands] + [c.said for c, _ in seen if best in c.lands]
+    for_it = [_BY[w.label].format(w.said) for w in sorted(read, key=lambda w: -w.weight) if best in w.lands] + [c.said for c, _ in seen if best in c.lands]
 
     half, sure = ("Northern hemisphere", north) if north >= 0.5 else ("Southern hemisphere", 1 - north)
     grows = [c.said for c, _ in seen if c.kind in ("tree", "plant", "land") and np.all((world.spots[world.within(c.lands), 0] > 0) == (north >= 0.5))]
@@ -338,6 +344,11 @@ def _and(parts: Sequence[str]) -> str:
     return " and ".join(parts) if len(parts) < 3 else f"{', '.join(parts[:-1])} and {parts[-1]}"
 
 
+#: What stands on signs everywhere names no place.
+_ANYWHERE = re.compile(r"(?:speed|limit|stop|yield|give way|slow|exit|entrance|enter|open|closed|sale|parking|no parking|one way|only|school|caution|warning|danger|road work|ahead|private|property|taxi|bus|police|"
+                       r"ambulance|for rent|for sale|do not enter|keep (?:left|right|out)|bus stop|street|road|avenue|north|south|east|west|[\W\d]|\s)+", re.IGNORECASE)
+
+
 def names_in(lines: Iterable[str]) -> list[str]:
     """What a map can be asked for: streets, numbered roads, shops and hotels. The telling ones first."""
     from .signs import BUILDING, ROAD, STREET, read
@@ -345,7 +356,7 @@ def names_in(lines: Iterable[str]) -> list[str]:
     for line in lines:
         said = " ".join(line.split()).strip(" .,:;|-")
         sign = read(said)
-        if sign is None or not 3 <= len(said) <= 60:
+        if sign is None or not 3 <= len(said) <= 60 or _ANYWHERE.fullmatch(said):
             continue
         if sign.kind == STREET:
             streets.append(sign.rows["Street"])

@@ -125,8 +125,8 @@ def test_an_outlet_that_does_not_answer_is_left_out():
 
 
 def test_a_town_is_known_by_another_spelling_within_the_country_of_the_story():
-    assert [p.name for p in n.places_in("Three were killed in Zaporizhzhia on Tuesday.", {"UA"})] == ["Zaporizhzhya"]
-    assert n.places_in("Three were killed in Zaporizhzhia on Tuesday.", {"US"}) == []
+    assert [p.name for p in n.places_in("Three were killed in Vinnytsia on Tuesday.", {"UA"})] == ["Vinnytsya"]
+    assert n.places_in("Three were killed in Vinnytsia on Tuesday.", {"US"}) == []
 
 
 def test_many_reports_of_one_happening_are_no_trend():

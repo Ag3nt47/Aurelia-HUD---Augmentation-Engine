@@ -8,7 +8,7 @@ import pytest
 
 from aurelia.control import desktop
 from aurelia.mind import spoken
-from aurelia.mind.commands import orders, understand
+from aurelia.mind.commands import called, orders, straight, understand
 from aurelia.sense.snap import Target
 from aurelia.sense.watch import Focus
 
@@ -147,3 +147,50 @@ def test_what_people_say_without_thinking_is_understood_too():
     assert [(o.name, o.text.split()[0]) for o in orders("select all and copy")] == [("edit", "select"), ("keys", "ctrl+c")]
     for text in ("take me to the cleaners", "go to sleep", "go to work", "save me some time", "copy the style of this writer"):
         assert (understand(text) or type("", (), {"name": ""})).name not in ("take_me", "keys"), text
+
+
+@pytest.mark.parametrize("name", ["Aurelia,", "Or Elia,", "Or a liar,", "or rely on", "Or rely a", "Or Elias", "Orlia,", "Orylia,", "Oralaya,", "Or, Leah,", "Orliah,", "Hey Aurelia,", "Or Aurelia,"])
+def test_her_name_is_known_however_the_listener_writes_it(name):
+    assert called(f"{name} open the news.") == (True, "open the news.")
+
+
+@pytest.mark.parametrize("text", ["Or we could leave earlier.", "Oral exams are on Monday.", "Or else it fails.", "Open the news.", "Orlando is in Florida.", "Order the tickets.", "Or rather Paris."])
+def test_other_words_are_not_her_name(text):
+    assert not called(text)[0]
+
+
+@pytest.mark.parametrize("said, order", [("Aurelia scanned the screen.", "scan"), ("Or Elias can the screen.", "scan"), ("Aurelia, scroll down.", "scroll"), ("Clear the windows.", "clear_windows"),
+                                         ("Or Elia researched this story further.", "story"), ("Or Elias finds Stavanger on this page.", "find_text"), ("Aurelia, take me to Zaporizhzhia.", "take_me")])
+def test_spoken_orders_with_a_full_stop_or_a_bent_word(said, order):
+    assert understand(straight(called(said)[1])).name == order
+
+
+def test_told_in_the_past_it_is_no_order():
+    assert understand("Opened the news yesterday") is None and straight("made it home yesterday") == "made it home yesterday"
+
+
+def test_the_listener_is_told_which_names_are_at_hand(app, helper):  # noqa: F811
+    helper.braid.add("Norway trip", "Hotel in Stavanger from 4 January, with Ragnhild Aasen.")
+    assert "Stavanger" in helper.hearing.names() and "Ragnhild Aasen" in helper.hearing.names()
+    helper.hear("Aurelia scanned the screen.", typed=False)
+    assert helper.research.record is not None
+
+
+def test_and_this_one_asks_the_same_again(app, helper, monkeypatch):  # noqa: F811
+    asked = []
+    monkeypatch.setattr(helper, "_obey", lambda order, typed: asked.append(order.name) or True)
+    helper.hear("And this one?", typed=False)
+    assert asked == []
+    helper.hear("Where was this taken?", typed=False)
+    helper.hear("Aurelia, and this one?", typed=False)
+    helper.hear("What about this picture?", typed=False)
+    assert asked == ["where_taken"] * 3
+
+
+def test_the_weather_in_a_town(app, helper, monkeypatch):  # noqa: F811
+    assert understand("What's the weather in Kyiv?").text == "Kyiv" and understand("how is the weather like in Lviv today").name == "weather"
+    helper.research.scholar.online = True
+    monkeypatch.setattr(helper.research.scholar.lookup, "weather_now", lambda lat, lon: {"Now": "snow, -4 °C", "Feels like": "-9 °C", "Wind": "20 km/h", "Tomorrow": "clear, -8 to -2 °C"})
+    helper.hear("What's the weather in Kyiv?", typed=False)
+    assert until(app, lambda: any("In Kyiv it is snow and -4 °C. Tomorrow: clear" in said for said in helper.said)), helper.said
+    assert until(app, lambda: "aurelia-weather" in helper.manager.stories)

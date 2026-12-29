@@ -11,7 +11,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Optional, Sequence
 
-from ..mind import deduce, spot
+from ..mind import deduce, roads, spot
 from ..mind.deduce import AREA, COUNTRY, FACING, HALF, ROAD, SPOT, Deduction, Step
 from ..mind.hunch import Hunch
 from ..mind.places import Place, country_name, nearest
@@ -37,7 +37,27 @@ class Whereabouts:
     def _read(self, pictures: Sequence[Any]) -> list[str]:
         if not self.research.abilities.want("reader", wait=True):
             return []
-        return list(dict.fromkeys(w.text for p in pictures[:3] for w in self.research.nets.writing(p, 0.75)))
+        read = {n: self.research.nets.writing(p, 0.6) for n, p in enumerate(pictures[:3])}
+        first = list(dict.fromkeys(w.text for all_ in read.values() for w in all_ if w.score >= 0.75))
+        return roads.tidy([*first, *(line for n, all_ in read.items() for line in self._again(pictures[n], all_))])
+
+    def _again(self, picture: Any, read: Sequence[Any]) -> list[str]:
+        """A second look at a small sign, at twice the size: its road number and its distance are the smallest print, and say the most."""
+        import cv2
+        small = [w for w in read if w.size[1] < 30]
+        if not 2 <= len(small) <= 12:
+            return []
+        x, y = (sorted(w.middle[k] for w in small)[len(small) // 2] for k in (0, 1))
+        near = [w for w in small if abs(w.middle[0] - x) < 6 * w.size[1] + w.size[0] / 2 and abs(w.middle[1] - y) < 8 * w.size[1]]
+        if len(near) < 2:
+            return []
+        high = max(w.size[1] for w in near)
+        left, right = min(w.middle[0] - w.size[0] / 2 for w in near) - 2 * high, max(w.middle[0] + w.size[0] / 2 for w in near) + 2 * high
+        top, bottom = min(w.middle[1] for w in near) - 5 * high, max(w.middle[1] for w in near) + 3 * high
+        piece = picture[max(0, int(top)):int(bottom), max(0, int(left)):int(right)]
+        if piece.size == 0:
+            return []
+        return [w.text for w in self.research.nets.writing(cv2.resize(piece, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), 0.6)]
 
     def _people(self, picture: Any) -> list[float]:
         """How much of the picture each person in it fills."""
@@ -76,7 +96,7 @@ class Whereabouts:
         self.research._say.emit(deduce.sentence(found, self._sure) + self.proof._read_of(found.step(COUNTRY).name if found.step(COUNTRY) else ""))
         found.names = deduce.names_in(words)
         if closer and turn == self._turn and self.research.scholar.online:
-            self._closer(found, pictures[0], subject, len(pictures), turn)
+            self._closer(found, pictures[0], subject, len(pictures), turn, words)
         if found.step(SPOT) is None and turn == self._turn and (seen := self._clues(pictures[0], looks)) and turn == self._turn:
             before, after = found.step(COUNTRY), deduce.deduce(world, logs, seen, read, closer)     # what grows and stands there, once it is found in the picture
             now, codes = after.step(COUNTRY), deduce._codes()
@@ -116,11 +136,14 @@ class Whereabouts:
             except Exception:
                 log.exception("Where it was taken could not be worked out")
 
-    def _closer(self, found: Deduction, picture: Any, subject: "Subject", count: int, turn: int) -> None:
+    def _closer(self, found: Deduction, picture: Any, subject: "Subject", count: int, turn: int, words: Sequence[str] = ()) -> None:
         """The road, the spot and the direction. Each only when something shows it."""
         country = found.step(COUNTRY)
         code = deduce._codes().get(country.name, "") if country else ""
         met: Optional[spot.Meeting] = None
+        sign = roads.board(words, code) if code and country.chance >= 50 else None
+        if sign is not None and self._from_sign(found, sign, code, subject, count, turn):
+            return
         if found.names and code and country.chance >= 50:
             self.research._say.emit(f"There {'is a name' if len(found.names) == 1 else 'are names'} in it: {deduce._and(found.names[:3])}. Checking the map.")
             places = spot.candidates(found.names, code)
@@ -152,6 +175,32 @@ class Whereabouts:
         self._matched(found, match)
         self._show(found, subject, count, match)
         self.research._say.emit(self._last_words(found, match))
+
+    def _from_sign(self, found: Deduction, sign: roads.Board, code: str, subject: "Subject", count: int, turn: int) -> bool:
+        """A sign that points somewhere is true in few places: the map says in which, and the land in the picture in which of them."""
+        self.research._say.emit(f"There is a road sign: {sign.said()}. I am looking for where that is true.")
+        try:
+            all_ = roads.stands(sign, roads.roads(sign))
+        except (OSError, ValueError) as error:
+            log.info("The roads were not reached: %s", error)
+            return False
+        best = roads.choose(all_, self.hunch.among)
+        if best is None or turn != self._turn:
+            return turn != self._turn
+        town = nearest(best.lat, best.lon)
+        where = f"road {best.on}" + (f", near {town.name}" if town else "")
+        found.names = [n for n in found.names if n not in {t.name for t in sign.towns}]
+        found.steps = [s for s in found.steps if s.level != AREA]
+        found.steps.append(Step(ROAD, where, best.chance, (f"the sign: {sign.said()}", f"{best.to} turns off {best.on} there")))
+        found.steps.append(Step(SPOT, f"{best.lat:.5f}, {best.lon:.5f}", best.chance, ((f"of {best.others + 1} places where the sign fits, the land looks most like this one" if best.others else "the only place where the sign is true"),)))
+        found.facing = best.heading
+        found.steps.append(Step(FACING, f"{deduce.wind(best.heading)}, {round(best.heading)}°", best.chance, (f"from there {best.to} is on the {sign.turn}" if sign.turn else f"on the way to {best.to}",)))
+        found.spot, found.within = Place(f"Road {best.on}", code, lat=best.lat, lon=best.lon, exact=True), 0.3
+        found.stopped = ""
+        self._show(found, subject, count)
+        how = "Got it" if best.chance > 60 else "My best guess"
+        self.research._say.emit(f"{how}: {where}, just before {best.to} turns off{f' to the {sign.turn}' if sign.turn else ''}. The camera looked {deduce.wind(best.heading)}.")
+        return True
 
     def landmark(self, name: str, at: Place, chance: int, subject: "Subject", picture: Any) -> None:
         """A famous thing is in it, and its place is known. The photos others took around it tell where this one was taken from."""

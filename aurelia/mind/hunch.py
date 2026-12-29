@@ -16,7 +16,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, Sequence
 
 import numpy as np
 
@@ -154,6 +154,7 @@ class Hunch:
         self._net: Any = None
         self._world: Optional[World] = None
         self._used = 0.0
+        self._last: Optional[np.ndarray] = None
 
     def ready(self) -> bool:
         return self._abilities.has("places")
@@ -185,11 +186,22 @@ class Hunch:
         """The logarithm of how likely each spot is. Several pictures of one place, such as frames of a video, are added up,
         but count for less than as many different photos would."""
         world, found = self.world(), []
+        self._last = None
         for picture in pictures:
-            found.append(world.likeness(world.nets.picture(self._looks(picture))))
+            seen = world.nets.picture(self._looks(picture))
+            self._last = self._last if self._last is not None else seen
+            found.append(world.likeness(seen))
         logs = SHARP * np.mean(found, axis=0) * len(found) ** 0.3
         logs -= logs.max()
         return logs - np.log(np.exp(logs).sum())
+
+    def among(self, spots: Sequence[tuple[float, float]]) -> list[float]:
+        """How well the picture looked at last goes with each of these, compared with one another. They add up to one."""
+        if self._last is None or not len(spots):
+            return [1 / max(1, len(spots))] * len(spots)
+        logs = SHARP * (self.world().nets.places(np.asarray(spots, np.float64)) @ self._last)
+        shares = np.exp(logs - logs.max())
+        return [float(s) for s in shares / shares.sum()]
 
     def rest(self) -> None:
         """Lets go of the large model when it has not been wanted for a while."""

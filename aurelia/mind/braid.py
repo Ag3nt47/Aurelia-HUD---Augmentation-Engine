@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from ..sense.privacy import redact
-from .understanding import DATE, Attention, FILE, Fact, facts, names, tells_nothing
+from .understanding import DATE, HAPPENS, Attention, FILE, Fact, facts, names, tells_nothing
 
 MAX_THREADS, MAX_BEADS = 12, 40
 KINDS = ("seen", "said", "did", "idea", "question", "decision", "plan")
@@ -271,6 +271,8 @@ class Braid:
         what = f"{crossing.about}’s {crossing.key}" if crossing.about and crossing.key else f"the {crossing.key}" if " " in crossing.key else crossing.key or crossing.about
         if crossing.about and crossing.key and re.search(rf"\b{re.escape(crossing.about.lower())}\b", crossing.key.lower()):
             what = "the " + re.sub(rf"\b{re.escape(crossing.about)}\b", crossing.about, crossing.key, flags=re.IGNORECASE)     # it names whose it is
+        if crossing.key in HAPPENS:             # a town does not depart
+            what = f"the {crossing.key}"
         written = next((found.group() for t in (crossing.b, crossing.a) if t in self.threads for f in self.threads[t].facts.values() if f.key == crossing.key and (found := re.search(re.escape(f.key), f.text, re.IGNORECASE))), "")
         if written:                             # names keep their capitals
             what = what.replace(crossing.key, written[:1].lower() + written[1:])

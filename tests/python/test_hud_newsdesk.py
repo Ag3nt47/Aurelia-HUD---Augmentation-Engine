@@ -77,3 +77,39 @@ def test_with_nothing_at_hand_she_asks_which_story(helper, desk):  # noqa: F811
     helper.research.proof.desk._at_hand = lambda near=False: None
     helper.talk.brain = None
     assert helper.research.obey(understand("what happens next")) and "which story you mean" in helper.said[-1]
+
+
+def test_a_story_does_not_wait_for_a_helper_that_is_slow_to_start(app, helper, desk, monkeypatch):  # noqa: F811
+    import time
+    on_article(helper)
+    monkeypatch.setattr(helper.operator, "windows", lambda: time.sleep(6) or [])
+    began = time.monotonic()
+    assert helper.research.obey(understand("research this story further"))
+    shown(app, helper, "news-depth")
+    assert time.monotonic() - began < 5
+
+
+def test_a_story_is_tied_to_the_windows_that_are_open(app, helper, desk, monkeypatch):  # noqa: F811
+    on_article(helper)
+    monkeypatch.setattr(helper.operator, "windows", lambda: [{"title": "Bergen harbour plan - Paint", "private": False}, {"title": "Bergen secrets", "private": True}])
+    assert helper.research.obey(understand("research this story further"))
+    shown(app, helper, "news-depth")
+    assert any("Bergen harbour plan" in tie for tie in desk.last.ties) and not any("secrets" in tie for tie in desk.last.ties)
+
+
+def test_a_story_is_written_up_into_the_document_in_front(app, helper, desk, monkeypatch):  # noqa: F811
+    from types import SimpleNamespace
+    typed = []
+    hand = SimpleNamespace(see=lambda *a, **k: SimpleNamespace(ok=True, view=SimpleNamespace(id="v1")), type_text=lambda view, text, intent="": typed.append(text) or SimpleNamespace(ok=True))
+    monkeypatch.setattr(helper, "by_hand", lambda what, said, do=None: bool(do(hand)))
+    assert helper.research.obey(understand("write that up")) and "no story" in helper.said[-1] and not typed
+    on_article(helper)
+    assert helper.research.obey(understand("research this story further"))
+    shown(app, helper, "news-depth")
+    until(app, lambda: desk.last is not None)
+    for said in ("write that up", "write it up in this document", "write a report on this", "put your findings into the document"):
+        assert understand(said).name == "write_up", said
+    assert helper.research.obey(understand("write that up")) and typed
+    text = typed[0]
+    assert "What happened" in text and "My estimate" in text and "Alpha" in text and "What may come" in text
+    assert understand("write a report on the bakery") is None or understand("write a report on the bakery").name != "write_up"

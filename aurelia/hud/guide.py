@@ -297,6 +297,13 @@ class Guide(QObject):
             self.show(self.foresight.map(places[0], along=places[1:4], way=True), quiet=len(places) == 2)
         elif order.name == "far":
             return self._how_far(text)
+        elif order.name == "weather":
+            place = look_up(text) if text else self.foresight.atlas.home or self._last_place
+            if place is None:
+                say("Where? I do not know your home yet. Say my home is, and the town." if not text else f"I do not know where {text} is.")
+                return True
+            self._last_place = place
+            threading.Thread(target=self._weather, args=(place,), name="aurelia-weather", daemon=True).start()
         elif order.name == "time_in":
             place = look_up(text)
             there = place.clock() if place else None
@@ -380,6 +387,22 @@ class Guide(QObject):
         self._last_place = there
         self.show(self.foresight.map(near, along=[there], way=True), quiet=True)
         return True
+
+    def _weather(self, place) -> None:
+        research = self.host.research
+        try:
+            got = research.scholar.lookup.weather_now(place.lat, place.lon) if research.scholar.online else {}
+        except Exception as error:
+            log.info("No weather: %s", error)
+            got = {}
+        if not got:
+            research._say.emit(f"I cannot get the weather for {place.name} just now.")
+            return
+        research._say.emit(f"In {place.name} it is {got['Now'].replace(', ', ' and ', 1)}. Tomorrow: {got['Tomorrow']}.")
+        from ..spatial.storyteller import Story
+        story = Story("aurelia-weather", f"Weather in {place.name}", ttl_seconds=90)
+        story.card("weather", "table", f"Weather in {place.name}", {"columns": ["When", "What"], "rows": [[k, v] for k, v in got.items()], "caption": "From Open-Meteo, a moment ago"}, slot="secondary_right")
+        self.host._scene.emit(story.build())
 
     def _say_far(self, near, there) -> None:
         km = distance_km(near, there)

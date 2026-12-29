@@ -143,6 +143,11 @@ def same_story(one: str, other: str) -> bool:
     return len(mine & theirs) >= min(2, len(mine), len(theirs)) > 0
 
 
+def _sky(code: Any) -> str:
+    """The weather services' number for the sky, in words."""
+    return next(said for least, said in ((95, "thunderstorms"), (85, "snow showers"), (80, "showers"), (71, "snow"), (61, "rain"), (51, "drizzle"), (45, "fog"), (3, "overcast"), (2, "partly cloudy"), (0, "clear")) if (code or 0) >= least)
+
+
 class Lookup:
     """``web`` is what asks the internet, so that tests need none."""
 
@@ -436,9 +441,19 @@ class Lookup:
             code, warm, cold, wet, wind = (daily[k][0] for k in ("weather_code", "temperature_2m_max", "temperature_2m_min", "precipitation_sum", "wind_speed_10m_max"))
             if warm is None:
                 return
-            sky = next(said for least, said in ((95, "thunderstorms"), (85, "snow showers"), (80, "showers"), (71, "snow"), (61, "rain"), (51, "drizzle"), (45, "fog"), (3, "overcast"), (2, "partly cloudy"), (0, "clear")) if (code or 0) >= least)
+            sky = _sky(code)
             found.facts = {"said": f"{sky}, {cold:.0f} to {warm:.0f} °C" + (f", {wet:.0f} mm of rain" if (wet or 0) >= 1 else "") + (f", wind up to {wind:.0f} km/h" if (wind or 0) >= 35 else "")}
         return self._once(f"weather|{lat:.1f},{lon:.1f}|{day}", 3650, work).facts.get("said", "")
+
+    def weather_now(self, lat: float, lon: float) -> dict[str, str]:
+        """The weather at a place this moment and until tomorrow."""
+        def work(found: Found) -> None:
+            got = self._web("https://api.open-meteo.com/v1/forecast", {"latitude": round(lat, 2), "longitude": round(lon, 2), "timezone": "auto", "forecast_days": 2,
+                            "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m", "daily": "weather_code,temperature_2m_max,temperature_2m_min"})
+            now, days = got["current"], got["daily"]
+            found.facts = {"Now": f"{_sky(now['weather_code'])}, {now['temperature_2m']:.0f} °C", "Feels like": f"{now['apparent_temperature']:.0f} °C", "Wind": f"{now['wind_speed_10m']:.0f} km/h",
+                           "Tomorrow": f"{_sky(days['weather_code'][1])}, {days['temperature_2m_min'][1]:.0f} to {days['temperature_2m_max'][1]:.0f} °C"}
+        return self._once(f"weather now|{lat:.1f},{lon:.1f}|{int(time.time() // 1800)}", 1, work).facts
 
     def car_safety(self, make: str, model: str, year: int) -> dict[str, str]:
         """Recalls and crash-test stars of one model year, from the American road safety office."""

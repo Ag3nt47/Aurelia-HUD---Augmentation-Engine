@@ -9,7 +9,9 @@ from typing import Optional
 from . import spoken
 from .abilities import CATALOGUE
 
-CALLED = re.compile(r"^\s*(?:hey |ok(?:ay)? |hi )?(?:aurelia|orelia|aurellia|aurelia's)\b[\s,.!:?-]*", re.IGNORECASE)
+#: Her name, also as a listener writes it down that does not know it: "or Elia", "or a liar", "or rely on", "Orlia".
+_NAME = r"(?:aur[aeiouy]*l+[aeiouy]*(?:'?s)?|or[aeiouy]*l[aeiouy]{2,3}[hs]?|or,? (?:elia[sh]?|a liar|rely (?:on|a)|l(?:yia|eah|iah?)))"
+CALLED = re.compile(rf"^\s*(?:hey,? |ok(?:ay)?,? |hi,? |so,? |or,? (?=aur))?{_NAME}\b[\s,.!:?-]*", re.IGNORECASE)
 
 #: Each is the whole of what was said, not a word inside it: "stop" is an order, "stop the server
 #: from crashing" is a request.
@@ -38,6 +40,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("case", r"(who (did|done|has done) (it|this)|who (is|was) (the (thief|culprit|killer|murderer)|guilty|lying)|who(dunn?it| stole (it|this)| took (it|this))|what (does not|doesn't|does n't) (add up|fit( together)?|match)|what (is|'s) (wrong|off|odd) (with|in) (this|the|their) (story|case|statements?|alibis?|account)|(lay|set) out the case|"
              r"(build|make|show)( me)? (a|the) timeline( of (this|the case|events|the evening|the night))?|who was where( and when| when)?|(cross[- ]?check|check) (the |their |these )?(statements|alibis|story|stories|case|accounts)|"
              r"(who|which one) (is lying|lied)|open the case|work the case)"),
+    ("write_up", r"(write|type|put|enter|note) (that|this|it|the (story|news|briefing|summary|findings)|what you found|your findings|what we (know|have))( all)? (up|down|in|into (the|this|my) (document|report|doc|note|page|file))( (in|into) (the|this|my) (document|report|doc|note|page|file))?( for me)?|(write|draft|type) (me )?(a |the )?(report|summary|write-?up|briefing)( (on|of|about) (this|that|it|the (story|news)))?( (in|into) (the|this|my) (document|report|doc|note|page|file))?"),
     ("headline", r"((open|read|show( me)?|go to|research|dig into) (the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|last) (story|article|headline|report)( (further|in depth|deeper))?|(open|read|research|dig into) (the )?(story|article|headline|report) (number )?\d{1,2}( (further|in depth|deeper))?|"
                  r"(open|read) (the )?(first|second|third|fourth|fifth|sixth|seventh|eighth|last) one)"),
     ("news", r"(what are )?(the |today'?s |latest )*headlines|((open|go to|pull up|bring up|show( me)?|get( me)?|read( me)?|check) (the |today'?s |some |me the )*(latest |top |world )*(news|headlines)( (page|site|today|now))?( (about|on|from) .{2,80})?|"
@@ -46,7 +49,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
                  r"what do (they|these|the (two )?(articles|stories|reports|pages)) (agree|disagree) on|compare (this|it|that)( (article|story|report))? (with|to) (the )?(last|other|previous|first) (article|story|report|page)|"
                  r"(what|where) (is|are) the (difference|differences) between (the|these) (two )?(articles|stories|reports))"),
     ("relates", r"(how (does|do|is|are) (this|that|it|these|they) (relate|relates|related|tie|tied|connect|connected|link|linked)( in| up)?( (to|with) .+)?|what (has|does|have) (this|that|it) (got |have )?to do with .+|"
-                r"(does|is) (this|that|it) (relate|related|tied|linked|connected) to .+|what (ties|links|connects) (this|that|it) (to|with) .+|connect the dots)"),
+                r"(does|is) (this|that|it) (relate|related|tied|linked|connected) to .+|what (ties|links|connects) (this|that|it) (to|with) .+|connect the dots|(how (does|will|would|could|might|do) (this|that|it|these) (affect|change|touch|concern)|what (does|do|could|would) (this|that|it|these) (mean|change) for) .+)"),
     ("side_by_side", r"(side by side|(compare|put|lay|hold) (this|that|it|these two)( (one|car|picture|photo|dog|plane|thing))? (with|to|beside|next to|against) (the )?(last|previous|other|first|one|before|earlier|listing|picture|photo|image|car|dog|plane|that|i looked at| )+|compare (the |these |both )?(two )?(pictures|photos|images|cars|dogs|planes|things))"),
     ("where_else", r"((where|what) else (does|is|did|has) (this|that|it|the)( (picture|photo|image|frame|thing|one))?( (appear|been|show up|come up|used|found|seen))*( (online|on the (web|internet)))?|(reverse )?(image|picture) search( (this|that|it))?|(find|search|look)( the (web|internet)| google| bing| tineye)? (for )?(the )?(source|origin|original|copies)( of| for)? (this|that|the)( (picture|photo|image|frame))?|search (the (web|internet)|google|google lens|bing|tineye|online) (with|for|by|using) (this|that|the) (picture|photo|image|frame)|where (is|does) (this|that|the) (picture|photo|image) (come )?from)"),
     ("is_it_real", r"((is|was|are) (this|that|it|the|they)( (picture|photo|image|video|clip|one))? ((real|genuine|authentic|fake|faked|edited|photoshopped|altered|manipulated|doctored|changed|retouched|(made|generated) by (an )?(ai|computer|machine)|ai([ -](made|generated))?|a (deep ?)?fake)( or )?)+|(check|test) (this|that|it|the)( (picture|photo|image|video|clip))? (for )?(signs of )?(edit(s|ing)|tampering|fakes?|ai)|has (this|that|it)( (picture|photo|image|video))? been (edited|altered|photoshopped|changed|manipulated|retouched))"),
@@ -55,7 +58,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("was_right", r"(it|that|you|she) (was|were) right( after all| the first time)?|(undo|take back) (the |that |my )?correction|no,? you were right"),
     ("wrong", r"((no,? )?(that|this|it)('s| is) (wrong|not (right|correct|true|it)|incorrect|false)|(you('re| are)|that('s| is) where you('re| are)) (wrong|mistaken)|wrong( (one|answer|name))?|(no,? )?(guess|try) again|next guess)"),
     ("compare", r"(compare( (this|these|them|both))?|what('s| is) (different|the difference)|what (changed|has changed)|do (they|these) (agree|match))"),
-    ("which", r"which (of (my|the|these|those|them|both)\b.{0,60}|one|note|number|date|mail|document|version|price|budget|cost|total|amount|time|figure) (is|are) (right|correct|true|wrong|the right one)"),
+    ("which", r"which (of (my|the|these|those|them|both)\b.{0,60}|one|note|number|date|departure|arrival|start|deadline|hour|mail|document|version|price|budget|cost|total|amount|time|figure) (is|are) (right|correct|true|wrong|the right one)"),
     ("pin", r"(lock( on)?( to)?( (this|that|it|here))?|pin (this|that|it)|hold (this|that|it))"),
     ("follow_off", r"(stop|quit|end) (following|tracking)( (it|that|this|them|everything|the .{2,40}))?|unfollow( (it|that|this|them))?"),
     ("follow", r"(follow|track|watch) (everything|all( of (it|them))?|the video|this video|what( i)?s (moving|going on))|(start|turn on) (tracking|following)"),
@@ -136,6 +139,7 @@ _WITH = (
     ("timer", re.compile(r"(?:(?:set|start|put on|begin|give me|run|make) (?:an? |the |me an? )?(?:timer|countdown|alarm) (?:for|of|to|at) |(?:timer|countdown)(?: for)? (?=\d|an? |half )|count down (?:from )?|(?:wake|ping|alert|nudge|stop|tell|call) me in )(.{2,120}?)[.!\s]*", re.IGNORECASE)),
     ("remind", re.compile(r"(?:add|put) ((?:this|that|it) (?:to|on|in) (?:my |the )?(?:schedule|calendar|agenda|diary).{0,80})|(?:remind me (?:about|of)|schedule) ((?:this|that|it)\b.{0,80})", re.IGNORECASE)),
     ("remind", re.compile(r"(?:remind me (?:to |about |of |that )?|i have (?:an? |my )?|put on my (?:schedule|calendar|agenda)[:,]?\s*|(?:add|schedule) (?=.{3,200} (?:on|at|for|by|tomorrow|today)\b))(.{3,300})", re.IGNORECASE)),
+    ("weather", re.compile(r"(?:what(?:['’]s| is) the weather(?: like)?|how(?:['’]s| is) the weather(?: like)?|the weather|is it (?:raining|snowing|cold|warm|hot)|how (?:cold|warm|hot) is it)(?: now| today| right now)?(?: (?:in|at|over|around) (.{2,60}?))?(?: now| today| right now)?[?.!\s]*", re.IGNORECASE)),
     ("time_in", re.compile(r"(?:what(?:['’]s| is) the time|what time is it|what(?:['’]s| is) the (?:local )?time|the time)(?: now)? (?:in|at) (.{2,60}?)[?.!\s]*|"
                            r"(?:what(?:['’]s| is) the )?time difference (?:to|with|from here to|between (?:here|me|us) and) (.{2,60}?)[?.!\s]*|how many hours (?:ahead|behind) is (.{2,60}?)[?.!\s]*", re.IGNORECASE)),
     ("story", re.compile(r"(?:research|dig|look|go)(?: deeper| further| more)?(?: into)? ((?:this|that|it)(?: (?:news )?(?:story|article|report))?|the (?:story|news|article))(?: further| more| deeper| in depth)?[?.!\s]*|"
@@ -152,7 +156,7 @@ _WITH = (
     ("close_window", re.compile(r"close (?:this|that|the) (window|app|program|tab)[.!\s]*", re.IGNORECASE)),
     ("switch", re.compile(r"(?:switch|flip) (?:over )?to (?:the )?(.{2,60}?)(?: window| app)?[.!\s]*|bring (?:the )?(.{2,60}?)(?: window| app)? (?:forward|to the front|up front)[.!\s]*", re.IGNORECASE)),
     ("home", re.compile(r"(?:(?:my )?home is|i live in|i am based in|i'm based in)\s+(?:in )?(.{2,80}?)[.!\s]*", re.IGNORECASE)),
-    ("route", re.compile(r"(?:(?:show|give|plot|map|bring up|pull up|find)(?: me)? )?(?:the |a |my )?(?:flight|route|way|trip|journey|path|distance)(?: path| route)?\s+((?:from|between)\s+.{2,140}?)[?.!\s]*|how far is(?: it)?\s+((?:from\s+)?.{2,60}?\s(?:from|to)\s.{2,80}?)[?.!\s]*", re.IGNORECASE)),
+    ("route", re.compile(r"(?:(?:show|give|plot|map|bring up|pull up|find)(?: me)? )?(?:the |a |my )?(?:flight|route|way|trip|journey|path|distance)(?: path| route)?\s+((?:from|between)\s+.{2,140}?)[?.!\s]*|how far is(?: it)?\s+((?:from\s+)?.{2,60}?\s(?:from|to)\s(?!(?:here|me|us|home)\b).{2,80}?)[?.!\s]*", re.IGNORECASE)),
     ("far", re.compile(r"how far(?: away)?(?: is| are| is it| am i| are we)?(?: it| that| this| there)? (?:to |from |away from )?(?!it\b|that\b|this\b|there\b|away\b)(.{2,80}?)(?: (?:from|to) (?:here|me|us|home))?[?.!\s]*", re.IGNORECASE)),
     ("trip", re.compile(r"(?:plan|build|make|create|put together|draw up|work out|organi[sz]e|book)(?: me| us)? ((?:the |my |our |an? )?(?:(?:(?:[\w'-]+ ){0,3}(?:itinerary|trip|journey|holiday|vacation|travels?|visit|weekend))\b.{0,120}?))[?.!\s]*", re.IGNORECASE)),
     ("pages", re.compile(r"((?:open|show|pull up|bring up|find|get|book)(?: me| us)? (?:(?:the|a|my|some|our) )*(?:hotels?|trains?|flights?)(?:(?:,| and|,? and) (?:the |my |a )?(?:hotels?|trains?|flights?))*(?: (?:web ?)?(?:pages?|sites?|tickets?|bookings?))?(?: (?:in|to|for|from) .{2,80}?)?)[?.!\s]*", re.IGNORECASE)),
@@ -208,8 +212,30 @@ def called(text: str) -> tuple[bool, str]:
 _OPEN = re.compile(r"(?:open|launch|fire up)(?: up)? (?!this\b|that\b|it\b|the (?:story|board|map)|a map|my (?:notes|schedule))(.{2,120}?)[.!\s]*", re.IGNORECASE)
 
 
+#: "Aurelia, scan the screen" is written down as "Aurelia scanned the screen" at times.
+_TOLD = {"opened": "open", "opens": "open", "scanned": "scan", "scans": "scan", "closed": "close", "closes": "close", "finds": "find", "found": "find", "researched": "research", "saved": "save",
+         "saves": "save", "replaced": "replace", "replaces": "replace", "clears": "clear", "cleared": "clear", "scrolled": "scroll", "scrolls": "scroll", "zoomed": "zoom", "zooms": "zoom", "takes": "take", "took": "take",
+         "types": "type", "typed": "type", "showed": "show", "shows": "show", "snapped": "snap", "snaps": "snap", "read's": "read", "reads": "read", "searched": "search", "searches": "search", "makes": "make", "made": "make",
+         "plays": "play", "played": "play", "stops": "stop", "stopped": "stop", "goes": "go", "went": "go", "compares": "compare", "compared": "compare", "clicks": "click", "clicked": "click", "can": "scan"}
+
+
 def understand(text: str) -> Optional[Command]:
-    """The command this is, or None when it is something to think about."""
+    """The command this is, or None when it is something to think about. What is spoken comes with a full stop: it is tried
+    as said first."""
+    if (found := _understand(text)) is not None:
+        return found
+    plain = text.rstrip(" .!…")
+    return _understand(plain) if plain != text else None
+
+
+def straight(text: str) -> str:
+    """What was said after her name, with its first word put right where that makes an order of it."""
+    first, _, more = text.partition(" ")
+    base = _TOLD.get(first.lower())
+    return f"{base} {more}" if base and more and understand(text) is None and understand(f"{base} {more}") is not None else text
+
+
+def _understand(text: str) -> Optional[Command]:
     text = spoken.numbers(called(text)[1])
     if (first := spoken.understand(text)) and first[0] not in ("click_on", "quit", "by_words", "visit", "take_me"):
         return Command(*first)

@@ -494,6 +494,23 @@ def cut(sentence: str, most: int) -> str:
     return said if len(said) <= most else said[:most - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
 
 
+def report(brief: Briefing, today: Optional[date] = None) -> str:
+    """The story written up, to be put into a document: what is reported and by whom, what they differ on, and what may
+    come, called what it is. Nothing in it that is not in the reports."""
+    today = today or date.today()
+    out = [brief.topic or "The story", f"Written up by Aurelia on {today.day} {today:%B %Y}, from the reports of {_list([o for o in brief.outlets if o != 'This article'][:7])}."]
+    told = [h for h in brief.happenings if h.said][-4:]
+    if told:
+        out += ["What happened", *(f"- {h.day.day} {h.day:%B}, {_list(h.outlets[:2])}: {cut(h.said, 190)}" for h in told)]
+    if brief.differ:
+        out += ["Where they differ", *(f"- On {what}: {_list([f'{o} says {v}' for o, v in list(who.items())[:3]])}." for what, who in brief.differ[:2])]
+    if brief.outlook:
+        out += ["What may come", *(f"- {'My estimate' if o.kind == 'estimate' else f'{o.kind.capitalize()}, by {_list(o.outlets[:2])}' if o.outlets else o.kind.capitalize()}: {cut(o.what, 190)}" for o in brief.outlook[:3])]
+    if brief.ties:
+        out += ["What it has to do with us", *(f"- {tie}" for tie in brief.ties[:2])]
+    return "\n".join(out) + "\n"
+
+
 def words(brief: Briefing) -> list[str]:
     """Said aloud: how many wrote about it, the latest, where they differ, and what may come, told apart as such."""
     others = [o for o in brief.outlets if o != "This article"]

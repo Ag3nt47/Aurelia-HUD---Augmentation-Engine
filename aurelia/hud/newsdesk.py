@@ -25,10 +25,11 @@ if TYPE_CHECKING:
     from .proof import Proof
 
 log = logging.getLogger("aurelia.hud")
-ORDERS = ("news", "story", "headline")
+ORDERS = ("news", "story", "headline", "write_up")
 FRONT = "https://news.google.com/home?hl=en-US&gl=US&ceid=US:en"
 SEARCH = "https://news.google.com/search?q={}&hl=en-US&gl=US&ceid=US:en"
 STORY = "news"
+PATIENCE_S = 0.4                                #: how long a story waits for the names of the open windows, once it is ready
 _NTH = {w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth".split(), 1)}
 _KNOWN = {"announced": "Announced", "expected": "Expected", "estimate": "My estimate"}
 
@@ -50,6 +51,8 @@ class NewsDesk:
     def obey(self, order: Command) -> bool:
         if order.name == "headline":
             return self._open_one(order.text)
+        if order.name == "write_up":
+            return self._write_up()
         if not self.research.scholar.online:
             self.host.say("My research is off, so I cannot fetch the news. Say turn on research, and ask again.")
             return True
@@ -125,6 +128,23 @@ class NewsDesk:
         said = [f"{newsroom.cut(r.article.title, 130).rstrip('.')}, from {r.outlet}." for r in reports[:3]]
         self.research._say.emit(f"{'On ' + topic if topic else 'The news now'}. {' '.join(said)}"[:420])
 
+    def _write_up(self) -> bool:
+        """What she found on the story goes into the document in front, where the cursor is: with her hands, through her rules."""
+        if self.last is None or not self.last.happenings:
+            self.host.say("I have no story to write up yet. Ask me to research one first.")
+            return True
+        text = newsroom.report(self.last)
+        self.host.say("Writing it up, with who says what.")
+        self.host.by_hand("type", self.last.topic, do=lambda hand: self._typed(hand, text))
+        return True
+
+    @staticmethod
+    def _typed(hand, text: str):
+        seen = hand.see("screen", picture=False)
+        if not seen.ok or seen.view is None:
+            return seen
+        return hand.type_text(seen.view.id, text, intent="the story written up where the cursor is, as the person said")
+
     def _open_one(self, text: str) -> bool:
         low = text.lower()
         n = next((n for word, n in _NTH.items() if re.search(rf"\b{word}\b", low)), 0) or next((int(d) for d in re.findall(r"\b\d{1,2}\b", low)), 0) or (len(self.shown) if "last" in low else 0)
@@ -157,10 +177,11 @@ class NewsDesk:
 
     def in_depth(self, article: Optional[Article], topic: str = "", report: Optional[newsroom.Report] = None) -> None:
         turn, began = self._turn, time.monotonic()
+        windows = self._open_windows()          # asked for now, while the reports are being read
         if report is not None:
             article = self.room._whole(report) or report.article
         found = self.room.brief(article, topic)
-        found.ties = self._ties(found, article)
+        found.ties = self._ties(found, article, windows)
         if turn != self._turn:
             return
         self.last = found
@@ -174,18 +195,27 @@ class NewsDesk:
         for piece in articles.spoken(" ".join(newsroom.words(found)), 300):
             self.research._say.emit(piece)
 
-    def _ties(self, found: newsroom.Briefing, article: Optional[Article]) -> list[str]:
+    def _open_windows(self):
+        """Gives a way to ask for the open windows later. The helper that knows them takes seconds to start the first
+        time, and a story does not wait for that: after ``PATIENCE_S`` it is told without them."""
+        titles: list[str] = []
+        done = threading.Event()
+
+        def ask() -> None:
+            try:
+                titles.extend(w["title"] for w in self.host.operator.windows() if not w["private"])
+            except Exception as error:          # no hands on this computer
+                log.info("The windows are not known: %s", error)
+            done.set()
+        threading.Thread(target=ask, name="aurelia-windows", daemon=True).start()
+        return lambda: list(titles) if done.wait(PATIENCE_S) else []
+
+    def _ties(self, found: newsroom.Briefing, article: Optional[Article], windows) -> list[str]:
         """What the story has to do with the other open windows, and with what was read, planned or looked at."""
         whole = Article(found.topic, text=" ".join(r.article.whole[:4000] for r in found.reports[:6]))
         mine = {r.article.title[:80] for r in found.reports} | ({article.title[:80]} if article is not None else set())
         out = []
-        try:
-            windows = [w for w in self.host.operator.windows() if not w["private"]]
-        except Exception as error:              # no hands on this computer
-            log.info("The windows are not known: %s", error)
-            windows = []
-        for window in windows:
-            title = window["title"]
+        for title in windows():
             if article is not None and articles._short(article.title)[:40].lower() in title.lower():
                 continue
             both = [n for n in found.names[:6] if re.search(rf"\b{re.escape(n)}\b", title, re.IGNORECASE)]
