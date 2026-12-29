@@ -289,6 +289,7 @@ All of this works without an AI model. What she says is worked out from the text
 | *Compare this with the last article* | Two articles on one story: what both say, what only one says, and figures that differ. Rest on the text of each first |
 | *Open the news* · *Open the second story* | The headlines of a dozen newsrooms, in a list and in your browser |
 | *Research this story further* · *What's the latest on Kyiv* | Up to six reports read in full and laid together: what happened when, where, what they differ on, what it has to do with what you have open or planned, and what may come |
+| *How does this affect the convoy?* (after a story was gone into) | The places of the story, and of what may come, held against the places in what you read about the thing you name: which meet, what is likely and on what that rests, and which do not come up. Where none meet, she says so |
 | *How does this relate to my trip* | What the article or the place has to do with what you read before |
 | *Lay out the case* · *What does not add up* | One timeline from all you read, and what does not fit: times, ways too long for the time, a door log against a statement |
 | *Who did it* | She names nobody. She says what does not fit, and where she would look next |
