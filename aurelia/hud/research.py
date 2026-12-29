@@ -147,7 +147,8 @@ class Research(QObject):
                                        *([host.manager.caption.geometry()] if host.manager.caption.isVisible() else [])]
         self.proof, self.radar = Proof(self), Radar(self)
         self._passed: dict[str, signs.Sign] = {}        # the signs a video went by
-        self._read_just_now: dict[str, signs.Sign] = {}
+        self._read_just_now: dict[str, tuple[signs.Sign, tuple[float, float]]] = {}
+        self._own_lately: list[tuple[tuple[int, int, int, int], float]] = []    # her own windows of the last half minute, for what was read just before one was known
         self._sign.connect(self._sign_came)
         self.asked.connect(lambda name, text: self.proof.obey(Command(name, text)))
         self._turns = 0
@@ -830,8 +831,11 @@ class Research(QObject):
             self._read_just_now = {}
             return
         its_own, run, area = self.follower.place_check(), self.follower.run, self.follower.area
-        for x, y, w, h in list(self.host._boxes) if area else ():       # her own windows and labels, where they cannot be kept out of the picture
-            if w * h < 0.9 * area[2] * area[3]:
+        now = time.monotonic()
+        mine = [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
+        self._own_lately = [(box, at) for box, at in self._own_lately if now - at < 30 and box not in mine] + [(box, now) for box in mine]
+        for x, y, w, h in mine:                 # her own windows and labels, where they cannot be kept out of the picture
+            if True:
                 left, top = int(x - area[0]), int(y - area[1])
                 picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
         written = self.nets.writing(picture, 0.85)
@@ -844,7 +848,9 @@ class Research(QObject):
             return                              # sentences, and many: a page of text lies there, no street
         self._scenery = True
         # What was read a moment ago is taken now that the video is known to be there still: it may have been a page that came over it.
-        for key, sign in self._read_just_now.items():
+        for key, (sign, (sx, sy)) in self._read_just_now.items():
+            if any(x - 4 <= sx <= x + w + 4 and y - 4 <= sy <= y + h + 4 for (x, y, w, h), _ in self._own_lately):
+                continue                        # one of her own windows had just opened there: its place was not known yet when the picture was read
             if key not in self._passed and len(self._passed) < 40:
                 self._passed[key] = sign
                 self._sign.emit(sign)
@@ -860,7 +866,7 @@ class Research(QObject):
             if self._own_label(one.text):
                 continue                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
             if sign := signs.read(one.text):
-                self._read_just_now[re.sub(r"\W", "", sign.text.lower())] = sign
+                self._read_just_now[re.sub(r"\W", "", sign.text.lower())] = sign, ((area[0] if area else 0) + one.middle[0], (area[1] if area else 0) + one.middle[1])
 
     def _own_label(self, text: str) -> bool:
         """Whether this is one of the labels she draws over a video: a number, a colour and what she takes the thing for."""

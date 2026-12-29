@@ -305,11 +305,19 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
         research._read_signs(np.zeros((360, 640, 3), np.uint8))
     assert len(research._passed) == 3                       # a page full of sentences came over it: that is no street
     helper.heard = (("where was this taken", time.monotonic()),)      # her own bar, caught in the picture as it was typed
-    research.nets.writing = lambda picture, least: [Written("where", 0.95, (300, 300), (60, 16), 0.0), Written("taken", 0.95, (420, 300), (60, 16), 0.0), Written("Harbour Cafe", 0.95, (200, 90), (90, 16), 0.0)]
+    research.nets.writing = lambda picture, least: [Written("where", 0.95, (300, 300), (60, 16), 0.0), Written("taken", 0.95, (420, 300), (60, 16), 0.0), Written("Harbour Cafe", 0.95, (200, 250), (90, 16), 0.0)]
     for _ in range(2):
         research._read_signs(np.zeros((360, 640, 3), np.uint8))
     app.processEvents()
     assert [s.text for s in research._passed.values()][3:] == ["Harbour Cafe"]
+    # A card of hers opens over the video: the picture is read before its place is known, and what it says is still no sign.
+    research.nets.writing = lambda picture, least: [Written("How much it tells", 0.95, (420, 200), (120, 16), 0.0)]
+    research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    helper._boxes = [*helper._boxes, (380, 170, 200, 90)]
+    research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    app.processEvents()
+    assert [s.text for s in research._passed.values()][3:] == ["Harbour Cafe"]
+    helper._boxes = [box for box in helper._boxes if box != (380, 170, 200, 90)]
     research.follower.area = None
 
 
