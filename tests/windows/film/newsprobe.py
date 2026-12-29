@@ -22,6 +22,7 @@ def tell(found, took):
         print("  REPORT", r.outlet, "|", r.article.title[:110], "|", r.article.at, "|", "whole" if r.whole else "lines")
     for h in found.happenings[-14:]:
         print("  WHEN", h.day, h.kind, h.outlets, [p.name for p in h.places], "|", h.said[:170])
+    print("  PINS", [said for _, said, _ in newsroom.pins(found)])
     print("  DIFFER", found.differ, "AGREE", found.agree)
     for o in found.outlook:
         print("  MAY COME", o.kind, o.chance, o.day, o.outlets, "|", o.what[:200], "|", o.rests)
