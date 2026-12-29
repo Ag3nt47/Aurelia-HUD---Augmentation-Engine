@@ -243,7 +243,7 @@ class Proof(QObject):
         if name == "articles":
             return self.articles()
         if name == "relates":
-            return self.relates()
+            return self.desk.affects(text) or self.relates()
         if name == "case":
             return self.case(guilt=bool(re.match(r"who\b", text, re.IGNORECASE)))
         if name == "document":

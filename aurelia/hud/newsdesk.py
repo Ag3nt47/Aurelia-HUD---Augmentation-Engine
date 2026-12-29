@@ -45,6 +45,7 @@ class NewsDesk:
         self.room = newsroom.Newsroom(self.research.scholar.lookup.raw)
         self.shown: list[newsroom.Report] = []      # the headlines on the screen, as they are numbered there
         self.topic = ""                             # what the person asked the news about
+        self.last_at = 0.0
         self.last: Optional[newsroom.Briefing] = None
         self._turn = 0
 
@@ -190,7 +191,7 @@ class NewsDesk:
         found.ties = self._ties(found, article, windows)
         if turn != self._turn:
             return
-        self.last = found
+        self.last, self.last_at = found, time.monotonic()
         self.research.record.add("story", topic=found.topic, names=found.names, outlets=found.outlets, read=sum(r.whole for r in found.reports), happenings=len(found.happenings), differ=[what for what, _ in found.differ],
                                  outlook=[[o.kind, o.chance, o.what[:160], o.rests] for o in found.outlook], ties=found.ties, ms=round((time.monotonic() - began) * 1000))
         for r in found.reports:                 # kept on the storyboard, so that later questions can go back to it
@@ -200,6 +201,45 @@ class NewsDesk:
             self.proof._show(self.scene(found))
         for piece in articles.spoken(" ".join([alone, *newsroom.words(found)]).strip(), 300):
             self.research._say.emit(piece)
+
+    def affects(self, text: str) -> bool:
+        """"How does this affect the convoy?", after a story was gone into: the places of the story and of what may come,
+        against the places in what the person read about the thing they name. Nothing is made up: where none meet, she says so."""
+        asked = re.search(r"\b(?:affect|mean for|matter (?:to|for)|bear on|impact|change for|touch)\w*\s+(?:on\s+)?(?:the|my|our|this|that)?\s*([\w' -]{3,40}?)[\s.?!]*$", text, re.IGNORECASE)
+        if asked is None or self.last is None or time.monotonic() - self.last_at > 900:
+            return False
+        word = asked[1].strip().lower()
+        braid = self.host.braid
+        with braid._lock:
+            mine = [(t.name, " ".join(b.text for b in t.beads[-12:])) for t in braid.threads.values() if t.name != OWN_DEEDS and word in f"{t.name} {' '.join(b.text for b in t.beads[-12:])}".lower()]
+        mine = [(name, body) for name, body in mine if not any(name[:60] == r.article.title[:60] for r in self.last.reports)]
+        if not mine:
+            return False
+        from ..mind.places import find
+        there = {p.name: p for _, body in mine for p in find(body, 12)}
+        hit: dict[str, newsroom.Happening] = {}
+        for place, _, happening in newsroom.pins(self.last, 40):
+            near = next((name for name, p in there.items() if name == place.name or abs(p.lat - place.lat) < 0.35 and abs(p.lon - place.lon) < 0.5), None)
+            if near and near not in hit:
+                hit[near] = happening
+        ahead = [o for o in self.last.outlook if any(re.search(rf"\b{re.escape(name[:7])}", o.what, re.IGNORECASE) for name in there)]
+        source = brief(mine[0][0])
+        if not hit and not ahead:
+            self.host.say(f"Nothing in these reports is at a place that {source} names: {articles._list(list(there)[:4]) or 'it names none'}. So I see no effect on the {word} in them.")
+            return True
+        said = []
+        if hit:
+            newest = max(hit.values(), key=lambda h: h.day)
+            said.append(f"{source} names {articles._list(list(hit)[:3])}, and the reports have {newest.kind.lower()}s there, the latest on {newsroom._said(newest.day)}, from {articles._list(newest.outlets[:2])}.")
+        for o in ahead[:1]:
+            said.append(f"{o.chance.capitalize()}, and not certain: {newsroom.cut(o.what, 140).rstrip('.')}. That rests on {o.rests}.")
+        clear = [name for name in there if name not in hit and not any(re.search(rf"\b{re.escape(name[:7])}", o.what, re.IGNORECASE) for o in ahead)]
+        if clear:
+            said.append(f"Nothing in them about {articles._list(clear[:3])}.")
+        self.research.record.add("affects", what=word, source=mine[0][0][:80], places=list(hit), ahead=[o.what[:120] for o in ahead[:2]], clear=clear[:4])
+        for piece in articles.spoken(" ".join(said), 300):
+            self.host.say(piece)
+        return True
 
     def _open_windows(self):
         """Gives a way to ask for the open windows later. The helper that knows them takes seconds to start the first

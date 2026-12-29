@@ -129,3 +129,21 @@ def test_a_topic_is_gathered_by_its_names_and_a_lone_story_is_widened_to_it(app,
     until(app, lambda: any("as a whole" in said for said in helper.said))
     said = " ".join(helper.said)
     assert f"Only {lone.outlet} has that story so far. On the fighting in Bergen, as a whole:" in said and "outlets on this" in said
+
+
+def test_how_a_story_affects_something_of_the_persons_own_is_told_by_place(app, helper, desk):  # noqa: F811
+    on_article(helper)
+    helper.braid.add("Norway trip", "Hotel in Bergen from 4 January. Flight to Lisbon on 6 January.")
+    helper.braid.add("Shopping", "Milk, bread and a lamp.")
+    assert helper.research.obey(understand("research this story further"))
+    shown(app, helper, "news-depth")
+    until(app, lambda: desk.last is not None)
+    before = len(helper.said)
+    assert helper.research.obey(understand("How does this affect the trip?"))
+    said = " ".join(helper.said[before:])
+    assert "Norway trip names Bergen" in said and "Nothing in them about Lisbon" in said, said
+    before = len(helper.said)
+    desk.last.happenings, desk.last.outlook = [], []
+    assert helper.research.obey(understand("How does this affect the trip?")) and "I see no effect on the trip" in " ".join(helper.said[before:])
+    desk.last = None                            # no story gone into: the question is about what the reticle is on, as before
+    assert not desk.affects("How does this affect the trip?")
