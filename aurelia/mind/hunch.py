@@ -24,7 +24,7 @@ from .places import _load, _place
 
 SHARP = 40.0                    # how strongly the likeness is to be taken, fitted so that what is called 90 percent is right 9 times in 10
 _MIDDLE, _SPREAD = np.array([.48145466, .4578275, .40821073], np.float32), np.array([.26862954, .26130258, .27577711], np.float32)
-_PACKAGE, _LOOKS, _WORLD = "geoclip.whl", "places.onnx", "world.npy"
+_PACKAGE, _LOOKS, _WORLD, _NEAREST = "geoclip.whl", "places.onnx", "world.npy", "towns.npy"
 SPOTS = 100_000
 KEEP_S = 90.0                   # the large model is let go of after so long without a picture
 log = logging.getLogger("aurelia.mind")
@@ -112,13 +112,29 @@ class World:
             looks = np.load(table, mmap_mode="r")
         self.looks = looks
         towns = [_place(line) for held in _load().values() for line in held]
-        ball = unit(np.array([[t.lat, t.lon] for t in towns]))
-        near = np.concatenate([(self.at[n:n + 2000] @ ball.T).argmax(1) for n in range(0, len(self.at), 2000)])
+        near = self._nearest(towns, folder / _NEAREST)
         self.towns, self.town = towns, near
         self.country = np.array([t.country for t in towns])[near]
         self.state = np.array([t.state for t in towns])[near]
         self.lands, self.land = np.unique(self.country, return_inverse=True)
         self.states, self.of_state = np.unique(self.state, return_inverse=True)
+
+    def _nearest(self, towns: list, kept: Path) -> np.ndarray:
+        """The town each spot is nearest to. Some seconds of work, so it is kept, for this list of towns."""
+        ball = unit(np.array([[t.lat, t.lon] for t in towns]))
+        mark = np.array([len(towns), round(float(ball.sum()) * 100)], np.int64)
+        try:
+            held = np.load(kept)
+            if len(held) == len(self.at) + 2 and (held[:2] == mark).all():
+                return held[2:]
+        except (OSError, ValueError):
+            pass
+        near = np.concatenate([(self.at[n:n + 2000] @ ball.T).argmax(1) for n in range(0, len(self.at), 2000)]).astype(np.int64)
+        try:
+            np.save(kept, np.concatenate([mark, near]))
+        except OSError as error:
+            log.info("The nearest towns are not kept: %s", error)
+        return near
 
     def within(self, countries: Iterable[str]) -> np.ndarray:
         """Which spots lie in one of these."""

@@ -26,11 +26,14 @@ from ..mind.dive import OUTSIDE
 from ..mind.eyes import PEOPLE as PERSONS
 from ..mind.lookup import brief
 from ..mind.origins import origin, table
+from ..mind.places import country_name
 from ..mind.scholar import Look, _an
 from ..mind.sureness import doubt, with_doubt
 from ..sense.snap import distance
 from ..spatial.paths import data_dir
 from ..spatial.storyteller import Story
+from .newsdesk import ORDERS as NEWS
+from .newsdesk import NewsDesk
 from .whereabouts import Whereabouts
 
 if TYPE_CHECKING:
@@ -44,7 +47,7 @@ SEARCHES = {
     "bing": ("Bing", "https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIIDP&sbisrc=ImgPicker&idpbck=1", "", {"cbir": "sbi", "imageBin": "{base64}"}),
     "tineye": ("TinEye", "https://tineye.com/search", "image", {}),
 }
-ORDERS = ("where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates", "case", "document")
+ORDERS = ("where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates", "case", "document", "news", "story", "headline")
 FRAMES = 6                                      # so many pictures of a video are checked and compared
 
 
@@ -131,6 +134,7 @@ class Proof(QObject):
         self.research, self.host = research, research.host
         self.scenes = scenes.Scenes()
         self.whereabouts = Whereabouts(self)
+        self.desk = NewsDesk(self)
         self._held: Optional[bytes] = None      # the picture a search was offered for
         self._held_name = ""
         self._over = ""
@@ -218,6 +222,8 @@ class Proof(QObject):
             return self.wrong()
         if name == "was_right":
             return self.was_right()
+        if name in NEWS:
+            return self.desk.obey(order)
         if name == "articles":
             return self.articles()
         if name == "relates":
@@ -380,6 +386,11 @@ class Proof(QObject):
             if research.abilities.has("reader"):
                 words = [w.text for p in pictures[:3] for w in research.nets.writing(p, 0.75)]
             found = self.scenes.lands(numbers, words)
+        if found.spot is not None:              # a landmark: said at once, and then from where it was seen
+            research._say.emit(scenes.sentence(found) + self._read_of(country_name(found.spot.country)))
+            self.whereabouts.landmark(found.best[0], found.spot, found.best[1], subject, pictures[0])
+            self._done()
+            return
         name, chance = found.best
         research.record.add("placed", name=name, chance=chance, guesses=found.guesses, clues=found.clues, frames=found.looks, of=look.record if look else "")
         story = Story(f"{STORY}-where", "Where it was taken", ttl_seconds=300)

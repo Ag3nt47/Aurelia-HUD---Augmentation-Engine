@@ -1,0 +1,220 @@
+"""The news on the HUD: today's headlines, and one story in depth.
+
+"Open the news" brings up the headlines and the page. "Research this story further" gathers what other outlets write about
+the story the reticle is on: who reports it, what happened when and where, what they differ on, what it has to do with the
+other windows and with what was read before, and what may come next. What may come is always shown and said as such.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import threading
+import time
+from typing import TYPE_CHECKING, Optional
+from urllib.parse import quote
+
+from ..mind import articles, newsroom
+from ..mind.articles import Article
+from ..mind.scholar import OWN_DEEDS
+from ..mind.commands import Command
+from ..mind.lookup import brief
+from ..spatial.storyteller import Story
+
+if TYPE_CHECKING:
+    from .proof import Proof
+
+log = logging.getLogger("aurelia.hud")
+ORDERS = ("news", "story", "headline")
+FRONT = "https://news.google.com/home?hl=en-US&gl=US&ceid=US:en"
+SEARCH = "https://news.google.com/search?q={}&hl=en-US&gl=US&ceid=US:en"
+STORY = "news"
+_NTH = {w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth".split(), 1)}
+_KNOWN = {"announced": "Announced", "expected": "Expected", "estimate": "My estimate"}
+
+
+def clean(text: str, most: int) -> str:
+    """Printable and short enough for a cell."""
+    return newsroom.cut("".join(c for c in text.replace("\xa0", " ") if c.isprintable()), most) or "–"
+
+
+class NewsDesk:
+    def __init__(self, proof: "Proof") -> None:
+        self.proof, self.research, self.host = proof, proof.research, proof.host
+        self.room = newsroom.Newsroom(self.research.scholar.lookup.raw)
+        self.shown: list[newsroom.Report] = []      # the headlines on the screen, as they are numbered there
+        self.last: Optional[newsroom.Briefing] = None
+        self._turn = 0
+
+    # -- in words
+    def obey(self, order: Command) -> bool:
+        if order.name == "headline":
+            return self._open_one(order.text)
+        if not self.research.scholar.online:
+            self.host.say("My research is off, so I cannot fetch the news. Say turn on research, and ask again.")
+            return True
+        if order.name == "news":
+            found = re.search(r"\b(?:about|on|from|regarding) (?!(?:the|my|this) (?:screen|web|internet)\b)(.{2,80}?)[.?!\s]*$", order.text, re.IGNORECASE)
+            topic = found[1].strip() if found else ""
+            opens = bool(re.match(r"\W*(?:(?:please|can you|could you|now) )*(?:open|go to|pull up|bring up)\b", order.text, re.IGNORECASE))
+            self._go(lambda: self.headlines(topic, opens))
+        else:
+            topic, article = order.text.strip(), None
+            plain = bool(re.fullmatch(r"this|that|it", topic, re.IGNORECASE))
+            if not topic or plain or re.fullmatch(r"(?:this|that|it|the)(?: news)?(?: (?:story|article|report|news))?", topic, re.IGNORECASE):
+                topic, article = "", self._at_hand(near=plain)
+                on = self.research.scholar.look
+                if article is None and plain and on is not None and on.name:
+                    return self.research.obey(Command("look_up", re.split(r" or |, ", on.name)[0]))     # "research this" on a car is about the car
+                if article is None:
+                    if self.host.talk.brain is not None and not re.search(r"\b(?:news|story|article|report)\b", order.text, re.IGNORECASE):
+                        return False
+                    self.host.say("Rest on the text of an article first, or tell me which story you mean.")
+                    return True
+            self.host.say(f"Looking at what others write about {topic or 'this'}.")
+            self._go(lambda: self.in_depth(article, topic))
+        return True
+
+    def _go(self, work) -> None:
+        self._turn += 1
+        turn = self._turn
+        self.host.reticle.set_state("think")
+        self.host.sounds.play("scan")
+
+        def run() -> None:
+            try:
+                work()
+            except Exception as error:
+                log.exception("The news could not be gathered")
+                self.research.record.add("error", where="news", error=f"{type(error).__name__}: {error}")
+                if turn == self._turn:
+                    self.research._say.emit("I could not gather the news. I made a note of why.")
+        threading.Thread(target=run, name="aurelia-news", daemon=True).start()
+
+    # -- the headlines
+    def headlines(self, topic: str = "", opens: bool = False) -> None:
+        turn = self._turn
+        if opens:
+            self.host.guide._open([SEARCH.format(quote(topic)) if topic else FRONT])
+        if topic:
+            reports = self.room.about([w for w in re.split(r"\s*(?:,| and )\s*", topic) if w], topic, most=0)
+        else:                                   # the first of each outlet, then the second: no outlet fills the list
+            latest, lap = self.room.latest(), {}
+            ranked = []
+            for n, report in enumerate(latest):
+                lap[report.outlet] = lap.get(report.outlet, 0) + 1
+                ranked.append((lap[report.outlet], n, report))
+            reports, told = [], []
+            for _, _, report in sorted(ranked, key=lambda r: r[:2]):
+                stems = newsroom._stems(report.article.title)
+                if all(len(stems & other) < 3 for other in told):       # one story once, whoever tells it
+                    reports.append(report)
+                    told.append(stems)
+        if turn != self._turn:
+            return
+        reports = reports[:8]
+        if not reports:
+            self.research._say.emit(f"I find no report on {topic} in the latest news." if topic else "The news did not answer.")
+            return
+        self.shown = reports
+        story = Story(f"{STORY}-headlines", "The news", ttl_seconds=600)
+        story.card("headlines", "table", clean(f"News on {topic}" if topic else "The news now", 110),
+                   {"columns": ["No.", "Headline", "From"], "rows": [[n, clean(r.article.title, 150), clean(r.outlet, 40)] for n, r in enumerate(reports, 1)], "caption": "Say open the second story, or research one further."}, slot="primary_left")
+        self.proof._show(story)
+        self.research.record.add("headlines", topic=topic, titles=[r.article.title[:120] for r in reports])
+        said = [f"{newsroom.cut(r.article.title, 130).rstrip('.')}, from {r.outlet}." for r in reports[:3]]
+        self.research._say.emit(f"{'On ' + topic if topic else 'The news now'}. {' '.join(said)}"[:420])
+
+    def _open_one(self, text: str) -> bool:
+        low = text.lower()
+        n = next((n for word, n in _NTH.items() if re.search(rf"\b{word}\b", low)), 0) or next((int(d) for d in re.findall(r"\b\d{1,2}\b", low)), 0) or (len(self.shown) if "last" in low else 0)
+        if not self.shown or not 1 <= n <= len(self.shown):
+            if not self.shown and self.host.talk.brain is not None:
+                return False
+            self.host.say(f"There are {len(self.shown)} headlines. Which one?" if self.shown else "No headlines are up. Say open the news first.")
+            return True
+        report = self.shown[n - 1]
+        if re.search(r"\b(?:research|further|depth|deeper|dig)\b", low):
+            self._go(lambda: self.in_depth(None, "", report))
+        else:
+            self.host.guide._open([report.article.address])
+            self.host.say(f"Opening {newsroom.cut(report.article.title, 90)}, from {report.outlet}.")
+        return True
+
+    # -- one story
+    def _at_hand(self, near: bool = False) -> Optional[Article]:
+        """The article the reticle is on, or was on last. Without its page, the text that is seen there. ``near`` takes only what is there now."""
+        look = self.proof._on_article()
+        if look is not None:
+            return self.research.scholar.article_of(look.page)
+        text = max((self.host.box.text if self.host.box is not None else "", self.host.attention.text if self.host.attention else ""), key=len)
+        if len(text.split()) >= 60 and len(newsroom.topic_of(Article("", text=text))) >= 2:
+            title = re.sub(r" [-–—|] [^-–—|]+$", "", self.host.attention.subject) if self.host.attention else ""
+            return Article(title or text[:80], "", "", "", text)
+        read = [] if near else self.research.scholar.articles_read()
+        return self.research.scholar.article_of(read[-1]) if read else None
+
+    def in_depth(self, article: Optional[Article], topic: str = "", report: Optional[newsroom.Report] = None) -> None:
+        turn, began = self._turn, time.monotonic()
+        if report is not None:
+            article = self.room._whole(report) or report.article
+        found = self.room.brief(article, topic)
+        found.ties = self._ties(found, article)
+        if turn != self._turn:
+            return
+        self.last = found
+        self.research.record.add("story", topic=found.topic, names=found.names, outlets=found.outlets, read=sum(r.whole for r in found.reports), happenings=len(found.happenings), differ=[what for what, _ in found.differ],
+                                 outlook=[[o.kind, o.chance, o.what[:160], o.rests] for o in found.outlook], ties=found.ties, ms=round((time.monotonic() - began) * 1000))
+        for r in found.reports:                 # kept on the storyboard, so that later questions can go back to it
+            if r.whole and r.article is not article:
+                self.host.braid.add(r.article.title[:80], r.article.text[:600], kind="read", app=r.outlet)
+        if len(found.reports) >= 2:
+            self.proof._show(self.scene(found))
+        for piece in articles.spoken(" ".join(newsroom.words(found)), 300):
+            self.research._say.emit(piece)
+
+    def _ties(self, found: newsroom.Briefing, article: Optional[Article]) -> list[str]:
+        """What the story has to do with the other open windows, and with what was read, planned or looked at."""
+        whole = Article(found.topic, text=" ".join(r.article.whole[:4000] for r in found.reports[:6]))
+        mine = {r.article.title[:80] for r in found.reports} | ({article.title[:80]} if article is not None else set())
+        out = []
+        try:
+            windows = [w for w in self.host.operator.windows() if not w["private"]]
+        except Exception as error:              # no hands on this computer
+            log.info("The windows are not known: %s", error)
+            windows = []
+        for window in windows:
+            title = window["title"]
+            if article is not None and articles._short(article.title)[:40].lower() in title.lower():
+                continue
+            both = [n for n in found.names[:6] if re.search(rf"\b{re.escape(n)}\b", title, re.IGNORECASE)]
+            if both:
+                out.append(f"Your open window {brief(title)}: it names {articles._list(both[:2])}")
+        braid = self.host.braid
+        with braid._lock:
+            threads = [(brief(t.name), list(t.names)) for t in braid.threads.values() if t.name not in mine and t.name != OWN_DEEDS]
+        seen = [n.name for n in self.research.scholar.knowledge.about(whole.text[:3000], 8) if n.sort not in ("page", "game", "")]
+        return list(dict.fromkeys([*out, *articles.relate(whole, threads, seen)]))[:5]
+
+    @staticmethod
+    def scene(found: newsroom.Briefing) -> Story:
+        story = Story(f"{STORY}-depth", clean(found.topic, 100), ttl_seconds=900)
+        if found.happenings:
+            told = found.happenings[-10:]
+            story.timeline("when", "What happened when", [{"id": f"h{n}", "ts": f"{h.day.day} {h.day:%b}", "label": clean(f"{h.kind}: {h.said}", 150), **({"severity": "warning"} if h.kind in ("Attack", "Nature") else {})} for n, h in enumerate(told)], slot="primary_left")
+        spots = newsroom.pins(found)
+        if spots:
+            story.map("where", "Where", [{"id": f"p{n}", "label": clean(said, 60), "lat": place.lat, "lon": place.lon, **({"severity": "warning"} if h.kind == "Attack" else {})} for n, (place, said, h) in enumerate(spots)],
+                      region="The latest reported at each place", slot="secondary_right")
+        if found.outlook:
+            rows = [[_KNOWN[o.kind], clean(o.what, 155), o.chance.capitalize(), clean(o.rests if o.kind == "estimate" else f"{articles._list(o.outlets[:2])}, {o.rests}", 110)] for o in found.outlook]
+            story.card("next", "table", "What may come, none of it certain", {"columns": ["Known as", "What", "Chance", "Rests on"], "rows": rows,
+                                                                              "caption": "My estimates count what was reported lately and carry it forward. They know nothing else, and can be wrong."}, slot="secondary_right")
+        rows = [[f"Differs: {what}"[:60], clean("; ".join(f"{o}: {v}" for o, v in who.items()), 150)] for what, who in found.differ[:4]]
+        rows += [[f"Agree: {what}"[:60], clean(f"{figure} ({articles._list(who[:3])})", 150)] for what, figure, who in found.agree[:3]]
+        rows += [[f"Only {outlet}"[:60], clean(said, 150)] for outlet, said in found.alone[:2]]
+        rows += [[clean(r.outlet, 40), clean(r.article.title, 150)] for r in found.reports[:8]]
+        story.card("who", "table", f"{len(found.outlets)} outlets side by side", {"columns": ["Who", "What"], "rows": rows, "caption": "Word for word from the reports."}, slot="primary_left")
+        if found.ties:
+            story.card("ties", "steps", "What it has to do with yours", {"steps": [{"id": f"t{n}", "title": clean(tie, 110)} for n, tie in enumerate(found.ties[:5])]}, slot="secondary_right")
+        return story

@@ -177,6 +177,13 @@ class StudyPicture(_Args):
     beside: str = Field("", max_length=80)
 
 
+class StudyNews(_Args):
+    """What other outlets write about a story: who reports it, what happened when and where, what they differ on, what it has to do with the open windows, and what may come next.
+    Leave the topic empty for the article the reticle is on. Name a topic by its names, such as "Ukraine, Kharkiv". The result comes up in windows and is told by itself: do not guess at it."""
+    topic: str = Field("", max_length=80)
+    only_headlines: bool = False
+
+
 class SayWhatIsMissing(_Args):
     """Write down something you could not do or did not know, so that it can be added. For kind build, say what the new ability should do."""
     what: str = Field(min_length=3, max_length=200)
@@ -199,7 +206,7 @@ class TaskDone(_Args):
 TOOLS: dict[str, type[_Args]] = {
     "look": Look, "click": Click, "type_text": TypeText, "press_keys": PressKeys, "scroll": Scroll, "drag": Drag, "bring_forward": BringForward,
     "open": OpenThing, "run_command": RunCommand, "read_file": ReadFile, "write_file": WriteFile, "point_out": PointOut, "show": Show, "show_map": ShowMap, "schedule": Schedule, "prepare": Prepare, "weave": Weave,
-    "remember": Remember, "recall": Recall, "ask_consilium": AskConsilium, "look_up": LookUp, "study_picture": StudyPicture, "say_what_is_missing": SayWhatIsMissing, "wait": Wait, "task_done": TaskDone}
+    "remember": Remember, "recall": Recall, "ask_consilium": AskConsilium, "look_up": LookUp, "study_picture": StudyPicture, "study_news": StudyNews, "say_what_is_missing": SayWhatIsMissing, "wait": Wait, "task_done": TaskDone}
 #: What a small model on a modest computer is given: every kind of ability, in fewer words.
 ESSENTIAL = ("look", "click", "type_text", "press_keys", "scroll", "open", "bring_forward", "run_command", "point_out", "show", "show_map", "schedule", "prepare", "weave", "look_up", "study_picture", "ask_consilium", "task_done")
 #: What a model may use when nobody asked it anything: it can show and note, and touch nothing.
@@ -366,6 +373,12 @@ class Hands:
             return False, "There are no eyes here."
         self.research.asked.emit(a.question, a.beside)      # from the conversation's thread to the drawing one
         return "It is being done. The person sees and hears what comes of it; do not guess at it."
+
+    def _study_news(self, a: StudyNews):
+        if self.research is None:
+            return False, "There is no way to the news here."
+        self.research.asked.emit("news" if a.only_headlines else "story", f"news about {a.topic}" if a.only_headlines and a.topic else a.topic)
+        return "It is being gathered. The person sees and hears what comes of it; do not guess at it."
 
     def _say_what_is_missing(self, a: SayWhatIsMissing):
         if self.research is None:

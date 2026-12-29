@@ -299,5 +299,5 @@ class MapPinView(SceneContent):
             paint.text(painter, QRectF(area.right() - right, area.bottom() - FOOT + 2, right, FOOT), CREDIT, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         focus = next((pin for pin in data.pins if pin.id == self._hover or pin.id in self.marks), None)
         foot = (f"{focus.label}  ·  {focus.lat:.4f}, {focus.lon:.4f}" + (f"  ·  {paint.fmt(focus.radius_km)} km" if focus.radius_km else "")
-                if focus else (data.region or f"{len(data.pins)} locations"))
+                if focus else (data.region or f"{len(data.pins)} location{'' if len(data.pins) == 1 else 's'}"))
         paint.text(painter, QRectF(area.left(), area.bottom() - FOOT + 2, area.width() - right - 8, FOOT), foot)

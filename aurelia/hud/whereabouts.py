@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Optional, Sequence
 from ..mind import deduce, spot
 from ..mind.deduce import AREA, COUNTRY, FACING, HALF, ROAD, SPOT, Deduction, Step
 from ..mind.hunch import Hunch
-from ..mind.places import Place, nearest
+from ..mind.places import Place, country_name, nearest
 from ..mind.sureness import doubt, with_doubt
 from ..spatial.storyteller import Story
 
@@ -73,16 +73,32 @@ class Whereabouts:
         world = self.hunch.world()
         found = deduce.deduce(world, logs, read=read, closer=closer)
         self._show(found, subject, len(pictures))
-        if (seen := self._clues(pictures[0], looks)) and turn == self._turn:
-            found = deduce.deduce(world, logs, seen, read, closer)
-            self._show(found, subject, len(pictures))
+        self.research._say.emit(deduce.sentence(found, self._sure) + self.proof._read_of(found.step(COUNTRY).name if found.step(COUNTRY) else ""))
         found.names = deduce.names_in(words)
-        first = deduce.sentence(found, self._sure)
-        self.research._say.emit(first + self.proof._read_of(found.step(COUNTRY).name if found.step(COUNTRY) else ""))
         if closer and turn == self._turn and self.research.scholar.online:
             self._closer(found, pictures[0], subject, len(pictures), turn)
+        if found.step(SPOT) is None and turn == self._turn and (seen := self._clues(pictures[0], looks)) and turn == self._turn:
+            before, names = found.step(COUNTRY), found.names           # what grows and stands there, once it is found in the picture
+            found = deduce.deduce(world, logs, seen, read, closer)
+            found.names = names
+            self._show(found, subject, len(pictures))
+            self.research._say.emit(self._also(seen, before, found.step(COUNTRY)))
         self._keep(found, subject, time.monotonic() - began)
         return True
+
+    @staticmethod
+    def _also(seen: Sequence[tuple[Any, float]], before: Optional[Step], now: Optional[Step]) -> str:
+        """What the clues add to an answer that was given already."""
+        codes = deduce._codes()
+        land = codes.get(now.name, "") if now else ""
+        fits = [c for c, _ in seen if land in c.lands]
+        said = f"I also see {deduce._and([c.said for c in (fits or [c for c, _ in seen])[:2]])}"
+        if now is None:
+            return f"{said}, but that is not enough to name a country."
+        if before is None or before.name != now.name:
+            return f"{said}. That makes it {deduce._the(now.name)}, I think."
+        note = next((c.note for c in fits if c.note), "")
+        return f"{said}, which fits{f': {note}' if note else ''}." if fits else f"{said}, which is found elsewhere as a rule, but I stay with {deduce._the(now.name)}."
 
     @staticmethod
     def _sure(chance: int) -> str:
@@ -137,6 +153,26 @@ class Whereabouts:
         self._matched(found, match)
         self._show(found, subject, count, match)
         self.research._say.emit(self._last_words(found, match))
+
+    def landmark(self, name: str, at: Place, chance: int, subject: "Subject", picture: Any) -> None:
+        """A famous thing is in it, and its place is known. The photos others took around it tell where this one was taken from."""
+        self._turn += 1
+        turn, land = self._turn, country_name(at.country) if at.country else ""
+        near = nearest(at.lat, at.lon)
+        land = land or (country_name(near.country) if near else "")
+        found = Deduction(steps=[Step(HALF, "Northern hemisphere" if at.lat >= 0 else "Southern hemisphere", chance, (name,))], spot=at, within=0.5)
+        if land:
+            found.steps.append(Step(COUNTRY, land, chance, (name,)))
+        if near is not None:
+            found.steps.append(Step(AREA, f"in or near {near.name}", chance, (f"{name} stands there",)))
+        self._show(found, subject, 1)
+        if not self.research.scholar.online or not deduce.may_go_closer("", "", self._people(picture)):
+            return
+        match = spot.beside(picture, spot.views(at.lat, at.lon, 450, 32), enough=lambda: turn != self._turn)
+        if match is not None and turn == self._turn:
+            self._matched(found, match)
+            self._show(found, subject, 1, match)
+            self.research._say.emit(self._last_words(found, match))
 
     @staticmethod
     def _matched(found: Deduction, match: spot.Match) -> None:

@@ -100,6 +100,8 @@ class Scenes:
     @staticmethod
     def landmark(name: str, chance: int, spots: Iterable[dict] = ()) -> Optional[Whereabouts]:
         """A thing there is only one of: where it stands is where the picture was taken."""
+        if not any(word[:1].isupper() for word in name.split()):
+            return None                         # a street, a bridge, a lake: there are many
         spot = next(iter(spots), None)
         place = Place(name, lat=float(spot["lat"]), lon=float(spot["lon"]), exact=True) if spot else look_up(name)
         return Whereabouts([(name, chance)], [("Landmark", name)], place, 1) if place else None
