@@ -875,6 +875,7 @@ def maps():
     shot("maps2")
 
 
+# The videos are taken again whenever what she says about them changed: [film c] in the commit message films them alone.
 def earth():
     browse("https://earth.google.com/web/@-13.1631,-72.5450,2400a,3000d,35y,0h,45t,0r", 4)
     move(960, 1052)                         # out of the way until it has loaded

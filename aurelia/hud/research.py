@@ -874,6 +874,8 @@ class Research(QObject):
             mine.update(re.findall(r"[a-z]+", str(name).lower()))
         near = lambda word: word in mine or len(word) >= 3 and any(m.startswith(word[:4]) or word.startswith(m[:4]) for m in mine if len(m) >= 4)     # "persor", "pers": read off her own small letters
         long = [word for word in words if len(word) > 2]     # a stray letter or two beside it is a misread, and changes nothing
+        if long and re.search(r"\d", text) and near(long[-1]):
+            return True                         # a figure, and what she takes a thing for at the end: "son 0 person" is her label, misread
         return bool(long) and all(near(word) for word in long)
 
     def _sign_came(self, sign: signs.Sign) -> None:
