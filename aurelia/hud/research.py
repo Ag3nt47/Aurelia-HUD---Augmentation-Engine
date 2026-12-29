@@ -152,6 +152,7 @@ class Research(QObject):
         self._searched: list[str] = []                 # what she looked for herself
         self._vain_of: Any = None
         self.proof, self.radar = Proof(self), Radar(self)
+        self.scholar.diver.lands, self.scholar.resting = self.proof.whereabouts.in_passing, self.proof.whereabouts.hunch.rest
         self._passed: dict[str, signs.Sign] = {}        # the signs a video went by
         self._figures: dict[tuple[int, int], tuple[signs.Sign, float]] = {}     # scores, times and prices in it: by where they stand, for they change
         self._read_just_now: dict[str, tuple[signs.Sign, tuple[float, float]]] = {}

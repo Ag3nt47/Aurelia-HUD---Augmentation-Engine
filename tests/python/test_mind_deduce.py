@@ -10,7 +10,7 @@ from aurelia.mind import deduce as d
 from aurelia.mind import spot
 from aurelia.mind.cluebook import BY_KEY, CLUES, LEFT
 from aurelia.mind.hunch import World, km, unit
-from aurelia.mind.places import Place, _countries, _load, _place
+from aurelia.mind.places import _countries, _load, _place
 
 
 class Globe:
@@ -149,6 +149,7 @@ def test_which_way_the_camera_looked_is_read_off_another_photo(around, ours, the
 def test_it_is_read_off_a_picture_that_goes_all_the_way_round(around):
     whole = np.roll(around, 2000 - round(77 / 360 * 4000), axis=1)         # its middle looks at 77 degrees
     whole = np.pad(whole, ((400, 400), (0, 0), (0, 0)), constant_values=90)
+    assert np.abs(spot.plain_view(whole, 0.0, 68.0, (960, 720)).astype(int) - looking(around, 77.0)).mean() < 12
     match = spot.compare(spot._corners(looking(around, 60.0), 1100), spot.View(0, 0, "", "test", 77.0, 360.0), whole)
     assert match.shared >= spot.SAME and abs((match.heading - 60 + 180) % 360 - 180) < 3
 
@@ -168,3 +169,28 @@ def test_a_place_with_nobodys_photos_is_no_error():
         raise OSError("no")
     assert spot.views(50, 8, ask=refused) == [] and spot.candidates(["Elm Street"], "GB", ask=refused) == {}
     assert spot.meet({}) is None
+
+
+def test_a_step_to_the_side_does_not_turn_the_camera():
+    """Things near and far, seen from two spots three metres apart: the near ones shift, and the direction is still told."""
+    rng = np.random.default_rng(3)
+    things = np.stack([rng.uniform(-30, 30, 900), rng.uniform(-6, 6, 900), rng.uniform(6, 60, 900)], 1)
+
+    def seen(at, heading, wide, size=(750, 1000)):
+        turn = math.radians(heading)
+        rel = things - np.array(at)
+        x, z = rel[:, 0] * math.cos(turn) - rel[:, 2] * math.sin(turn), rel[:, 0] * math.sin(turn) + rel[:, 2] * math.cos(turn)
+        f = size[1] / 2 / math.tan(math.radians(wide / 2))
+        return np.stack([x / z * f + size[1] / 2, rel[:, 1] / z * f + size[0] / 2], 1), z > 1
+    a, there = seen((0, 0, 0), 20.0, 68.0)
+    b, also = seen((3, 0, 1), 5.0, 90.0)
+    both = there & also & (np.abs(a - (500, 375)) < (500, 375)).all(1) & (np.abs(b - (500, 375)) < (500, 375)).all(1)
+    turn, many = spot._turn(a[both].astype(np.float32), b[both].astype(np.float32), (750, 1000), (750, 1000), 68.0, 90.0)
+    assert many > 40 and turn == pytest.approx(15.0, abs=1.0)
+
+
+def test_one_camera_with_a_poor_compass_is_not_believed():
+    view = spot.View(0, 0, "", "test", 0.0)
+    assert spot.agreed([spot.Match(view, 40, 100.0), spot.Match(view, 30, 112.0), spot.Match(view, 20, 250.0)]) == pytest.approx(105, abs=3)
+    assert spot.agreed([spot.Match(view, 40, 100.0), spot.Match(view, 30, 200.0)]) is None and spot.agreed([]) is None
+    assert spot.agreed([spot.Match(view, 200, 100.0)]) == pytest.approx(100)

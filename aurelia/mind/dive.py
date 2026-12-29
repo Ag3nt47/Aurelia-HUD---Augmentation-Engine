@@ -35,6 +35,7 @@ from . import signs
 from .lookup import TAIL, shop_links
 from .nets import Box, Nets, Seen, Written, _cut, _shared
 from .tracks import own_label
+from .deduce import may_go_closer
 from .sureness import doubt, with_doubt
 
 if TYPE_CHECKING:
@@ -62,6 +63,9 @@ STREETS = re.compile(r"\b(street|road|highway|building|skyscraper|shop|store|sto
 SAID = {"tire": "tyre", "license plate": "number plate", "car grille": "grille", "car badge": "badge", "airport vehicle": "airport vehicle"}
 ASPECTS = {"setting": "Where", "weather": "Weather", "light": "Light", "plants": "Plants", "doing": "Doing", "wheels": "Wheels", "condition": "Condition", "made": "Made as"}
 OUTSIDE = {"savanna", "forest", "jungle", "desert", "beach", "mountains", "a meadow or lawn", "a garden or park", "a zoo enclosure", "a city street", "a country road", "a car park", "a race track", "an airfield", "in the air", "open water", "a snowy place", "a farm"}
+
+#: Of these the land or the street shows. A zoo, a stadium or a museum looks the same anywhere.
+LANDS = {"savanna", "forest", "jungle", "desert", "beach", "mountains", "a meadow or lawn", "a city street", "a country road", "a farm"}
 
 
 @dataclass
@@ -110,6 +114,7 @@ class Diver:
 
     def __init__(self, scholar: "Scholar", abilities: Abilities, nets: Nets, view: Callable[[tuple, int], Optional[View]], atlas: Optional[Atlas] = None) -> None:
         self.scholar, self.abilities, self.nets, self._view, self.atlas = scholar, abilities, nets, view, atlas or Atlas()
+        self.lands: Optional[Callable[[Any], tuple[str, int]]] = None      # which country a view looks like, and in percent
 
     def around(self, rect: tuple) -> Optional[View]:
         """A close look at any place on the screen."""
@@ -616,6 +621,10 @@ class Diver:
         for aspect, said in got.items():
             look.deeper[ASPECTS[aspect]] = f"{said}, by the look of it" if aspect in ("setting", "weather") else said
         self._weather_then(look)
+        if got.get("setting", "") in LANDS and self.lands is not None and "Place" not in look.deeper and look.sort not in CREATURES and may_go_closer(look.name):
+            land, chance = self.lands(view.picture)
+            if land and chance >= 50:
+                look.deeper["Place"] = f"{with_doubt(land, chance, ', ')}, by the look of it"
 
     def _weather_then(self, look: "Look") -> None:
         """The real weather of that day, where a caption or the page tells the place and the date."""

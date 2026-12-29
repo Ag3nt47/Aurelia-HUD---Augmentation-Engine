@@ -6,6 +6,7 @@
 2. Street photos whose spot and direction are known are held back, and found again by photos of other people's drives.
 """
 
+import logging
 import math
 import random
 import sys
@@ -83,11 +84,19 @@ def photos():
             began = time.monotonic()
             start = (here[0] + rng.uniform(-3e-4, 3e-4), here[1] + rng.uniform(-3e-4, 3e-4))          # as near as a map gets one
 
-            def ask(url, params, **more):
+            def ask(url, params, same=False, **more):
                 got = get_json(url, params, **more)
                 if url == spot.VIEWS:           # never a photo of the same drive
-                    got["features"] = [f for f in got.get("features", []) if f.get("collection") != ours.get("collection")]
+                    got["features"] = [f for f in got.get("features", []) if (f.get("collection") == ours.get("collection")) == same and f.get("id") != ours.get("id")]
                 return got
+            if wide > 180:                      # the photos before and after, by the same camera: does the angle come out right?
+                near = [v for v in spot.views(*here, ask=lambda *a, **k: ask(*a, same=True, **k)) if v.source == "Panoramax"][1:9]
+                turns = []
+                for v in near:
+                    held = cv2.imdecode(np.frombuffer(get(v.picture, most=8_000_000), np.uint8), 1)
+                    m = spot.compare(spot._corners(picture, 1100), v, held)
+                    turns.append(None if m.heading is None else round((m.heading - heading + 180) % 360 - 180))
+                print(f"  {town}: same drive, metres away {[round(apart((v.lat, v.lon), here)) for v in near]}, degrees off {turns}", flush=True)
             others = spot.views(*start, ask=ask)
             match = spot.beside(picture, others)
             took = time.monotonic() - began
@@ -98,10 +107,11 @@ def photos():
             off = apart((match.view.lat, match.view.lon), here)
             turn = abs((match.heading - heading + 180) % 360 - 180) if match.heading is not None else None
             right += off < 60 and (turn is None or turn < 15)
-            print(f"  {town}: {len(others)} photos, {match.shared} corners shared with one from {match.view.source}, {off:.0f} m off, direction {'unknown' if turn is None else f'{turn:.0f} degrees off'}, {took:.0f} s", flush=True)
+            print(f"  {town}: {len(others)} photos, {1 + len(match.others)} alike, {match.shared} corners shared with one from {match.view.source}, {off:.0f} m off, direction {'unknown' if turn is None else f'{turn:.0f} degrees off'}, {took:.0f} s", flush=True)
     print(f"ALL {tried} photos: {told} answered, {right} of them right", flush=True)
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.WARNING, format="LOG %(message)s", stream=sys.stdout)
     names()
     photos()

@@ -29,6 +29,7 @@ from .signs import _FAR, _ROUTE, _the, _towns, plate
 
 HALF, COUNTRY, STATE, AREA, ROAD, SPOT, FACING = "Half of the world", "Country", "State", "Area", "Road", "Spot", "Facing"
 ENOUGH = 35                     # percent: below that a step is not taken, and the chain ends
+WIDER = 2.5                     # the hunch draws its circle too small: so much wider, six in ten pictures were taken inside it
 _WINDS = ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
 
 #: What an address on the web or a mail's ends in. .co, .io, .ai, .tv and .me are used everywhere.
@@ -199,7 +200,8 @@ def _boxed(world: World, box: tuple[float, float, float, float]) -> np.ndarray:
 
 
 def percent(share: float) -> int:
-    return round(100 * min(0.98, max(0.0, float(share)))) if math.isfinite(share) else 0
+    """As it is said. The hunch is a little too sure of itself in the middle: of what it gave 60 percent, 54 in 100 were right."""
+    return round(100 * min(0.98, max(0.0, float(share))) ** 1.25) if math.isfinite(share) else 0
 
 
 def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = (), read: Sequence[Written] = (), closer: bool = True) -> Deduction:
@@ -267,10 +269,11 @@ def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = 
         out.steps.append(Step(AREA, f"near {named.near.name}", percent(0.85 * share[order[0]]), (f"a sign says {named.said}",)))
     else:
         town = _nearest_large(world, best, middle)
-        if town is not None and within <= 400:
+        within *= WIDER
+        if town is not None and within <= 500:
             out.spot, out.within = town, within
-            if within <= 150:
-                out.steps.append(Step(AREA, f"around {town.name}", percent(0.5 * share[order[0]]), (f"half of the chances lie within {round(within, -1):.0f} km of it",)))
+            if within <= 250:
+                out.steps.append(Step(AREA, f"around {town.name}", percent(0.6 * share[order[0]]), (f"it looks like the land within {max(10, round(within, -1)):.0f} km of it",)))
     return out
 
 

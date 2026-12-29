@@ -167,6 +167,7 @@ class Scholar:
     def __init__(self, *, eyes: Eyes, lookup: Lookup, knowledge: Knowledge, braid: Braid, record: Record, see: Callable[[tuple], Optional[tuple[Any, bytes]]],
                  tell: Callable[[str, Any], None], show: Callable[[dict], None], online: bool = True, rest: tuple[float, float] = (REST_S, DIG_S), projects: Callable[[], list[str]] = list) -> None:
         self.eyes, self.lookup, self.knowledge, self.braid, self.record = eyes, lookup, knowledge, braid, record
+        self.resting: Callable[[], None] = lambda: None             # now and then while there is nothing to do
         self.followed: Callable[[], bool] = lambda: False           # whether the things in this video are followed one by one
         self._see, self._tell, self._show, self.online, self._projects = see, tell, show, online, projects
         self.rest_s, self.dig_s = rest
@@ -311,6 +312,7 @@ class Scholar:
                     self.eyes.rest()
                     if self.diver is not None:
                         self.diver.nets.rest()
+                        self.resting()
                 if not self._open:
                     return
                 (target, address), self._next = self._next, None

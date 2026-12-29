@@ -230,4 +230,4 @@ def said(read: list[Sign]) -> str:
 
 
 def _the(land: str) -> str:
-    return f"the {land}" if re.match(r"United|Netherlands|Czech", land) else land
+    return f"the {land}" if re.match(r"United|Netherlands|Czech|Philippines|Bahamas|Maldives|Dominican|Gambia|Comoros|Seychelles|Faroe|Cayman|Solomon|Marshall", land) else land

@@ -62,7 +62,7 @@ class Match:
     view: View
     shared: int                                 # corners found in both
     heading: Optional[float] = None             # where this picture's camera looked
-    pairs: list = field(default_factory=list)
+    others: list = field(default_factory=list)  # further photos that show the same place
 
 
 def _where(lat: float, lon: float) -> Place:
@@ -121,7 +121,7 @@ def narrow(meeting: Meeting, names: Sequence[str], radius_m: int = 1500, ask: Ge
     try:
         reply = json.loads(ask(NEAR, {"data": f"[out:json][timeout:12];({each});out tags geom 120;"}, pause=1.0, timeout=15.0))
     except (OSError, ValueError) as error:
-        log.info("The streets were not reached: %s", error)
+        log.warning("The streets were not reached: %s", error)
         return meeting
     points: dict[str, list[tuple[float, float]]] = {}
     road = ""
@@ -210,22 +210,62 @@ def _bearing(x: np.ndarray, width: float, wide: float) -> np.ndarray:
     return share * wide if wide > 180 else np.degrees(np.arctan(2 * share * math.tan(math.radians(wide / 2))))
 
 
+def plain_view(whole: np.ndarray, turned: float, wide: float = 90.0, size: tuple[int, int] = (1000, 750), up: float = 0.0) -> np.ndarray:
+    """What a plain camera sees in a picture that goes all the way round, so many degrees to the right of its middle."""
+    import cv2
+    w, h = size
+    f = w / 2 / math.tan(math.radians(wide / 2))
+    x, y = np.meshgrid(np.arange(w) - w / 2, np.arange(h) - h / 2)
+    side = np.degrees(np.arctan2(x, f)) + turned
+    high = np.degrees(np.arctan2(y, np.hypot(x, f))) - up
+    each = whole.shape[1] / 360
+    return cv2.remap(whole, (((side / 360 + 0.5) % 1) * whole.shape[1]).astype(np.float32), (whole.shape[0] / 2 + high * each).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def _pairs(looks: np.ndarray, theirs: np.ndarray, points: Any, others: Any) -> tuple[np.ndarray, np.ndarray]:
+    import cv2
+    one_each: dict[int, Any] = {}
+    for m, *n in cv2.BFMatcher().knnMatch(looks.astype(np.float32), theirs.astype(np.float32), k=2):
+        if n and m.distance < 0.78 * n[0].distance and (m.trainIdx not in one_each or m.distance < one_each[m.trainIdx].distance):
+            one_each[m.trainIdx] = m
+    pairs = list(one_each.values())
+    return np.float32([points[m.queryIdx].pt for m in pairs]).reshape(-1, 2), np.float32([others[m.trainIdx].pt for m in pairs]).reshape(-1, 2)
+
+
+def _turn(a: np.ndarray, b: np.ndarray, size: tuple[int, int], their_size: tuple[int, int], wide: float, their_wide: float) -> Optional[tuple[float, int]]:
+    """How far to the right this camera was turned from the other one, in degrees, and how many corners say so. What is near
+    shifts when one takes a step to the side, and what is far does not: the two are told apart by the geometry of the pair."""
+    import cv2
+    rays = []
+    for points, (height, width), open_ in ((a, size, wide), (b, their_size, their_wide)):
+        f = width / 2 / math.tan(math.radians(open_ / 2))
+        rays.append(((points - np.array([width / 2, height / 2], np.float32)) / f).astype(np.float64))
+    if len(a) < 12:
+        return None
+    way, good = cv2.findEssentialMat(rays[0], rays[1], np.eye(3), method=cv2.USAC_MAGSAC, prob=0.999, threshold=0.004)
+    if way is None or way.shape != (3, 3):
+        return None
+    many, turned, _, good = cv2.recoverPose(way, rays[0], rays[1], np.eye(3), mask=good)
+    ahead = turned @ np.array([0.0, 0.0, 1.0])      # where this camera looked, as the other one sees it
+    same, flat = cv2.findHomography(rays[0], rays[1], cv2.USAC_MAGSAC, 0.004)
+    if same is not None and flat is not None and int(flat.sum()) > 0.75 * max(1, many):       # both stood on one spot, or all of it is one wall: then the middle says it
+        there = same @ np.array([0.0, 0.0, 1.0])
+        if there[2] > 0 and abs(there[0] / there[2]) < 3 and int(many) < 0.6 * int(flat.sum()):
+            return math.degrees(math.atan2(there[0], there[2])), int(flat.sum())
+    return (math.degrees(math.atan2(ahead[0], ahead[2])), int(many)) if many >= 10 else None
+
+
 def compare(ours: tuple, view: View, theirs: np.ndarray, wide: float = 68.0) -> Match:
     """Lays a photo from there beside this one: how many corners they share, and where this one's camera looked."""
     import cv2
-    points, looks, (_, width) = ours
-    others, their_looks, (_, their_width) = _corners(theirs, 2048 if view.wide > 180 else 1100)
+    points, looks, size = ours
+    width = size[1]
+    others, their_looks, their_size = _corners(theirs, 2048 if view.wide > 180 else 1100)
     if looks is None or their_looks is None or len(others) < 8 or len(points) < 8:
         return Match(view, 0)
-    pairs = [m for m, *n in cv2.BFMatcher().knnMatch(looks.astype(np.float32), their_looks.astype(np.float32), k=2) if n and m.distance < 0.78 * n[0].distance]
-    one_each: dict[int, Any] = {}
-    for m in sorted(pairs, key=lambda m: m.distance):
-        one_each.setdefault(m.trainIdx, m)
-    pairs = list(one_each.values())
-    if len(pairs) < 8:
+    a, b = _pairs(looks, their_looks, points, others)
+    if len(a) < 8:
         return Match(view, 0)
-    a = np.float32([points[m.queryIdx].pt for m in pairs])
-    b = np.float32([others[m.trainIdx].pt for m in pairs])
     _, good = cv2.findFundamentalMat(a, b, cv2.USAC_MAGSAC, 2.5, 0.999, 5000)
     if good is None:
         return Match(view, 0)
@@ -236,12 +276,32 @@ def compare(ours: tuple, view: View, theirs: np.ndarray, wide: float = 68.0) -> 
     if not shared:
         return Match(view, 0)
     heading = None
-    if view.heading is not None:
-        turned = np.radians(view.heading + _bearing(b[good, 0], their_width, view.wide) - _bearing(a[good, 0], width, wide))
-        x, y = np.cos(turned), np.sin(turned)
-        first = math.atan2(float(np.median(y)), float(np.median(x)))
-        heading = math.degrees(first) % 360
-    return Match(view, shared, heading, list(zip(a[good].tolist(), b[good].tolist())))
+    if view.heading is not None and shared >= SAME:
+        if view.wide > 180:                     # look again, straight at it: a plain picture lets the angle be worked out
+            at = np.radians(_bearing(b[good, 0], their_size[1], view.wide) - _bearing(a[good, 0], width, wide))
+            middle = math.degrees(math.atan2(float(np.median(np.sin(at))), float(np.median(np.cos(at)))))
+            others, their_looks, their_size = _corners(plain_view(theirs, middle), 1100)
+            if their_looks is not None and len(others) >= 8:
+                turn = _turn(*_pairs(looks, their_looks, points, others), size, their_size, wide, 90.0)
+                heading = (view.heading + middle + turn[0]) % 360 if turn is not None and abs(turn[0]) < 60 else None
+        else:
+            turn = _turn(a, b, size, their_size, wide, view.wide)
+            heading = (view.heading + turn[0]) % 360 if turn is not None and abs(turn[0]) < 90 else None
+    return Match(view, shared, heading)
+
+
+def agreed(matches: Sequence[Match]) -> Optional[float]:
+    """The direction that two photos give, or one that shares a great deal. The compass in a camera is often off."""
+    told = [m for m in matches if m.heading is not None]
+    best: list[Match] = []
+    for m in told:
+        same = [o for o in told if abs((o.heading - m.heading + 180) % 360 - 180) <= 25]
+        if sum(o.shared for o in same) > sum(o.shared for o in best):
+            best = same
+    if not best or len(best) < 2 and best[0].shared < 3 * SURE:
+        return None
+    x, y = (sum(o.shared * way(math.radians(o.heading)) for o in best) for way in (math.cos, math.sin))
+    return math.degrees(math.atan2(y, x)) % 360
 
 
 def beside(picture: np.ndarray, others: Iterable[View], fetch: Get = get, enough: Callable[[], bool] = lambda: False) -> Optional[Match]:
@@ -256,7 +316,7 @@ def beside(picture: np.ndarray, others: Iterable[View], fetch: Get = get, enough
             return None
         return (view, held) if held is not None else None
 
-    ours, best = _corners(picture, 1100), None
+    ours, found = _corners(picture, 1100), []
     with ThreadPoolExecutor(4) as pool:
         for came in pool.map(bring, list(others)):
             if enough():
@@ -264,8 +324,12 @@ def beside(picture: np.ndarray, others: Iterable[View], fetch: Get = get, enough
             if came is None:
                 continue
             match = compare(ours, *came)
-            if match.shared >= SAME and (best is None or match.shared > best.shared):
-                best = match
-                if best.shared >= 3 * SURE:
+            if match.shared >= SAME:
+                found.append(match)
+                if len(found) >= 3 and max(m.shared for m in found) >= SURE and agreed(found) is not None:
                     break
-    return best
+    if not found:
+        return None
+    found.sort(key=lambda m: -m.shared)
+    best = found[0]
+    return Match(best.view, best.shared, agreed(found), found[1:])
