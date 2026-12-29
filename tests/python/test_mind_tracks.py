@@ -145,16 +145,16 @@ def road(at, cars, length=0.0):
     at = at % length if length else at
     out = np.full((27, 48, 3), 90, np.int16) + np.random.default_rng(int(at * 1000)).integers(-3, 4, (27, 48, 3))
     for begins, lane, shade in cars:
-        x = int((at - begins) * 14)
+        x = int((at - begins) * (11 + shade % 7))              # none looks and drives quite like the other
         if 0 <= x < 44:
             out[lane:lane + 3, x:x + 5] = shade
     return out
 
 
-def watched(length, seconds, step=0.09):
+def watched(length, seconds, step=0.09, seed=5, every=1.6):
     from aurelia.mind.tracks import Rounds
-    draw = np.random.default_rng(5)
-    cars = [(t + draw.uniform(0, 1.2), int(draw.choice([6, 12, 18])), int(draw.choice([20, 150, 230]))) for t in np.arange(0, 200, 1.6)]
+    draw = np.random.default_rng(seed)
+    cars = [(t + draw.uniform(0, 1.2), int(draw.choice([6, 12, 18])), int(draw.integers(0, 250))) for t in np.arange(0, 200, every)]
     rounds = Rounds()
     found = [t for t in np.arange(100.0, 100.0 + seconds, step) if rounds.next(road(t - 100, cars, length), t)]
     return rounds, found
@@ -162,11 +162,12 @@ def watched(length, seconds, step=0.09):
 
 @pytest.mark.parametrize("length", [6.4, 13.0, 31.7])
 def test_a_clip_that_begins_again_is_noticed_once(length):
-    rounds, found = watched(length, length + 12)
+    rounds, found = watched(length, length + 16)
     assert len(found) == 1 and rounds.again
-    assert abs(rounds.began - (100 + length)) < 1.0 and found[0] < 100 + length + 4
+    assert abs(rounds.began - (100 + length)) < 2.0 and found[0] < 100 + length + 14
 
 
-def test_traffic_that_goes_on_is_no_clip_that_begins_again():
-    rounds, found = watched(0, 90)
+@pytest.mark.parametrize("seed, every", [(5, 1.6), (6, 1.6), (7, 3.0), (8, 0.9), (9, 5.0)])
+def test_traffic_that_goes_on_is_no_clip_that_begins_again(seed, every):
+    rounds, found = watched(0, 90, seed=seed, every=every)
     assert found == [] and not rounds.again

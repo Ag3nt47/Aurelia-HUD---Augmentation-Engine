@@ -194,3 +194,30 @@ def test_her_voice_is_angerona_two_voices_in_equal_parts(tmp_path, monkeypatch):
     assert b"".join(made._stream("Hello there.")) and said == [("Hello there.", 2.0, pytest.approx(min(1.7, natural._pace())), "en-us")]
     monkeypatch.setattr(natural.style, "name", "jane")
     assert not natural.blended()
+
+
+def test_her_first_words_are_short_and_nothing_is_lost():
+    long = "This is the northern hemisphere, going by the trees and the light, and more attacks around Kyiv until the truce announced for 30 December."
+    parts = natural.sooner(natural.pieces(long, 90))
+    assert len(parts[0]) <= 60 and " ".join(parts) == " ".join(natural.pieces(long, 90))
+    for text in ("Done.", "This is the Moon.", "A sentence without any place to pause goes on and on until it ends"):
+        assert " ".join(natural.sooner([text])) == text
+
+
+def test_a_voice_without_its_package_is_stood_in_for(monkeypatch, tmp_path):
+    """Angerona is not one of the voices the other engine has: that one is asked for its own."""
+    import sys
+    import types
+    asked = []
+    model = types.SimpleNamespace(get_state_for_audio_prompt=lambda name: asked.append(name) or name)
+    fake = types.ModuleType("pocket_tts")
+    fake.TTSModel = types.SimpleNamespace(load_model=lambda temp: model)
+    hub, constants = types.ModuleType("huggingface_hub"), types.ModuleType("huggingface_hub.constants")
+    hub.constants = constants
+    torch = types.ModuleType("torch")
+    torch.set_num_threads = lambda n: None
+    for name, module in {"pocket_tts": fake, "torch": torch, "huggingface_hub": hub, "huggingface_hub.constants": constants}.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(natural, "folder", lambda: tmp_path)
+    monkeypatch.setattr(natural.style, "name", natural.ANGERONA)
+    assert natural.load_vera()[1] == "jane" and asked == ["jane"]

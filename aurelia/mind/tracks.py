@@ -352,16 +352,17 @@ class Tracker:
 class Rounds:
     """Tells when a clip has begun again, so that nobody in it is counted twice.
 
-    A tiny copy of the picture is kept five times a second. When, for two seconds on end, the pictures are those of one
-    earlier stretch, each as long after it as the last, and nothing else that was seen comes near, it is that stretch again."""
+    A tiny copy of the picture is kept five times a second. When, over five seconds, longer than one of them takes to pass, the pictures are those of one earlier
+    stretch, each as long after it as the last, it is that stretch again. An empty road looks like any other time it was
+    empty: only pictures that come near one moment and no other speak for it."""
 
-    EVERY, LONGEST, AT_LEAST, SURE_S, GONE_S = 0.2, 240.0, 3.5, 2.0, 4.0
+    EVERY, LONGEST, AT_LEAST, SURE_S, FITS, GONE_S = 0.2, 240.0, 3.5, 5.0, 14, 4.0
 
     def __init__(self) -> None:
         self._held: Optional[np.ndarray] = None             # one row for each picture, in turn; the oldest goes when it is full
         self._when = np.zeros(int(self.LONGEST / self.EVERY))
         self._count = 0
-        self._last, self._lag, self._since, self._fits = 0.0, 0.0, 0.0, 0.0
+        self._last, self._lag, self._since, self._fits, self._many = 0.0, 0.0, 0.0, 0.0, 0
         self.again = False
         self.began = 0.0                                    # when this round began, about
 
@@ -372,35 +373,54 @@ class Rounds:
         self._last = at
         now = np.asarray(tiny, np.int16)
         now = (now.mean(2) if now.ndim == 3 else now).astype(np.int16).ravel()
-        lag = self._lag_of(now, at)
+        lag, alone = self._lag_of(now, at)
         if self.again:
             self._fits = at if lag else self._fits
             if at - self._fits > self.GONE_S:               # something new after all
                 self.__init__()     # type: ignore[misc]
             return False
-        if not lag or abs(lag - self._lag) > 0.45:
-            self._lag, self._since = lag, at
-        elif at - self._since >= self.SURE_S:
-            self.again, self.began, self._fits = True, self._since, at
-            return True
+        if not lag or alone and abs(lag - self._lag) > 0.45:
+            self._lag, self._since, self._many = lag, at, 1 if alone else 0
+        elif alone:
+            self._many += 1
+            if at - self._since >= self.SURE_S and self._many >= self.FITS:
+                self.again, self.began, self._fits = True, self._back_to(self._since, lag), at
+                return True
         if self._held is None:
             self._held = np.zeros((len(self._when), len(now)), np.int16)
         self._held[self._count % len(self._when)], self._when[self._count % len(self._when)] = now, at
         self._count += 1
         return False
 
-    def _lag_of(self, now: np.ndarray, at: float) -> float:
-        """How long ago it looked just like this, or 0."""
+    def _back_to(self, since: float, lag: float) -> float:
+        """From when on it was the same as so long before. The stretch may have begun with an empty road, which proved nothing."""
+        held = min(self._count, len(self._when))
+        assert self._held is not None
+        when, rows, back = self._when[:held], self._held[:held], since
+        for n in sorted(np.flatnonzero(when < since), key=lambda n: -when[n]):
+            before = when[n] - lag
+            if before < when.min() - 0.3 or back - when[n] > 1.0:
+                break
+            twin = int(np.abs(when - before).argmin())
+            if (np.abs(rows[n] - rows[twin]) > 14).mean() < 0.02:
+                back = float(when[n])
+        return back
+
+    def _lag_of(self, now: np.ndarray, at: float) -> tuple[float, bool]:
+        """How long ago it looked just like this, or 0, and whether that is the one time it did."""
         held = min(self._count, len(self._when))
         when = self._when[:held]
         if self._held is None or at - when.min() < self.AT_LEAST:
-            return 0.0
+            return 0.0, False
         off = np.abs(self._held[:held] - now)
         far = (off > 14).mean(1) + off.mean(1) / 255.0
         usual = float(np.median(far))
         far = np.where(at - when >= self.AT_LEAST, far, 9.0)
         best = int(far.argmin())
-        return at - float(when[best]) if usual > 0.004 and far[best] < 0.45 * usual else 0.0
+        if usual <= 0.004 or far[best] >= 0.45 * usual:
+            return 0.0, False
+        others = far[(np.abs(when - when[best]) > 1.0) & (far < 9.0)]
+        return at - float(when[best]), not len(others) or float(far[best]) < 0.6 * float(others.min())
 
 
 def _another_scene(before: np.ndarray, after: np.ndarray) -> bool:

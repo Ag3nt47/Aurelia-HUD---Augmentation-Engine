@@ -1383,7 +1383,7 @@ def _an(name: str, sort: str = "") -> str:
         return f"{'an' if low[0] in 'AEIO' else 'a'} {low}"             # an Asian elephant, an African rock python
     if low[1:].islower() and low.split()[0] in _MAKER_WORDS:
         return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
-    if sort == "thing" and low[1:].islower() and low.replace(" ", "").isalpha():
+    if sort == "thing" and low[1:].islower() and re.sub(r"[ -]", "", low).isalpha():
         low = low.lower()                       # "Box" is how a list wrote it
     several = re.search(r"[^suia]s$", low) is not None and low.lower().split()[-1] not in ("lens", "chaos", "compass", "tennis", "cosmos")      # a minibus is one, and so is a cactus
     if low[:1].isupper() and sort in ("vehicle", "car", "dog", "cat", "bug", "bird", "thing") and not several:

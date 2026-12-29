@@ -209,7 +209,7 @@ These work on a still picture and on a playing video, where they go by the thing
 |---|---|
 | *Where else does this appear?* | The open pictures of the same name, compared here: nothing is sent. With *search Google* (or Bing, TinEye) the picture itself goes there, from your own browser, and only after you said yes |
 | *Is this picture real?* | Pieces that stand in it twice, marked; how much it looks made by an AI, in percent; in a video, things that jump from one frame to the next |
-| *Where was this taken?* | The likeliest countries in percent, from the land, the streets and the writing on signs, on a map. In a video each further clue is added. For scenery and landmarks; not for homes, and not for where a person is |
+| *Where was this taken?* | Step by step from the half of the world to the spot, each step with what it goes by. More on that [below](#where-a-photo-was-taken) |
 | *Compare this with the last one* | Both side by side with what differs marked, and their facts in one table. Two texts are compared sentence by sentence |
 | *Who says so?* | Every fact with its source and its age. The small figures on her cards point to the same |
 | *That's wrong*, or Ctrl+Alt+W | Her next guess, looked up afresh. The wrong name does not come back for that picture, nor for that thing in the video. *You were right* takes it back |
@@ -219,8 +219,32 @@ How far to trust them, measured on pictures she had never seen:
 - **Made by an AI:** at 80 percent and more she found 86 in 100 of the made ones and was wrong about 1 in 70 of the real ones. Newer programs may
   get past her. It is a sign, never a proof.
 - **Standing in it twice:** 57 of 90 pasted pieces found. Patterns that repeat by themselves were taken for one in 4 of 90.
-- **The country,** of 114, from one street view without readable signs: her first guess was right 3 times in 10, one of her first three 5 times in 10.
 - **What differs** between two versions of a photo: 27 of 27 changes found, none invented.
+
+## Where a photo was taken
+
+*Where was this taken?* over a photo or a video. She goes as far as the picture carries her, and says where she stops:
+
+1. **Half of the world, country, state, area,** from the picture alone: what grows there, how the land, the light and the streets look, the
+   language and the names on its signs, the side they drive on, kinds of kerbs, poles and plates. This is done on your computer.
+2. **The road.** Names in the picture are looked up on the map: a street that is there once, or two that meet.
+3. **The spot, and which way the camera looked,** when somebody else's photo from there shows the same corners of walls and hills.
+
+The first step needs *an eye for places*, fetched the first time you ask. The other two ask
+OpenStreetMap for the names in the picture, and Panoramax and Wikimedia Commons for photos of that place. Your picture itself is never sent.
+
+**Of a person or a home she tells the country, or the state, and stops.** Whoever took a photo of somebody did not thereby tell the world where they are.
+
+| Measured on photos she had never seen | |
+|---|---|
+| Half of the world | right 96 times in 100 |
+| Country, first guess | right 59 times in 100; among her first three, 76 |
+| How far off, from the picture alone | within 200 km for 33 in 100, within 750 km for 63 |
+| When she says 80 percent or more | the country was right 96 times in 100 |
+| The road, from two names that meet | six corners in six cities: 16 to 128 m from the true one |
+| The spot, by other people's photos of that place | 16 of 24 street photos recognised, 15 of them where they were taken; the direction off by 2 to 14 degrees in most |
+
+A single tree gives the half of the world and often the land, seldom the town. The spot needs a name in the picture, a landmark, or a road others have photographed.
 
 ## Articles, cases, documents, maps and games
 
@@ -229,6 +253,8 @@ All of this works without an AI model. What she says is worked out from the text
 | Say | |
 |---|---|
 | *Compare this with the last article* | Two articles on one story: what both say, what only one says, and figures that differ. Rest on the text of each first |
+| *Open the news* · *Open the second story* | The headlines of a dozen newsrooms, in a list and in your browser |
+| *Research this story further* · *What's the latest on Kyiv* | Up to six reports read in full and laid together: what happened when, where, what they differ on, what it has to do with what you have open or planned, and what may come |
 | *How does this relate to my trip* | What the article or the place has to do with what you read before |
 | *Lay out the case* · *What does not add up* | One timeline from all you read, and what does not fit: times, ways too long for the time, a door log against a statement |
 | *Who did it* | She names nobody. She says what does not fit, and where she would look next |
@@ -237,6 +263,8 @@ All of this works without an AI model. What she says is worked out from the text
 | *Search the map for Cusco* · *Zoom in* · *Pan left* | Steers the map in front |
 | *What is the best move* · *Figure this out* | A board she can read: the move, proven. Anything else goes to an AI model, if one is connected |
 
+- **What may come** is of three kinds, and she says which: *announced* by somebody with a date, *expected* by those a report names, or *my estimate*. Hers
+  only counts what was reported lately and carries it forward; it knows nothing else. One happening told by many is no trend, and then she says so.
 - **Mines:** squares proven safe are marked green, proven mines red. Where nothing can be proven she says so, and gives the odds.
 - **Games she was never taught:** a helper is chosen by how the board is built, not by the page's name. Without one, she reads the rules off the page. Past that she needs a model.
 - **Moods:** grave, glad, playful or calm, from the text in front of her. They set her pace and her opening words. *Tell me a joke* is declined over a grave page.
@@ -255,6 +283,7 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | Finding details | D-FINE, Apache-2.0 | 42 MB |
 | Finding by name | OWLv2, Google, Apache-2.0 | 167 MB |
 | Reading lettering | PP-OCRv5, PaddlePaddle, Apache-2.0 | 22 MB |
+| An eye for places | GeoCLIP with CLIP ViT-L/14, MIT | 347 MB |
 | Clearing pictures | Real-ESRGAN, BSD-3-Clause | 5 MB |
 
 Each comes from a fixed version and is checked before use. They run on the processor and leave the memory again when they are not needed.
@@ -510,6 +539,18 @@ The model only proposes. What happens next is decided outside it:
 of the screen that must still be true, the rules, the log, and stop. Because you said it in so many words, she does not ask again for
 routine and medium-risk steps; what is high risk is still asked, `advisor` asks about everything, and `observer` does nothing.
 A private window is not brought forward by name.
+
+| Said | Done |
+|---|---|
+| *Click save* · *double click the recycle bin* · *open this* | Goes to the thing of that name and presses it |
+| *Go to bbc.com* · *search YouTube for tigers* · *new tab* · *next tab* · *back* · *refresh* | In your browser |
+| *Open Word* · *open the 7-Zip file manager* · *close Paint* · *open my downloads* | Any program the Start menu lists, and your folders |
+| *Maximize this* · *snap this to the left* · *minimize* · *show the desktop* · *which windows are open* | The window in front |
+| *Find Stavanger on this page* · *replace Monday with Tuesday* · *make total bold* · *select all* · *copy* · *paste* · *undo* · *save this* | In the document in front, by its own search |
+| *Take dictation* … *stop dictation* | Writes what you say, with *comma*, *full stop* and *new line* |
+| *Read this to me* · *louder* · *mute the sound* · *pause the video* | |
+| *Open notepad and type Dear Sam, then save it* | One after the other. If a step fails, she stops there and says how many are left |
+
 Where the screen moved between her look and the step, as a map or a globe does, she looks afresh and tries twice more before she
 says that nothing was done. *What did you do* reads her last steps back from her log, on a card.
 
@@ -583,5 +624,7 @@ tried either; finding, fetching and checking one was. NOCA's browser controller 
 the `browser-use` package, which brings some seventy more with it, a usage-reporting client among them, and NOCA's own settings run
 that browser with web security off. Browsers are operated like any other app, and a page is read from its source.
 A real NOCA task has not been run from the HUD; a stand-in was. macOS and Wayland are not supported.
+
+**The news** was tried on two days of real reports from ten to thirteen newsrooms. It is as good as they are, and as quick: an event of the last hour may be missing.
 
 Known from older releases: 0.2.0 found no buttons on Windows, and 0.2.1 could come and go once a second. Both are mended since 0.2.2.

@@ -37,7 +37,7 @@ FILES = {
 #: Angerona is made of these, in equal parts.
 BLEND = ("heart.bin", "sarah.bin")
 ANGERONA = "angerona"
-RATE, THREADS = 24000, 2
+RATE, THREADS = 24000, max(2, min(4, (os.cpu_count() or 4) // 2))
 #: Her voices: how each sounds, and how freely it moves. The first is hers unless another is chosen.
 VOICES = {ANGERONA: ("warm and bright, quick", 1.0), "jane": ("bright and lively", 1.0), "anna": ("warm and British", 0.85), "eve": ("low, then lively", 0.7), "vera": ("calm", 0.7)}
 SLOWEST, FASTEST = 0.9, 1.6
@@ -166,6 +166,17 @@ def pieces(text: str, most: int = 160) -> list[str]:
     return [piece for piece in out if piece.strip()]
 
 
+def sooner(parts: list[str]) -> list[str]:
+    """The first piece made short, for a voice that makes a piece whole before it is heard: up to a comma, or a word
+    where one may pause, so that she begins at once and the rest is made while that is said."""
+    if not parts or len(parts[0]) < 48:
+        return parts
+    first = parts[0]
+    cut = next((m.end() for m in re.finditer(r"[,;:](?=\s)", first) if 14 <= m.end() <= 60), 0)
+    cut = cut or next((m.start() for m in re.finditer(r"\s(?=(?:and|but|because|which|while|where|so|from|with)\b)", first) if 22 <= m.start() <= 60), 0)
+    return [first[:cut], first[cut:].lstrip(), *parts[1:]] if cut and len(first) - cut >= 14 else parts
+
+
 class Synth:
     """Makes the sound, on one thread for everyone. The model is read when the first word is wanted."""
 
@@ -192,7 +203,7 @@ class Synth:
         while True:
             text, wanted, got, failed = self._jobs.get()
             try:
-                parts = pieces(aloud(text), 90 if blended() else 160)      # Angerona makes a piece whole before it is heard: shorter ones start sooner
+                parts = sooner(pieces(aloud(text), 90)) if blended() else pieces(aloud(text))      # Angerona makes a piece whole before it is heard: shorter ones start sooner
                 for number, part in enumerate(parts, 1):
                     flows, held = vera_ready(), None    # what flows is passed on at once; else one piece behind, to know the last
                     for sound in self._stream(part):
