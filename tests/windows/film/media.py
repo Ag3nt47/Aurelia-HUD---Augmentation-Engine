@@ -13,8 +13,8 @@ import numpy as np
 
 AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
 API = "https://commons.wikimedia.org/w/api.php"
-VIDEOS = ("street traffic cars dashcam", "highway traffic cars overpass", "city street traffic cars crossing", "convoy trucks road")
-PHOTOS = ("Reine Lofoten aurora moon", "Lofoten village mountains winter night", "aurora borealis over mountains village lights")
+VIDEOS = ("street traffic", "road traffic cars", "highway traffic", "dashcam", "driving city")
+PHOTOS = ("Lofoten aurora", "Reine Lofoten", "Hamnoy night", "aurora village")
 
 
 def get(url, params=None, most=40_000_000):
@@ -26,7 +26,8 @@ def get(url, params=None, most=40_000_000):
 
 
 def pages(words, kind, props):
-    got = json.loads(get(API, {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrlimit": 14, "gsrsearch": f"filetype:{kind} {words}", **props}))
+    got = json.loads(get(API, {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrlimit": 40, "gsrsearch": f"filetype:{kind} {words}", **props}))
+    print("MEDIA found", words, len((got.get("query") or {}).get("pages") or []), str(got.get("error") or got.get("warnings") or "")[:160], flush=True)
     return sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
 
 
