@@ -21,6 +21,7 @@ SWEEP_MS = 130
 EXPAND_MS = 150
 POPULATE_MS = 260
 RETRACT_MS = 140
+GLIDE_MS = 170
 
 
 class Animator(QObject):
@@ -93,6 +94,13 @@ class Animator(QObject):
             self.overlay.set_sweep(key, Sweep(origin, target, amount))
 
         self._run(key, SWEEP_MS, sweep, expand, QEasingCurve.Type.InOutSine)
+
+    def glide(self, key: str, frame: BaseFrame, before: QRect, after: QRect) -> None:
+        """To its new place, straight and quickly. Only the window moves; what it holds is laid out once, for the new size."""
+        def step(amount: float) -> None:
+            mix = lambda a, b: round(a + (b - a) * amount)
+            frame.setGeometry(mix(before.x(), after.x()), mix(before.y(), after.y()), mix(before.width(), after.width()), mix(before.height(), after.height()))
+        self._run(key, GLIDE_MS, step, lambda: frame.setGeometry(after))
 
     def retract(self, key: str, frame: BaseFrame, toward: QPointF, done: Optional[Callable[[], None]] = None) -> None:
         """The window folds back to a line and the line runs home to ``toward`` (the dock)."""

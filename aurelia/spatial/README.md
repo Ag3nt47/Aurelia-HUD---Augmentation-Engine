@@ -162,7 +162,7 @@ wire_bus.py  ── ws://127.0.0.1:8765, token from scene-bus.json ─┤
 | `cards.py` | `scene_from_card`: one Consilium card as a one-window scene | no |
 | `wire_bus.py` | The local socket: greeting, ownership, routing, replay, limits | no |
 | `storyteller.py`, `emit.py` | Build a scene in Python; send one from code or the command line | no |
-| `briefing.py`, `journal.py`, `layout.py`, `themes.py` | The script, when to speak, the story so far, window placement, tokens | no |
+| `briefing.py`, `journal.py`, `layout.py`, `rails.py`, `themes.py` | The script, when to speak, the story so far, how large windows are, the columns at the edges they stand in, tokens | no |
 | `scene_manager.py`, `narrator.py`, `animator.py`, `link_overlay.py`, `dock.py`, `widgets/` | The HUD | yes |
 
 The contract, with every field, is in [`wire/scene/v1`](../../wire/scene/v1/README.md).

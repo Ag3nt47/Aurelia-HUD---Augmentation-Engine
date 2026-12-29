@@ -17,18 +17,19 @@ from typing import Any, Callable, Optional
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
 
-from . import themes
+from . import rails, themes
 from .animator import Animator
 from .briefing import BriefingPolicy, recap, script_for
 from .dock import CaptionBar, EdgeDock, Pill
 from .journal import Journal
-from .layout import card_size, place, size_for
+from .layout import card_size, size_for
 from .link_overlay import Leader, LinkOverlay
 from .narrator import BriefingDirector
 from .schema import (
-    WHOLE_WINDOW, Beat, SceneError, SceneResolve, SceneSpawn, SyncFocus, accept, focus_targets, window_keys,
+    WHOLE_WINDOW, Beat, SceneError, SceneResolve, SceneSpawn, SyncFocus, WindowSpec, accept, focus_targets, window_keys,
 )
-from .widgets import BaseFrame, build
+from .widgets import BaseFrame, action_deck, build
+from .widgets.base_frame import HEADER
 from .widgets.action_deck import ActionDeckView
 
 log = logging.getLogger("aurelia.spatial")
@@ -51,6 +52,8 @@ class _Story:
     revealed: set[str] = field(default_factory=set)
     closed: set[str] = field(default_factory=set)
     under_pointer: set[str] = field(default_factory=set)
+    unrolled: set[str] = field(default_factory=set)          # opened by a click on its title
+    sides: dict[str, str] = field(default_factory=dict)     # the column each window stands in
     anchor: QPointF = field(default_factory=QPointF)
     summary: str = ""
     local_only: bool = False                 # recalled from the dock: the provider has moved on
@@ -80,10 +83,10 @@ class SceneManager(QObject):
         self._followed = ""                     # the storyline that was last named as the one before
         #: Storylines whose scenes each stand alone, so none is told as following on from the last.
         self.afresh: set[str] = set()
-        #: What new windows should stay off, the most wished for first: lists of rectangles, in the units windows are placed in.
-        self.keep_clear: Callable[[], list[list[tuple[int, int, int, int]]]] = list
-        #: What must stay free though, and what should as far as it goes: (box, how much it matters). For when a picture is looked at.
-        self.keep_off: Callable[[], Optional[tuple[list, list]]] = lambda: None
+        #: What stays free at the edges, and what is looked at: (box, how much it matters). In the units windows are placed in.
+        self.room: Callable[[], tuple[list, list]] = lambda: ([], [])
+        #: What else stands in the columns: has ``wanted() -> int`` (its height, 0 for nothing), ``put(rect)``, ``side`` and ``rank``.
+        self.guests: list[Any] = []
         self.tokens = themes.resolve(theme)
         self.policy = policy or BriefingPolicy()
         self.journal = journal if journal is not None else Journal()
@@ -106,6 +109,11 @@ class SceneManager(QObject):
         self._remote_timer = QTimer(self)
         self._remote_timer.setSingleShot(True)
         self._remote_timer.timeout.connect(lambda: self._set_focus("remote", None))
+        self._widths: dict[tuple, int] = {}                 # how wide the columns of each screen are now
+        self._settling = QTimer(self)
+        self._settling.setSingleShot(True)
+        self._settling.setInterval(260)         # when one has folded away, the others close the gap
+        self._settling.timeout.connect(self.tidy)
         self.director.beat.connect(self._on_beat)
         self.director.finished.connect(self._on_briefed)
         self.director.changed.connect(self._sync_caption)
@@ -180,34 +188,104 @@ class SceneManager(QObject):
         screen = QGuiApplication.screenAt(point.toPoint()) or QGuiApplication.primaryScreen()
         return screen.availableGeometry() if screen else QRect(0, 0, 1280, 720)
 
-    def _taken(self, but: Optional[_Story] = None) -> list[tuple[int, int, int, int]]:
-        # A window that is placed but not yet revealed (its beat has not come) still holds its place.
-        return [frame.geometry().getRect() for story in self.stories.values() if story is not but
-                for window_id, frame in story.frames.items() if window_id not in story.closed]
-
     def _make_frames(self, story: _Story, window_ids: list[str]) -> None:
         scene = story.scene
-        specs = [scene.window(window_id) for window_id in window_ids]
-        screen = self._screen_for(story.anchor)
-        taken = self._taken(but=story) + [frame.geometry().getRect() for frame in story.frames.values()]
-        sizes = [(spec.id, spec.slot, card_size(spec.component, spec.data()) or size_for(spec.component, len(window_keys(spec)))) for spec in specs]
-        rects: dict = {}
-        # Beside what the person is reading where there is room for it, else at least off the line they are on.
-        told = [self.caption.place(screen).getRect()] if scene.briefing else []   # the words come there
-        levels = [([*told, *clear], None) for clear in self.keep_clear()]
-        off = self.keep_off()
-        if off:
-            levels.insert(max(0, len(levels) - 1), ([*told, *off[0]], off[1]))
-        for clear, soft in [*levels, (told, None), ([], None)]:
-            used = taken + list(clear)
-            rects = place(screen.getRect(), (int(story.anchor.x()), int(story.anchor.y())), sizes, used, soft)
-            if soft or not any(QRect(*rect).intersects(QRect(*other)) for rect in rects.values() for other in used):       # soft is as good as it gets
-                break
-        for spec in specs:
+        for window_id in window_ids:
+            spec = scene.window(window_id)
             frame = build(spec, self.tokens, scene.provider or "")
-            frame.place(QRect(*rects[spec.id]))
             self._connect(story, frame)
-            story.frames[spec.id] = frame
+            story.frames[window_id] = frame
+        self.tidy()
+
+    @staticmethod
+    def _height(spec: WindowSpec, wide: int) -> int:
+        """How tall it is in a column: what is meant to be wider needs more lines there, up to a limit."""
+        width, height = card_size(spec.component, spec.data()) or size_for(spec.component, len(window_keys(spec)))
+        if spec.component in ("map_pin", "image_canvas", "chart"):
+            return round(min(height, wide * 0.72))
+        if spec.component == "action_deck":
+            return action_deck.height_for(len(spec.data().actions), bool(spec.data().prompt), wide) + HEADER + 14
+        return round(min(460, 40 + (height - 40) * min(1.5, max(1.0, width / wide))))
+
+    def tidy(self) -> None:
+        """Every window into its column at the edge. One that was dragged somewhere stays there, and the others leave it room."""
+        self._settling.stop()
+        if self._over:
+            return
+        keep, subject = self.room()
+        columns: dict[tuple, list[tuple[rails.Piece, Any]]] = {}
+        widths: dict[tuple, int] = {}
+
+        def across(screen: tuple) -> int:
+            """The width of the columns there. While windows stand in them it only shrinks: they do not pump as one looks about."""
+            if screen not in widths:
+                fits = rails.fitting(screen, subject)
+                widths[screen] = min(fits, self._widths.get(screen, fits))
+            return widths[screen]
+
+        for story in sorted((s for s in self.stories.values() if s.state == "open"), key=lambda s: s.opened):
+            screen = self._screen_for(story.anchor).getRect()
+            for n, window in enumerate(story.scene.windows):
+                frame = story.frames.get(window.id)
+                if frame is None or window.id in story.closed:
+                    continue
+                if frame.by_hand:
+                    keep = [*keep, frame.geometry().getRect()]
+                    continue
+                wish = {"primary_left": "left", "secondary_right": "right"}.get(window.slot, "")
+                piece = rails.Piece((story.scene.storyline_id, window.id), self._height(window, across(screen)), story.sides.get(window.id, ""), wish,
+                                    (story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer)
+                columns.setdefault(screen, []).append((piece, (story, window.id, frame)))
+        for guest in self.guests:
+            if tall := guest.wanted():
+                screen = self._screen_for(guest.about()).getRect()
+                columns.setdefault(screen, []).insert(0, (rails.Piece(id(guest), tall, guest.side, "right", (guest.rank,), True), guest))
+            else:
+                guest.side = ""
+        if self.dock.isVisible():
+            keep = [*keep, self.dock.geometry().getRect()]
+        if self.caption.isVisible() or self.director.active:
+            keep = [*keep, (self.caption.geometry() if self.caption.isVisible() else self.caption.place(self._screen_for(QPointF(self._pointer())))).getRect()]
+        crowded = []
+        self._widths = widths
+        for screen, stack in columns.items():
+            spots = rails.arrange(screen, [piece for piece, _ in stack], keep, subject, across(screen))
+            for piece, owner in stack:
+                spot = spots.get(piece.key)
+                if not isinstance(owner, tuple):
+                    owner.side = spot.side if spot else ""
+                    owner.put(QRect(*spot.rect) if spot else None)
+                    continue
+                story, window_id, frame = owner
+                if spot is None:
+                    crowded.append((story, window_id))
+                    continue
+                story.sides[window_id] = spot.side
+                self._move(story, window_id, frame, spot)
+        for story, window_id in crowded:            # not even its title fits: it is not left lying over something else
+            if window_id not in story.closed:
+                story.closed.add(window_id)
+                story.revealed.discard(window_id)
+                self.animator.cancel(f"{story.scene.storyline_id}/{window_id}")
+                story.frames[window_id].hide()
+        self._render_focus()
+
+    def _move(self, story: _Story, window_id: str, frame: BaseFrame, spot: rails.Spot) -> None:
+        rect, key = QRect(*spot.rect), f"{story.scene.storyline_id}/{window_id}"
+        if frame.geometry() == rect and frame.rolled == spot.rolled:
+            return
+        before = QRect(frame.geometry())
+        frame.roll(spot.rolled)
+        if not (self.motion and frame.isVisible()) or self.animator.busy(key):
+            if frame.isVisible() and self.animator.busy(key):
+                self.animator.cancel(key)           # it was just opening: it is open now, and where it belongs
+                frame.set_expand(1.0)
+                frame.content.set_populate(1.0)
+            frame.place(rect) if not spot.rolled else frame.setGeometry(rect)
+            return
+        if not spot.rolled:
+            frame.content.setGeometry(1, HEADER, rect.width() - 2, rect.height() - HEADER - 1)
+        self.animator.glide(f"{key}/place", frame, before, rect)
 
     _over = False            # shut down: the windows are being taken apart
 
@@ -224,6 +302,7 @@ class SceneManager(QObject):
         frame.action.connect(lambda window_id, action_id: self._local_action(storyline_id, window_id, action_id))
         frame.answer.connect(lambda window_id, action_id, payload: self._local_action(storyline_id, window_id, action_id, payload))
         frame.closed.connect(lambda window_id: self.close_window(storyline_id, window_id))
+        frame.unrolled.connect(lambda window_id: self.unroll(storyline_id, window_id))
         frame.acknowledged.connect(lambda _window_id: self.acknowledge(storyline_id))
         frame.moved.connect(lambda _window_id: self._render_focus())
         frame.entered.connect(lambda window_id, inside: (story.under_pointer.add if inside else story.under_pointer.discard)(window_id))
@@ -268,11 +347,13 @@ class SceneManager(QObject):
             if story.frames[window_id].update_spec(scene.window(window_id)):
                 continue
             old = story.frames.pop(window_id)
-            rect, was_shown = old.geometry(), window_id in story.revealed
+            rect, was_shown, rolled, by_hand = old.geometry(), window_id in story.revealed, old.rolled, old.by_hand
             self.animator.cancel(f"{scene.storyline_id}/{window_id}")
             old.hide()
             old.deleteLater()
             frame = build(scene.window(window_id), self.tokens, scene.provider or "")
+            frame.roll(rolled)
+            frame.by_hand = by_hand
             frame.place(rect)
             self._connect(story, frame)
             story.frames[window_id] = frame
@@ -281,6 +362,8 @@ class SceneManager(QObject):
                 self.animator._run(f"{scene.storyline_id}/{window_id}", 420, frame.content.set_populate)
         if fresh:
             self._make_frames(story, fresh)
+        elif changed:
+            self.tidy()                         # one that holds more now is taller
         if before.windows == [] and scene.windows:
             self.dock.remove(scene.storyline_id)
         self._arm_ttl(story)
@@ -312,7 +395,13 @@ class SceneManager(QObject):
             if then:
                 then()
 
-        self.animator.reveal(f"{story.scene.storyline_id}/{window_id}", frame, story.anchor, arrived)
+        self.animator.reveal(f"{story.scene.storyline_id}/{window_id}", frame, self._edge(frame), arrived)
+
+    def _edge(self, frame: BaseFrame) -> QPointF:
+        """Where its line comes from: the near edge of the screen. From the pointer it would run across what is looked at."""
+        box = frame.geometry()
+        screen = self._screen_for(QPointF(box.center()))
+        return QPointF(screen.left() if box.center().x() < screen.center().x() else screen.right(), box.center().y())
 
     def _reveal_all(self, story: _Story) -> None:
         for window in story.scene.windows:
@@ -504,6 +593,15 @@ class SceneManager(QObject):
             return
         self.outbound.emit(message)
 
+    def unroll(self, storyline_id: str, window_id: str) -> None:
+        """Opens one that is rolled up; what matters less makes room."""
+        if story := self.stories.get(storyline_id):
+            story.unrolled = {window_id}
+            for other in self.stories.values():
+                if other is not story:
+                    other.unrolled = set()
+            self.tidy()
+
     def close_window(self, storyline_id: str, window_id: str) -> None:
         story = self.stories.get(storyline_id)
         frame = story.frames.get(window_id) if story else None
@@ -512,13 +610,14 @@ class SceneManager(QObject):
         story.closed.add(window_id)
         story.revealed.discard(window_id)
         story.under_pointer.discard(window_id)
-        self.animator.retract(f"{storyline_id}/{window_id}", frame, story.anchor)
+        self.animator.retract(f"{storyline_id}/{window_id}", frame, self._edge(frame))
         self._drop_focus(storyline_id, window_id)
         if not story.local_only:
             self.outbound.emit({"type": "WINDOW_CLOSED", "storyline_id": storyline_id, "window_id": window_id, "reason": "user"})
         if all(window.id in story.closed for window in story.scene.windows):
             # Every window put away by hand: the storyline is over, with no pill left behind.
             self._resolve(storyline_id, "", "user", pill=False, tell=not story.local_only)
+        self._settling.start()
         self.changed.emit()
 
     def acknowledge(self, storyline_id: str) -> None:
@@ -601,6 +700,7 @@ class SceneManager(QObject):
         if not pill:
             self._forget(story)
         self._trim()
+        self._settling.start()
 
     def _forget(self, story: _Story) -> None:
         storyline_id = story.scene.storyline_id

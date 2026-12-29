@@ -14,7 +14,8 @@ from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QLineEdit, QPlain
 from aurelia.spatial import themes, widgets
 from aurelia.spatial.__main__ import DEMOS
 from aurelia.spatial.journal import Journal
-from aurelia.spatial.layout import card_size, place
+from aurelia.spatial.layout import card_size
+from aurelia.spatial.rails import Piece, arrange
 from aurelia.spatial.link_overlay import _edge_point
 from aurelia.spatial.narrator import SilentVoice
 from aurelia.spatial.scene_manager import SceneManager
@@ -363,7 +364,8 @@ def test_a_newer_version_of_a_card_is_drawn_in_the_same_window(hud):
     assert hud.handle({**load("scene-spawn-cards-update.json"), "provider": "consilium"})
     settle()
     # The very same windows, where they were, still open: nothing closed and opened again.
-    assert all(story.frames[name] is frame and frame.isVisible() and frame.geometry() == places[name] for name, frame in before.items())
+    assert all(story.frames[name] is frame and frame.isVisible() for name, frame in before.items())
+    assert all((frame.x(), frame.width()) == (places[name].x(), places[name].width()) for name, frame in before.items())      # one that holds more now is taller
     pipeline, numbers = story.frames["card_pipeline"], story.frames["card_numbers"]
     assert [step.state for step in pipeline.content.data.steps] == ["done", "done", "done", "doing", "todo"]
     assert numbers.content.data.items[1].value == 0 and (pipeline.spec.version, numbers.spec.version) == (2, 2)
@@ -558,8 +560,9 @@ def test_a_card_reopened_from_the_dock_is_for_reading_only(hud):
 def test_card_scenes_fit_a_screen_without_covering_each_other(screen):
     overlap = lambda a, b: a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
     for name in CARD_SCENES:
-        wanted = [(spec.id, spec.slot, card_size(spec.component, spec.data())) for spec in specs(name)]
-        rects = list(place(screen, (screen[2] // 2, screen[3] // 2), wanted).values())
+        wanted = [Piece(spec.id, card_size(spec.component, spec.data())[1]) for spec in specs(name)]
+        rects = [spot.rect for spot in arrange(screen, wanted).values()]
+        assert len(rects) == len(wanted)
         for index, rect in enumerate(rects):
             assert rect[0] >= 0 and rect[1] >= 0 and rect[0] + rect[2] <= screen[2] and rect[1] + rect[3] <= screen[3], (name, rect)
             assert not any(overlap(rect, other) for other in rects[index + 1:]), (name, screen)

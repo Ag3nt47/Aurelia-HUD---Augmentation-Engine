@@ -1140,3 +1140,23 @@ def test_an_app_is_named_with_its_maker_and_its_dates_are_shown_not_read_out(tmp
     said = " ".join(beats())
     assert "Made by Google LLC." in said and "Installed" not in said and "updated" not in said.lower()
     assert any("2026" in json.dumps(w) or "14 December" in json.dumps(w) for w in shown)      # the dates are in its window all the same
+
+
+def test_back_on_a_picture_she_goes_on_where_she_stopped(tmp_path, monkeypatch):
+    eyes = FakeEyes(tmp_path, [("lion", "animal", 0.15)])
+    made, told, shown = scholar(tmp_path, eyes, monkeypatch)
+    seen, asked, about = [], [], made.lookup.about
+    see = eyes.see
+    eyes.see = lambda picture, most=5: seen.append(1) or see(picture, most)
+    made.lookup.about = lambda name, *a, **k: asked.append(name) or about(name, *a, **k)
+    made.on(PICTURE)
+    until(lambda: made.look.state == "ready" and made.look.dug)
+    first, times = made.look, (len(seen), len(asked))
+    made.on(None)
+    time.sleep(0.3)
+    x, y, w, h = PICTURE.rect
+    made.on(replace(PICTURE, rect=(x, y, w * 0.96, h)))         # its edge is found a little differently this time
+    time.sleep(0.5)
+    assert made.look is first
+    assert (len(seen), len(asked)) == times and made.look.state == "ready"
+    made.close()

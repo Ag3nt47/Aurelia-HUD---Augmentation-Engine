@@ -55,7 +55,8 @@ with your approval.
 | | |
 |---|---|
 | **Knows what it sees** | Rest on a photo, a video or a drawing: ANALYZING, then its name. Stay, and she looks up facts, pictures, where it lives, the news, the parts of the picture with where to buy them, and what links it to your own mails. Meeting something new, she fetches what she lacks and tells you |
-| **Goes deeper the longer you look** | Each thing in a picture is locked on to by itself, enlarged and looked up: tyres, helmet, plants, weather, the seas and craters of the Moon. How sure she is, she tells where there is real doubt. Hazy numbers are cleared up first |
+| **Keeps the middle free** | Her windows stand in two tidy columns at the left and right edge, as wide as the space beside your picture or video allows. When a column is full, the least important ones roll up to their title; a click opens them again |
+| **Goes deeper the longer you look** | Each thing in a picture gets thin numbered brackets and a line in one list at the side, numbers and prices included, and is looked up: tyres, helmet, plants, weather, the seas and craters of the Moon. How sure she is, she tells where there is real doubt. Hazy numbers are cleared up first |
 | **Fetches what she lacks** | A small start. She knows what else there is, and gets it when it is of use or when you ask |
 | **Lets go at once** | When Windows asks for an administrator, or the screen is locked, she pauses, the normal pointer is back in a blink, and she goes on afterwards. If she ever falls over she comes back by herself and writes down why |
 | **Steps aside** | Ctrl+Alt+I and she ignores the screen, for homework, a film or a game, until you press it again |

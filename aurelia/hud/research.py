@@ -16,7 +16,7 @@ from dataclasses import replace
 from typing import Any, Optional
 from urllib.parse import quote_plus
 
-from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
 from ..mind import eyes as sight, games, mood, natural, signs
@@ -45,6 +45,10 @@ from .closeup import Closeups
 from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof, first
 from .radar import STORY as RADAR, Radar
+from .scan import Row, ScanPanel
+
+VIDEO = "In this video"                     # the list of what is in it
+MOST_THINGS, FIGURE_S = 6, 5.0              # so many moving things are listed; a figure goes when it was not read for so long
 
 log = logging.getLogger("aurelia.hud")
 PEOPLE = {"person"}            # what the finder calls them
@@ -130,7 +134,11 @@ class Research(QObject):
         self.nets = Nets(self.abilities, host.profile.threads)
         self.scholar.diver = Diver(self.scholar, self.abilities, self.nets, self._view)
         self.scholar.is_up = self._is_up
-        self.closeups = Closeups(host.manager.tokens, host._redraw)
+        self.panel = ScanPanel(host.manager.tokens, host.manager.tidy)       # what is on the picture or in the video, as a list at the edge
+        host.manager.guests.append(self.panel)
+        self.closeups = Closeups(host.manager.tokens, host._redraw, self.panel)
+        self._listing = QTimer(self, interval=500)
+        self._listing.timeout.connect(self._list_video)
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
                                  name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point)
         self._video: Any = None                 # the window it plays in
@@ -143,10 +151,9 @@ class Research(QObject):
         self._pointed_out: set[str] = set()
         self._searched: list[str] = []                 # what she looked for herself
         self._vain_of: Any = None
-        self.closeups.avoid = lambda: [*([host.visor.card.geometry()] if host.visor.card.isVisible() else []), *(QRect(*box) for box in self._windows()),
-                                       *([host.manager.caption.geometry()] if host.manager.caption.isVisible() else [])]
         self.proof, self.radar = Proof(self), Radar(self)
         self._passed: dict[str, signs.Sign] = {}        # the signs a video went by
+        self._figures: dict[tuple[int, int], tuple[signs.Sign, float]] = {}     # scores, times and prices in it: by where they stand, for they change
         self._read_just_now: dict[str, tuple[signs.Sign, tuple[float, float]]] = {}
         self._own_lately: list[tuple[tuple[int, int, int, int], float]] = []    # her own windows of the last half minute, for what was read just before one was known
         self._sign.connect(self._sign_came)
@@ -273,6 +280,11 @@ class Research(QObject):
         self.closeups.clear()
         self.host._back.emit(story)
 
+    def facts_are_up(self) -> bool:
+        """Whether a window of hers already says what the detail box would."""
+        story, look = self.host.manager.stories.get(self._up), self.scholar.look
+        return story is not None and story.state == "open" and look is not None and self._up in (look.story, look.whole.story if look.whole and look.detail is None else "") and "facts" in story.revealed
+
     def _windows(self) -> list[tuple]:
         story = self.host.manager.stories.get(self._up)
         return [f.geometry().getRect() for name, f in story.frames.items() if name not in story.closed] if story and story.state == "open" else []
@@ -366,8 +378,11 @@ class Research(QObject):
         self._give(look)
 
     def _give(self, look: Look) -> None:
-        """What she found can be locked on to like anything else on the screen."""
-        self.host.senses.give(tuple(look.area), [Target("image", tuple(d.rect), label=d.name, role=d.sort, source="vision", extra={"detail": n, "of": look.story}) for n, d in enumerate(look.details)], look.key[-1] if len(look.key) > 1 and look.key[0] != "asked" else None)
+        """What she found can be locked on to like anything else on the screen: once the picture itself has had its turn, and
+        not what she only guesses at. A doubtful chair behind a car window is a line in the list, and does not take the reticle."""
+        if look.about == "picture" and not look.moving and not look.layers and not look.settled:
+            return
+        self.host.senses.give(tuple(look.area), [Target("image", tuple(d.rect), label=d.name, role=d.sort, source="vision", extra={"detail": n, "of": look.story}) for n, d in enumerate(look.details) if not d.chance or d.chance >= 75], look.key[-1] if len(look.key) > 1 and look.key[0] != "asked" else None)
 
     def _details_go(self) -> None:
         self.proof.moved()
@@ -802,6 +817,8 @@ class Research(QObject):
             self._passed, self._scenery = {}, False
         self._video, self._gone_since, self._pointed_out = target, 0.0, set()
         self.follower.start(tuple(round(v) for v in area), target.pid)
+        self._figures = {}
+        self._listing.start()
         self.host.sounds.play("scan")
         self.record.add("following", area=list(self.follower.area or ()), of=self.scholar.look.record if self.scholar.look else "")
 
@@ -865,6 +882,10 @@ class Research(QObject):
                 continue
             if self._own_label(one.text):
                 continue                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
+            if figure := signs.figure(one.text):
+                if one.score >= 0.9 and one.text.strip() not in {str(number) for number, _, _ in list(getattr(self.follower.sheet, "things", ()))}:     # her own small numbers
+                    self._figures[round(one.middle[0] / 60), round(one.middle[1] / 40)] = figure, now
+                continue
             if sign := signs.read(one.text):
                 self._read_just_now[re.sub(r"\W", "", sign.text.lower())] = sign, ((area[0] if area else 0) + one.middle[0], (area[1] if area else 0) + one.middle[1])
 
@@ -884,14 +905,28 @@ class Research(QObject):
             return True                         # a figure and what she takes a thing for: "son 0 person" and "49 persop.ite boat son" are her labels, misread
         return bool(long) and all(near(word) for word in long)
 
+    def _list_video(self) -> None:
+        """What is in the video now, under the number each has there, and what is written in it."""
+        sheet = self.follower.sheet
+        if not self.follower.on or self.host.ignoring or self.host._away:
+            if self.panel.title == VIDEO:
+                self.panel.clear()
+            if not self.follower.on:
+                self._listing.stop()
+            return
+        now = time.monotonic()
+        rows = [Row(str(number), text[:1].upper() + text[1:], sheet.note.lower() if number == sheet.locked else "", None, "held" if number in (sheet.locked, sheet.held) else "")
+                for number, text, _ in sorted(sheet.things if sheet is not None else (), key=lambda one: (one[0] != sheet.locked, one[0]))[:MOST_THINGS]]
+        self._figures = {spot: (sign, at) for spot, (sign, at) in self._figures.items() if now - at < FIGURE_S}
+        read = [*(sign for sign, _ in list(self._figures.values())[-3:]), *list(self._passed.values())[-3:]]
+        rows += [Row("#" if sign.kind in signs.FIGURES else "≡", sign.text[:80], (sign.rows.get("Means") or sign.rows.get("Leads to") or sign.rows.get("Road") or sign.rows.get("It is a") or sign.kind)[:110], None, "read") for sign in read]
+        self.panel.show_rows(VIDEO, rows, QPointF(sheet.geometry().center()) if sheet is not None else QPointF())
+
     def _sign_came(self, sign: signs.Sign) -> None:
-        """Its window grows. One that names a place of a mail or a note is said."""
+        """The list grows. One that names a place of a mail or a note is said."""
         if not self.follower.on:
             return
-        story = Story(f"{STORY}-signs", "Signs it passes", ttl_seconds=240)
-        rows = [[s.kind, s.text[:80], (s.rows.get("Means") or s.rows.get("Leads to") or s.rows.get("Road") or s.rows.get("It is a") or "–")[:110]] for s in list(self._passed.values())[-8:]]
-        story.card("signs", "table", "Signs it passes", {"columns": ["What", "It says", "It tells"], "rows": rows}, slot="secondary_right")
-        self.host._scene.emit(story.build())
+        self._list_video()
         self.record.add("sign", sort=sign.kind, text=sign.text, rows=sign.rows)
         for town in sign.rows.get("Leads to", "").split(", "):
             held = next((s for all_ in list(self.host.guide.foresight.atlas.seen.values()) for s in all_ if town and s.place.name == town), None)
@@ -1009,6 +1044,9 @@ class Research(QObject):
             links = dict(about.links) if about else {}
             if about is None or not about.name:
                 self.host.say("I do not know what this is yet. Rest on it a moment longer, or tell me: this is, and its name." if about is not None else "Rest on the thing you mean first, and I look for one for sale.")
+                return True
+            if about.sort in ("place", "scene", "nature", "sky", "sport", "screen"):
+                self.host.say(f"{_an(about.name, about.sort).capitalize()} is not for sale that I know of. Rest on the thing you mean, and I look for one.")
                 return True
             if about.sort in ("animal", "bird", "insect", "fish", "dog", "cat"):
                 if self.host.talk.brain is not None:

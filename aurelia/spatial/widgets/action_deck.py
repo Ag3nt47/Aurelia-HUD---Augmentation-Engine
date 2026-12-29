@@ -12,6 +12,17 @@ from .base_frame import SceneContent
 
 BUTTON = 34
 GAP = 10
+LEAST = 150             # a button narrower than this cuts off what it says
+
+
+def across(count: int, wide: float) -> int:
+    """How many buttons stand beside each other."""
+    return max(1, min(count, int((wide + GAP) // (LEAST + GAP))))
+
+
+def height_for(count: int, prompt: bool, wide: float) -> int:
+    rows = -(-count // across(count, wide - 24))
+    return (24 if prompt else 2) + rows * (BUTTON + GAP) - GAP + 10
 
 
 class ActionDeckView(SceneContent):
@@ -22,8 +33,11 @@ class ActionDeckView(SceneContent):
     def layout(self, area: QRectF) -> None:
         actions = self.data.actions
         top = area.top() + (24 if self.data.prompt else 2)
-        width = (area.width() - GAP * (len(actions) - 1)) / len(actions)
-        self.regions = {action.id: QRectF(area.left() + index * (width + GAP), top, width, min(BUTTON, area.bottom() - top))
+        beside = across(len(actions), area.width())
+        width = (area.width() - GAP * (beside - 1)) / beside
+        rows = -(-len(actions) // beside)
+        tall = min(BUTTON, (area.bottom() - top - GAP * (rows - 1)) / rows)
+        self.regions = {action.id: QRectF(area.left() + (index % beside) * (width + GAP), top + (index // beside) * (tall + GAP), width, tall)
                         for index, action in enumerate(actions)}
 
     def mousePressEvent(self, event) -> None:

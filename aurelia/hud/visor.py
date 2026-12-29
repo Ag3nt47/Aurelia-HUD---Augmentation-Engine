@@ -409,15 +409,42 @@ class LockCard(_Unfolds):
         self.over: Optional[QRectF] = None      # a window that no other can be above: the box goes beside it
         self.others: list[QRect] = []           # what it had better not cover
         self.reading: Optional[QRect] = None    # the box of text the target is a word of: that least of all
-        self.also: Callable[[], list[QRect]] = list     # and what may have come since
+        # On a picture it does not lie beside the target, which is on the picture too, but in the column at the edge.
+        self.aside = False
+        self.told: Callable[[], bool] = lambda: False       # a window there says the same already
+        self.moved_aside: Callable[[], None] = lambda: None
+        self.side, self.rank, self._tall_now = "", float("inf"), 0
 
     def says(self, r: Readings) -> Any:
-        if not (r.held or r.locked) or not r.known or self.rect_of is None:
+        if not (r.held or r.locked) or not r.known or self.rect_of is None or self.aside and self.told():
             return None
         measure = paint.metrics(self.tokens, -1.5)
         rows = tuple((name, tuple(paint.wrap(measure, value, self.WIDE - 108, self.LINES)), state) for name, value, state in r.known)
-        self._fit(self._tall(rows))
+        if self.aside:
+            self._tall_now = self._tall(rows)
+        else:
+            self._fit(self._tall(rows))
         return r.title, rows, r.held, self.sides
+
+    def sync(self, r: Readings) -> bool:
+        before = self.wanted()
+        changed = super().sync(r)
+        if self.wanted() != before:
+            self.moved_aside()
+        return changed
+
+    # -- as one of the windows of a column
+    def wanted(self) -> int:
+        return self._tall_now + 2 if self.aside and self._shown is not None else 0
+
+    def about(self) -> QPointF:
+        return self.rect_of.center() if self.rect_of is not None else QPointF()
+
+    def put(self, rect: Optional[QRect]) -> None:
+        if rect is None:
+            self.hide()
+        else:
+            self.setGeometry(rect)
 
     @staticmethod
     def _tall(rows) -> int:
@@ -440,11 +467,11 @@ class LockCard(_Unfolds):
             self.setGeometry(round(self.over.right() if right else self.over.left() - wide), round(max(area.top(), min(y, area.bottom() - tall))), wide, tall)
             return
         out = (_reach(rect) - 12) * math.sqrt(0.5)      # where the ring is at 45 degrees
-        inner, best, also = area.adjusted(0, 0, -60, -100), None, self.also()
+        inner, best = area.adjusted(0, 0, -60, -100), None
         for right, down in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
             place = QRect(round(x + out if right > 0 else x - out - wide), round(y + out if down > 0 else y - out - tall), wide, tall)
             size = lambda r: r.width() * r.height() if r.isValid() else 0
-            cost = 4 * (size(place) - size(place.intersected(inner))) + sum(size(place.intersected(other)) for other in (*self.others, *also))
+            cost = 4 * (size(place) - size(place.intersected(inner))) + sum(size(place.intersected(other)) for other in self.others)
             if self.reading is not None:        # of the four sides, the one that hides least of what is being read
                 cost += 2 * size(place.intersected(self.reading))
             if best is None or cost < best[0] - 200:
@@ -457,13 +484,15 @@ class LockCard(_Unfolds):
         w, h, tall = self.width(), self.height(), self._tall(rows)
         flip_x, flip_y = (lambda x: x if right > 0 else w - x), (lambda y: y if down > 0 else h - y)
         left = self.RUN + 6 if right > 0 else 1
-        box = QRectF(left, self.RUN if down > 0 else h - self.RUN - tall, self.WIDE, tall)
+        box = QRectF(left, self.RUN if down > 0 else h - self.RUN - tall, self.WIDE, tall) if not self.aside else QRectF(1, 1, w - 2, tall)
         bad, good, amber = paint.color(self.tokens["severity"]["critical"]), paint.color(self.tokens["link"]["same"]), paint.color(self.tokens["severity"]["warning"])
         colours = {"conflict": bad, "agree": good, "change": amber}
         clash = any(state == "conflict" for _, _, state in rows)
         head = bad if clash else amber if held else tone
         # First the line runs out to where the box will be, then the box opens.
         run, fold = min(1.0, self.come / 0.4), max(0.0, (self.come - 0.4) / 0.6)
+        if self.aside:
+            run, fold = 0.0, self.come
         painter.setPen(QPen(head, 1.6))
         way = [QPointF(flip_x(1), flip_y(1)), QPointF(flip_x(self.RUN / 2), flip_y(self.RUN / 2)), QPointF(flip_x(self.RUN + 60), flip_y(self.RUN / 2)), QPointF(flip_x(self.RUN + 60), flip_y(self.RUN))]
         for number, (a, b) in enumerate(zip(way, way[1:])):
@@ -472,7 +501,8 @@ class LockCard(_Unfolds):
                 painter.drawLine(a, a + (b - a) * part)
         if fold <= 0:
             return
-        painter.fillRect(QRectF(way[2].x() - 3, way[2].y() - 3, 6, 6), head)
+        if not self.aside:
+            painter.fillRect(QRectF(way[2].x() - 3, way[2].y() - 3, 6, 6), head)
         if fold < 1:
             open_ = QRectF(box.left() - 1, box.top() - 1, box.width() + 2, (box.height() + 2) * fold)
             if down < 0:
@@ -546,6 +576,7 @@ class Visor(QObject):
         self.pieces: tuple[Piece, ...] = (self.tape, self.ladder, self.block, self.dials, self.globe, self.day, self.ring, self.card)
         self.area = QRect(0, 0, 1920, 1080)
         self.on = False
+        self.taken: Callable[[], list[QRect]] = list        # her windows: an instrument makes way for them
         self.lit = 99                           # how many are awake: at the start they come one after another
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -566,7 +597,7 @@ class Visor(QObject):
         self.day.setGeometry(area.right() - 58, top, 48, max(160, self.globe.geometry().top() - 24 - top))
 
     def hold(self, rect: Optional[QRectF], point: Optional[QPointF] = None, anew: bool = False, over: Optional[QRectF] = None, others: tuple = (),
-             reading: Optional[QRectF] = None) -> None:
+             reading: Optional[QRectF] = None, aside: bool = False) -> None:
         """What is locked on to, or nothing. Shown at once. ``anew``: it is another thing than before."""
         if rect is None and self.ring.rect_of is None and self.card.rect_of is None:
             return
@@ -577,6 +608,10 @@ class Visor(QObject):
         self.ring.around(rect)
         self.card.over, self.card.others = over, list(others)
         self.card.reading = reading.toAlignedRect() if reading is not None else None
+        if self.card.aside != aside:
+            self.card.aside, self.card._shown = aside, None
+            self.card.hide()
+            self.card.moved_aside()
         self.card.around(rect, self.area, point)
         self.sync()
 
@@ -603,7 +638,14 @@ class Visor(QObject):
         self._place()
         readings = self._readings()
         # Every one is asked, also after the first that changed.
-        if any([piece.sync(readings) for number, piece in enumerate(self.pieces) if number < self.lit or not piece.stays]):
+        taken = self.taken()
+        under = {piece for piece in self.pieces if piece.stays and any(piece.geometry().intersects(box) for box in taken)}
+        gone = [piece for piece in under if piece.isVisible()]
+        for piece in gone:
+            piece.hide()
+        for piece in under:
+            piece._shown = None
+        if any([piece.sync(readings) for number, piece in enumerate(self.pieces) if piece not in under and (number < self.lit or not piece.stays)]) or gone:
             self._changed()
 
     def pointer(self, x: float, y: float) -> None:

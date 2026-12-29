@@ -18,7 +18,7 @@ import zlib
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Optional
 
-from .motion import EACH_S, LOOKS, STILL_S, Motion, frame_of, same_place
+from .motion import EACH_S, LOOKS, STILL_S as OVER_S, Motion, frame_of, same_place
 from .person import open_person
 from .privacy import Privacy, redact
 from .profile import Profile
@@ -289,7 +289,7 @@ class Watch:
         again = self._motion.feed(seen, here, at)
         if self._video is not None:
             self._soon = False
-            if distance(self._video[0], x, y) > 0 or not same_place(self._video[1], here) or at - self._motion.changed > STILL_S:
+            if distance(self._video[0], x, y) > 0 or not same_place(self._video[1], here) or at - self._motion.changed > OVER_S:
                 self._video = None
                 self._motion.forget()
                 return True
@@ -355,7 +355,8 @@ class Watch:
         if lead is not None:
             self.snapper.hold(lead, found, x, y, now_ms)
         else:
-            self.snapper.see(found, x, y, now_ms)
+            held = self._picture_still_there(eyes, found, x, y)
+            self.snapper.see([held, *found] if held is not None else found, x, y, now_ms)
             on = self.snapper.current
             if self.snapper.locked and not was and not rested and not self.snapper.pinned and eyes is not None and not (on.source == "access" and on.kind in SMALL_KINDS | {"field", "text"}):
                 self.snapper.locked = False     # a window or an outline: what the picture shows here is looked at first, once the pointer has rested
@@ -455,6 +456,18 @@ class Watch:
             return False                        # too little of it is to be seen
         apart = abs(before[0] - now[0])[both]
         return bool(apart.mean() > 14 or (apart > 18).mean() > 0.5)
+
+    def _picture_still_there(self, eyes, found: list, x: int, y: int) -> Optional[Target]:
+        """The picture that is held, where no outline of it was found this time: her own windows at its edges are enough for
+        that. As long as what is to be seen of it is the same, it is there."""
+        held = self.snapper.current
+        if eyes is None or held is None or held.kind != "image" or held.source != "vision" or "detail" in held.extra or not self.snapper.locked or distance(held.rect, x, y) > 0:
+            return None
+        if self._pictured[0] is None or self._pictured[1] is None or overlap(self._pictured[0], held.rect) < 0.85 or any(t.kind == "image" and overlap(t.rect, held.rect) > 0.5 for t in found):
+            return None
+        now = self._looks_like(eyes, self._pictured[0])
+        both = None if now is None else self._pictured[1][1] & now[1]
+        return held if both is not None and both.mean() >= 0.25 and not self._another(self._pictured[1], now) else None
 
     def _given_is_over(self, eyes) -> bool:
         if eyes is None or not self._stale and self._given_as is not None:

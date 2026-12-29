@@ -90,6 +90,9 @@ class Tuning:
     smallest: float = 5.0
 
 
+STILL = 5.0                    # a pointer that went no further than this, in pixels, is at rest
+
+
 def merge(targets: Iterable[Target]) -> list[Target]:
     """One entry for each thing, when two finders saw the same one. The finder that knows most
     keeps the box; a name it lacks is taken from the other."""
@@ -151,11 +154,13 @@ class Snapper:
         self._since = 0.0
         self._climb = 0
         self._from = (0.0, 0.0)
+        self._locked_at = (0.0, 0.0)                # where the pointer was when it locked on
         self.here_since: Optional[float] = None     # when the pointer came to where it is: it has been on what is there since then
 
     def see(self, targets: Iterable[Target], x: float, y: float, now_ms: float) -> Optional[Target]:
         if self.pinned:
             return self.current
+        self._where(x, y)
         tuning = self.tuning
         found = merge(targets)
         self.rungs = ladder(found, x, y)
@@ -172,6 +177,8 @@ class Snapper:
             hy = min(max(y, held.rect[1]), held.rect[1] + held.rect[3])
             on_other = best is not None and best.key() != held.key() and distance(best.rect, x, y) == 0
             still_on = distance(held.rect, x, y) == 0
+            if on_other and still_on and self.locked and held.kind == "image" and "detail" not in best.extra and math.dist(self._locked_at, (x, y)) <= STILL:
+                on_other = False            # a pointer at rest on a picture means the picture, whatever outline turns up in it later
             if not (on_other and (not still_on or best_score > score(held, hx, hy, tuning) * tuning.margin)):
                 return self._take(held, now_ms)
         return self._take(best if best_score > 0 else None, now_ms)
@@ -212,6 +219,10 @@ class Snapper:
         if target is not None and now_ms - self._since >= self.tuning.dwell_ms:
             self.locked = True
         return target
+
+    def _where(self, x: float, y: float) -> None:
+        if not self.locked:
+            self._locked_at = (x, y)
 
     def climb(self, by: int, x: float, y: float, now_ms: float) -> Optional[Target]:
         """Up (1) to what the thing is inside, or down (-1) again."""

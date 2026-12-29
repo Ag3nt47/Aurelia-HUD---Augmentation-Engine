@@ -74,7 +74,7 @@ class EdgeDock(QWidget):
             return
         screen = _screen_rect(self._screen)
         height = len(self.pills) * (PILL_H + PILL_GAP) - PILL_GAP
-        self.setGeometry(screen.right() - PILL_W - 12, screen.top() + max(12, (screen.height() - height) // 3), PILL_W, height)
+        self.setGeometry(screen.right() - PILL_W - 12, screen.bottom() - height - 12, PILL_W, height)      # the corner: a column of windows stands above it
         self.show()
         self.update()
 
@@ -86,7 +86,7 @@ class EdgeDock(QWidget):
         screen = _screen_rect(self._screen)
         index = next((i for i, pill in enumerate(self.pills) if pill.storyline_id == storyline_id), None)
         if index is None or not self.isVisible():
-            return QPointF(screen.right() - 12, screen.top() + screen.height() / 3)
+            return QPointF(screen.right() - 12, screen.bottom() - 12 - PILL_H / 2)
         return QPointF(self.geometry().left(), self.geometry().top() + index * (PILL_H + PILL_GAP) + PILL_H / 2)
 
     def _index_at(self, y: float) -> Optional[int]:

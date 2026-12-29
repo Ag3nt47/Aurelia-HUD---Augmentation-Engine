@@ -43,6 +43,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("aurelia.mind")
 SEEK_S = 5.0                        # the slow search by name begins after this long a look
 MOST = 10
+MOST_FIGURES = 6
+#: What a photographer or an agency prints over a photo.
+CREDIT = re.compile(r"©|\(c\)|photograph|\bphotos?\b|copyright|getty|shutterstock|alamy|flickr|istock|\bimages\b", re.I)
 NEARER = 0.001                      # the tilt of lettering that was read from nearer by
 POINT_S = 0.5                       # so long the pointer rests on one spot before it is meant
 CREATURES = {"animal", "dog", "cat", "bird", "bug"}
@@ -143,11 +146,13 @@ class Diver:
         view = self.sharp(look)
         if view is None or min(view.picture.shape[:2]) < 60:
             return
-        look.details, look.depth = [], max(look.depth, 2)
+        look.depth = max(look.depth, 2)
         for title, at, layer in (("Finding the details", 0.0, self._details), ("Reading what is written on it", 0.0, self._lettering), ("Looking at the surroundings", 0.0, self._surroundings),
                                  ("Researching it further", 0.0, self._research), ("Comparing it with other pictures", 0.0, self._confirm), ("Looking for what belongs to it", SEEK_S, self._seek), ("Finding pages and videos", 0.0, self._more)):
             if at and not self._linger(look, look.began + at) or not self.scholar._still(look):
                 return
+            if title in look.layers:
+                continue                                # she was here before the pointer left for a moment
             self.pointed(look)
             look.doing = title
             self.scholar._tell("state", look)
@@ -160,6 +165,8 @@ class Diver:
                 continue
             finally:
                 look.doing = ""
+            if self.scholar._still(look):
+                look.layers.add(title)
             if (len(look.details), len(look.deeper)) != before:
                 look.depth += 1
                 self.scholar.record.add("deeper", layer=title, name=look.name, details=[[d.name, d.chance] for d in look.details[before[0]:]], rows=dict(list(look.deeper.items())[before[1]:]), ms=round((time.monotonic() - began) * 1000), of=look.record)
@@ -277,7 +284,7 @@ class Diver:
         """One more. Nothing twice, and not the whole of what is looked at."""
         x, y, w, h = detail.box
         tall, wide = view.picture.shape[:2]
-        if len(look.details) >= MOST + (30 if detail.how in ("atlas", "pointed") else 0) or detail.how in ("finder", "seeker") and (w * h > 0.55 * wide * tall or min(w, h) < 14):
+        if len(look.details) >= MOST + (30 if detail.how in ("atlas", "pointed") else MOST_FIGURES if detail.how == "lettering" else 0) or detail.how in ("finder", "seeker") and (w * h > 0.55 * wide * tall or min(w, h) < 14):
             return False
         for other in look.details:
             if detail.how != "atlas" and _shared(other.box, detail.box) > (0.08 if other.name.lower() == detail.name.lower() else 0.75):
@@ -397,9 +404,15 @@ class Diver:
 
     # -- what is written on it
     def _lettering(self, look: "Look", view: View) -> None:
-        if look.sort in CREATURES | {"sky", "plant", "food"} or not self.abilities.want("reader", "to read lettering", wait=True):
+        if look.sort == "sky":
+            return
+        if look.sort in CREATURES | {"plant", "food"}:
+            if not self.abilities.has("reader"):        # there is seldom anything written there: not worth fetching a reader for
+                return
+        elif not self.abilities.want("reader", "to read lettering", wait=True):
             return
         found = [one for one in self.nets.writing(view.picture, 0.35) if not own_label(one.text)]      # her own label beside something that moved is no lettering
+        found = self._credited(look, found, view.picture.shape[:2])
         others, everything = [], " ".join(one.text for one in found)
         outside = look.sort in ("place", "scene") or bool(STREETS.search(look.name)) or any(STREETS.search(d.name) for d in look.details)
         self._brands(look, found)
@@ -442,8 +455,24 @@ class Diver:
                     w, h = max(o.box[0] + o.box[2] for o in pieces) - x, max(o.box[1] + o.box[3] for o in pieces) - y
                     boards.append((Written(read.text, min(o.score for o in pieces), (x + w / 2, y + h / 2), (w, h), 0.0), read))
         self._boards(look, view, boards)
+        told = 0
+        for one in sorted(found, key=lambda o: -o.size[1]):         # every other figure, the largest first
+            if told < MOST_FIGURES and one.score >= 0.85 and not kinds.get(id(one)) and not any(one.text.strip() in d.name for d in look.details) and (figure := signs.figure(one.text)):
+                told += self._add(look, view, Detail(figure.text, "number", 0, one.box, rows={"What": figure.kind}, how="lettering"))
         if others:
             look.deeper["Written on it"] = ", ".join(dict.fromkeys(others))[:150]
+
+    @staticmethod
+    def _credited(look: "Look", found: list[Written], shape: tuple) -> list[Written]:
+        """Who took a photo is printed over its edge, and is no sign in the street. What stands right beside it belongs to it."""
+        edge = lambda one: not 0.1 * shape[0] < one.middle[1] < 0.9 * shape[0]
+        marks = [one for one in found if edge(one) and CREDIT.search(one.text)]
+        if not marks:
+            return found
+        near = lambda one: any(abs(one.middle[1] - m.middle[1]) < 2.2 * max(one.size[1], m.size[1]) and abs(one.middle[0] - m.middle[0]) < (one.size[0] + m.size[0]) / 2 + m.size[1] for m in marks)
+        credit = [one for one in found if one in marks or edge(one) and near(one)]
+        look.deeper["Printed on the photo"] = " ".join(one.text for one in sorted(credit, key=lambda o: (round(o.middle[1] / max(8, o.size[1])), o.middle[0])))[:80]
+        return [one for one in found if one not in credit]
 
     @staticmethod
     def _told_by(look: "Look", sign: str, text: str, around: str = "") -> dict[str, str]:

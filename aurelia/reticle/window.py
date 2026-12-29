@@ -364,6 +364,7 @@ class Reticle(QObject):
         self.ghosts = [_Ghost(self, index) for index in range(timing.ghosts)]
         self.ring, self.dot = _Ring(self), _Dot(self)
         self.scan, self.tether = _Scan(self), _Tether(self)
+        self.windows: list[QRectF] = []                 # her own windows, which the corners keep off
         self.corners = [_Corner(self, right, bottom) for bottom in (False, True) for right in (False, True)]
         self.edges = [_Edge(self) for _ in range(4)]
         self.ticks = [_Tick(self, right, bottom) for bottom in (False, True) for right in (False, True)]
@@ -458,6 +459,9 @@ class Reticle(QObject):
 
     def pieces(self) -> list[_Piece]:
         return [*self.ghosts, *self.edges, *self.ticks, self.scan, *self.corners, self.tether, self.ring, self.tag, self.dot]
+
+    def keep_off(self, windows: list[QRectF]) -> None:
+        self.windows, self._stirred = windows, True
 
     def boxes(self) -> list[tuple[int, int, int, int]]:
         """Where the reticle is drawn now, in screen pixels, so a capture can leave it out."""
@@ -713,11 +717,22 @@ class Reticle(QObject):
             for corner in self.corners:
                 left = box.right() + gap - ARM + ELBOW if corner.right else box.left() - gap - ELBOW
                 top = box.bottom() + gap - ARM + ELBOW if corner.bottom else box.top() - gap - ELBOW
-                corner.move(round(left), round(top))
+                corner.move(round(self._beside(corner, left, top, box)), round(top))
                 corner.appear()
             self._sweep(box, self.sequence.progress(now) if phase is Phase.LOCK else 1.0)
         if self.locked:
             self._name(box, now)
+
+    def _beside(self, corner: "_Corner", left: float, top: float, box: QRectF) -> float:
+        """Where a corner would lie on one of her windows it goes to that window's edge: what is held is seen up to there."""
+        spot, middle = QRectF(left, top, corner.width(), corner.height()), box.center()
+        for window in self.windows:
+            if not window.intersects(spot) or window.contains(middle):
+                continue                                # it is the window itself that is held
+            moved = window.left() - corner.width() if window.center().x() > middle.x() else window.right()
+            if box.left() - ARM <= moved <= box.right() + ARM:
+                return moved
+        return left
 
     def _still_ring(self, box: QRectF) -> None:
         left, top, right, bottom, thick = round(box.left()) - 4, round(box.top()) - 4, round(box.right()) + 4, round(box.bottom()) + 4, 4

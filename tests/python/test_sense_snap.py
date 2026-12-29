@@ -146,3 +146,16 @@ def test_what_she_draws_beside_a_photo_does_not_widen_it():
     assert photo_at(screen, (0, 0), 800, 400).rect[0] < 200
     x, y, w, h = photo_at(screen, (0, 0), 800, 400, [(110, 300, 190, 200), (720, 320, 160, 160)]).rect    # and the reticle itself
     assert abs(x - 300) < 14 and abs(w - 1000) < 24 and abs(y - 100) < 14
+
+
+def test_a_pointer_at_rest_on_a_picture_keeps_the_picture():
+    snapper = Snapper()
+    photo, outline = Target("image", (0, 0, 900, 600), "photo"), Target("shape", (300, 200, 200, 120), "square")
+    for at in (0, 100, 200):
+        snapper.see([photo], 400, 250, at)
+    assert snapper.locked
+    assert snapper.see([photo, outline], 401, 251, 300).kind == "image"
+    found = Target("image", (380, 230, 60, 50), "wheel", extra={"detail": 0})
+    assert snapper.see([photo, outline, found], 401, 251, 400) is found      # one of the things she found in it is meant
+    snapper.see([photo], 401, 251, 500)
+    assert snapper.see([photo, outline], 330, 215, 600).kind == "shape"      # and one that goes to the outline means that

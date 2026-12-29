@@ -1,24 +1,23 @@
-"""The details she locks on to in a picture: brackets on each, and the last few enlarged at the side, each tied to its
-place by a line. One sheet of glass draws it all: nothing here takes a click, and the middle of the picture stays free.
+"""The details she locks on to in a picture: thin brackets with a small number on each. What they are stands in the list
+at the edge of the screen, under the same number, so the picture itself stays free. Nothing here takes a click.
 """
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QImage, QPainter, QPen
+from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QImage, QPainter, QPen, QRegion
 from PySide6.QtWidgets import QWidget
 
 from ..mind.sureness import doubt
 from ..reticle import space
 from ..reticle.window import glass, keep_out_of_captures
 from ..spatial.widgets import paint
+from .scan import Row, ScanPanel
 
-WIDE, TALL, GAP = 168, 104, 10          # one enlarged detail
-MOST_INSETS, MOST_NAMES = 4, 14
+MOST_NAMES = 14
 
 
 @dataclass
@@ -37,15 +36,15 @@ def _image(crop: Any) -> Optional[QImage]:
 
 
 class Closeups(QWidget):
-    def __init__(self, tokens: dict[str, Any], changed: Callable[[], None] = lambda: None) -> None:
+    def __init__(self, tokens: dict[str, Any], changed: Callable[[], None] = lambda: None, panel: Optional[ScanPanel] = None) -> None:
         super().__init__()
         glass(self)
         self.tokens, self._changed = tokens, changed
         self.motion = True
         self.shown: list[_Shown] = []
+        self.windows: list = []                 # her own, which no bracket is drawn over
         self.story, self.about = "", QRectF()
-        self._insets: list[QRectF] = []
-        self.avoid: Callable[[], list[QRect]] = list
+        self.panel = panel
         self._turn = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=260)
         self._turn.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._turn.valueChanged.connect(self._closes)
@@ -77,7 +76,9 @@ class Closeups(QWidget):
     def clear(self) -> None:
         self._turn.stop()
         self._late.stop()
-        self.shown, self._insets, self.story = [], [], ""
+        self.shown, self.story = [], ""
+        if self.panel is not None:
+            self.panel.clear()
         if self.isVisible():
             self.hide()
             self._changed()
@@ -88,10 +89,15 @@ class Closeups(QWidget):
             self.update()
 
     def boxes(self) -> list[tuple[int, int, int, int]]:
-        """What it covers: the enlarged ones. The brackets are thin, and where they can be kept out of a picture, all are."""
-        if not self.isVisible() or getattr(self, "kept_out", False):
-            return []
-        return [space.rect_to_pixels(r) for r in self._insets]
+        """What it covers: the list. The brackets are thin, and where they can be kept out of a picture, all are."""
+        panel = self.panel
+        return [space.rect_to_pixels(QRectF(panel.geometry()))] if panel is not None and panel.isVisible() and not getattr(panel, "kept_out", False) else []
+
+    def keep_off(self, windows: list) -> None:
+        """Her own windows: no bracket is drawn over them."""
+        if windows != self.windows:
+            self.windows = windows
+            self.update()
 
     # -- where
     def _lay_out(self) -> None:
@@ -99,11 +105,8 @@ class Closeups(QWidget):
             return
         middle = self.about.center()
         screen = QRectF(space._screen_of(middle.x(), middle.y()).geometry()).adjusted(8, 8, -8, -8)
-        count = len(self._last())
-        self._insets = self._place(screen, count)
+        self._list()
         whole = QRectF(self.about).intersected(screen.adjusted(-8, -8, 8, 8))
-        for inset in self._insets:
-            whole = whole.united(inset)
         self.setGeometry(whole.adjusted(-6, -6, 6, 6).toAlignedRect())
         self.update()
         if not self.isVisible():
@@ -113,24 +116,22 @@ class Closeups(QWidget):
                 keep_out_of_captures(self)
         self._changed()
 
-    def _last(self) -> list[_Shown]:
-        """The ones worth enlarging: numbers and what could be named first, then the latest."""
-        worth = [s for s in self.shown if s.image is not None and not s.detail.vain]
-        return sorted(worth, key=lambda s: (s.detail.how == "pointed", s.detail.how == "lettering", bool(s.detail.rows), s.detail.how != "seeker", self.shown.index(s) if s.detail.how != "atlas" else -self.shown.index(s)))[-MOST_INSETS:][::-1]
+    def _numbered(self) -> list[_Shown]:
+        """In the order of the list: what is written there first, then what could be named, the rest as it was found."""
+        return sorted(self.shown[:MOST_NAMES] if self.shown and self.shown[0].detail.how == "atlas" else self.shown,
+                      key=lambda one: (one.detail.how == "atlas", one.detail.sort not in ("number", "sign"), one.detail.vain, one.detail.how == "seeker"))
 
-    def _place(self, screen: QRectF, count: int) -> list[QRectF]:
-        """A column beside the picture, a row above or below it, or down its edge: the first that is free."""
-        a, tall, wide = self.about, count * (TALL + GAP) - GAP, count * (WIDE + GAP) - GAP
-        top = max(screen.top(), min(a.center().y() - tall / 2, screen.bottom() - tall))
-        left = max(screen.left(), min(a.center().x() - wide / 2, screen.right() - wide))
-        column = lambda x: [QRectF(x, top + n * (TALL + GAP), WIDE, TALL) for n in range(count)]
-        row = lambda y: [QRectF(left + n * (WIDE + GAP), y, WIDE, TALL) for n in range(count)]
-        places = [column(a.right() + 14), column(a.left() - WIDE - 14), row(a.top() - TALL - 14), row(a.bottom() + 14),
-                  column(min(a.right(), screen.right()) - WIDE - 8), column(max(a.left(), screen.left()) + 8)]
-        taken = [QRectF(r) for r in self.avoid()]
-        fits = lambda spots: all(screen.contains(s) for s in spots)
-        free = lambda spots: not any(s.intersects(t) for s in spots for t in taken)
-        return next((p for p in places if fits(p) and free(p)), None) or next((p for p in places if fits(p)), places[-1])
+    def _list(self) -> None:
+        if self.panel is None:
+            return
+        rows = []
+        for number, one in enumerate(self._numbered(), 1):
+            detail = one.detail
+            line = next((f"{k}: {v}" for k, v in detail.rows.items() if k not in ("Read", "What")), "") or ", ".join(str(v) for v in detail.rows.values())
+            sure = doubt(detail.chance)
+            rows.append(Row(str(number), detail.name, "  ·  ".join(part for part in (sure, line) if part), None if detail.how == "atlas" else one.image,
+                            "held" if detail.how == "pointed" else "read" if detail.sort in ("number", "sign") else ""))
+        self.panel.show_rows("On this picture", rows, self.about.center())
 
     # -- how
     @paint.safely
@@ -138,23 +139,19 @@ class Closeups(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if self.windows:
+            free = QRegion(self.rect())
+            for window in self.windows:
+                free -= QRegion(window.translated(-self.geometry().topLeft()))
+            painter.setClipRegion(free)
         painter.translate(-QPointF(self.geometry().topLeft()))
         t = self.tokens
         tone, amber, good = paint.color(t["accent"]), paint.color(t["severity"]["warning"]), paint.color(t["link"]["same"])
         dark = paint.color(t["backing"], 0.6)
-        large = self._last()
-        for number, one in enumerate(self.shown):
-            if one.detail.how == "atlas" and number >= MOST_NAMES:
-                break                       # they can all be locked on to; the best known are shown
+        for number, one in enumerate(self._numbered(), 1):
             colour = amber if one.born < 1 or one.detail.cleared is not None and not one.detail.chance else good if one.detail.rows else tone
             self._brackets(painter, one.rect.adjusted(-3, -3, 3, 3), one.born, colour, dark, round_=one.detail.how == "atlas")
-            if one not in large and number < MOST_NAMES and one.rect.width() > 26:
-                self._name(painter, one, colour)
-        for one, inset in zip(large, self._insets):
-            colour = good if one.detail.rows else tone
-            self._line(painter, one.rect, inset, colour, dark)
-        for one, inset in zip(large, self._insets):
-            self._inset(painter, one, inset, good if one.detail.rows else tone)
+            self._mark(painter, one, str(number), colour)
         painter.end()
 
     @staticmethod
@@ -173,51 +170,15 @@ class Closeups(QWidget):
                 painter.drawLine(QPointF(x, y), QPointF(x + arm * dx, y))
                 painter.drawLine(QPointF(x, y), QPointF(x, y + arm * dy))
 
-    def _name(self, painter: QPainter, one: _Shown, colour) -> None:
-        said = one.detail.said[:30]
+    def _mark(self, painter: QPainter, one: _Shown, number: str, colour) -> None:
+        """Its number, at the corner of the brackets: outside of it, where there is room."""
         measure = paint.metrics(self.tokens, -3, bold=True)
-        wide = measure.horizontalAdvance(said) + 10
-        below = one.rect.bottom() + 5
-        spot = QRectF(one.rect.left() - 3, below if below + 16 < self.geometry().bottom() else one.rect.top() - 21, wide, 16)
+        wide, tall = measure.horizontalAdvance(number) + 7, 13
+        here = QRectF(self.geometry())
+        spot = QRectF(one.rect.left() - 4, one.rect.top() - 5 - tall, wide, tall)
+        if spot.top() < here.top():
+            spot.moveTop(one.rect.bottom() + 5 if one.rect.bottom() + 5 + tall < here.bottom() else one.rect.top())
         painter.fillRect(spot, paint.color(self.tokens["backing"], 0.82))
         painter.setFont(paint.font(self.tokens, -3, bold=True))
         painter.setPen(colour)
-        paint.text(painter, spot.adjusted(5, 0, -3, 0), said, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-
-    @staticmethod
-    def _line(painter: QPainter, rect: QRectF, inset: QRectF, colour, dark) -> None:
-        """Out of the bracket, then straight to the enlarged one."""
-        side = inset.left() if inset.center().x() > rect.center().x() else inset.right()
-        start = QPointF(rect.right() + 3 if side > rect.center().x() else rect.left() - 3, rect.center().y())
-        end = QPointF(side, inset.center().y())
-        if inset.left() < rect.center().x() < inset.right():
-            start = QPointF(rect.center().x(), rect.top() - 3 if inset.center().y() < rect.center().y() else rect.bottom() + 3)
-            end = QPointF(inset.center().x(), inset.bottom() if inset.center().y() < rect.center().y() else inset.top())
-        reach = math.copysign(min(18.0, abs(end.x() - start.x()) / 2), end.x() - start.x())
-        way = [start, QPointF(start.x() + reach, start.y()), QPointF(end.x() - reach, end.y()), end]
-        for pen in (QPen(dark, 3.4), QPen(colour, 1.2)):
-            painter.setPen(pen)
-            painter.drawPolyline(way)
-
-    def _inset(self, painter: QPainter, one: _Shown, inset: QRectF, colour) -> None:
-        t, detail = self.tokens, one.detail
-        painter.fillRect(inset, paint.color(t["backing"], 0.94))
-        photo = inset.adjusted(3, 3, -3, -33)
-        image = one.image
-        if image is not None and image.width() and image.height():
-            scale = min(photo.width() / image.width(), photo.height() / image.height())
-            wide, tall = image.width() * scale, image.height() * scale
-            painter.drawImage(QRectF(photo.center().x() - wide / 2, photo.center().y() - tall / 2, wide, tall), image)
-        painter.setPen(QPen(colour, 1.2))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(inset)
-        text = QRectF(inset.left() + 7, inset.bottom() - 30, inset.width() - 12, 15)
-        painter.setFont(paint.font(t, -2, bold=True))
-        painter.setPen(colour)
-        paint.text(painter, text.adjusted(0, 0, -34 if doubt(detail.chance) else 0, 0), detail.name, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        if doubt(detail.chance):
-            paint.text(painter, text, doubt(detail.chance), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        line = next((f"{k}: {v}" for k, v in detail.rows.items() if k not in ("Read", "What")), "") or ", ".join(str(v) for v in detail.rows.values())
-        painter.setFont(paint.font(t, -3))
-        painter.setPen(paint.color(t["text_dim"]))
-        paint.text(painter, text.translated(0, 14), line or {"finder": "found in the picture", "seeker": "looked for by name", "pointed": "where you point", "atlas": "from the map"}.get(detail.how, ""), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        paint.text(painter, spot, number, Qt.AlignmentFlag.AlignCenter)

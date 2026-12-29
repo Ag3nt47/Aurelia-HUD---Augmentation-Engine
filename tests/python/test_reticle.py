@@ -325,3 +325,22 @@ def test_an_admin_prompt_gives_the_pointer_back_at_once_and_after_it_all_goes_on
     bench.cursor.elsewhere = False
     reticle.look_out()
     assert not bench.cursor.hidden and not reticle.dot.isVisible()
+
+
+def test_the_corners_go_to_the_edge_of_her_own_windows_and_not_onto_them(bench):
+    from PySide6.QtCore import QRectF
+    bench = bench()
+    reticle = bench.reticle
+    wide = Target("image", (100, 200, 600, 400), label="photo")
+    window = QRectF(560, 100, 230, 300)                 # over the picture's upper right corner
+    bench.on(wide)
+    reticle.keep_off([window])
+    bench.run(60)
+    spots = [QRectF(corner.geometry()) for corner in reticle.corners]
+    assert not any(window.intersects(spot) for spot in spots)
+    upper = next(c for c in reticle.corners if c.right and not c.bottom)
+    lower = next(c for c in reticle.corners if c.right and c.bottom)
+    assert upper.geometry().right() < 560 and lower.geometry().right() > 690        # the lower one is free, and stays
+    reticle.keep_off([])
+    bench.run(10)
+    assert upper.geometry().right() > 690

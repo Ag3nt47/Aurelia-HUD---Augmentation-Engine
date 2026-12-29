@@ -112,6 +112,22 @@ def road(text: str) -> Optional[Sign]:
     return Sign(ROAD, said, rows, links) if rows else None
 
 
+#: What a figure by itself is, the most certain first.
+_FIGURES = tuple((kind, re.compile(pattern, re.IGNORECASE)) for kind, pattern in (
+    ("Price", r"(?:from\s)?(?:[A-Z]{0,2}[$€£¥₹]\s?\d[\d.,\s]*(?:k|m|bn)?|\d[\d.,]*\s?(?:[€£¥]|USD|EUR|GBP|JPY|CHF|AUD|CAD))"),
+    ("Speed", r"\d{1,4}(?:[.,]\d)?\s?(?:km/?h|kph|mph|kn|knots?|m/s)"), ("Time", r"\d{1,2}:[0-5]\d(?::[0-5]\d)?\s?(?:[ap]\.?m\.?)?"),
+    ("Score", r"\d{1,3}\s?[-–:]\s?\d{1,3}"), ("Share", r"[+-]?\d{1,3}(?:[.,]\d+)?\s?%"), ("Temperature", r"[+-]?\d{1,3}(?:[.,]\d)?\s?°\s?[CF]?"),
+    ("Measure", r"\d[\d.,]*\s?(?:km|mi|miles|ft|mm|cm|m|kg|g|lbs?|oz|l|ml|kW|hp|GB|MB|TB)"), ("Number", r"[#№]?\s?[+-]?\d[\d.,]{0,11}")))
+FIGURES = frozenset(kind for kind, _ in _FIGURES)
+
+
+def figure(text: str) -> Optional[Sign]:
+    """A price, a score, a time or any other number that stands by itself."""
+    said = " ".join(text.split())
+    kind = next((kind for kind, pattern in _FIGURES if pattern.fullmatch(said)), "")
+    return Sign(kind, said) if kind else None
+
+
 def read(text: str, *, on_road_sign: bool = False, outside: bool = True) -> Optional[Sign]:
     """What this lettering is, in a picture of a street, a building or a road."""
     said = " ".join(text.split())

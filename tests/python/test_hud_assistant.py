@@ -3,6 +3,7 @@
 import time
 
 import pytest
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -534,10 +535,17 @@ def test_a_detail_gets_brackets_and_an_enlarged_picture(app, helper):
     given = []
     helper.senses.give = lambda inside, targets, turn=None: given.append(targets)
     hat = Detail("Giro bicycle helmet", "thing", 82, (10, 10, 80, 60), rect=(70, 70, 80, 60), rows={"Made by": "Giro, read off it"}, crop=numpy.zeros((60, 80, 3), numpy.uint8))
-    look.details = [hat]
+    look.details = [hat, Detail("chair", "thing", 53, (200, 200, 60, 60), rect=(260, 260, 60, 60), crop=numpy.zeros((60, 60, 3), numpy.uint8))]
     helper.research._on_told("detail", (look, hat))
+    assert not given                    # while she is still at it the reticle stays with the picture
+    look.layers.add("Finding the details")
+    helper.research._on_told("deeper", look)
+    assert [t.label for t in given[-1]] == ["Giro bicycle helmet"]      # and a guess is no reason to go there
+    look.details = [hat]
     closeups = helper.research.closeups
-    assert closeups.isVisible() and len(closeups._insets) == 1
+    panel = helper.research.panel
+    assert closeups.isVisible() and panel.isVisible() and [(row.mark, row.name, row.line) for row in panel.rows] == [("1", "Giro bicycle helmet", "Made by: Giro, read off it")]
+    assert not panel.grab().isNull() and panel.geometry().right() == QGuiApplication.primaryScreen().availableGeometry().right() - 14       # at the edge
     assert given[-1][0].label == "Giro bicycle helmet" and given[-1][0].extra == {"detail": 0, "of": "aurelia-found-9"}
     assert not closeups.grab().isNull()
     number = Detail("Tail number PH-KZR", "number", 91, (10, 100, 60, 14), rect=(70, 160, 60, 14), rows={"Read": "PH-KZR", "How sure": "91%, 7 of 8 ways agree"}, how="lettering", crop=hat.crop)
@@ -846,8 +854,7 @@ def test_her_windows_keep_off_the_text_that_is_being_read(app, helper):
         card = helper.visor.card.geometry()
         covered[name] = card.intersected(QRect(60, 250, 680, 200)).height()
         assert helper.visor.card.reading == QRect(60, 250, 680, 200)
-        levels = helper._keep_clear()
-        assert len(levels) == 3 and (60, 250, 680, 200) in levels[1]
+        assert helper._room()[1][0] == ((60, 250, 680, 200), 1.0)
     # On the first line it opens upwards and on the last downwards: next to nothing of the paragraph is under it.
     assert covered["first"] <= 40 and covered["last"] <= 40, covered
 
@@ -856,23 +863,20 @@ def test_where_a_text_fills_the_screen_her_windows_hide_as_little_of_it_as_can_b
     from PySide6.QtCore import QRect
     from aurelia.sense.snap import Target
     from aurelia.sense.watch import Focus
-    from aurelia.spatial.layout import place
+    from aurelia.spatial.rails import Piece, arrange
     mail = "We fly from Tokyo to Kyoto on 3 January and stay four nights at the Hotel Granvia. " * 12
     window = Target("window", (0, 0, 800, 800), label="Trip - Mail", window="Trip - Mail", app="mail")
     page = Target("text", (20, 60, 760, 700), label=mail[:60], role="paragraph", text=mail, window="Trip - Mail", app="mail")
     word = Target("word", (340, 204, 50, 16), label="Kyoto", text="We fly from Tokyo to Kyoto", window="Trip - Mail", app="mail", extra={"boxed": True})
     helper.say = lambda words: None
     helper._on_focus(Focus(word, True, False, (word, page, window), (360, 212)))
-    hard, soft = helper._keep_off()
-    assert soft[0] == ((20, 60, 760, 700), 1.0) and soft[-1][1] == 6.0
-    rects = place((0, 0, 800, 800), (360, 212), [("a", "float_anchor", (300, 160)), ("b", "bottom_strip", (420, 96))], hard, soft)
-    looked_at, next_lines = QRect(*soft[-1][0]), QRect(*soft[1][0])
-    for rect in rects.values():
-        assert not QRect(*rect).intersects(looked_at), rects          # never the place one looks at
-        assert QRect(*rect).intersected(next_lines).height() <= 40, rects      # and hardly the lines that come next
+    keep, subject = helper._room()
+    assert subject[0] == ((20, 60, 760, 700), 1.0)
+    spots = arrange((0, 0, 800, 800), [Piece("a", 160), Piece("b", 96)], keep, subject)
+    assert len(spots) == 2 and not any(QRect(*spot.rect).intersects(QRect(190, 152, 340, 120)) for spot in spots.values())     # never the place one looks at
     button = Target("control", (340, 204, 80, 24), label="Save", window="Trip - Mail", app="mail")
     helper._on_focus(Focus(button, True, False, (button, window), (360, 212)))
-    assert helper._keep_off() is None               # on a button nothing is being read
+    assert helper._room()[1] == [((0, 0, 800, 800), 0.5)]               # on a button nothing is being read
 
 
 def test_what_was_copied_is_read_when_asked_and_is_what_this_means_for_a_while(app, helper):
@@ -943,12 +947,13 @@ def test_her_windows_about_what_was_copied_stand_beside_the_window_in_front(help
     from aurelia.sense.snap import Target
     helper._on = None
     helper.beneath = Target("window", (100, 80, 900, 600), label="mail.txt", app="gedit")
-    assert helper._keep_off() is None
+    helper._last_window = None
+    assert helper._room()[1] == []
     helper._copied = ("We fly to Oslo on 9 February.", clock.monotonic())
-    hard, soft = helper._keep_off()
+    _, soft = helper._room()
     assert [tuple(round(v) for v in box) for box, _ in soft] == [(100, 80, 900, 600)]
     helper._copied = ("We fly to Oslo on 9 February.", clock.monotonic() - 10_000)
-    assert helper._keep_off() is None                   # long ago: no longer what is talked about
+    assert helper._room()[1] == []                   # long ago: no longer what is talked about
 
 
 def test_the_list_of_keys_goes_once_one_has_read_it_and_moved_on(helper):

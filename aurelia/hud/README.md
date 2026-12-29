@@ -116,8 +116,16 @@ looks further; move on, and it stops.
 |---|---|
 | A moment | Names it, and for an animal its likely sex and age |
 | 1.6 seconds | Looks it up: an info window, pictures, for an animal a map of where it lives, and what links it to your mails and documents |
-| 4.5 seconds | Digs: the news about it, then each thing in the picture by itself, enlarged at the edge and tied to its place by a line: the helmet of a cyclist with where to buy one like it and reviews, the tyres of a car, its recalls and prices. Where the maker's name can be read on it, that very make |
+| 4.5 seconds | Digs: the news about it, then each thing in the picture by itself, with thin numbered brackets around it and a line in the list "On this picture" at the side, figures and prices included: the helmet of a cyclist with where to buy one like it and reviews, the tyres of a car, its recalls and prices. Where the maker's name can be read on it, that very make |
 | 9 seconds and more | Looks for what belongs to such a thing by name, reads what is written on it, and tells the setting, weather, light and plants. On the Moon and Mars she names the seas and craters in sight |
+
+**Where her windows stand.** In two columns at the edges of the screen, and never in the middle. A column is as wide as the space
+beside the picture or video allows, between 340 and 470 pixels on a wide screen. When it is full, the least important windows roll
+up to their title, and a click on a title opens it again. When one goes, the others close the gap. A window that you drag stays where
+you put it. The brackets around what you look at, and around each thing in it, are not drawn over her own windows.
+
+A picture is studied once. When the pointer leaves it for a moment, or one of her windows comes to lie over its edge, she goes on
+where she stopped. In a playing video the same list shows what is followed, with the scores, times and prices that can be read.
 
 ![The Moon, laid against her map: its seas and craters named](../../media/assistant-moon.jpg)
 

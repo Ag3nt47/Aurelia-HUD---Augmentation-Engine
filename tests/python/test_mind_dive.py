@@ -328,3 +328,14 @@ def test_a_ladybirds_back_is_no_planet_and_her_own_percentage_no_number(tmp_path
     look.name = "cyclist"
     assert Diver._number(look, Written("226", 0.99, (400, 300), (60, 30), 0.0)) == "Race number"
     assert Diver._number(look, Written("44%", 0.99, (400, 300), (60, 30), 0.0)) == ""
+
+
+def test_who_took_the_photo_is_no_sign_in_the_street(tmp_path):
+    diver, owner, look = made(tmp_path, Nets())
+    tall, wide = PHOTO.shape[:2]
+    by = Written("DAMIAN", 0.99, (wide - 90, tall - 26), (120, 14), 0.0)
+    print_ = Written("PHOTOGRAPHY2010", 0.97, (wide - 80, tall - 10), (130, 14), 0.0)
+    shop = Written("BAKERY", 0.99, (100, 60), (90, 20), 0.0)
+    assert diver._credited(look, [by, print_, shop], (tall, wide)) == [shop]
+    assert look.deeper["Printed on the photo"] == "DAMIAN PHOTOGRAPHY2010"
+    assert diver._credited(look, [shop], (tall, wide)) == [shop]

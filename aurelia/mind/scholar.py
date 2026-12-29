@@ -110,6 +110,9 @@ class Look:
     deeper: dict[str, str] = field(default_factory=dict)        # what the layers found
     doing: str = ""                                             # the layer she is at
     settled: bool = False                                       # there is no deeper to go
+    layers: set = field(default_factory=set)                    # the layers of the dive that are done, for when she comes back to it
+    asked_for: str = ""                                         # the name it was looked up under
+    dug: bool = False                                           # the news and its parts were looked for
     sharp: Any = None                                           # the first good look at all of it, before any window of hers was over it
     moving: bool = False                                        # it is a video
     spots: list = field(default_factory=list)                   # where in it the pointer rested, already looked at
@@ -199,6 +202,8 @@ class Scholar:
             def elsewhere(look: Look) -> bool:          # another page, with a photo of the same size in the same place
                 return bool(address and look.address and look.about == "picture" and not look.moving and re.split(r"[?#]", address)[0] != re.split(r"[?#]", look.address)[0])
             moved_on = self.look is not None and elsewhere(self.look)
+            if key and not moved_on and (one := next((l for l in (self.look, *self._dived[::-1]) if l is not None and self._same_place(l, target, key) and not elsewhere(l)), None)) is not None:
+                target, key = one.target, one.key       # its edge was found a little differently, often because a window of hers is over it
             if self.look and self.look.key == key and not moved_on:
                 return
             if self.look and key and self.look.moving and self.look.key[:-1] == key[:-1]:
@@ -223,6 +228,13 @@ class Scholar:
                 self._thread = threading.Thread(target=self._run, name="aurelia-scholar", daemon=True)
                 self._thread.start()
             self._wake.notify_all()
+
+    @staticmethod
+    def _same_place(look: Look, target: Target, key: tuple) -> bool:
+        """The same picture, though not to the pixel. What was cut out of it, and the next one in its place, are others."""
+        return (target.kind == "image" and not target.extra.get("video") and look.about == "picture" and not look.moving and look.detail is None and look.target.kind == "image" and time.monotonic() - look.began < 300
+                and "detail" not in target.extra and not target.extra.get("around") and not look.target.extra.get("around")
+                and look.key[-1] == key[-1] and look.target.window == target.window and overlap(look.target.rect, target.rect) > 0.9)
 
     def rows(self) -> tuple[tuple[str, str, str], ...]:
         """What the box beside the reticle says of it now."""
@@ -382,7 +394,9 @@ class Scholar:
         if look.target.extra.get("video") and not look.moving:
             look.moving = True
             self._tell("moving", look)
-        if not self._name(look, address):
+        if self._goes_on(look):
+            self._state(look, "ready" if look.found else "named")
+        elif not self._name(look, address):
             if look.moving and look.picture is not None and self._still(look):
                 self._watch_it(look)
                 return
@@ -428,6 +442,11 @@ class Scholar:
                     self.read_file(look, "I was not sure of what I saw")
                 if self.diver is not None:
                     self.diver.stay(look)
+
+    @staticmethod
+    def _goes_on(look: Look) -> bool:
+        """The pointer left this picture in the middle of a study and is back: what is known of it is not found out again."""
+        return look.about == "picture" and bool(look.name) and look.sure != "no" and look.picture is not None and not look.moving
 
     def _go_on(self, look: Look) -> None:
         """The same thing as a moment ago, looked at anew: its windows stay, and what was said of it is not said again."""
@@ -914,6 +933,13 @@ class Scholar:
 
     # -- 2: looking it up
     def _research(self, look: Look) -> None:
+        if look.about == "picture" and look.found is not None and not look.found.empty and look.asked_for == look.name:
+            self._state(look, "ready")          # back on it: that was looked up already
+            if self._still(look):
+                self.standing = look
+                self._put(look)
+            return
+        look.asked_for = look.name
         known = self.knowledge.get(look.name)
         if look.about in ("page", "error", "code", "sign"):
             pass
@@ -965,6 +991,8 @@ class Scholar:
 
     # -- 3: digging
     def _dig(self, look: Look) -> None:
+        if look.dug and look.about == "picture":
+            return
         kind = next((k for k in KINDS if look.about == "picture" and re.fullmatch(rf"(.* )?{k}", look.name.lower())), "")
         if kind and self.online:
             self._learn_kinds(look, kind)
@@ -996,6 +1024,7 @@ class Scholar:
             self.record.add("dug", name=look.name, parts=[g.name for g, _ in look.parts], news=len(look.found.news) if look.found else 0, spots=len(look.found.spots) if look.found else 0, of=look.record)
             self._put(look)
             self._tell("state", look)
+        look.dug = self._still(look)
 
     def _news_of(self, look: Look, name: str) -> None:
         try:
@@ -1285,6 +1314,7 @@ class Scholar:
         look.sight = replace(again, guesses=left[:5])
         look.about, look.better, look.rows, look.links, look.found, look.ties, look.origins = "picture", 0, {}, [], None, [], {}
         look.details, look.deeper, look.told, look.unsaid, look.parts, look.trait = [], {}, [], [], [], ""
+        look.layers, look.dug = set(), False
         if look.sight.sure == "no" or look.sight.best is None:
             look.name, look.sure = "", "no"
             return look, first

@@ -143,7 +143,7 @@ class _Sheet(QWidget):
             tone = paint.color(amber if mine else accent, 1.0 if mine or self.locked is None else 0.45)
             paint.brackets(painter, rect, QPen(paint.color(self.tokens["backing"], 0.8), 4.0 if mine else 3.0), min(16, rect.height() / 3))
             paint.brackets(painter, rect, QPen(tone, 2.4 if mine else 1.4), min(16, rect.height() / 3))
-            words = f"{number} {text}" + (f"  {self.note}" if mine and self.note else "")
+            words = f"{number} {text}" + (f"  {self.note}" if self.note else "") if mine else str(number)     # what the others are stands in the list at the edge
             tag = QRectF(rect.left(), rect.top() - small.height() - 3, small.horizontalAdvance(words) + 10, small.height() + 2)
             tag.moveLeft(max(0.0, min(tag.left(), self.width() - tag.width())))
             tag.moveTop(max(0.0, tag.top()))

@@ -298,7 +298,7 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
         research._read_signs(np.zeros((360, 640, 3), np.uint8))
     app.processEvents()
     assert [s.text for s in research._passed.values()] == ["EXIT 12", "STOP", "Black Bear Diner"]       # each once, and no plate of who passes
-    assert "aurelia-found-signs" in helper.manager.stories
+    assert [row.name for row in research.panel.rows] == ["EXIT 12", "STOP", "Black Bear Diner"] and research.panel.isVisible()
     page = [Written(f"Pre owned cars number {n} at low prices near you", 0.95, (300, 20 + 30 * n), (400, 16), 0.0) for n in range(5)]
     research.nets.writing = lambda picture, least: [Written("Vehicles for sale", 0.95, (300, 200), (90, 16), 0.0), *page]
     for _ in range(3):

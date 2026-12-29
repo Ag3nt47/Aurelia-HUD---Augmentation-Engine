@@ -124,18 +124,19 @@ def test_a_new_window_stays_off_what_is_being_read(app):
     manager = SceneManager(motion=False, screen=QRect(0, 0, 1600, 900), pointer=lambda: QPoint(700, 420))
     manager.set_muted(True)
     reading = (450, 200, 700, 450)
-    manager.keep_clear = lambda: [[reading], [(500, 380, 500, 80)]]
+    manager.room = lambda: ([], [(reading, 1.0)])
     scene = json.loads((Path(__file__).parents[2] / "wire/scene/v1/fixtures/scene-spawn-route.json").read_text())
     assert manager.handle(scene, narrate=False)
     frame, = manager.stories["trip-3"].frames.values()
     assert not frame.geometry().intersects(QRect(*reading))
     manager.take_back("trip-3")
     assert "trip-3" not in manager.stories
-    # A window being read that fills the screen: then at least the lines around the reticle.
-    manager.keep_clear = lambda: [[(0, 0, 1600, 900)], [(500, 380, 500, 80)]]
+    # A window being read that fills the screen: then at the edge of it, and off the lines around the reticle there.
+    manager.room = lambda: ([(1100, 380, 500, 80)], [((0, 0, 1600, 900), 1.0)])
     manager.handle(scene, narrate=False)
     frame, = manager.stories["trip-3"].frames.values()
-    assert not frame.geometry().intersects(QRect(500, 380, 500, 80))
+    assert not frame.geometry().intersects(QRect(1100, 380, 500, 80))
+    assert not frame.geometry().intersects(QRect(420, 0, 760, 900))        # and never in the middle
     manager.shutdown()
 
 

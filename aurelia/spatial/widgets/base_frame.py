@@ -135,6 +135,7 @@ class BaseFrame(QWidget):
     """One scene window: the shell, a header, and a ``SceneContent`` inside."""
 
     key_hovered = Signal(str, str, bool)   # window id, key, active
+    unrolled = Signal(str)                 # a click on the title of one that is rolled up
     key_clicked = Signal(str, str)
     action = Signal(str, str)              # window id, action id
     answer = Signal(str, str, object)      # window id, action id, what goes with it
@@ -157,6 +158,7 @@ class BaseFrame(QWidget):
         self.whole_mark: Optional[str] = None
         self._drag: Optional[QPoint] = None
         self.by_hand = False            # somebody put it where it is
+        self.rolled = False             # only its title is shown, for want of room
         self._close_hot = False
         self._ack_hot = False
         self.content = content
@@ -178,7 +180,15 @@ class BaseFrame(QWidget):
         self.content.layout(self.content._area())
 
     def resizeEvent(self, event) -> None:
-        self.content.setGeometry(1, HEADER, self.width() - 2, self.height() - HEADER - 1)
+        if not self.rolled:
+            self.content.setGeometry(1, HEADER, self.width() - 2, self.height() - HEADER - 1)
+
+    def roll(self, up: bool) -> None:
+        """Up: the title alone is left of it. What it holds stays as it is."""
+        if up != self.rolled:
+            self.rolled = up
+            self.content.setVisible(not up and self.expand >= 1.0)
+            self.update()
 
     def _close_rect(self) -> QRectF:
         return QRectF(self.width() - HEADER, 0, HEADER, HEADER)
@@ -189,6 +199,8 @@ class BaseFrame(QWidget):
     def key_rect_global(self, key: str) -> Optional[QRect]:
         """Where ``key`` is on the screen, for the leader lines. ``*`` is the whole window."""
         if key == WHOLE_WINDOW:
+            return self.geometry()
+        if self.rolled:
             return self.geometry()
         rect = self.content.anchor_rect(key)
         if rect is None:
@@ -213,7 +225,7 @@ class BaseFrame(QWidget):
 
     def set_expand(self, amount: float) -> None:
         self.expand = max(0.0, min(1.0, amount))
-        self.content.setVisible(self.expand >= 1.0)
+        self.content.setVisible(self.expand >= 1.0 and not self.rolled)
         self.update()
 
     def set_marks(self, marks: dict[str, str]) -> None:
@@ -240,6 +252,9 @@ class BaseFrame(QWidget):
             return
         if self._ack_rect().contains(event.position()):
             self.acknowledged.emit(self.window_id)
+            return
+        if self.rolled:
+            self.unrolled.emit(self.window_id)
             return
         self._drag = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
 

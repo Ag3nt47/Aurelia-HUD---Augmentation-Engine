@@ -3,7 +3,8 @@ from datetime import datetime, time
 
 from aurelia.spatial.briefing import BriefingPolicy, describe, reading_ms, recap, script_for
 from aurelia.spatial.journal import Entry, Journal
-from aurelia.spatial.layout import place, size_for
+from aurelia.spatial.layout import size_for
+from aurelia.spatial.rails import Piece, arrange
 from aurelia.spatial.schema import accept
 from aurelia.spatial import themes
 from conftest import FIXTURES
@@ -110,28 +111,31 @@ def overlap(a, b):
     return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
 
 
+WISH = {"primary_left": "left", "secondary_right": "right"}
+
+
 def test_windows_sit_around_the_anchor_without_covering_it_or_each_other():
     screen, anchor = (0, 0, 1920, 1080), (960, 540)
     story = scene("scene-spawn.json")
-    placed = place(screen, anchor, [(w.id, w.slot, size_for(w.component, 2)) for w in story.windows])
-    rects = list(placed.values())
-    assert placed["win_metric"][0] + placed["win_metric"][2] < anchor[0] < placed["win_events"][0]
-    assert placed["win_actions"][1] > 800
+    placed = arrange(screen, [Piece(w.id, size_for(w.component, 2)[1], wish=WISH.get(w.slot, "")) for w in story.windows])
+    rects = [spot.rect for spot in placed.values()]
+    assert len(rects) == len(story.windows)
+    assert placed["win_metric"].rect[0] + placed["win_metric"].rect[2] < anchor[0] < placed["win_events"].rect[0]
     for index, rect in enumerate(rects):
         assert rect[0] >= 0 and rect[1] >= 0 and rect[0] + rect[2] <= 1920 and rect[1] + rect[3] <= 1080
-        assert not (rect[0] <= anchor[0] <= rect[0] + rect[2] and rect[1] <= anchor[1] <= rect[1] + rect[3])
+        assert not (rect[0] <= anchor[0] <= rect[0] + rect[2])
         assert not any(overlap(rect, other) for other in rects[index + 1:])
 
 
 def test_placement_avoids_windows_already_open_and_stays_on_a_small_screen():
-    first = place((0, 0, 1920, 1080), (960, 540), [("a", "primary_left", (440, 280))])
-    second = place((0, 0, 1920, 1080), (960, 540), [("b", "primary_left", (440, 280))], taken=list(first.values()))
-    assert not overlap(first["a"], second["b"])
-    crowded = place((0, 0, 800, 600), (790, 590), [(str(i), "float_anchor", (440, 280)) for i in range(12)])
-    for rect in crowded.values():
+    first = arrange((0, 0, 1920, 1080), [Piece("a", 280, wish="left")])["a"]
+    second = arrange((0, 0, 1920, 1080), [Piece("b", 280, wish="left")], keep=[first.rect])["b"]
+    assert not overlap(first.rect, second.rect)
+    crowded = arrange((0, 0, 800, 600), [Piece(str(i), 280) for i in range(12)])
+    for rect in (spot.rect for spot in crowded.values()):
         assert rect[0] >= 0 and rect[1] >= 0 and rect[0] + rect[2] <= 800 and rect[1] + rect[3] <= 600
-    other_monitor = place((1920, 0, 1280, 1024), (2500, 500), [("a", "secondary_right", (360, 200))])
-    assert other_monitor["a"][0] >= 1920
+    assert len(crowded) == 12
+    assert arrange((1920, 0, 1280, 1024), [Piece("a", 200, wish="right")])["a"].rect[0] >= 1920
 
 
 def test_themes_are_complete_and_extendable(tmp_path):

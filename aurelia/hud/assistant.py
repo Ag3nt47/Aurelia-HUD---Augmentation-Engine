@@ -16,7 +16,7 @@ import time
 from dataclasses import replace
 from typing import Any, Optional
 
-from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QRect, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QClipboard, QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication
 
@@ -45,7 +45,7 @@ from ..reticle.window import Reticle
 from ..sense.privacy import Privacy
 from ..sense.process import Senses
 from ..sense.profile import Profile, pick
-from ..sense.snap import Target
+from ..sense.snap import Target, distance
 from ..sense.watch import Focus
 from ..spatial.comfort import less_motion, on_motion_change, over_everything
 from ..spatial.narrator import SilentVoice, default_voice
@@ -124,6 +124,7 @@ class Assistant(QObject):
         self._marked: list[tuple[int, int, int, int]] = []
         self._edges: list[tuple[int, int, int, int]] = []       # the instruments; they let clicks through
         self._solid: list[tuple[int, int, int, int]] = []       # what takes clicks, for the operator
+        self._columns_were: list[tuple[int, int, int, int]] = []    # her windows, when the instruments last made way for them
         self.braid = Braid(home / "storyboard.json" if keep_story else None)
         self.memory = Memory(home / "memory.md")
         self.reticle = Reticle(tokens, hz=self.profile.pointer_hz, motion=manager.motion, replace_cursor=replace_cursor, touch=touch,
@@ -165,7 +166,10 @@ class Assistant(QObject):
         self.keys = Hotkeys() if hotkeys else None
         manager.overlay.marks_place = False
         self.visor = Visor(tokens, self, self._readings, self._instruments_drew)
-        self.visor.card.also = lambda: [r.toAlignedRect() for r in self.research.closeups._insets] if self.research.closeups.isVisible() else []
+        card = self.visor.card                  # on a picture it stands in the column, until the windows there say the same
+        card.told, card.moved_aside = (lambda: self.research.facts_are_up()), manager.tidy
+        self.visor.taken = self._columns
+        manager.guests.append(card)
         self._wants_visor = visor
         self.sweep = Sweep(tokens, self, self._redraw)
         self.wants_details = True               # the ring and the box on whatever is rested on
@@ -244,7 +248,7 @@ class Assistant(QObject):
         self.bar.closed.connect(self.senses.clicked)    # the app under it has the keyboard again; nobody went there
         self.board.chosen.connect(lambda name: self.hear(f"Tell me where “{name}” stands.", typed=True))
         manager.outbound.connect(self._on_outbound)
-        manager.keep_clear, manager.keep_off = self._keep_clear, self._keep_off
+        manager.room = self._room
         self._settle = QTimer(self, singleShot=True, interval=0)
         self._settle.timeout.connect(self._redraw)
         manager.placed.connect(self._placed)
@@ -1126,71 +1130,66 @@ class Assistant(QObject):
     def _measure(self) -> None:
         solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
         self._solid = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in solid if piece is not self.manager.overlay]
+        columns = [box.getRect() for box in self._columns()]
+        if columns != self._columns_were:
+            self._columns_were = columns
+            self.reticle.keep_off([QRectF(*box) for box in columns])
+            self.research.closeups.keep_off([QRect(*box) for box in columns])
+            if self.visor.on:
+                QTimer.singleShot(0, self.visor, self.visor.sync)   # an instrument makes way, or has its place back
         self._marked = self.marks.boxes() + self.research.closeups.boxes() + self.sweep.boxes()
         self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.visor.visible() if not getattr(piece, "kept_out", False)]
         self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
 
-    def _keep_clear(self) -> list[list[tuple[int, int, int, int]]]:
-        """What the person is reading, and the instruments: the whole window, or just the lines around the reticle."""
-        # Those that show nothing right now too: the target's place is empty until something is locked.
-        edges = [piece.geometry().getRect() for piece in self.visor.pieces if piece.stays] if self.visor.on else []
-        on = self._on
-        if not on or not on.target:     # the pointer is on nothing: what they were on last is still what they look at
-            return [*([[*edges, self._last_window]] if self._last_window else []), edges]
-        flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
-        x, y, w, h = flat(on.target.rect)
-        line = (x, y - 70, min(w, 700), h + 140) if h < 200 else (round(on.point[0]) - 350, round(on.point[1]) - 90, 700, 180)
-        window = self._window_of(on)
-        if on.target.window in ("Start", "Search"):     # nothing can be shown above these: beside them it is seen
-            sides = [flat(r.rect) for r in (on.target, *on.rungs) if r.rect[2] < 1000]
-            left, right = min(r[0] for r in sides) - 24, max(r[0] + r[2] for r in sides) + 24
-            window = (left, 0, right - left, 10000)
-        read = self.box                 # a paragraph or a dialog being read: where the window leaves no room, at least that stays free
-        text = [[*edges, flat(read.rect)]] if read is not None and read.area < 900_000 and read.rect[3] > h + 8 else []
-        return [*([[*edges, window]] if window else []), *text, [*edges, line]]
+    def _columns(self) -> list[QRect]:
+        """Her own windows at the edges, for the instruments to make way."""
+        there = [*self.manager.surfaces(), self.research.panel, *([self.visor.card] if self.visor.card.aside else [])]
+        return [piece.geometry() for piece in there if piece is not self.manager.overlay and piece.isVisible()]
 
-    def _keep_off(self) -> Optional[tuple[list, list]]:
-        """While a picture is looked at, her windows stand beside it. Where it leaves no room they cover its edge, and
-        hardly ever the place one looks at."""
-        look, on = self.research.scholar.look, self._on
-        if look is None or not on or not on.target or look.about not in ("picture", "aircraft", "detail", "map", "game"):
-            return self._keep_off_text()
-        area = look.whole.area if look.whole else look.area
-        if min(area[2:]) < 60:
+    def _on_picture(self) -> Optional[tuple]:
+        """The picture, video, map or game that is looked at, or that what is looked at is a part of. In screen pixels."""
+        on, look = self._on, self.research.scholar.look
+        if not on or not on.target:
             return None
-        flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
-        hard = [piece.geometry().getRect() for piece in self.visor.pieces if piece.stays or piece.isVisible()] if self.visor.on else []
-        hard.append(self.manager.caption.geometry().getRect())      # what she says is written there
-        x, y, w, h = flat(area)
-        small = flat(on.target.rect)
-        soft = [((x, y, w, h), 1.0), ((x + w, y, 196, h), 0.5), ((round(on.point[0]) - 150, round(on.point[1]) - 110, 300, 220), 6.0)]
-        if small[2] * small[3] < 0.5 * w * h:
-            soft.append((small, 4.0))
-        return hard, soft + [(r.toAlignedRect().getRect(), 2.0) for r in self.research.closeups._insets]
+        if look is not None and look.about in ("picture", "aircraft", "detail", "map", "game"):
+            area = look.whole.area if look.whole else look.area
+            if min(area[2:]) >= 60 and distance(area, *on.point) == 0:
+                return tuple(area)
+        shown = next((r for r in (on.target, *on.rungs) if r.kind in ("image", "video") and min(r.rect[2:]) >= 60), None)
+        return tuple(shown.rect) if shown is not None else None
 
-    def _keep_off_text(self) -> Optional[tuple[list, list]]:
-        """While a text is read and its window leaves no room beside it, her windows go where they hide least of it:
-        never the place one looks at, hardly the lines that come next, and of the rest of the text as little as can be."""
-        on = self._on
+    def _room(self) -> tuple[list, list]:
+        """For her columns at the edges: what stays free there, and what is looked at, with how much each part of it matters."""
         flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
+        keep = [piece.geometry().getRect() for piece in (self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
+        on = self._on
         if self._copied is not None and time.monotonic() - self._copied[1] <= COPIED_S:
             # What was copied stands in the window that is in front, wherever the pointer is: her windows about it go beside that.
             window = (self._window_of(on) if on else None) or (flat(self.beneath.rect) if self.beneath is not None else None)
             if window is not None and min(window[2:]) >= 60:
-                return [self.manager.caption.geometry().getRect()], [(window, 1.0)]
-        if not on or not on.target:
-            return None
-        read = self.box
-        if read is None and on.target.kind not in ("word", "line", "link", "text"):
-            return None
-        text = flat(read.rect) if read is not None else self._window_of(on)
-        if text is None or min(text[2:]) < 60:
-            return None
-        hard = [piece.geometry().getRect() for piece in self.visor.pieces if piece.stays or piece.isVisible()] if self.visor.on else []
-        hard.append(self.manager.caption.geometry().getRect())
+                return keep, [(window, 1.0)]
+        if not on or not on.target:             # the pointer is on nothing: what they were on last is still what they look at
+            return keep, [(self._last_window, 0.5)] if self._last_window else []
         at = space.from_pixels((*on.point, 0, 0)).topLeft()
         x, y = round(at.x()), round(at.y())
-        return hard, [(text, 1.0), ((text[0], y - 50, text[2], 250), 2.0), ((x - 170, y - 110, 340, 220), 6.0)]
+        if on.target.window in ("Start", "Search"):     # nothing can be shown above these: beside them it is seen
+            sides = [flat(r.rect) for r in (on.target, *on.rungs) if r.rect[2] < 1000]
+            left, right = min(r[0] for r in sides) - 24, max(r[0] + r[2] for r in sides) + 24
+            return [*keep, (left, 0, right - left, 10000)], []
+        if picture := self._on_picture():
+            area, spot = flat(picture), flat(on.target.rect)
+            if spot[2] * spot[3] < 0.1 * area[2] * area[3]:         # a small part of it, right where a window may come
+                keep.append(spot)
+            return [*keep, (x - 60, y - 50, 120, 100)], [(area, 1.0), ((x - 150, y - 110, 300, 220), 6.0)]
+        target, read = flat(on.target.rect), self.box
+        if target[3] < 200:
+            keep.append((target[0], target[1], min(target[2], 700), target[3]))
+        if read is not None or on.target.kind in ("word", "line", "link", "text"):
+            text = flat(read.rect) if read is not None else self._window_of(on)
+            if text is not None and min(text[2:]) >= 60:            # never the line one is on, and hardly those that come next
+                return [*keep, (x - 170, y - 60, 340, 120)], [(text, 1.0), ((text[0], y - 50, text[2], 250), 2.0)]
+        window = self._window_of(on)
+        return keep, [(window, 0.5)] if window else []
 
     def _window_of(self, focus: Focus) -> Optional[tuple[int, int, int, int]]:
         return next((space.from_pixels(r.rect).toAlignedRect().getRect() for r in reversed(focus.rungs) if r.kind == "window"), None)
@@ -1256,7 +1255,8 @@ class Assistant(QObject):
         read = self.box
         self.visor.hold(rect, space.from_pixels((*on.point, 0, 0)).topLeft(), over=space.from_pixels(over) if over else None,
                         others=[space.from_pixels(box).toAlignedRect() for box in self._solid],
-                        reading=space.from_pixels(read.rect) if read is not None and read is not on.target and read.area < 900_000 else None)
+                        reading=space.from_pixels(read.rect) if read is not None and read is not on.target and read.area < 900_000 else None,
+                        aside=not over and self._on_picture() is not None)
 
     def _set_motion(self, on: bool) -> None:
         self.reticle.set_motion(on)

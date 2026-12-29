@@ -404,14 +404,48 @@ def test_an_animation_lets_go_of_what_it_moved_at_once(app):
         assert gone() is None and not moves.busy("k")
 
 
-def test_windows_stand_beside_the_picture_that_is_looked_at():
-    from aurelia.spatial.layout import place
-    photo, pointer = (180, 107, 928, 875), (480, 380, 300, 220)
-    covered = lambda r, o: max(0, min(r[0] + r[2], o[0] + o[2]) - max(r[0], o[0])) * max(0, min(r[1] + r[3], o[1] + o[3]) - max(r[1], o[1]))
-    windows = [("picture", "primary_left", (400, 330)), ("facts", "secondary_right", (380, 420)), ("do", "bottom_strip", (560, 120)), ("news", "secondary_right", (380, 260))]
-    at = place((0, 0, 1920, 1080), (630, 490), windows, [(1690, 0, 230, 1080)], [(photo, 1.0), (pointer, 6.0)])
-    assert all(covered(r, pointer) == 0 for r in at.values())
-    assert sum(covered(r, photo) for r in at.values()) < 0.3 * photo[2] * photo[3]
-    assert covered(at["picture"], photo) == 0 and covered(at["facts"], photo) == 0
-    rects = list(at.values())
-    assert not any(covered(a, b) for n, a in enumerate(rects) for b in rects[n + 1:])
+def test_windows_stand_in_columns_at_the_edges_and_never_over_the_middle():
+    from aurelia.spatial.rails import TITLE, Piece, arrange, shared
+    screen, photo = (0, 0, 1920, 1080), (560, 107, 900, 875)
+    pieces = [Piece("picture", 320, wish="left", rank=(1, 0)), Piece("facts", 420, wish="right", rank=(1, -1)), Piece("map", 300, wish="left", rank=(1, -2)),
+              Piece("news", 260, wish="right", rank=(1, -3)), Piece("do", 120, rank=(1, -4))]
+    at = arrange(screen, pieces, [], [(photo, 1.0)])
+    rects = [spot.rect for spot in at.values()]
+    assert len(at) == 5 and not any(spot.rolled for spot in at.values())
+    assert not any(shared(rect, (500, 0, 920, 1080)) for rect in rects) and not any(shared(a, b) for n, a in enumerate(rects) for b in rects[n + 1:])
+    assert {rect[0] for rect in rects} == {14, 1436} and {rect[2] for rect in rects} == {470}      # two straight columns
+    assert at["picture"].side == "left" and at["facts"].side == "right"
+    # What is looked at lies at the right: the left is filled first.
+    assert all(spot.side == "left" for spot in arrange(screen, pieces[:3], [], [((1200, 0, 720, 1080), 1.0)]).values())
+    # No room for all: what matters least is rolled up to its title, and what the person opened is not.
+    small = arrange((0, 0, 1280, 680), [*pieces, Piece("held", 300, side="left", rank=(0, 0), held=True)])
+    assert {key for key, spot in small.items() if spot.rolled} and not small["held"].rolled and not small["picture"].rolled
+    assert all(spot.rect[3] == TITLE for spot in small.values() if spot.rolled)
+    # Not even the titles fit: the least of them is left out, and nothing lies over anything.
+    crowd = arrange((0, 0, 1280, 300), [Piece(n, 200, rank=(n,)) for n in range(30)])
+    assert 0 < len(crowd) < 30 and 29 in crowd and 0 not in crowd
+
+
+def test_a_window_that_goes_leaves_no_gap_and_a_title_opens_again(app):
+    from aurelia.spatial.scene_manager import SceneManager
+    from aurelia.spatial.storyteller import Story
+    manager = SceneManager(motion=False, screen=QRect(0, 0, 1280, 700), pointer=lambda: QPoint(640, 350))
+    manager.set_muted(True)
+    for n in range(4):
+        story = Story(f"s{n}", f"Story {n}")
+        for w in range(2):
+            story.entity(f"w{w}", f"Card {n} {w}", "generic", "x", {f"k{i}": "v" for i in range(6)}, slot="secondary_right")
+        assert manager.handle(story.build(), narrate=False)
+    frames = {(name, window): frame for name, story in manager.stories.items() for window, frame in story.frames.items()}
+    boxes = [frame.geometry() for frame in frames.values() if frame.isVisible()]
+    assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:]) and not any(b.intersects(QRect(360, 0, 560, 700)) for b in boxes)
+    rolled = [key for key, frame in frames.items() if frame.rolled]
+    assert rolled and all(key[0] != "s3" for key in rolled)             # the newest is whole
+    manager.unroll(*rolled[0])
+    assert not frames[rolled[0]].rolled
+    first = min((f for f in frames.values() if f.geometry().x() > 640), key=lambda f: f.geometry().y())
+    key = next(k for k, f in frames.items() if f is first)
+    manager.close_window(*key)
+    manager.tidy()
+    assert min(f.geometry().y() for k, f in frames.items() if k != key and f.geometry().x() > 640 and f.isVisible()) == first.geometry().y()
+    manager.shutdown()
