@@ -171,6 +171,8 @@ With 2,367 names to choose from, one word of its first guess fitted the label of
 
 ## Aircraft, signs and plates
 
+![An airliner, its tail number, whose it is and where it is stationed](../../media/assistant-planes.jpg)
+
 | Say, or rest on | What comes |
 |---|---|
 | A tail number on a photo or in a text | The type, whose it is, and where it is now; for airlines and public services also where they are stationed |
@@ -190,6 +192,8 @@ On a map of all that flies, those are dots without a name. Who flies an aircraft
 ## Getting to the bottom of a picture
 
 *Clear the screen* closes every window of hers at once.
+
+![A driving video: locked on to the white car](../../media/assistant-follow.jpg)
 
 These work on a still picture and on a playing video, where they go by the thing you locked onto or the picture showing now.
 

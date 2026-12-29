@@ -11,14 +11,14 @@
 
 ## See it work
 
-[![Aurelia on a Windows desktop: the reticle snaps onto icons, names the Moon and its seas, a car, follows a white car in a video, tracks a flight, and finds two notes that disagree](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+[![Aurelia on a Windows desktop: she takes a drawn Moon for the Moon, finds two notes that disagree, plans a trip, names a van and its wheel, locks onto a moving boat, marks the safe squares of a game, and lays out a made-up case](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
 
-**[Watch it with sound](media/aurelia-demo.mp4)** (87 seconds). Point at anything, and Aurelia says what it is, looks up the rest and links
+**[Watch it with sound](media/aurelia-demo.mp4)** (83 seconds). Point at anything, and Aurelia says what it is, looks up the rest and links
 it to what you read before. The longer you look, the deeper she goes.
 
 *The real program on a real Windows desktop, a test computer at GitHub, with no AI model connected. A script moves the pointer and
-asks the questions, the mail and notes are made up, the scenes come from several recordings, and her voice was mixed in from her own clips because
-that computer has no loudspeaker. Photos: [credits](media/CREDITS.md).*
+asks the questions, waits are cut out, the mail, notes and case are made up, and the scenes come from several recordings. That computer has no
+loudspeaker, so her sentences were laid in afterwards, word for word, in the voice she has now. Photos and videos: [credits](media/CREDITS.md).*
 
 ```
 python -m pip install -e ".[assistant,natural-voice]"
@@ -89,15 +89,17 @@ with your approval.
 | **Moods** | Her voice and her words go with what she reads: grave over bad news, glad over good. She jokes when asked, and not over a grave page |
 | **Updates** | Checks, downloads, installs and restarts by itself, and goes back when the new version does not start |
 
-![The Moon, laid against her map: its seas and craters named, each tied to its place](media/assistant-moon.jpg)
+![A Moon drawn on the wallpaper: she says it is the Moon, in a drawing of a night sky, and brings up what is known and new about it](media/assistant-drawn-moon.jpg)
 
-![A car: make and model, then its wheel and number plate, each found and named by itself](media/assistant-car.jpg)
+![A van in a photo: named, then its parts found, with the reticle on a wheel](media/assistant-van.jpg)
 
-![A driving video: locked on to the white car](media/assistant-follow.jpg)
+![A playing video: locked on to a moving boat](media/assistant-boat.jpg)
 
-![An airliner, its tail number, whose it is and where it is stationed](media/assistant-planes.jpg)
+![Mines, on its own page: the squares that are proven safe in green, the mines in red](media/assistant-game.jpg)
 
-![A road trip planned from a mail and two notes](media/assistant-trip.jpg)
+![A made-up case: who was where and when, by a statement and by the door log, and what does not fit](media/assistant-case.jpg)
+
+![A trip to Peru planned from a mail and two notes: the way, the days, and pages to book it](media/assistant-peru.jpg)
 
 - **Run it:** see the commands [above](#see-it-work). [The guide](aurelia/hud/README.md) also says what has
   not been tested yet. For free conversation, get a local model first: `ollama pull qwen3:4b`.
