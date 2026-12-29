@@ -45,7 +45,7 @@ jobs:
       - run: python -u tests/windows/film/placeprobe.py
         if: "!contains(github.event.head_commit.message, '[media]')"
         env: {QT_QPA_PLATFORM: offscreen, PYTHONUTF8: "1"}
-  # "[scout] [voiced]" films the film in which she is spoken to; "[voiced a]" or "[voiced b]" one half of it
+  # "[scout] [voiced]" films the film in which she is spoken to; "[voiced a]", "[voiced b]" or "[voiced c]" one part of it
   voiced:
     if: contains(github.event.head_commit.message, '[voiced')
     runs-on: windows-latest
@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[voiced a]') && '["a"]' || contains(github.event.head_commit.message, '[voiced b]') && '["b"]' || '["a","b"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[voiced a]') && '["a"]' || contains(github.event.head_commit.message, '[voiced b]') && '["b"]' || contains(github.event.head_commit.message, '[voiced c]') && '["c"]' || '["a","b","c"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

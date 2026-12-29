@@ -58,3 +58,15 @@ def test_an_election_is_no_glad_story_and_background_deaths_make_no_sad_one():
             + "The protests began after a station canopy collapsed and killed 16 people. Critics said the deaths were avoidable. Families of the victims mourn.")
     assert mood.of(long) == mood.CALM and mood.of("The mayor won the election on Sunday.") == mood.CALM
     assert mood.of("Bombing kills at least 20 in the capital. " + "Officials said the rescue continues. " * 40) == mood.GRAVE
+
+
+def test_she_takes_a_score_as_it_is():
+    from aurelia.mind.chat import _SCORE, _scored
+    assert _scored(8, 8) == "Eight of eight. A clean sheet. I will take it."
+    assert _scored(6, 8).startswith("Six of eight. I am pleased")
+    assert _scored(4, 8).startswith("Four of eight. About what I expect")
+    assert "That is poor, and I will not dress it up" in _scored(2, 8)
+    assert _SCORE.fullmatch("That was 5 of 8.") and _SCORE.fullmatch("you got 3 out of 8 right") and not _SCORE.fullmatch("page 3 of the report")
+    chat = Chat()
+    assert chat.reply("That was five of eight.", Scene()).say[0].startswith("Five of eight. About what I expect")
+    assert chat.reply("you got none of 8", Scene()).say[0].startswith("None of eight. That is poor")

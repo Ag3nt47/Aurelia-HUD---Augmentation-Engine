@@ -1,6 +1,6 @@
 """The fourth film: nobody types to her. A second voice talks to her, and what it says goes into her own speech recognition.
 
-    python tests/windows/film/voiced.py OUT [a|b|scene ...]
+    python tests/windows/film/voiced.py OUT [a|b|c|scene ...]
 
 The narrator's lines are written here, and so is where the hand goes. What Aurelia answers, opens and types is her own;
 the news is whatever is in the news on the day of the film."""
@@ -47,7 +47,7 @@ def before():
     path = HOME / "emma.bin"
     path.write_bytes(urllib.request.urlopen(natural.SOURCE + NARRATOR[0], timeout=60).read())
     assert path.stat().st_size == NARRATOR[1]
-    ENGINE = natural.NaturalVoice._load()[0], np.fromfile(path, np.float32).reshape(-1, 1, 256)
+    ENGINE = natural.Synth._load()[0], np.fromfile(path, np.float32).reshape(-1, 1, 256)
     began = time.time()
     for text in re.findall(r'\bask\("([^"]+)"', Path(__file__).read_text(encoding="utf-8")):
         spoken(text)
@@ -120,7 +120,9 @@ SHEET = f"""<!doctype html><html><head><meta charset=utf-8><title>Driver sheet</
 <p id=s1>The convoy leaves Krakow on 2 January 2027 at 07:30, with a full tank.</p><p id=s2>Fuel budget: $52,000 for twelve trucks.</p><p id=s3>Snow chains, two drivers in each truck.</p></div>{SPOTS}</body></html>"""
 REPORT = ((1, "Convoy report"), (0, "This report is made up for the film."), (1, "Plan"), (0, "The convoy leaves on Monday with twelve trucks and 84 tonnes."), (0, "Departure from Krakow, then Lviv, Kyiv and Zaporizhzhia."), (1, "The road ahead"))
 MYSTERY = ("sign", "italy", "tree", "city", "pass")
-BLIND = []                                      # three of the eight she has never been shown, drawn when the film starts
+BLIND = []                                      # the eight she has never been shown, in an order drawn when the film starts
+LANDS = []                                      # the country each of them was taken in
+NAMED = {}                                      # every country she could name, and its code
 
 
 def pages(key):
@@ -136,13 +138,20 @@ def pages(key):
 addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='It was taken here: '+told[n];if(e.key=='n'){{n++;go()}}}})</script>{SPOTS}</body></html>""", encoding="utf-8")
     from aurelia.mind.places import country_name
     unseen = json.loads((HERE / "places" / "blind" / "truth.json").read_text(encoding="utf-8"))
-    BLIND[:] = random.sample(sorted(unseen), 3)
-    print("BLIND", BLIND, flush=True)
+    BLIND[:] = random.sample(sorted(unseen), len(unseen))
+    LANDS[:] = [unseen[n]["told"].split(", ")[-1] for n in BLIND]
+    print("BLIND", BLIND, LANDS, flush=True)
+    from aurelia.mind import deduce
+    NAMED.update(deduce._codes())           # name -> code
     for n, name in enumerate(BLIND, 1):
         (SITE / f"u{n}.jpg").write_bytes((HERE / "places" / "blind" / f"{name}.jpg").read_bytes())
         take.CREDITS.append(f"Photo {name}: Mapillary {unseen[name]['mapillary']}, CC BY-SA 4.0")
     named_ = [", ".join(unseen[n]["told"].split(", ")[:-1] + [country_name(unseen[n]["told"].split(", ")[-1])]) for n in BLIND]
-    (SITE / "blind.html").write_text((SITE / "where.html").read_text(encoding="utf-8").replace(told, json.dumps(named_, ensure_ascii=False)).replace("'m'+(n+1)", "'u'+(n+1)").replace("<title>Photos", "<title>Drawn at random"), encoding="utf-8")
+    score = """<div id=s style="position:absolute;right:28px;top:18px;font:24px Consolas;color:#38e8ff;text-align:right;line-height:1.5"></div><script>let c={y:0,x:0,s:0,g:0,h:0};
+addEventListener('keydown',e=>{if(e.key in c){c[e.key]++;document.getElementById('s').innerHTML='Random photos, never shown to her<br>What she stood by: right '+c.y+' of '+(c.y+c.x)+
+(c.s?' &nbsp;(stood by nothing: '+c.s+')':'')+'<br>Her first guess of the country: right '+c.g+' of '+(c.g+c.h)}})</script>"""
+    page = (SITE / "where.html").read_text(encoding="utf-8").replace(told, json.dumps(named_, ensure_ascii=False)).replace("'m'+(n+1)", "'u'+(n+1)").replace("<title>Photos", "<title>Drawn at random")
+    (SITE / "blind.html").write_text(page.replace("</body>", score + "</body>"), encoding="utf-8")
     (SITE / "traffic.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{take.DARK};background:#000;overflow:hidden"><video src="traffic.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:contain"></video></body></html>""", encoding="utf-8")
 
     old = take.MAIL
@@ -365,20 +374,54 @@ def reasoning():
     front()
 
 
+def judged(said, truth):
+    """What she stood by and what she guessed, read off her own words. Gives (stood by, whether that was right or None when
+    she stood by nothing narrower than half the world, country guessed first, whether that was right)."""
+    import re
+
+    from aurelia.mind import deduce
+    stood, right = "", None
+    if (m := re.search(r"([^.]+?): that much I stand by", said)):
+        stood = m[1].strip()
+        lands = next((set(codes.split()) for name, codes in deduce.PARTS if name.lower() == stood.lower()), None) or {NAMED[n] for n in re.split(r" or ", stood) if n in NAMED} or {NAMED.get(stood.removeprefix("The "), "")}
+        right = truth in lands
+    elif "I stand by no more than" not in said and (m := re.search(r"This is (?:the )?([^,.]+)", said)):
+        stood = m[1].strip()
+        right = NAMED.get(stood, NAMED.get("The " + stood, "")) == truth
+    spots = sorted((said.find(name), name) for name in NAMED if re.search(rf"\b{re.escape(name)}\b", said))
+    guess = next((name for at, name in spots if not stood or " or " not in stood or at > said.find("stand by")), spots[0][1] if spots else "")
+    return stood, right, guess, bool(guess) and NAMED[guess] == truth
+
+
 def blind():
-    """Three photos she has never been shown, drawn when the film started. The answer comes up after hers."""
+    """Eight photos she has never been shown, in an order drawn when the film started. After each answer the page shows where
+    it was taken, and keeps two scores: whether what she stood by was true, and whether her first guess of the country was."""
     open_page("blind", 4)
-    for n in range(1, 4):
+    tally = {"y": 0, "x": 0, "s": 0, "g": 0, "h": 0}
+    for n in range(1, len(BLIND) + 1):
+        began = time.time()
         rest(f"unseen {n}", random.randint(800, 1080), random.randint(380, 560), 7, then=0.5)
-        ask("Aurelia, where was this taken?" if n == 1 else "And this one?", 2.5, 70)
+        ask("Aurelia, where was this taken?" if n in (1, 5) else "And this one?", 2.0, 70)
+        said = " ".join(e.get("text", "") for e in since(began, "clip"))
+        stood, right, guess, fits = judged(said, LANDS[n - 1])
+        mark("blind", n=n, photo=BLIND[n - 1], truth=LANDS[n - 1], stood=stood, right=right, guess=guess, fits=fits, said=said[:400])
         shot(f"blind{n}")
-        show("How I worked", "steps", stay=2.5)
+        if n in (1, 4):
+            show("How I worked", "steps", stay=2.5)
         keys("r")
-        time.sleep(3.0)
-        shot(f"blind-told{n}")
-        ask("Clear the windows.", 0.6)
-        keys("n") if n < 3 else None
         time.sleep(1.2)
+        for key in ("s" if right is None else "y" if right else "x", "g" if fits else "h"):
+            tally[key] += 1
+            keys(key)
+            time.sleep(0.4)
+        time.sleep(2.0)
+        shot(f"blind-told{n}")
+        ask("Clear the windows.", 0.5) if n % 2 == 0 else None
+        keys("n") if n < len(BLIND) else None
+        time.sleep(1.2)
+    mark("blind score", **tally)
+    if tally["y"] + tally["x"]:
+        ask(f"Aurelia, that was {tally['y']} of {tally['y'] + tally['x']}.", 1.5, 30)
 
 
 def traffic():
@@ -400,15 +443,15 @@ def traffic():
     time.sleep(1.0)
 
 
-take.PARTS = {"a": [morning, mail, sheet, news, report, goodbye], "b": [deduction, blind, traffic]}
+take.PARTS = {"a": [morning, mail, sheet, news, report, goodbye], "b": [deduction], "c": [blind, traffic]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.stage.desktop = desk
 take.shut = lambda: (keys("ctrl", "shift", "w"), time.sleep(1.5))     # the hand closes the browser; nothing is typed to her
 take.stage.wallpaper = paper
 take.LISTEN = "open"
-take.NEEDS_VIDEO, take.NEEDS_WRITER = {"b", "traffic"}, {"a", "report"}
-take.SHUT = {"blind", "traffic"}
+take.NEEDS_VIDEO, take.NEEDS_WRITER = {"c", "traffic"}, {"a", "report"}
+take.SHUT = {"deduction", "blind", "traffic"}
 
 if __name__ == "__main__":
     os.environ["FILM_EAR"] = "1"

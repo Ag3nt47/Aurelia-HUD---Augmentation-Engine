@@ -204,3 +204,26 @@ def test_an_address_on_a_board_gives_the_town_and_not_the_spot():
     assert board.near.name == "Abbiategrasso" and board.lands == {"IT"}
     assert not [w for w in read if w.said == "miles"]                       # (MI) is Milan
     assert names_in(lines)[0] == "Via Ada Negri" and not any("oiocato" in n or "Bigiott" in n for n in names_in(lines))        # small print is no name
+
+
+def test_she_stands_by_only_what_is_sure():
+    assert d.commit({"ES": 0.97, "PT": 0.02}) == ("Spain", frozenset({"ES"}), 0.97)
+    name, lands, share = d.commit({"ES": 0.6, "PT": 0.37, "IT": 0.02})
+    assert name == "Spain or Portugal" and lands == {"ES", "PT"} and share == pytest.approx(0.97)
+    name, lands, _ = d.commit({"ES": 0.5, "IT": 0.25, "GR": 0.22})
+    assert name == "southern Europe" and {"ES", "IT", "GR"} <= lands
+    assert d.commit({"FR": 0.4, "PL": 0.3, "JP": 0.26})[0] == "Europe or Asia"
+    assert d.commit({"FR": 0.4, "BR": 0.3, "JP": 0.3}) is None                 # nothing narrower than the world: she says so
+    codes = set(d._codes().values())
+    assert all(code in codes for _, part in d.PARTS for code in part.split() if code != "XK")
+
+
+def test_what_she_stands_by_is_said_apart_from_her_best_guess():
+    sure = lambda chance: "" if chance > 60 else f"{chance} percent"       # noqa: E731
+    guess = d.Deduction(sure=("southern Europe", frozenset({"ES", "IT"}), 0.96), countries=[("Spain", 48), ("Italy", 40)],
+                        steps=[d.Step(d.HALF, "Northern hemisphere", 97), d.Step(d.PART, "Southern Europe", 95), d.Step(d.COUNTRY, "Spain", 48, ("how the streets and the land look",))])
+    assert d.sentence(guess, sure) == "Southern Europe: that much I stand by. Perhaps Spain, 48 percent, going by how the streets and the land look. If not, Italy."
+    lost = d.Deduction(countries=[("Spain", 40), ("Chile", 30)], steps=[d.Step(d.HALF, "Northern hemisphere", 60), d.Step(d.COUNTRY, "Spain", 40, ("how the streets and the land look",))])
+    assert d.sentence(lost, sure).startswith("I stand by no more than the northern hemisphere here. Perhaps Spain, 40 percent")
+    known = d.Deduction(sure=("Spain", frozenset({"ES"}), 0.97), countries=[("Spain", 96)], steps=[d.Step(d.HALF, "Northern hemisphere", 97), d.Step(d.COUNTRY, "Spain", 96, ("a sign that names Sevilla",))])
+    assert d.sentence(known, sure) == "This is Spain, going by a sign that names Sevilla."

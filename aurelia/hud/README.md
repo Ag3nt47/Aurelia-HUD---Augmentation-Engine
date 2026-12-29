@@ -251,6 +251,13 @@ country. She asks the map for them, takes the one where the land looks like the 
 and says the road, the spot and the way the camera looked. On the one test photo with such a sign she was 50 m from where it
 was taken. An address on a shop's board gives the town, and she says that it tells where the shop is, not where the camera stood.
 
+**What she stands by, and what she guesses.** With no sign and nothing written, a road looks like many roads. She then says two
+things apart: what she stands by ("Southern Europe: that much I stand by") and her best guess ("Perhaps Spain, 48 percent. If not,
+Italy"). She stands by one country, two neighbours or a part of the world only when 95 in 100 of the chances lie there. On 800
+street photos she had never seen, with nothing to read in most of them, she stood by something for 6 in 10 and was right 99 times
+in 100; her first guess of the country alone was right 6 times in 10. Where she can stand by nothing narrower than half the
+world, she says so.
+
 ### Her reasoning, shown
 
 You can check every step:

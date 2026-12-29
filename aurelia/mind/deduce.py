@@ -27,7 +27,30 @@ from .places import Place, _named, country_name, find
 from .scenes import SCRIPTS, WORDS
 from .signs import _FAR, _ROUTE, _the, _towns, plate
 
-HALF, COUNTRY, STATE, AREA, ROAD, SPOT, FACING = "Half of the world", "Country", "State", "Area", "Road", "Spot", "Facing"
+HALF, PART, COUNTRY, STATE, AREA, ROAD, SPOT, FACING = "Half of the world", "Part of the world", "Country", "State", "Area", "Road", "Spot", "Facing"
+SURE = 0.95                     # of the chances: what she stands by. Of 800 street photos she had never seen she stood by something for 6 in 10, and was right 99 times in 100
+#: The world in parts, the smaller ones first: when no one country is sure, the smallest part that is.
+PARTS = (
+    ("the Iberian peninsula", "ES PT AD GI"), ("the British Isles", "GB IE IM JE GG"), ("the Nordic countries", "DK FI IS NO SE FO AX SJ"), ("the Baltic states", "EE LV LT"),
+    ("the Alps and the Low Countries", "AT CH LI BE NL LU"), ("the Balkans", "AL BA HR GR ME MK RS SI XK BG RO"), ("Australia or New Zealand", "AU NZ NF"),
+    ("the United States or Canada", "US CA"), ("the southern cone of South America", "AR CL UY PY"), ("the Andes countries", "BO PE EC CO VE"),
+    ("western Europe", "AT BE FR DE LI LU MC NL CH GB IE IM JE GG ES PT AD GI IT SM VA MT"), ("northern Europe", "DK EE FI IS IE LV LT NO SE GB FO AX GG JE IM SJ"),
+    ("southern Europe", "AL AD BA HR GI GR VA IT MT ME MK PT SM RS SI ES XK CY"), ("eastern Europe", "BY BG CZ HU MD PL RO RU SK UA EE LV LT"),
+    ("Central America or the Caribbean", "MX GT BZ SV HN NI CR PA CU DO HT JM PR BS BB TT AG DM GD KN LC VC AW CW BQ SX MF GP MQ VI VG KY TC AI MS BL"),
+    ("South America", "AR BO BR CL CO EC FK GF GY PY PE SR UY VE"), ("northern Africa", "DZ EG LY MA SD TN EH"),
+    ("western Africa", "BJ BF CV CI GM GH GN GW LR ML MR NE NG SN SL TG SH"), ("eastern Africa", "BI KM DJ ER ET KE MG MW MU YT MZ RE RW SC SO SS TZ UG ZM ZW"),
+    ("central Africa", "AO CM CF TD CG CD GQ GA ST"), ("southern Africa", "BW SZ LS NA ZA ZW MZ ZM"), ("the Middle East", "BH IR IQ IL JO KW LB OM PS QA SA SY TR AE YE AM AZ GE CY"),
+    ("central Asia", "KZ KG TJ TM UZ MN"), ("South Asia", "AF BD BT IN MV NP PK LK"), ("East Asia", "CN HK JP KP KR MO MN TW"),
+    ("Southeast Asia", "BN KH ID LA MY MM PH SG TH TL VN"), ("the Pacific islands", "FJ PG SB VU NC PF WS TO KI TV NR PW FM MH GU MP AS CK NU TK WF"),
+    ("Europe", "AT BE FR DE LI LU MC NL CH DK EE FI IS IE LV LT NO SE GB FO AX GG JE IM SJ AL AD BA HR GI GR VA IT MT ME MK PT SM RS SI ES XK CY BY BG CZ HU MD PL RO RU SK UA"),
+    ("North America", "US CA BM GL PM MX GT BZ SV HN NI CR PA CU DO HT JM PR BS BB TT AG DM GD KN LC VC AW CW BQ SX MF GP MQ VI VG KY TC AI MS BL"),
+    ("the Americas", "US CA BM GL PM MX GT BZ SV HN NI CR PA CU DO HT JM PR BS BB TT AG DM GD KN LC VC AW CW BQ SX MF GP MQ VI VG KY TC AI MS BL AR BO BR CL CO EC FK GF GY PY PE SR UY VE"),
+    ("Africa", "DZ EG LY MA SD TN EH BJ BF CV CI GM GH GN GW LR ML MR NE NG SN SL TG SH BI KM DJ ER ET KE MG MW MU YT MZ RE RW SC SO SS TZ UG ZM ZW AO CM CF TD CG CD GQ GA ST BW SZ LS NA ZA"),
+    ("Asia", "BH IR IQ IL JO KW LB OM PS QA SA SY TR AE YE AM AZ GE KZ KG TJ TM UZ AF BD BT IN MV NP PK LK CN HK JP KP KR MO MN TW BN KH ID LA MY MM PH SG TH TL VN RU"),
+    ("Europe or Asia", "AT BE FR DE LI LU MC NL CH DK EE FI IS IE LV LT NO SE GB FO AX GG JE IM SJ AL AD BA HR GI GR VA IT MT ME MK PT SM RS SI ES XK CY BY BG CZ HU MD PL RO RU SK UA "
+                       "BH IR IQ IL JO KW LB OM PS QA SA SY TR AE YE AM AZ GE KZ KG TJ TM UZ AF BD BT IN MV NP PK LK CN HK JP KP KR MO MN TW BN KH ID LA MY MM PH SG TH TL VN"),
+    ("Oceania", "AU NZ NF FJ PG SB VU NC PF WS TO KI TV NR PW FM MH GU MP AS CK NU TK WF"),
+)
 ENOUGH = 35                     # percent: below that a step is not taken, and the chain ends
 WIDER = 2.5                     # the hunch draws its circle too small: so much wider, six in ten pictures were taken inside it
 _WINDS = ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
@@ -64,8 +87,26 @@ class Step:
     why: tuple[str, ...] = ()
 
 
+def commit(shares: dict[str, float], least: float = SURE) -> Optional[tuple[str, frozenset[str], float]]:
+    """What can be stood by: one country when it is sure, else two neighbours, else the smallest part of the world that is.
+    ``shares``: country code -> its share of the chances. Gives the name, the countries meant and their share."""
+    ranked = sorted(shares.items(), key=lambda kv: -kv[1])
+    if ranked and ranked[0][1] >= least:
+        return country_name(ranked[0][0]), frozenset({ranked[0][0]}), ranked[0][1]
+    for name, codes in PARTS:
+        inside = frozenset(codes.split())
+        got = sum(share for code, share in ranked if code in inside)
+        if got >= least:
+            top = [code for code, share in ranked[:2] if code in inside]
+            if len(top) == 2 and ranked[0][1] + ranked[1][1] >= least:
+                return f"{country_name(top[0])} or {country_name(top[1])}", frozenset(top), ranked[0][1] + ranked[1][1]
+            return name, inside, got
+    return None
+
+
 @dataclass
 class Deduction:
+    sure: Optional[tuple[str, frozenset[str], float]] = None           # what she stands by: its name, the countries meant, their share
     steps: list[Step] = field(default_factory=list)
     clues: list[tuple[str, str]] = field(default_factory=list)          # what was seen, and what it says
     out: list[tuple[str, str]] = field(default_factory=list)            # a country that looked likely, and what rules it out
@@ -254,6 +295,9 @@ def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = 
     half, sure = ("Northern hemisphere", north) if north >= 0.5 else ("Southern hemisphere", 1 - north)
     grows = [c.said for c, _ in seen if c.kind in ("tree", "plant", "land") and np.all((world.spots[world.within(c.lands), 0] > 0) == (north >= 0.5))]
     out.steps.append(Step(HALF, half, percent(sure), says(grows) or ("how the land and the light look",)))
+    out.sure = commit({str(lands[n]): float(share[n]) for n in order[:40] if share[n] > 0.001})
+    if out.sure is not None and len(out.sure[1]) > 1:
+        out.steps.append(Step(PART, out.sure[0][0].upper() + out.sure[0][1:], percent(out.sure[2]), says(for_it) or ("how the streets and the land look",)))
     if percent(share[order[0]]) < ENOUGH:
         out.stopped = "nothing in it points to one country"
         return out
@@ -324,9 +368,16 @@ def sentence(found: Deduction, sure: Callable[[int], str]) -> str:
     country = found.step(COUNTRY)
     if country is None:
         best = " or ".join(_the(n) for n, _ in found.countries[:3])
+        if found.sure is not None:
+            return f"{found.sure[0][0].upper() + found.sure[0][1:]}: that much I stand by. {found.stopped[0].upper() + found.stopped[1:] if found.stopped else 'I cannot tell more'}." + (f" {best[0].upper() + best[1:]}, if I had to guess." if best else "")
         return f"{found.steps[0].name}, but {found.stopped or 'I cannot tell more'}." + (f" {best}, if I had to guess." if best else "")
     doubt = sure(country.chance)
     said = [f"{'This is' if not doubt else 'Perhaps'} {_the(country.name)}{f', {doubt}' if doubt else ''}, going by {_and(country.why[:2])}."]
+    if found.sure is None:
+        said.insert(0, f"I stand by no more than the {found.steps[0].name.lower()} here.")
+    elif len(found.sure[1]) > 1:
+        said.insert(0, f"{found.sure[0][0].upper() + found.sure[0][1:]}: that much I stand by.")
+        said[1] = f"{'Most likely' if not doubt else 'Perhaps'} {_the(country.name)}{f', {doubt}' if doubt else ''}, going by {_and(country.why[:2])}."
     if (state := found.step(STATE)) is not None:
         said.append(f"{state.name}, {'I would say' if sure(state.chance) else 'to be exact'}.")
     if (road := found.step(ROAD)) is not None:

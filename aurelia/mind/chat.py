@@ -67,6 +67,8 @@ _WORD = re.compile(r"what (?:does|is) (?:this|that) word(?: mean)?(?: here)?|wha
 _JOKE = re.compile(r"(?:(?:tell|give) (?:me|us) (?:a|another|one more) joke|(?:another|one more) (?:joke|one)|make me (?:laugh|smile)|say something funny|(?:do you )?know (?:a|any) jokes?|cheer me up|joke)[?.!\s]*", re.IGNORECASE)
 _FEEL = re.compile(r"(?:how do you feel(?: about (?:all )?(?:this|that|it|of (?:this|that|it)))?|how are you feeling|what(?:'s| is) your mood|are you (?:happy|sad|ok(?:ay)?)|how does (?:this|that|it) make you feel)[?.!\s]*", re.IGNORECASE)
 _OPINION = re.compile(r"(?:what do you (?:think|make)(?: (?:of|about) (?:this|that|it))?|(?:do )?you like (?:this|that|it)|is(?:n't| not)? (?:this|that|it) (?:sad|awful|terrible|great|good|nice|wonderful|lovely)|thoughts)[?.!\s]*", re.IGNORECASE)
+_COUNT = "zero|none|one|two|three|four|five|six|seven|eight|nine|ten"
+_SCORE = re.compile(rf"(?:(?:that(?:'s| was| is| makes)|you (?:got|scored|had)|so,?|score:?) )?(\d{{1,3}}|{_COUNT}) (?:out )?of (\d{{1,3}}|{_COUNT})(?: (?:right|correct|countries|photos|points))*[.!\s]*", re.IGNORECASE)
 _ALIVE = re.compile(r"(?:are you (?:alive|real|human|a (?:person|robot|machine|computer|program)|conscious|sentient)|do you (?:have|feel) (?:feelings|emotions|anything)|can you feel)[?.!\s]*", re.IGNORECASE)
 _STATES = (("bored", re.compile(r"i(?:'m| am) (?:so |really |a bit )?bored[.!\s]*", re.IGNORECASE)), ("tired", re.compile(r"i(?:'m| am) (?:so |really |a bit )?(?:tired|exhausted|worn out|sleepy)[.!\s]*", re.IGNORECASE)),
            ("sad", re.compile(r"i(?:'m| am) (?:so |really |a bit |feeling )?(?:sad|down|upset|lonely|stressed|anxious|having a bad day)[.!\s]*", re.IGNORECASE)),
@@ -105,6 +107,23 @@ def _a(name: str) -> str:
 
 def _first(sentences: list[str], most: int = 2) -> list[str]:
     return [s if s.endswith((".", "!", "?", "…")) else s + "." for s in sentences[:most]]
+
+
+def _count(said: str) -> int:
+    return int(said) if said.isdigit() else max(0, _COUNT.split("|").index(said.lower()) - 1) if said.lower() != "zero" else 0
+
+
+def _scored(right: int, of: int) -> str:
+    """What she makes of a score she is told: glad of a good one, and plain about a poor one and why."""
+    words = ("None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
+    count = f"{words[right] if right < len(words) else right} of {words[of].lower() if of < len(words) else of}"
+    if right == of:
+        return f"{count}. A clean sheet. I will take it."
+    if right * 3 >= of * 2:
+        return f"{count}. I am pleased with that. Where I was wrong, I had the land to go by and nothing written."
+    if right * 2 >= of:
+        return f"{count}. About what I expect from roads with nothing written on them. Give me a sign, and I do better."
+    return f"{count}. That is poor, and I will not dress it up. A road with no sign and no landmark leaves me the land alone, and the land repeats itself."
 
 
 class Chat:
@@ -171,6 +190,8 @@ class Chat:
             return Reply([self._vary("Glad it helped.", "Thank you.", "Good to hear.", *(mood.QUIPS["praise"] if mood.may_joke(feels) else ()))])
         if _FEEL.fullmatch(text):
             return Reply([mood.FEELS[feels]])
+        if (score := _SCORE.fullmatch(text)) and 0 < _count(score[2]) >= _count(score[1]):
+            return Reply([_scored(_count(score[1]), _count(score[2]))])
         if _ALIVE.fullmatch(text):
             return Reply([mood.QUIPS["alive"][0]])
         if _OPINION.fullmatch(text) and mood.THINKS.get(feels):
