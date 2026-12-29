@@ -31,6 +31,7 @@ from ..mind.sureness import doubt, with_doubt
 from ..sense.snap import distance
 from ..spatial.paths import data_dir
 from ..spatial.storyteller import Story
+from .whereabouts import Whereabouts
 
 if TYPE_CHECKING:
     from .research import Research
@@ -129,6 +130,7 @@ class Proof(QObject):
         super().__init__(research)
         self.research, self.host = research, research.host
         self.scenes = scenes.Scenes()
+        self.whereabouts = Whereabouts(self)
         self._held: Optional[bytes] = None      # the picture a search was offered for
         self._held_name = ""
         self._over = ""
@@ -370,6 +372,9 @@ class Proof(QObject):
             name, chance = (first(look.name), look.chance) if look is not None and look.sort == "place" else (seen.best.name, seen.chance)
             about = look.found if look is not None and look.sort == "place" and look.found else lookup.about(name, "place", news=False) if research.scholar.online else None
             found = scenes.Scenes.landmark(name, chance or 90, about.spots if about else ())
+        if found is None and self.whereabouts.tell(subject, pictures, (look.name if look else "") or (seen.best.name if seen.best else ""), setting):
+            self._done()
+            return
         if found is None:
             words = []
             if research.abilities.has("reader"):

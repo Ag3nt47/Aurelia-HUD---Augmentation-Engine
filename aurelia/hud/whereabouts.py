@@ -1,0 +1,207 @@
+"""Shows how she works out where a picture was taken: the steps, what each goes by, what is ruled out, and the map.
+
+The first answer comes from the picture alone. If there are names in it, the map is asked where they meet, and photos from
+there are laid beside this one. Of a person or a home she says the country or the state, and stops.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import TYPE_CHECKING, Any, Optional, Sequence
+
+from ..mind import deduce, spot
+from ..mind.deduce import AREA, COUNTRY, FACING, HALF, ROAD, SPOT, Deduction, Step
+from ..mind.hunch import Hunch
+from ..mind.places import Place, nearest
+from ..mind.sureness import doubt, with_doubt
+from ..spatial.storyteller import Story
+
+if TYPE_CHECKING:
+    from .proof import Proof, Subject
+
+log = logging.getLogger("aurelia.hud")
+STORY = "aurelia-proof-where"
+WAIT_S = 900.0                                  # so long she waits for what she fetches before she lets it be
+
+
+class Whereabouts:
+    def __init__(self, proof: "Proof") -> None:
+        self.proof, self.research, self.host = proof, proof.research, proof.host
+        self.hunch = Hunch(self.research.abilities)
+        self.book = deduce.Clues()
+        self._turn = 0                          # of the last question: an answer to an older one is dropped
+
+    # -- what is there to go by
+    def _read(self, pictures: Sequence[Any]) -> list[str]:
+        if not self.research.abilities.want("reader", wait=True):
+            return []
+        return list(dict.fromkeys(w.text for p in pictures[:3] for w in self.research.nets.writing(p, 0.75)))
+
+    def _people(self, picture: Any) -> list[float]:
+        """How much of the picture each person in it fills."""
+        if not self.research.abilities.has("finder"):
+            return []
+        whole = picture.shape[0] * picture.shape[1]
+        return [s.box[2] * s.box[3] / whole for s in self.research.nets.things(picture, 0.5) if s.name.lower() == "person"]
+
+    def _clues(self, picture: Any, looks: Sequence[Any]) -> list[tuple[Any, float]]:
+        """Only what is found in the picture is spoken of: a desert may look like one with cacti and have none."""
+        seen = self.book.seen(looks)
+        if not seen or not self.research.abilities.has("seeker"):
+            return []
+        there = {s.name: s.box for s in self.research.nets.seek(picture, [c.said for c, _ in seen], 0.22)}
+        return [(c, worth) for c, worth in seen if c.said in there]
+
+    # -- the answer
+    def tell(self, subject: "Subject", pictures: Sequence[Any], name: str, setting: str) -> bool:
+        """Goes through the steps. False when the trained eye is not here yet: then the caller gives a rough answer."""
+        self._turn += 1
+        turn, abilities = self._turn, self.research.abilities
+        if not self.hunch.ready():
+            if abilities.want("places", wait=False):
+                return self.tell(subject, pictures, name, setting)
+            if "places" in abilities.getting:
+                threading.Thread(target=self._later, args=(turn, subject, list(pictures), name, setting), name="aurelia-places", daemon=True).start()
+            return False
+        began, eyes = time.monotonic(), self.research.eyes
+        words = self._read(pictures)
+        logs = self.hunch.look(pictures)
+        read, looks = deduce.written(words), [eyes.numbers(p) for p in pictures]
+        closer = deduce.may_go_closer(name, setting, self._people(pictures[0]))
+        world = self.hunch.world()
+        found = deduce.deduce(world, logs, read=read, closer=closer)
+        self._show(found, subject, len(pictures))
+        if (seen := self._clues(pictures[0], looks)) and turn == self._turn:
+            found = deduce.deduce(world, logs, seen, read, closer)
+            self._show(found, subject, len(pictures))
+        found.names = deduce.names_in(words)
+        first = deduce.sentence(found, self._sure)
+        self.research._say.emit(first + self.proof._read_of(found.step(COUNTRY).name if found.step(COUNTRY) else ""))
+        if closer and turn == self._turn and self.research.scholar.online:
+            self._closer(found, pictures[0], subject, len(pictures), turn)
+        self._keep(found, subject, time.monotonic() - began)
+        return True
+
+    @staticmethod
+    def _sure(chance: int) -> str:
+        return f"{chance} percent" if doubt(chance) else ""
+
+    def _later(self, turn: int, subject: "Subject", pictures: list, name: str, setting: str) -> None:
+        """Once the trained eye is here, the question is answered again, if it is still the last one."""
+        ends = time.monotonic() + WAIT_S
+        while "places" in self.research.abilities.getting and time.monotonic() < ends:
+            time.sleep(0.5)
+        if turn == self._turn and self.hunch.ready():
+            try:
+                self.hunch.world()              # laid out once, which takes up to a minute
+                if turn == self._turn:
+                    self.tell(subject, pictures, name, setting)
+            except Exception:
+                log.exception("Where it was taken could not be worked out")
+
+    def _closer(self, found: Deduction, picture: Any, subject: "Subject", count: int, turn: int) -> None:
+        """The road, the spot and the direction. Each only when something shows it."""
+        country = found.step(COUNTRY)
+        code = deduce._codes().get(country.name, "") if country else ""
+        met: Optional[spot.Meeting] = None
+        if found.names and code and country.chance >= 50:
+            self.research._say.emit(f"There {'is a name' if len(found.names) == 1 else 'are names'} in it: {deduce._and(found.names[:3])}. Checking the map.")
+            places = spot.candidates(found.names, code)
+            named = found.step(AREA)
+            sign = found.spot if named is not None and named.why and named.why[0].startswith("a sign") else None
+            met = spot.meet(places, sign, found.within if sign else 0.0)
+            if met is not None:
+                met = spot.narrow(met, found.names)
+        if turn != self._turn:
+            return
+        if met is not None and (len(met.names) > 1 or not met.others):
+            many = len(met.names) > 1
+            chance = 95 if many and not met.others else 80 if many else 55
+            town = nearest(met.lat, met.lon)
+            where = f"near {town.name}" if town else f"{met.lat:.4f}, {met.lon:.4f}"
+            if met.road:
+                found.steps.append(Step(ROAD, f"{met.road}, {where}", chance, (f"“{met.road}” stands in the picture",)))
+            why = f"{deduce._and(met.names[:3])} {'are together only there' if many and not met.others else 'are close to each other there' if many else 'is found once in the country'}"
+            found.steps.append(Step(SPOT, where if not met.road else f"{met.lat:.5f}, {met.lon:.5f}", chance, (why,)))
+            found.spot, found.within = Place(met.road or met.names[0], code, lat=met.lat, lon=met.lon, exact=True), 0.2
+            self._show(found, subject, count)
+        if found.spot is None or found.within > 0.6:
+            return
+        match = spot.beside(picture, spot.views(found.spot.lat, found.spot.lon), enough=lambda: turn != self._turn)
+        if match is None or turn != self._turn:
+            if met is not None and found.step(SPOT) is not None:
+                self.research._say.emit(self._last_words(found, None))
+            return
+        self._matched(found, match)
+        self._show(found, subject, count, match)
+        self.research._say.emit(self._last_words(found, match))
+
+    @staticmethod
+    def _matched(found: Deduction, match: spot.Match) -> None:
+        """Another photo shows the same thing: the camera stood about there."""
+        sure = 97 if match.shared >= spot.SURE else 80
+        found.steps = [s for s in found.steps if s.level != SPOT]
+        found.steps.append(Step(SPOT, f"{match.view.lat:.5f}, {match.view.lon:.5f}", sure, (f"{match.shared} corners are the same as in a photo taken there ({match.view.source})",)))
+        found.spot, found.within = Place(found.spot.name if found.spot else "", lat=match.view.lat, lon=match.view.lon, exact=True), 0.05
+        if match.heading is not None:
+            found.facing = match.heading
+            found.steps.append(Step(FACING, f"{deduce.wind(match.heading)}, {round(match.heading)}°", sure, ("the angle between the two photos",)))
+
+    def _last_words(self, found: Deduction, match: Optional[spot.Match]) -> str:
+        at = found.step(ROAD)
+        where = at.name if at else (f"near {town.name}" if (town := nearest(found.spot.lat, found.spot.lon)) else "there")
+        if match is None:
+            step = found.step(SPOT)
+            return f"{'Got it' if step.chance > 60 else 'My best guess'}: {where}. " + step.why[0][0].upper() + step.why[0][1:] + "."
+        return f"Got it: {where}. A photo somebody else took there shows the same thing" + (f", and the camera looked {deduce.wind(found.facing)}." if found.facing is not None else ".")
+
+    # -- on the screen
+    def _show(self, found: Deduction, subject: "Subject", count: int, match: Optional[spot.Match] = None) -> None:
+        story = Story(STORY, "Where it was taken", ttl_seconds=300)
+        rows = [[s.level, with_doubt(s.name, s.chance), deduce._and(s.why[:2])[:110]] for s in found.steps] or [["Anywhere", "–", "nothing to go by"]]
+        if found.step(COUNTRY) is None and found.countries:
+            rows.append(["Perhaps", ", ".join(with_doubt(n, c, " ") for n, c in found.countries[:3]), "how it looks"])
+        note = f"{count} pictures of the video. " if count > 1 else ""
+        note += "Names from © OpenStreetMap contributors. " if found.step(ROAD) or found.step(SPOT) else ""
+        note += f"Photo beside it: {match.view.source}{f', {match.view.by}' if match and match.view.by else ''}. " if match else ""
+        story.card("steps", "table", "Step by step", {"columns": ["Step", "Answer", "Going by"], "rows": rows[:7], "caption": (note + (found.stopped[:1].upper() + found.stopped[1:] if found.stopped else ""))[:240]}, slot="secondary_right")
+        if found.clues or found.out:
+            rows = [[k, v[:90]] for k, v in found.clues[:6]] + [["Not " + n, why[:90]] for n, why in found.out[:2]]
+            story.card("clues", "table", "What gave it away", {"columns": ["Seen", "Says"], "rows": rows, "caption": ""}, slot="secondary_right")
+        if pins := self._pins(found):
+            story.card("map", "map_pin", "On the map", {"pins": pins, "region": ""}, slot="primary_left")
+        self.proof._show(story)
+
+    @staticmethod
+    def _pins(found: Deduction) -> list[dict]:
+        from ..mind.places import heart_of
+        if found.spot is not None:
+            exact = found.step(SPOT) is not None
+            step = found.step(SPOT) or found.step(AREA)
+            label = (found.spot.name or "Here") if exact else f"around {found.spot.name}"
+            return [{"id": "p0", "label": with_doubt(label[:60], step.chance if step else 0, " "), "lat": found.spot.lat, "lon": found.spot.lon, "severity": "info"}]
+        out = []
+        for n, (name, chance) in enumerate(found.countries[:3]):
+            if (at := heart_of(name)) is not None:
+                out.append({"id": f"p{n}", "label": with_doubt(name, chance, " "), "lat": at.lat, "lon": at.lon, "severity": "info" if n == 0 else "neutral"})
+        return out
+
+    def _keep(self, found: Deduction, subject: "Subject", took: float) -> None:
+        look, last = subject.look, found.last
+        self.research.record.add("placed", steps=[[s.level, s.name, s.chance] for s in found.steps], guesses=found.countries, clues=found.clues, out=found.out, seconds=round(took, 1), of=look.record if look else "")
+        if look is not None and look.about == "picture" and (best := found.step(AREA) or found.step(COUNTRY)) is not None and best.chance >= 50:
+            land = found.step(COUNTRY)
+            look.deeper["Place"] = with_doubt(best.name if best is land else f"{best.name}, {land.name}", best.chance, ", ")
+        self.host._sounding.emit("found" if last is not None and last.level != HALF else "fail")
+
+    # -- in passing
+    def in_passing(self, picture: Any) -> tuple[str, int]:
+        """The country a view looks like, without a word and without the internet, when she has the eye for it."""
+        if not self.hunch.ready():
+            return "", 0
+        found = deduce.deduce(self.hunch.world(), self.hunch.look([picture]), closer=False)
+        land = found.step(COUNTRY)
+        return (land.name, land.chance) if land is not None else ("", 0)
+

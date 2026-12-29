@@ -70,6 +70,10 @@ CATALOGUE: tuple[Ability, ...] = (
             files={"where.onnx": (_PADDLE.format("det", _DET, "onnx"), 4826518, "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"),
                    "what.onnx": (_PADDLE.format("rec", _REC, "onnx"), 16534782, "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"),
                    "signs.yml": (_PADDLE.format("rec", _REC, "yml"), 148345, "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e")}),
+    Ability("places", "An eye for places", "work out where in the world a picture was taken", "you ask where a picture was taken", "GeoCLIP, Vicente Vivanco Cepeda and others, with CLIP, OpenAI", "MIT",
+            called=r"places?|geo\w*|locations?|(an )?eye for places|where (it|things) (was|were) taken", folder="abilities/places",
+            files={"places.onnx": (HF + "Xenova/clip-vit-large-patch14/resolve/c307790166907339eed5a9a53a249af534102536/onnx/vision_model_quantized.onnx", 307001500, "9a658de8944a2001719beabf6c5030cfe7b3dc80e85983f69fc648d6b4d7ec0f"),
+                   "geoclip.whl": ("https://files.pythonhosted.org/packages/1c/07/d2253a204731ef8d1b2f9d6acdeb66ae7a0ea2fee8b274626b2b29f73119/geoclip-1.3.0-py3-none-any.whl", 40292198, "08a93791166a279d52b95c466a952c75f17f654cc61bdf6ab20355325b564dec")}),
     Ability("sharpener", "Clearing pictures", "clear up a small or hazy picture", "a number or a detail is not clear", "Real-ESRGAN general x4 v3, Xintao Wang", "BSD-3-Clause", called=r"sharp\w*|enhanc\w*|clear\w*|upscal\w*|image tools?|video tools?|picture tools?", folder="abilities/sharpener",
             files={"sharpener.onnx": (HF + "CoderViking/realesr-general-x4v3-onnx/resolve/c6a971706797c7502945a2b4c4274fce4900d4ab/realesr-general-x4v3.onnx", 4866417, "1940a93ee08283a0a7286183186357b1688fe9fa8ede74604b424586aaddf112")}),
 )
