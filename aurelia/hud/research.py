@@ -60,7 +60,7 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 
 
 #: Her own tag on a thing in a video, where the system does not keep her drawing out of the picture.
-_OWN_TAG = re.compile(rf"analy[sz]ing|\bgoogle chrome\b|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
+_OWN_TAG = re.compile(rf"analy[sz]ing|\b\w*gle chrome\b|\bchrome$|full ?screen|press (?:and hold )?esc|press and hold|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
 _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
 
@@ -872,7 +872,8 @@ class Research(QObject):
         for name in (getattr(self.follower, "counted", None) or {}):
             mine.update(re.findall(r"[a-z]+", str(name).lower()))
         near = lambda word: word in mine or len(word) >= 3 and any(m.startswith(word[:4]) or word.startswith(m[:4]) for m in mine if len(m) >= 4)     # "persor", "pers": read off her own small letters
-        return all(near(word) for word in words)
+        long = [word for word in words if len(word) > 2]     # a stray letter or two beside it is a misread, and changes nothing
+        return bool(long) and all(near(word) for word in long)
 
     def _sign_came(self, sign: signs.Sign) -> None:
         """Its window grows. One that names a place of a mail or a note is said."""

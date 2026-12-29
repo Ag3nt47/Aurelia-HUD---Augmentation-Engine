@@ -607,6 +607,9 @@ def test_her_own_labels_over_a_video_are_no_signs():
     me = SimpleNamespace(follower=SimpleNamespace(sheet=SimpleNamespace(things=[(27, "27 person", None), (3, "grey gondola", None)]), counted={"Person": 3, "Boat": 1}))
     own = lambda text: Research._own_label(me, text)
     assert own("27 person") and own("29 persor") and own("[viD] grey gondola gondola") and own("22 pers") and own("3 Gondola")
+    assert own("E person") and not own("E 45")
+    from aurelia.hud.research import _OWN_TAG
+    assert _OWN_TAG.search("ogle chrome") and _OWN_TAG.search("To exit full screen, press and hold") and not _OWN_TAG.search("Hotel Riverside")
     assert not own("EXIT 12 Springfield") and not own("Hotel Riverside") and not own("KL 07 AB 1234")
 
 
