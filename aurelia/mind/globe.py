@@ -59,7 +59,7 @@ NODES = {
 }
 PORTS = range(4173, 4180)                                   # its own first; the next ones when another program has it
 MEGABYTES = 800                                             # all of it, about
-STARTS_S, INSTALL_S, ANSWER_S = 60.0, 900.0, 25.0
+STARTS_S, INSTALL_S, ANSWER_S = 180.0, 1200.0, 25.0     # on a slow disk its first start took 33 s, its packages 3 minutes
 #: Not for an assistant: only its own panel calls this one.
 NOT_OFFERED = frozenset({"panel_request"})
 _LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))       # this computer is not reached through a proxy

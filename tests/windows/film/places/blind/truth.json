@@ -1,0 +1,50 @@
+{
+ "b1": {
+  "lat": 41.41314,
+  "lon": -2.24984,
+  "told": "Canamaque, Castille and Leon, ES",
+  "mapillary": "568062394742987"
+ },
+ "b2": {
+  "lat": 45.62139,
+  "lon": 9.60506,
+  "told": "Osio Sotto, Lombardy, IT",
+  "mapillary": "531358051195818"
+ },
+ "b3": {
+  "lat": 20.94854,
+  "lon": -89.59012,
+  "told": "Kanasin, Yucatan, MX",
+  "mapillary": "473367883881414"
+ },
+ "b4": {
+  "lat": -27.56893,
+  "lon": 153.02432,
+  "told": "Coopers Plains, Queensland, AU",
+  "mapillary": "515929022916055"
+ },
+ "b5": {
+  "lat": 18.19697,
+  "lon": 104.62006,
+  "told": "Ban Nahin, Bolikhamxai, LA",
+  "mapillary": "137026281754363"
+ },
+ "b6": {
+  "lat": 51.40899,
+  "lon": -0.5925,
+  "told": "Virginia Water, England, GB",
+  "mapillary": "1763273733880063"
+ },
+ "b7": {
+  "lat": 42.17194,
+  "lon": -71.00692,
+  "told": "Holbrook, Massachusetts, US",
+  "mapillary": "2812219752419789"
+ },
+ "b8": {
+  "lat": 37.07331,
+  "lon": -8.80949,
+  "told": "Vila do Bispo, Faro, PT",
+  "mapillary": "457804905320818"
+ }
+}

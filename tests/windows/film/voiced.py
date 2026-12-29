@@ -1,6 +1,6 @@
 """The fourth film: nobody types to her. A second voice talks to her, and what it says goes into her own speech recognition.
 
-    python tests/windows/film/voiced.py OUT [a|b|c|scene ...]
+    python tests/windows/film/voiced.py OUT [a|b|scene ...]
 
 The narrator's lines are written here, and so is where the hand goes. What Aurelia answers, opens and types is her own;
 the news is whatever is in the news on the day of the film."""
@@ -120,6 +120,7 @@ SHEET = f"""<!doctype html><html><head><meta charset=utf-8><title>Driver sheet</
 <p id=s1>The convoy leaves Krakow on 2 January 2027 at 07:30, with a full tank.</p><p id=s2>Fuel budget: $52,000 for twelve trucks.</p><p id=s3>Snow chains, two drivers in each truck.</p></div>{SPOTS}</body></html>"""
 REPORT = ((1, "Convoy report"), (0, "This report is made up for the film."), (1, "Plan"), (0, "The convoy leaves on Monday with twelve trucks and 84 tonnes."), (0, "Departure from Krakow, then Lviv, Kyiv and Zaporizhzhia."), (1, "The road ahead"))
 MYSTERY = ("sign", "italy", "tree", "city", "pass")
+BLIND = []                                      # three of the eight she has never been shown, drawn when the film starts
 
 
 def pages(key):
@@ -130,9 +131,18 @@ def pages(key):
         (SITE / f"m{n}.jpg").write_bytes((HERE / "places" / f"{name}.jpg").read_bytes())
     told = json.dumps([truth[n]["told"] for n in MYSTERY], ensure_ascii=False)
     (SITE / "where.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Photos</title></head><body style="{take.DARK};background:#000;overflow:hidden">
-<img id=p style="position:absolute;left:50%;top:0;height:calc(100vh - 92px);transform:translateX(-50%);max-width:1200px;object-fit:contain"><div id=t style="position:absolute;left:0;right:0;bottom:24px;text-align:center;font-size:30px;color:#7ef0c8"></div>
-<script>const told={told};let n=0;const p=document.getElementById('p'),t=document.getElementById('t');const go=()=>{{p.src='m'+(n+1)+'.jpg';t.textContent=''}};go();
+<img id=p style="position:absolute;left:50%;top:0;transform:translateX(-50%)"><div id=t style="position:absolute;left:0;right:0;bottom:24px;text-align:center;font-size:30px;color:#7ef0c8"></div>
+<script>const told={told};let n=0;const p=document.getElementById('p'),t=document.getElementById('t');p.onload=()=>{{const s=Math.min(1200/p.naturalWidth,(innerHeight-92)/p.naturalHeight);p.style.width=p.naturalWidth*s+'px';p.style.height=p.naturalHeight*s+'px'}};const go=()=>{{p.src='m'+(n+1)+'.jpg';t.textContent=''}};go();
 addEventListener('keydown',e=>{{if(e.key=='r')t.textContent='It was taken here: '+told[n];if(e.key=='n'){{n++;go()}}}})</script>{SPOTS}</body></html>""", encoding="utf-8")
+    from aurelia.mind.places import country_name
+    unseen = json.loads((HERE / "places" / "blind" / "truth.json").read_text(encoding="utf-8"))
+    BLIND[:] = random.sample(sorted(unseen), 3)
+    print("BLIND", BLIND, flush=True)
+    for n, name in enumerate(BLIND, 1):
+        (SITE / f"u{n}.jpg").write_bytes((HERE / "places" / "blind" / f"{name}.jpg").read_bytes())
+        take.CREDITS.append(f"Photo {name}: Mapillary {unseen[name]['mapillary']}, CC BY-SA 4.0")
+    named_ = [", ".join(unseen[n]["told"].split(", ")[:-1] + [country_name(unseen[n]["told"].split(", ")[-1])]) for n in BLIND]
+    (SITE / "blind.html").write_text((SITE / "where.html").read_text(encoding="utf-8").replace(told, json.dumps(named_, ensure_ascii=False)).replace("'m'+(n+1)", "'u'+(n+1)").replace("<title>Photos", "<title>Drawn at random"), encoding="utf-8")
     (SITE / "traffic.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>Video</title></head><body style="{take.DARK};background:#000;overflow:hidden"><video src="traffic.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:contain"></video></body></html>""", encoding="utf-8")
 
     old = take.MAIL
@@ -166,11 +176,43 @@ def videos():
         take.CREDITS.append(found[0][1])
 
 
-TRAFFIC, CUT = ["Traffic.webm"], (0, 40)
+TRAFFIC, CUT = ["Road traffic on Stritarjeva street.webm", "Road traffic – cobblestone road.webm"], (0, 40)
 
 
-def paper():
-    """The picture behind everything, from Wikimedia Commons."""
+def paper(path):
+    """A winter night with northern lights over a ridge. Drawn here, so that it is nobody's photo."""
+    import ctypes
+    import math
+
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    W, H = take.stage.W, take.stage.H
+    sky = Image.new("RGB", (W, H))
+    paint = ImageDraw.Draw(sky)
+    for y in range(H):
+        f = y / H
+        paint.line((0, y, W, y), fill=(int(6 + 14 * f), int(12 + 30 * f), int(30 + 44 * f)))
+    lights = Image.new("RGB", (W, H))
+    glow = ImageDraw.Draw(lights)
+    for band, (tone, high) in enumerate((((40, 230, 150), 250), ((60, 200, 220), 330), ((150, 90, 230), 190))):
+        points = [(x, high + 60 * math.sin(x / 230 + band * 2) + 26 * math.sin(x / 71 + band)) for x in range(0, W + 12, 12)]
+        glow.line(points, fill=tone, width=46 - 10 * band)
+        for x, y in points[::3]:
+            glow.line((x, y, x + 10, y - 150 + 40 * math.sin(x / 50)), fill=tuple(c // 2 for c in tone), width=7)
+    sky = Image.blend(sky, Image.composite(lights.filter(ImageFilter.GaussianBlur(26)), sky, Image.new("L", (W, H), 150)), .7)
+    paint = ImageDraw.Draw(sky)
+    stars = random.Random(4)
+    for _ in range(260):
+        x, y, r = stars.randrange(W), stars.randrange(int(H * .62)), stars.choice((1, 1, 1, 2))
+        paint.ellipse((x, y, x + r, y + r), fill=(215, 225, 245))
+    for base, tone, tall in ((690, (20, 34, 52), 150), (780, (12, 22, 36), 110)):
+        points = [(x, base - tall * (.5 + .5 * math.sin(x / 190 + base)) * (.7 + .3 * math.sin(x / 59))) for x in range(0, W + 8, 8)]
+        paint.polygon([(0, H), *points, (W, H)], fill=tone)
+    paint.rectangle((0, 900, W, H), fill=(8, 14, 24))
+    big, small = ImageFont.truetype("segoeui.ttf", 40), ImageFont.truetype("consola.ttf", 22)
+    paint.text((120, 930), "Challenge 4", font=big, fill=(120, 240, 200))
+    paint.text((122, 986), "NOBODY TYPES  //  SHE IS SPOKEN TO", font=small, fill=(110, 150, 170))
+    sky.save(path, "BMP")
+    ctypes.windll.user32.SystemParametersInfoW(20, 0, str(path), 3)
 
 
 def open_page(name, wait=3.5):
@@ -185,7 +227,6 @@ def open_page(name, wait=3.5):
 def morning():
     stroll((47, 55), (47, 146), (47, 237), pause=(0.5, 0.8))
     ask("Good morning, Aurelia. Are you with me?")
-    ask("What am I looking at?", 1.0) if rest("wallpaper", 1250, 330, 10, then=1.0) is None else None
     ask("Scan the screen.", 3.0)
     ask("Clear the windows.", 0.8)
     ask("What time is it in Kyiv?", 0.5)
@@ -282,6 +323,8 @@ def deduction():
          4: lambda: ask("Aurelia, and this one?", 2.0, 60), 5: lambda: ask("Aurelia, where was this taken?", 2.0, 60)}[n]()
         shot(f"where{n}")
         show("where", stay=2.5)
+        if n == 1:
+            reasoning()
         if n == 3:
             ask("How do you know?", 1.5, 40)
         keys("r")
@@ -293,6 +336,51 @@ def deduction():
     mark("asked about", questions=questions)
 
 
+def reasoning():
+    """Her steps on the picture, and then the place itself, on a globe that she has to get first."""
+    ask("Show me your reasoning.", 1.5, 50)
+    shot("reasoning")
+    show("How I worked", "steps", stay=3.0)
+    show("gave it away", "clues", stay=3.0)
+    move(1440, 520)                             # to the sign, where her box with a number is
+    time.sleep(2.5)
+    from aurelia.mind import globe
+    began = time.time()
+    ask("Aurelia, show it on the globe.", 1.0, 30)
+    while time.time() - began < 600 and not any(globe.answers(port) for port in globe.PORTS):
+        time.sleep(2)                           # she fetches it, which takes minutes the first time; the film is cut there
+    mark("globe", up=any(globe.answers(port) for port in globe.PORTS), after=round(time.time() - began))
+    hush(60, 8)
+    time.sleep(28)                              # a globe drawn without a graphics card takes its time
+    shot("globe")
+    move(900, 500)
+    wheel(-2, 0.5)
+    time.sleep(6)
+    shot("globe-near")
+    ask("Aurelia, what does the globe say about this place?", 2.5, 40)
+    ask("Add the globe to Consilium.", 1.5, 40)
+    ask("Clear the windows.", 0.6)
+    keys("ctrl", "w")                           # the globe's tab; the photos are behind it
+    time.sleep(1.5)
+    front()
+
+
+def blind():
+    """Three photos she has never been shown, drawn when the film started. The answer comes up after hers."""
+    open_page("blind", 4)
+    for n in range(1, 4):
+        rest(f"unseen {n}", random.randint(800, 1080), random.randint(380, 560), 7, then=0.5)
+        ask("Aurelia, where was this taken?" if n == 1 else "And this one?", 2.5, 70)
+        shot(f"blind{n}")
+        show("How I worked", "steps", stay=2.5)
+        keys("r")
+        time.sleep(3.0)
+        shot(f"blind-told{n}")
+        ask("Clear the windows.", 0.6)
+        keys("n") if n < 3 else None
+        time.sleep(1.2)
+
+
 def traffic():
     AT.clear()
     browse(f"http://127.0.0.1:{PORT}/traffic.html", 4)
@@ -302,7 +390,7 @@ def traffic():
     rest("video", 960, 540, 12, then=6.0)
     shot("traffic")
     take.chase("car|van|truck|bus")
-    ask("Aurelia, lock on to the white car.", 5.0)
+    ask("Aurelia, lock on to the white van.", 5.0)
     shot("locked")
     ask("Let go.", 1.0)
     ask("How many cars went by?", 2.0)
@@ -312,13 +400,15 @@ def traffic():
     time.sleep(1.0)
 
 
-take.PARTS = {"a": [morning, mail, sheet, news, report, goodbye], "b": [deduction, traffic]}
+take.PARTS = {"a": [morning, mail, sheet, news, report, goodbye], "b": [deduction, blind, traffic]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.stage.desktop = desk
+take.shut = lambda: (keys("ctrl", "shift", "w"), time.sleep(1.5))     # the hand closes the browser; nothing is typed to her
+take.stage.wallpaper = paper
 take.LISTEN = "open"
 take.NEEDS_VIDEO, take.NEEDS_WRITER = {"b", "traffic"}, {"a", "report"}
-take.SHUT = {"deduction", "traffic"}
+take.SHUT = {"blind", "traffic"}
 
 if __name__ == "__main__":
     os.environ["FILM_EAR"] = "1"
