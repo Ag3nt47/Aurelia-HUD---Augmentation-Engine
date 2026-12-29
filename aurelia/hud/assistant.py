@@ -131,6 +131,7 @@ class Assistant(QObject):
         self.marks = Marks(tokens, self, self._redraw)
         self.board = Storyboard(self.braid, tokens)
         self.bar = CommandBar(tokens)
+        self.heard: tuple = ()
         self.asker = Asker(tokens)
         self.chat = Chat()
         self.senses = Senses(self.profile, on_focus=self._focus.emit, own=lambda: self._boxes, hide=private)
@@ -575,6 +576,7 @@ class Assistant(QObject):
     def hear(self, text: str, *, typed: bool) -> None:
         """Something the person said or typed: an order to the HUD, or something to think about."""
         self.research.record.add("heard", text=text, typed=typed)
+        self.heard = (*[h for h in self.heard if time.monotonic() - h[1] < 90][-3:], (text, time.monotonic()))        # what stood in her own bar a moment ago is no sign in a video
         natural.feel(mood.pace(self.feels()))           # an answer over something grave is given quietly
         if self.ignoring and (typed or called(text)[0]):
             self._answering = time.monotonic() + 6      # asked outright: that is no interruption, and she answers

@@ -412,9 +412,7 @@ class Research(QObject):
         elif not detail.vain:
             self._cleared_last = done.text
             self._speak(look, f"It was hazy, so I cleared it up. It reads {' '.join(done.text)}" + (f", and I am {detail.chance} percent sure." if doubt(detail.chance) else "."))
-        elif self._vain_of is not look:                 # once is enough
-            self._vain_of = look
-            self._speak(look, "There is a number, but it is too hazy even for me.")
+        # A number she could not read, and nobody asked for: the close-up shows it, and she does not talk over the picture about it.
         QTimer.singleShot(3000 if detail.vain else 15000, self.closeups, lambda: self.host._back.emit("aurelia-clearing"))
 
     def _speak(self, look: Look, sentence: str) -> None:
@@ -851,9 +849,12 @@ class Research(QObject):
                 self._passed[key] = sign
                 self._sign.emit(sign)
         self._read_just_now = {}
+        typed = {word for text, at in getattr(self.host, "heard", ()) if time.monotonic() - at < 90 for word in re.findall(r"[a-z]+", text.lower())}
         for one in written:
             if its_own is not None and not its_own(*one.middle):
                 continue                        # a page or the desktop, seen beside the video or over it
+            if typed and (said := re.findall(r"[a-z]+", one.text.lower())) and all(word in typed for word in said):
+                continue                        # what the person just typed into her bar, caught in the picture
             if one.size[1] < 12 or _OWN_TAG.search(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
                 continue
             if self._own_label(one.text):

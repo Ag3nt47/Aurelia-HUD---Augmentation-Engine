@@ -304,6 +304,12 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
     for _ in range(3):
         research._read_signs(np.zeros((360, 640, 3), np.uint8))
     assert len(research._passed) == 3                       # a page full of sentences came over it: that is no street
+    helper.heard = (("where was this taken", time.monotonic()),)      # her own bar, caught in the picture as it was typed
+    research.nets.writing = lambda picture, least: [Written("where", 0.95, (300, 300), (60, 16), 0.0), Written("taken", 0.95, (420, 300), (60, 16), 0.0), Written("Harbour Cafe", 0.95, (200, 90), (90, 16), 0.0)]
+    for _ in range(2):
+        research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    app.processEvents()
+    assert [s.text for s in research._passed.values()][3:] == ["Harbour Cafe"]
     research.follower.area = None
 
 

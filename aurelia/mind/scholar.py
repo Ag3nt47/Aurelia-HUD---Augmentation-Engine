@@ -351,6 +351,8 @@ class Scholar:
         self._state(look, "named")
         if not self._wait(look, self.rest_s) or not self.online or detail.sort == "number":
             return
+        if detail.sort == "words" and not re.search(r"[^\W\d_]{2}", detail.name):
+            return                              # bare figures read off a picture: a tram's number is no year to look up
         self._state(look, "researching")
         ask = f"{detail.name} (crater)" if detail.rows.get("What") == "crater" else detail.name
         found = self.lookup.about(ask, "sky" if detail.how == "atlas" else detail.sort, news=False)

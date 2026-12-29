@@ -1105,3 +1105,27 @@ def test_a_second_look_at_the_same_thing_does_not_repeat_what_was_just_said(tmp_
     beats = [b["say"] for scene in shown for b in (scene.get("briefing") or {}).get("beats", [])]
     assert beats.count("The lion is a large cat native to Africa and India.") == 1 and sum(say.startswith("This is a lion") for say in beats) == 2, beats
     made.close()
+
+
+def test_bare_figures_read_off_a_picture_are_not_looked_up_as_a_year(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from aurelia.mind.dive import Detail
+    from aurelia.mind.scholar import Look
+    asked = []
+    lookup = SimpleNamespace(about=lambda name, sort="", news=True: asked.append(name) or Found(name))
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("tram", "vehicle", 0.2)]), monkeypatch, lookup=lookup)
+    made.rest_s = 0.0
+    whole = Look(story="s", target=PICTURE, key=("k",), began=time.monotonic())
+    whole.record = 1
+    for name, looked in (("“769”", False), ("“Harbour Cafe”", True)):
+        asked.clear()
+        look = Look(story="s2", target=PICTURE, key=("k", name), began=time.monotonic())
+        look.detail, look.whole = Detail(name, "words", 97, (0, 0, 10, 10), rows={"Read": name.strip("“”")}), whole
+        made._now = look
+        monkeypatch.setattr(made, "_wait", lambda *a: True)
+        monkeypatch.setattr(made, "_still", lambda *a: True)
+        try:
+            made._of_detail(look)
+        except Exception:
+            assert looked                       # what comes after the look-up is not this test's business
+        assert bool(asked) == looked
