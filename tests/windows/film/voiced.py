@@ -53,6 +53,15 @@ def before():
         spoken(text)
         spoken(named(text))
     print("NARRATOR", len(LINES), "lines in", round(time.time() - began), "s", flush=True)
+    office = Path(os.path.expandvars("%APPDATA%")) / "LibreOffice" / "4" / "user" / "registrymodifications.xcu"
+    if not office.is_file():                    # a word processor that was started before: no welcome, no tip of the day
+        office.parent.mkdir(parents=True, exist_ok=True)
+        item = '<item oor:path="/org.openoffice.{}"><prop oor:name="{}" oor:op="fuse"><value>{}</value></prop></item>'
+        office.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" '
+                          'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n' + "\n".join(item.format(*one) for one in (
+                              ("Office.Common/Misc", "FirstRun", "false"), ("Office.Common/Misc", "ShowTipOfTheDay", "false"), ("Setup/Office", "ooSetupInstCompleted", "true"),
+                              ("Setup/Product", "ooSetupLastVersion", "26.8"), ("Setup/Product", "LastTimeDonateShown", "1798000000"), ("Setup/Product", "LastTimeGetInvolvedShown", "1798000000"),
+                              ("Office.Common/Save/Document", "WarnAlienFormat", "false"))) + "\n</oor:items>\n", encoding="utf-8")
     from aurelia.mind.voice import WhisperEar   # fetched before the camera runs, as anybody's would be after the first time
     WhisperEar("base.en")
 
@@ -273,16 +282,10 @@ def sheet():
 
 
 def news():
-    ask("Aurelia, open the news about Ukraine.", 3.0, 40)
+    ask("Open the news about the war in Ukraine.", 3.0, 40)
     shot("news-list")
     show("news")
-    ask("Open the first story.", 6.0, 40)
-    front()
-    shot("story")
-    move(900, 560)
-    wheel(-4, 0.3)
-    rest("article", 880, 560, 12, then=2.0)
-    ask("Aurelia, research this story further.", 2.0, 80)
+    ask("Research the first story further.", 2.0, 100, until=r"outlets? on this|Expected|Likely|only one")
     shot("depth")
     for part in ("latest", "sources", "outlook", "map"):
         show(part, stay=2.4)
@@ -297,10 +300,9 @@ def report():
     keys("win", "d")
     time.sleep(1.2)
     ask("Double-click the convoy report.", 1.0, 30, hands=True)
-    ends = time.time() + 45
-    while time.time() < ends and not front("SALFRAME", 2):
-        time.sleep(0.5)
-    time.sleep(7)
+    time.sleep(18)                              # a word processor that starts for the first time takes its time
+    front("SALFRAME", 25)
+    time.sleep(2)
     keys("esc")
     for _ in range(3):
         user.keybd_event(0x11, 0, 0, 0)

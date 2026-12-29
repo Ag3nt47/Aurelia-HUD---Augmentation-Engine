@@ -94,3 +94,10 @@ def test_what_everybody_knows_is_not_explained_and_orders_are_taken_as_heard():
     assert {"car", "street", "highway", "street light"} <= EVERYDAY and "lion" not in EVERYDAY and "moon" not in EVERYDAY
     assert understand("Add the globe to concillium.").name == "globe_consilium" and understand("Where was this one taken?").name == "where_taken"
     assert [p.name for p in ends_of("Krakow to Zapporizia")] == ["Kraków", "Zaporizhzhya"]
+
+
+def test_with_only_the_desktop_in_front_nothing_is_edited():
+    from types import SimpleNamespace as View
+    from aurelia.hud.steps import no_document
+    assert no_document(View(app="explorer.exe", window="Program Manager")).result == "refused"
+    assert no_document(View(app="soffice.bin", window="Convoy report.docx — LibreOffice Writer")) is None and no_document(None) is None

@@ -31,6 +31,13 @@ OPENS = ("visit", "start", "folder", "open_app", "open_it", "switch", "headline"
 _PLACES = {"download": "DownloadLocation", "document": "DocumentsLocation", "desktop": "DesktopLocation", "picture": "PicturesLocation", "music": "MusicLocation", "video": "MoviesLocation", "home": "HomeLocation"}
 
 
+def no_document(view: Any) -> Any:
+    """With the bare desktop in front there is nothing to change: keys sent there would go nowhere, or somewhere unmeant."""
+    if view is not None and (view.window or "").strip().lower() in ("", "program manager", "desktop") and re.sub(r"\.exe$", "", (view.app or "").lower()) in ("explorer", "", "desktop"):
+        return Outcome(False, "No document is in front. Open it, or click into it, and say it again.", result="refused")
+    return None
+
+
 class Steps(QObject):
     def __init__(self, host: "Assistant") -> None:
         super().__init__(host)
@@ -180,6 +187,8 @@ class Steps(QObject):
 
     def _by_words(self, hand, how: str, what: str, new: str = "") -> Any:
         """The words are found with the program's own search, which leaves them selected. Then they are changed."""
+        if how != "select" and (nothing := no_document(self._seen(hand).view)) is not None:
+            return nothing
         done = self._find(hand, what)
         if not done.ok or how == "select":
             return done
