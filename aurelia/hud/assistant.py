@@ -1344,6 +1344,14 @@ class Assistant(QObject):
         low = said.lower()
         point = self._on.point if self._on is not None else space.to_pixels(QCursor.pos())
         on_a_map = self.on_a_map()
+        if what in ("zoom", "pan", "scroll") and any(b[0] <= point[0] < b[0] + b[2] and b[1] <= point[1] < b[1] + b[3] for b in self._solid):
+            # The pointer is on one of her own cards, and the map or page under it is meant: the nearest free spot of it is taken.
+            screen = QGuiApplication.primaryScreen()
+            w, h = screen.geometry().width() * screen.devicePixelRatio(), screen.geometry().height() * screen.devicePixelRatio()
+            free = [(x, y) for y in range(140, int(h) - 120, 60) for x in range(80, int(w) - 60, 60)
+                    if not any(b[0] - 20 <= x < b[0] + b[2] + 20 and b[1] - 20 <= y < b[1] + b[3] + 20 for b in self._solid)]
+            if free:
+                point = min(free, key=lambda spot: (spot[0] - point[0]) ** 2 + (spot[1] - point[1]) ** 2)
 
         def keys_of(words: str) -> list[str]:
             parts = [self.KEYS.get(part, part) for part in re.split(r"[\s+-]+", words.lower().strip()) if part]
@@ -1356,8 +1364,8 @@ class Assistant(QObject):
                 with hand.at_a_word():
                     done = act(hand)
                     for _ in range(2):          # the screen moved between the look and the step: a fresh look, and once more
-                        if done.ok or "changed since" not in done.text:
-                            break
+                        if done.ok or not re.search(r"changed since|cannot be operated|cannot be seen", done.text):
+                            break                   # (a first look can come back empty while an app is still answering about itself)
                         time.sleep(0.4)
                         done = act(hand)
             except Exception as error:      # stopped by the person, or no hands on this computer
@@ -1767,11 +1775,13 @@ class Assistant(QObject):
             return look.mood
         if self.aside or self.senses.paused:
             return mood.CALM
-        box = self.box
-        text = f"{self.attention.sentence if self.attention else ''} {box.text if box is not None else ''}".strip()
+        on, text = self._on, ""
+        if on is not None and on.target is not None and on.target.kind in ("word", "line", "link"):     # the lines rested on, and not all a page holds
+            box = self.box
+            text = f"{self.attention.sentence if self.attention else ''} {box.text if box is not None else ''}".strip()
         if len(text.split()) >= 6:              # what was read last still counts while one types to her: her bar has no mood
             self._read_last = (text, time.monotonic())
-        elif getattr(self, "_read_last", None) and time.monotonic() - self._read_last[1] < 45:
+        elif getattr(self, "_read_last", None) and time.monotonic() - self._read_last[1] < 60:
             text = self._read_last[0]
         return mood.of(text)
 

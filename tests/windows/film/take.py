@@ -201,7 +201,7 @@ def hazy(body):
     import cv2
     import numpy
     picture = cv2.resize(cv2.imdecode(numpy.frombuffer(body, numpy.uint8), cv2.IMREAD_COLOR), (1024, 765), interpolation=cv2.INTER_AREA)
-    small = cv2.resize(picture, None, fx=0.15, fy=0.15, interpolation=cv2.INTER_AREA)
+    small = cv2.resize(picture, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
     return cv2.imencode(".jpg", cv2.resize(small, (1024, 765), interpolation=cv2.INTER_CUBIC), [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tobytes()
 
 
@@ -553,8 +553,10 @@ def did(text, most=45, stay=1.5):
     ends = time.time() + most
     while time.time() < ends and where().get("hands", 0) == before:
         time.sleep(0.2)
-    mark("done", text=text, went=where().get("hands", 0) != before)
+    went = where().get("hands", 0) != before and bool(where().get("hand went"))
+    mark("done", text=text, went=went)
     time.sleep(stay)
+    return went
 
 
 def tell(text, stay=4.0, most=25):
@@ -784,8 +786,7 @@ def mail():
             rest(name, *AT[name][:2], 11, then=3.0)
             hush(14)
     if "body" in AT:                        # the whole mail, laid out as a card of hers
-        x, y, w, h = AT["body"][:4]
-        text = next(((a, b) for b in range(int(y - h / 2) + 14, int(y + h / 2), 14) for a in (int(x - w / 4), int(x)) for t in around(a, b)[:1] if t.kind in ("word", "line") and len(t.label) > 12), (x - w / 4, y))
+        text = (AT["lima"][0] - 96, AT["lima"][1]) if "lima" in AT else AT["body"][:2]     # a word of the first sentence: its paragraph is the box
         rest("mail", *text, 8, then=1.0)
         tell("lay this out", 7, 30)
         shot("laid-out")
@@ -861,7 +862,7 @@ def maps():
     shot("maps")
     tell("clear the windows", 2)
     move(1100, 640)
-    did("search the map for Machu Picchu", 60, 6)
+    did("search the map for Machu Picchu", 150, 6)
     shot("maps-search")
     move(1100, 640)
     did("zoom out", 40, 2)
@@ -877,9 +878,10 @@ def earth():
     browse("https://earth.google.com/web/@-13.1631,-72.5450,2400a,3000d,35y,0h,45t,0r", 4)
     move(960, 1052)                         # out of the way until it has loaded
     time.sleep(22)
-    move(1628, 114)                         # "Explore Earth"
-    click()
-    time.sleep(18)
+    if any("explore" in f"{t.label} {t.text}".lower() for t in around(1628, 114)):
+        move(1628, 114)                     # "Explore Earth", where it asks
+        click()
+        time.sleep(18)
     for _ in range(2):                      # what Google wants to tell first
         keys("esc")
         time.sleep(1.2)
@@ -893,7 +895,7 @@ def earth():
     shot("earth2")
     tell("clear the windows", 2)
     move(900, 640)
-    did("search the map for Lima, Peru", 60, 10)
+    did("search the map for Lima, Peru", 150, 10)
     move(700, 640)
     time.sleep(4)
     rest("earth 3", 700, 640, 14, then=6.0)
@@ -902,25 +904,37 @@ def earth():
     tell("how does this relate to my trip", 5, 30)
 
 
-READS = ("https://en.wikipedia.org/wiki/Cusco", "https://www.britannica.com/place/Cuzco", "https://whc.unesco.org/en/list/273/", "https://en.wikivoyage.org/wiki/Cusco",
-         "https://www.worldhistory.org/Cuzco/", "https://www.lonelyplanet.com/peru/cuzco")
+READS = ("https://www.theguardian.com/world/peru/rss", "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", "https://rss.dw.com/rdf/rss-en-world", "https://www.aljazeera.com/xml/rss/all.xml")
 
 
 def reading():
-    """An article about a town of the trip: what it has to do with the mail and the notes."""
+    """An article about the country of the trip, from today's feeds: what it has to do with the mail and the notes."""
+    import xml.etree.ElementTree as ET
     from aurelia.mind import pages
     from aurelia.mind.lookup import Lookup
-    look, found = Lookup(), None
-    for address in READS:                   # one that she can read herself: some sites turn a program away
+    look, found, second = Lookup(), None, None
+    for feed in READS:                      # one that she can read herself: some sites turn a program away
         try:
-            page = pages.read_page(address, look.raw)
+            items = [((i.findtext("title") or i.findtext("{http://purl.org/rss/1.0/}title") or ""), (i.findtext("link") or i.findtext("{http://purl.org/rss/1.0/}link") or "").strip())
+                     for i in ET.fromstring(fetch(feed)).iter() if i.tag.endswith("item")]
         except Exception as error:
-            print("READS", address, type(error).__name__, flush=True)
+            print("READS", feed, type(error).__name__, flush=True)
             continue
-        print("READS", address, page and (page.kind, len(page.text)), flush=True)
-        if page and len(page.text) > 1500 and re.search("Cu[sz]co", page.text):
-            found = address
+        for title, link in [x for x in items if re.search("Peru|Lima|Cusco|Machu", x[0])][:4] + ([x for x in items if "peru" in feed][:3]):
+            try:
+                page = pages.read_page(link, look.raw)
+            except Exception as error:
+                print("READS", link, type(error).__name__, flush=True)
+                continue
+            print("READS", link, page and (page.kind, len(page.text)), flush=True)
+            if page and len(page.text) > 1200 and re.search(r"Cu[sz]co|Machu Picchu|Lima\b", page.text):
+                found = link
+                break
+            if page and len(page.text) > 1200 and "Peru" in page.text:
+                second = second or link
+        if found:
             break
+    found = found or second
     if not found:
         return
     CREDITS.append({"article": found})
@@ -999,9 +1013,11 @@ def haze():
     if not p:
         return
     say("Somebody made this photo hazy on purpose. Let's see what I can still read.", wait=False)
-    rest("hazy", p[0], p[1] - 0.05 * p[3], 20, then=6.0)
+    rest("hazy", p[0], p[1] - 0.12 * p[3], 20, then=5.0)
     hush(20, 2)
-    tell("read the number for me", 12, 60)
+    rest("hazy number", p[0] - 0.086 * p[2], p[1] + 0.003 * p[3], 14, then=8.0)     # the number on the front of the tram
+    hush(20, 2)
+    tell("read the number for me", 14, 60)
     shot("hazy")
     hush(25, 3)
 
@@ -1290,7 +1306,10 @@ def document():
     if spot:
         say("Now I change it for you. Watch the heading.", wait=False)
         rest("word", *spot, 8, then=1.5)
-        did("replace this with Costs")
+        if not did("replace this with Costs"):      # a first step can be refused while the app still answers slowly about itself
+            hush(8, 1)
+            rest("word again", *spot, 8, then=1.0)
+            did("replace this with Costs")
         shot("replaced")
         move(spot[0] + 300, spot[1] + 90)
         time.sleep(1.5)

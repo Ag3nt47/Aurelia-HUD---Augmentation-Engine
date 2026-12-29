@@ -199,6 +199,17 @@ def ways_in(text: str) -> dict[frozenset, float]:
     return out
 
 
+_HEADING = re.compile(r"\s*\b((?:witness |written |signed )?statement (?:of|by|from) [A-Z][\w'-]+(?: [A-Z][\w'-]+){0,2}(?:, [a-z][\w -]{0,30})?|interview with [A-Z][\w'-]+(?: [A-Z][\w'-]+){0,2})[.:]\s+(?=[A-Z])", re.IGNORECASE)
+_ENTRY = re.compile(r"(?<=[.;])\s+(?=\d{1,2}[:.]\d{2}\s+\S)")
+
+
+def _lines(text: str) -> str:
+    """Papers as they come off a screen, where a paragraph is one line: who speaks gets a line of their own again,
+    and so does each entry of a register."""
+    text = _HEADING.sub(lambda found: f"\n{found[1]}\n", text)
+    return _ENTRY.sub("\n", text)
+
+
 def _one_matter(sources: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """Only the papers of one matter. Whatever else was read today, the news and a mail, has times and names in it too,
     and none of it belongs here: kept is what shares a person or a place with the paper that tells of the incident,
@@ -222,7 +233,7 @@ def _one_matter(sources: list[tuple[str, str]]) -> list[tuple[str, str]]:
 
 def build(sources: Iterable[tuple[str, str]]) -> Case:
     """``sources`` are a name and its text, in the order they were read."""
-    sources = _one_matter([(name, text) for name, text in sources if text and _TIME.search(text)])
+    sources = _one_matter([(re.split(r"\s+[-–—|]\s+", name)[0] or name, _lines(text)) for name, text in sources if text and _TIME.search(text)])     # "Door log - Harbour Museum": the paper, not the site
     case = Case(people=_people(text for _, text in sources))
     places: list[str] = []
     for _, text in sources:

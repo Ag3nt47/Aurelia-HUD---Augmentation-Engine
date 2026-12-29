@@ -1052,7 +1052,9 @@ class Scholar:
             said = f"It is {look.rows['Now']}."
         elif look.about == "file":
             kind = look.file.get("Kind", "file")
-            said = f"This is {name}, {'a text file' if kind == 'TXT file' else _an(kind)}."
+            first = kind.split()[0] if kind.split() else ""
+            an = first[:1].upper() in "AEFHILMNORSX" if first.isupper() and len(first) > 1 else first[:1].lower() in "aeio"
+            said = f"This is {name}, {'a text file' if kind == 'TXT file' else ('an ' if an else 'a ') + kind}."
             if look.why_file == ICON:           # an icon says no more than this by itself: it is no answer that was looked up
                 said = f"{said[:-1]}, {_size_of(look.file)}."
         seen, now = (brief(look.target.window) if look.about != "map" else "a map", name), time.monotonic()

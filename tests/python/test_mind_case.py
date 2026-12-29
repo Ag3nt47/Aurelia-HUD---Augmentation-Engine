@@ -67,3 +67,12 @@ def test_what_else_was_read_today_stays_out_of_the_case():
     found = build([news, *SOURCES])
     assert "Mara Lind" in found.people and "Radomir Saicic" not in found.people and not any(e.source == "bbc.com" for e in found.events)
     assert len(found.clashes) == 3
+
+
+def test_papers_read_off_a_screen_come_as_one_line_each():
+    flat = [("Incident report - Harbour Museum", " ".join(REPORT.split("\n"))),
+            ("Witness statements - Harbour Museum", "Statement of Mara Lind, curator. I locked the gallery and left the museum at 21:40. I was at the ferry terminal by 22:05 and took the 22:15 ferry. "
+             "Statement of Jonas Reed, guard. I started my round at 21:50. I saw Ivo Brandt in the car park at 21:55. The alarm did not go off. Statement of Ivo Brandt, restorer. I left at 21:30 and went home. I was at home all evening."),
+            ("Door log - Harbour Museum", "Door log of the museum, back door. 21:31 badge 0562, Ivo Brandt, out. 21:58 badge 0562, Ivo Brandt, in. 22:14 badge 0417, Mara Lind, out. 22:26 badge 0562, Ivo Brandt, out.")]
+    found = build(flat)
+    assert len(found.clashes) == 3 and "The door log has Ivo again" in " ".join(found.words())

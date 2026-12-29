@@ -788,6 +788,8 @@ class Research(QObject):
     def _follow(self, area: tuple, target: Any) -> None:
         if self.host.ignoring or self.host._away or target.private or games.known(target.window):      # a game is played along with, not followed
             return
+        if re.search(r"\bgoogle (?:maps|earth)\b|openstreetmap|\bbing maps\b|\bapple maps\b", target.window or "", re.IGNORECASE):
+            return                              # a map that is being moved is no video: it is read as a map
         if self._no_video[0] == target.window and time.monotonic() - self._no_video[1] < 120.0:
             return                              # an advert that moves on a page to read
         if self._video is None or self._video.window != target.window:
@@ -847,8 +849,22 @@ class Research(QObject):
                 continue                        # a page or the desktop, seen beside the video or over it
             if one.size[1] < 12 or _OWN_TAG.search(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
                 continue
+            if self._own_label(one.text):
+                continue                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
             if sign := signs.read(one.text):
                 self._read_just_now[re.sub(r"\W", "", sign.text.lower())] = sign
+
+    def _own_label(self, text: str) -> bool:
+        """Whether this is one of the labels she draws over a video: a number, a colour and what she takes the thing for."""
+        words = re.findall(r"[a-z]+", text.lower())
+        if not words or re.search(r"\[\s*(?:vid|img|txt|ent|info|btn|lnk|fld|win|doc)\s*\]", text, re.IGNORECASE):
+            return bool(words)
+        mine = {"video", "image", "locked", "lock", "on", *COLOURS, *(w for kind in KINDS for w in re.findall(r"[a-z]+", str(kind).lower()))}
+        for _, label, _ in list(getattr(getattr(self.follower, "sheet", None), "things", ())):
+            mine.update(re.findall(r"[a-z]+", label.lower()))
+        for name in (getattr(self.follower, "counted", None) or {}):
+            mine.update(re.findall(r"[a-z]+", str(name).lower()))
+        return all(word in mine for word in words)
 
     def _sign_came(self, sign: signs.Sign) -> None:
         """Its window grows. One that names a place of a mail or a note is said."""

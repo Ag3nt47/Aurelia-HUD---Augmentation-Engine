@@ -191,6 +191,10 @@ def _title(text: str, spots: list[tuple[int, int]]) -> str:
     return re.sub(r"^(?:and|so|then|also|please|remember|a reminder that|the|our|your|my)\s+", "", text, flags=re.IGNORECASE).strip(" .,:;!?-–")[:100]
 
 
+_DAY_SAID = re.compile(r"\b(?:today|tonight|this (?:morning|afternoon|evening)|now|in (?:an?|\d+|half an?) (?:hours?|minutes?))\b", re.IGNORECASE)
+_OTHER_DAY = re.compile(r"\b\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}\b|\b(?:in|by|until|from) (?:january|february|march|april|may|june|july|august|september|october|november|december)\b", re.IGNORECASE)
+
+
 def read_events(text: str, origin: str = "", now: Optional[datetime] = None, *, source: str = "seen") -> list[Event]:
     """What a text says is coming up. Only sentences that name an occasion or something due count."""
     now = now or local_now()
@@ -206,6 +210,8 @@ def read_events(text: str, origin: str = "", now: Optional[datetime] = None, *, 
         start, timed, spots = found
         if start < (now if timed else _on(now.date(), clock(0))) or start > now + timedelta(days=400):
             continue
+        if timed and not span and start.date() == now.date() and not _DAY_SAID.search(sentence) and _OTHER_DAY.search(text):
+            continue                            # a time with no day, in a text about other days: "the train leaves at 07:45" is no appointment today
         made = make_event(sentence, start, timed, spots, origin, source, text)
         if made and span:
             made = replace(made, end=span[1])

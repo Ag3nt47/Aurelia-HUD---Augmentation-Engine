@@ -177,3 +177,11 @@ def test_a_name_that_only_starts_a_sentence_still_ties_two_notes_together():
     assert [(c.about, c.left, c.right) for c in made if c.kind == "conflict"] == [("", "$900", "$1,200")]
     # Without anything in common, two hotels are two hotels.
     assert not [c for c in braid.add("other.txt", "Hotel budget: $300.", more="Hotel budget: $300.") if c.kind == "conflict"]
+
+
+def test_what_a_file_said_itself_is_not_corrected_by_a_glance_at_the_screen():
+    from aurelia.mind.braid import Braid
+    braid = Braid()
+    braid.add("Peru notes.docx", "", more="Budget for the hostel: $350\nTrain: $62", exact=True)
+    assert braid.add("Peru notes.docx", "Budget for the hostel: $35", more="Budget for the hostel: $35") == []      # a misread off the screen
+    assert not [c for c in braid.notable() if c.kind in ("change", "conflict")]

@@ -47,6 +47,7 @@ class Thread:
     last: float = 0.0
     #: Words with a capital that may only be there because a sentence starts: "Aiko books the rooms."
     maybe: list[str] = field(default_factory=list)
+    exact: bool = False                 # its text came from the file itself: a glance at the screen does not correct it
 
     @property
     def key(self) -> str:
@@ -147,7 +148,10 @@ class Braid:
             if exact and more.strip():
                 have = ""
                 thread.facts.clear()
+                thread.exact = True
                 self.crossings = [c for c in self.crossings if thread.id not in (c.a, c.b)]
+            elif thread.exact:
+                more = ""                       # the file has said what stands in it
             if more.strip() and " ".join(more.split()) not in " ".join(have.split()):       # read piece by piece, it adds up in the order it was read
                 have = more if " ".join(have.split()) in " ".join(more.split()) else f"{have}\n{more}"
             if have:
@@ -162,6 +166,8 @@ class Braid:
                 del thread.beads[:-MAX_BEADS]
                 self.version += 1
             # The same words with their line breaks lost add nothing, and would run two lines into one.
+            if thread.exact and not exact:
+                return []
             return self._read(thread, more if " ".join(text.split()) in " ".join(more.split()) else f"{more}\n{text}", now)
 
     def look(self, attention: Attention, seconds: float, at: Optional[float] = None) -> list[Crossing]:
