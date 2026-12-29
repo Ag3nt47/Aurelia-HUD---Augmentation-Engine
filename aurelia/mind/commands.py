@@ -80,6 +80,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("eyes_only", r"(eyes only|(do not|don'?t|no) (peek(ing)?|cheat(ing)?|(read(ing)? (the |any )?)?(files?|meta ?data|file details)))"),
     ("all_tools", r"(use (everything|all (of )?(your |the )?tools)( you( have|'?ve)( got)?| you got)?|pull out all (of )?(the |your )?(tools|stops))"),
     ("file_facts", r"((read|show|get|check|open|give|what('s| is)( in)?)( me)? (the |its |this |that )?((file|picture|photo|image|video)'?s? )?(meta ?data|exif( data)?|properties|(file )?(details|information|info) (of|on|about) (the|this) (file|picture|photo|image|video))( (of|for|from|on) (this|that|it|the (file|picture|photo|image|video)|this (file|picture|photo|image|video)))?|read (the|this) file|(when|where|how) was (this|that|the)( (picture|photo|image|video|file))? (taken|made|recorded|shot|created)|(who|what camera) (made|took|shot|wrote) (this|that|it)( (picture|photo|image|video|file))?|what does the file say)"),
+    ("how_know", r"((how|why) (do|did|can|could) you (know|tell|work (it|that) out|get (that|there))( that)?|what (makes you|made you) (think|say) (so|that)|why( do you think)?( so| that)?|why there)"),
     ("how_sure", r"(how (sure|certain|confident) are you( (about|of) (this|that|it))?|are you (sure|certain)( (about|of) (this|that|it))?|what('s| is) the (chance|probability|likelihood))"),
     ("time", r"(what('s| is) the (time|date)|what time is it|what('s| is) today'?s? date|what day is it)"),
     ("deeds", r"(what (have|did) you (done|do)( (so far|for me|just now|today))?|(show|open)( me)? (your|the) (log|steps|actions|deeds)|what were your (last )?(steps|actions))"),
@@ -202,10 +203,16 @@ def ability_called(words: str) -> Optional[str]:
     return next((a.key for a in CATALOGUE if words in (a.key, a.name.lower()) or re.fullmatch(a.called, words)), None)
 
 
+_WITHIN = re.compile(r"^(.{2,70}?),? (?:Aurelia|Orelia|Aurellia|Orlia|Arelia)\s*([.,!?]|$)(.*)$", re.IGNORECASE | re.DOTALL)
+
+
 def called(text: str) -> tuple[bool, str]:
     """Whether Aurelia was addressed by name, and what was said without it."""
-    found = CALLED.match(text)
-    return (True, text[found.end():].strip()) if found else (False, text.strip())
+    if found := CALLED.match(text):
+        return True, text[found.end():].strip()
+    if found := _WITHIN.match(text):            # "Thank you, Aurelia." and "Good morning, Aurelia. Brief me."
+        return True, " ".join(filter(None, (found[1].strip() + (found[2] if found[2] in ".!?" else ""), found[3].strip())))
+    return False, text.strip()
 
 
 #: Tried last of all: "open the storyboard" and "start research" are orders of their own.
@@ -224,8 +231,8 @@ def understand(text: str) -> Optional[Command]:
     as said first."""
     if (found := _understand(text)) is not None:
         return found
-    plain = text.rstrip(" .!…")
-    return _understand(plain) if plain != text else None
+    plain = re.sub(r"^(?:and|now|then|so|okay|ok|alright|great|good|thanks|now then)\b[, ]+", "", text.rstrip(" .!…"), flags=re.IGNORECASE)      # as one goes on talking
+    return _understand(plain) if plain and plain != text else None
 
 
 def straight(text: str) -> str:

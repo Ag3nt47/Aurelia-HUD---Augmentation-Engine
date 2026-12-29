@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("aurelia.hud")
 STORY = "aurelia-proof-where"
+ASKED_S = 180.0                                 # so long "how do you know?" is about this
 WAIT_S = 900.0                                  # so long she waits for what she fetches before she lets it be
 
 
@@ -32,6 +33,7 @@ class Whereabouts:
         self.hunch = Hunch(self.research.abilities)
         self.book = deduce.Clues()
         self._turn = 0                          # of the last question: an answer to an older one is dropped
+        self.last: Optional[tuple[float, Deduction]] = None
 
     # -- what is there to go by
     def _read(self, pictures: Sequence[Any]) -> list[str]:
@@ -248,7 +250,21 @@ class Whereabouts:
         return f"Got it: {where}. A photo somebody else took there shows the same thing" + (f", and the camera looked {deduce.wind(found.facing)}." if found.facing is not None else ".")
 
     # -- on the screen
+    def why(self) -> bool:
+        """"How do you know?", soon after: the steps once more, each with its reason."""
+        if self.last is None or time.monotonic() - self.last[0] > ASKED_S or not self.last[1].steps:
+            return False
+        found = self.last[1]
+        said = [f"{step.name[0].upper() + step.name[1:]}: {deduce._and(step.why[:2])}." for step in found.steps if step.level != SPOT and step.why][:4]
+        self.host.say("Step by step. " + " ".join(said[:2]))
+        for one in said[2:]:
+            self.host.say(one)
+        if found.out:
+            self.host.say(f"And not {deduce._the(found.out[0][0])}, because {found.out[0][1]}.")
+        return True
+
     def _show(self, found: Deduction, subject: "Subject", count: int, match: Optional[spot.Match] = None) -> None:
+        self.last = (time.monotonic(), found)
         story = Story(STORY, "Where it was taken", ttl_seconds=300)
         rows = [[s.level, with_doubt(s.name, s.chance), deduce._and(s.why[:2])[:110]] for s in found.steps] or [["Anywhere", "–", "nothing to go by"]]
         if found.step(COUNTRY) is None and found.countries:

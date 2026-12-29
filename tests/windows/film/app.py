@@ -148,6 +148,12 @@ def started(self, *a, **k):
                 line.unlink()
                 note(kind="handed", text=words)
                 self.clear_windows() if words == "clear" else self.say(words)
+            line = OUT / "ear.txt"
+            if line.is_file() and LINE:
+                name, _, words = line.read_text(encoding="utf-8").partition("\t")
+                line.unlink()
+                note(kind="asked", file=name, text=words)
+                LINE[0].say(name)
             part = OUT / "where.new"
             part.write_text(json.dumps(at, default=float), encoding="utf-8")
             for _ in range(20):                 # the other one may be reading it this moment
@@ -172,6 +178,53 @@ def started(self, *a, **k):
     self._film.start(200)
     return out
 
+
+# -- the narrator talks to her: the sound goes the way the microphone's would, into her own listener
+RATE_IN = 16000
+
+
+class Line:
+    """In place of a microphone, which this computer does not have. A quiet room, and in it now and then a voice."""
+
+    def __init__(self, take):
+        self.take, self.sound = take, b""
+        LINE.append(self)
+
+    def open(self):
+        import threading
+        threading.Thread(target=self._room, daemon=True).start()
+
+    def close(self):
+        pass
+
+    def say(self, name):
+        import numpy as np
+        said = np.fromfile(OUT / name, "<i2").astype(np.float32)
+        count = int(len(said) * RATE_IN / natural.RATE)
+        smooth = np.convolve(said, [0.25, 0.5, 0.25], "same")
+        self.sound = np.interp(np.arange(count) * natural.RATE / RATE_IN, np.arange(len(said)), smooth).astype("<i2").tobytes()
+
+    def _room(self):
+        import numpy as np
+        size, due = RATE_IN // 10, time.monotonic()
+        while True:
+            piece, self.sound = self.sound[:2 * size], self.sound[2 * size:]
+            hiss = np.random.default_rng().normal(0, 14, size)
+            hiss[:len(piece) // 2] += np.frombuffer(piece, "<i2")
+            self.take(np.clip(hiss, -32768, 32767).astype("<i2").tobytes())
+            due += 0.1
+            time.sleep(max(0.0, due - time.monotonic()))
+
+
+LINE = []
+if os.environ.get("FILM_EAR"):
+    assistant.Microphone = Line
+    on_heard = assistant.Assistant._on_heard
+
+    def heard(self, text, addressed):
+        note(kind="heard", text=text, addressed=addressed)
+        return on_heard(self, text, addressed)
+    assistant.Assistant._on_heard = heard
 
 HANDS = [0, True]                       # steps her hands have finished, and whether the last one was done
 assistant.Assistant.start = started

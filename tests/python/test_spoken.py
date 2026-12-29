@@ -194,3 +194,27 @@ def test_the_weather_in_a_town(app, helper, monkeypatch):  # noqa: F811
     helper.hear("What's the weather in Kyiv?", typed=False)
     assert until(app, lambda: any("In Kyiv it is snow and -4 °C. Tomorrow: clear" in said for said in helper.said)), helper.said
     assert until(app, lambda: "aurelia-weather" in helper.manager.stories)
+
+
+def test_the_name_may_come_later_in_the_sentence():
+    assert called("Thank you, Aurelia.") == (True, "Thank you.") or called("Thank you, Aurelia.") == (True, "Thank you")
+    assert called("Good morning, Aurelia. Brief me.") == (True, "Good morning. Brief me.")
+    assert called("I told Sam about it.")[0] is False and called("We met Aurelia Jones in town")[0] is False
+    assert understand("And what's the weather in Kyiv?").name == "weather" and understand("Now, scan the screen.").name == "scan"
+
+
+def test_how_do_you_know_tells_the_steps(app, helper):  # noqa: F811
+    import time
+
+    from aurelia.mind.deduce import Deduction, Step
+    where = helper.research.proof.whereabouts
+    found = Deduction()
+    found.steps = [Step("Half of the world", "Northern hemisphere", 98, ("spruce forest",)), Step("Country", "Norway", 91, ("the words, which are Norwegian",)), Step("Spot", "60.1, 5.2", 90, ("x",))]
+    where.last = (time.monotonic(), found)
+    helper.hear("How do you know?", typed=False)
+    assert "Northern hemisphere: spruce forest. Norway: the words, which are Norwegian." in " ".join(helper.said)
+    where.last = (time.monotonic() - 999, found)
+    count = len(helper.said)
+    helper.hear("How do you know?", typed=False)
+    until(app, lambda: len(helper.said) > count)
+    assert not any("Norway" in said for said in helper.said[count:])

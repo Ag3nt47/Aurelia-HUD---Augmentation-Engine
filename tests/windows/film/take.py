@@ -1418,6 +1418,13 @@ def send(path, name):
 
 
 SENDING = threading.Event()
+LISTEN = "off"                                  # voiced.py talks to her
+NEEDS_VIDEO, NEEDS_WRITER = {"c", "lake", "boat", "ignore"}, {"e", "document"}
+SHUT = {"mail", "notes", "maps", "earth", "reading", "album", "haze", "game", "blind"}
+
+
+def before():
+    """What else is to be ready before the camera runs."""
 
 
 def load():
@@ -1446,15 +1453,16 @@ def main():
     key = pictures()
     get.wait(400)
     os.environ.update(env)
-    if not sys.argv[2:] or {"c", "lake", "boat", "ignore"} & set(sys.argv[2:]):
+    if not sys.argv[2:] or NEEDS_VIDEO & set(sys.argv[2:]):
         videos()
-    if (not sys.argv[2:] or {"e", "document"} & set(sys.argv[2:])) and not WRITER.is_file():
+    if (not sys.argv[2:] or NEEDS_WRITER & set(sys.argv[2:])) and not WRITER.is_file():
         # No Word on this computer: the free word processor that opens the same files.
         began = time.time()
         done = subprocess.run(["choco", "install", "libreoffice-fresh", "-y", "--no-progress", "--limit-output"], capture_output=True, text=True, timeout=900)
         print("WRITER", done.returncode, round(time.time() - began), WRITER.is_file(), flush=True)
     print("ALL", json.dumps(CREDITS, ensure_ascii=False), sorted(f.name for f in SITE.iterdir()))
     pages(key)
+    before()
     stage.ready()
     time.sleep(2)
     errors = open(OUT / "app.log", "w", encoding="utf-8")
@@ -1472,7 +1480,7 @@ def main():
     threading.Thread(target=load, daemon=True).start()
     time.sleep(3)                           # how she wakes is part of it
     mark("scene", name="wakes")
-    app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", "off", "--no-updates", "--voice", "natural", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
+    app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", LISTEN, "--no-updates", "--voice", "natural", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
     ends = time.time() + 90
     while time.time() < ends and not (OUT / "where.json").is_file():
         time.sleep(0.5)
@@ -1492,7 +1500,7 @@ def main():
             traceback.print_exc()
         hush(12, 0.5)
         mark("up", name=scene.__name__, windows=sorted({k.split("/")[0] for k in where() if "/" in k and "#" not in k}))
-        shut() if scene.__name__ in ("mail", "notes", "maps", "earth", "reading", "album", "haze", "game", "blind") else None
+        shut() if scene.__name__ in SHUT else None
         if app.poll() is not None:
             mark("she stopped", code=app.poll())
             break

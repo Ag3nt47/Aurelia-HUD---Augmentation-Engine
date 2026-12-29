@@ -47,7 +47,7 @@ SEARCHES = {
     "bing": ("Bing", "https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIIDP&sbisrc=ImgPicker&idpbck=1", "", {"cbir": "sbi", "imageBin": "{base64}"}),
     "tineye": ("TinEye", "https://tineye.com/search", "image", {}),
 }
-ORDERS = ("where_else", "is_it_real", "where_taken", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates", "case", "document", "news", "write_up", "story", "headline")
+ORDERS = ("where_else", "is_it_real", "where_taken", "how_know", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates", "case", "document", "news", "write_up", "story", "headline")
 FRAMES = 6                                      # so many pictures of a video are checked and compared
 
 
@@ -218,6 +218,8 @@ class Proof(QObject):
         name, text = order.name, order.text.strip()
         if name == "sources":
             return self.sources()
+        if name == "how_know":
+            return self.whereabouts.why()       # of anything else the talk knows better
         if name == "wrong":
             return self.wrong()
         if name == "was_right":
