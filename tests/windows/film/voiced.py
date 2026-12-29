@@ -282,10 +282,10 @@ def sheet():
 
 
 def news():
-    ask("Open the news about the war in Ukraine.", 3.0, 40)
+    ask("Aurelia, what is the news on the war in Ukraine?", 3.0, 40)
     shot("news-list")
     show("news")
-    ask("Research the first story further.", 2.0, 100, until=r"outlets? on this|Expected|Likely|only one")
+    ask("Research the first story further.", 2.0, 100, until=r"outlets? on this|Expected|Likely|nothing else")
     shot("depth")
     for part in ("latest", "sources", "outlook", "map"):
         show(part, stay=2.4)
@@ -293,6 +293,13 @@ def news():
     shot("affects")
     ask("What is flying over Warsaw?", 4.0, 40)
     ask("Clear the windows.", 0.6)
+    ask("Aurelia, open the second story.", 8.0, 40)
+    front()
+    keys("win", "up")
+    time.sleep(2.5)
+    shot("story")
+    ask("Aurelia, scroll down.", 2.0, 20, hands=True)
+    ask("Close this window.", 2.0, 20, hands=True)
 
 
 def report():
@@ -319,7 +326,7 @@ def report():
     ask("Now write that up.", 3.0, 60, hands=True)
     shot("written")
     ask("Take dictation.", 0.5, 20)
-    ask("All drivers have confirmed. We leave before dawn.", 1.5, 20, hands=True)
+    ask("New paragraph. All drivers have confirmed. We leave before dawn.", 1.5, 20, hands=True)
     ask("Stop dictation.", 0.8, 20)
     ask("Save this.", 1.5, 30, hands=True)
     shot("saved")

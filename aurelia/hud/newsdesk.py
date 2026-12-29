@@ -44,6 +44,7 @@ class NewsDesk:
         self.proof, self.research, self.host = proof, proof.research, proof.host
         self.room = newsroom.Newsroom(self.research.scholar.lookup.raw)
         self.shown: list[newsroom.Report] = []      # the headlines on the screen, as they are numbered there
+        self.topic = ""                             # what the person asked the news about
         self.last: Optional[newsroom.Briefing] = None
         self._turn = 0
 
@@ -100,7 +101,7 @@ class NewsDesk:
         if opens:
             self.host.guide._open([SEARCH.format(quote(topic)) if topic else FRONT])
         if topic:
-            reports = self.room.about([w for w in re.split(r"\s*(?:,| and )\s*", topic) if w], topic, most=0)
+            reports = self.room.about(newsroom.names_of(topic), topic, most=0)
         else:                                   # the first of each outlet, then the second: no outlet fills the list
             latest, lap = self.room.latest(), {}
             ranked = []
@@ -119,7 +120,7 @@ class NewsDesk:
         if not reports:
             self.research._say.emit(f"I find no report on {topic} in the latest news." if topic else "The news did not answer.")
             return
-        self.shown = reports
+        self.shown, self.topic = reports, topic
         story = Story(f"{STORY}-headlines", "The news", ttl_seconds=600)
         story.card("headlines", "table", clean(f"News on {topic}" if topic else "The news now", 110),
                    {"columns": ["No.", "Headline", "From"], "rows": [[n, clean(r.article.title, 150), clean(r.outlet, 40)] for n, r in enumerate(reports, 1)], "caption": "Say open the second story, or research one further."}, slot="primary_left")
@@ -180,7 +181,12 @@ class NewsDesk:
         windows = self._open_windows()          # asked for now, while the reports are being read
         if report is not None:
             article = self.room._whole(report) or report.article
-        found = self.room.brief(article, topic)
+        found, alone = self.room.brief(article, topic), ""
+        if report is not None and len(found.reports) < 2 and self.topic:
+            # Only one newsroom has that story: what the person asked the news about is gone into, with that report in it.
+            wider = self.room.brief(None, self.topic)
+            if len(wider.reports) >= 2:
+                found, alone = wider, f"Only {report.outlet} has that story so far. On {self.topic}, as a whole:"
         found.ties = self._ties(found, article, windows)
         if turn != self._turn:
             return
@@ -192,7 +198,7 @@ class NewsDesk:
                 self.host.braid.add(r.article.title[:80], r.article.text[:600], kind="read", app=r.outlet)
         if len(found.reports) >= 2:
             self.proof._show(self.scene(found))
-        for piece in articles.spoken(" ".join(newsroom.words(found)), 300):
+        for piece in articles.spoken(" ".join([alone, *newsroom.words(found)]).strip(), 300):
             self.research._say.emit(piece)
 
     def _open_windows(self):

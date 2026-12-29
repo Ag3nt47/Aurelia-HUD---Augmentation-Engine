@@ -113,3 +113,19 @@ def test_a_story_is_written_up_into_the_document_in_front(app, helper, desk, mon
     text = typed[0]
     assert "What happened" in text and "My estimate" in text and "Alpha" in text and "What may come" in text
     assert understand("write a report on the bakery") is None or understand("write a report on the bakery").name != "write_up"
+
+
+def test_a_topic_is_gathered_by_its_names_and_a_lone_story_is_widened_to_it(app, helper, desk):  # noqa: F811
+    from aurelia.mind.newsroom import names_of
+    assert names_of("the war in Ukraine") == ["Ukraine"] and names_of("the war in ukraine") == ["Ukraine"] and names_of("Gaza and Israel") == ["Gaza", "Israel"]
+    assert helper.research.obey(understand("what is the news on the fighting in Bergen?"))
+    shown(app, helper, "news-headlines")
+    assert len(desk.shown) == 3 and desk.topic == "the fighting in Bergen"       # all three newsrooms, and not only one that has those very words
+    lone = desk.shown[0]
+    import dataclasses
+    lone.article = dataclasses.replace(lone.article, title="A baker remembers the old harbour", text="A baker remembers. " * 30)
+    desk.room._whole = lambda report: report.article
+    assert helper.research.obey(understand("research the first story further"))
+    until(app, lambda: any("as a whole" in said for said in helper.said))
+    said = " ".join(helper.said)
+    assert f"Only {lone.outlet} has that story so far. On the fighting in Bergen, as a whole:" in said and "outlets on this" in said

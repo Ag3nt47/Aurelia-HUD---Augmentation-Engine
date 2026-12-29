@@ -122,6 +122,19 @@ class Briefing:
 
 
 # -- finding the reports
+def names_of(topic: str) -> list[str]:
+    """What to look for, from a few words of the person's: "the war in Ukraine" is about Ukraine, and the war ranks the reports."""
+    out: list[str] = []
+    for part in re.split(r"\s*(?:,| and )\s*", topic):
+        part = re.sub(r"^(?:the|a|an|this|that)\s+", "", part.strip(" .?!"), flags=re.IGNORECASE)
+        proper = re.findall(r"\b[A-Z][\w'’-]+(?: [A-Z][\w'’-]+)*", part)
+        if not proper:                          # typed without capitals: a place is still a name
+            from .places import _country_names, look_up
+            proper = [w.capitalize() for w in part.split() if len(w) > 3 and (_country_names().fullmatch(w.capitalize()) or look_up(w.capitalize()) is not None)]
+        out += [name for name in proper or ([part] if part else []) if name not in out]
+    return out
+
+
 def topic_of(article: Article) -> list[str]:
     """The names a story turns on, the weightiest first."""
     found = names_in(f"{_short(article.title)}. {article.text[:6000]}")
@@ -221,7 +234,7 @@ class Newsroom:
     def brief(self, article: Optional[Article], topic: str = "", today: Optional[date] = None) -> Briefing:
         """All of it, from an article or a few words."""
         today = today or datetime.now().date()
-        names = topic_of(article) if article is not None else [w for w in re.split(r"\s*(?:,| and )\s*", topic) if w]
+        names = topic_of(article) if article is not None else names_of(topic)
         out = Briefing(topic or (_short(article.title) if article else ""), names)
         found = self.about(names, article.title if article else topic, article.address if article else "")
         own = [Report(site_name(article.site) or "This article", article, True)] if article is not None and len(article.text) > 200 else []
