@@ -111,6 +111,9 @@ with your approval.
 - **Built with** [NVIDIA NOCA](third_party/noca/README.md) (Apache-2.0) and
   [OpenUI](third_party/openui/README.md) (MIT). Places come from
   [GeoNames, Natural Earth and OurAirports](aurelia/data/README.md).
+- **Works with [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view)** by Bilawal Sidhu, a live 3D globe
+  of public data (MIT). Say *show it on the globe* and she stands you where a photo was taken. None of it is in
+  this repository: she fetches it from its own source the first time, and [says how](third_party/gods-eye-view/README.md).
 
 ---
 

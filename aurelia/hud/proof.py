@@ -35,6 +35,7 @@ from ..spatial.storyteller import Story
 from .newsdesk import ORDERS as NEWS
 from .newsdesk import NewsDesk
 from .whereabouts import Whereabouts
+from .earth import ORDERS as EARTH, Earth
 
 if TYPE_CHECKING:
     from .research import Research
@@ -47,7 +48,7 @@ SEARCHES = {
     "bing": ("Bing", "https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIIDP&sbisrc=ImgPicker&idpbck=1", "", {"cbir": "sbi", "imageBin": "{base64}"}),
     "tineye": ("TinEye", "https://tineye.com/search", "image", {}),
 }
-ORDERS = ("where_else", "is_it_real", "where_taken", "how_know", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates", "case", "document", "news", "write_up", "story", "headline")
+ORDERS = ("globe", "globe_about", "globe_consilium", "globe_stop", "where_else", "is_it_real", "where_taken", "how_know", "side_by_side", "what_changed", "sources", "wrong", "was_right", "articles", "relates", "case", "document", "news", "write_up", "story", "headline")
 FRAMES = 6                                      # so many pictures of a video are checked and compared
 
 
@@ -128,12 +129,16 @@ def _plain(value: str) -> str:
 
 class Proof(QObject):
     _open_file = Signal(str)
+    _evidence = Signal(object)                  # what a step goes by, marked on the picture: [(rect on the screen, its number)]
 
     def __init__(self, research: "Research") -> None:
         super().__init__(research)
         self.research, self.host = research, research.host
         self.scenes = scenes.Scenes()
         self.whereabouts = Whereabouts(self)
+        self.earth = Earth(self)
+        self._marked: list = []
+        self._evidence.connect(self._mark)
         self.desk = NewsDesk(self)
         self._held: Optional[bytes] = None      # the picture a search was offered for
         self._held_name = ""
@@ -185,6 +190,12 @@ class Proof(QObject):
         self._over = self._under()
         self.host._scene.emit(story.build())
 
+    def _mark(self, marks: list) -> None:
+        """Numbered boxes on the picture, each around something a step of her reasoning goes by. The last ones make room."""
+        for old in self._marked:
+            self.host.marks.drop(old)
+        self._marked = [self.host.marks.add("box", rect, text=text, severity="info", seconds=60) for rect, text in marks]
+
     def _under(self) -> str:
         there = self.host.beneath
         return there.window if there is not None else ""
@@ -200,6 +211,7 @@ class Proof(QObject):
         if story is not None and story.state == "open" and not any(f.by_hand for f in story.frames.values()) and self.host.manager._focus.get("lock", ("",))[0] != self._up:
             self.host._back.emit(self._up)
         self._up = ""
+        self._mark([])
 
     def frames(self, subject: Subject) -> list:
         """More pictures of a playing video, a moment apart. Runs off the drawing thread."""
@@ -220,6 +232,8 @@ class Proof(QObject):
             return self.sources()
         if name == "how_know":
             return self.whereabouts.why()       # of anything else the talk knows better
+        if name in EARTH:
+            return self.earth.obey(order)
         if name == "wrong":
             return self.wrong()
         if name == "was_right":
@@ -255,6 +269,9 @@ class Proof(QObject):
         return True
 
     def pressed(self, action: str) -> None:
+        if action == "globe":
+            self.research._on_scholar(self.earth.show)
+            return
         if action in SEARCHES and self._held:
             picture, name = self._held, self._held_name
             self.research._on_scholar(lambda: self._hand_over(picture, name, action))       # the button says that it sends the picture

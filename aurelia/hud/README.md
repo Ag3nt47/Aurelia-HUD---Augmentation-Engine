@@ -246,6 +246,33 @@ OpenStreetMap for the names in the picture, and Panoramax and Wikimedia Commons 
 
 A single tree gives the half of the world and often the land, seldom the town. The spot needs a name in the picture, a landmark, or a road others have photographed.
 
+**A road sign is the best clue there is.** "245, Woodlake, Porterville, turn left, 1/4 mile" is true at few junctions in a
+country. She asks the map for them, takes the one where the land looks like the picture, steps back the distance on the sign,
+and says the road, the spot and the way the camera looked. On the one test photo with such a sign she was 50 m from where it
+was taken. An address on a shop's board gives the town, and she says that it tells where the shop is, not where the camera stood.
+
+### Her reasoning, shown
+
+You can check every step:
+
+- **How I worked it out** lists the chain as it grows: each step with what it goes by, how sure it is and how many seconds
+  it took, and the step she is at right now.
+- **What gave it away** lists the clues, and what ruled a country out.
+- **Numbered boxes on the picture itself** go around whatever a step goes by: the sign, the word, the tree. The same
+  numbers stand on the card. A playing video is not marked, because it moves on.
+- *How do you know?*, *show your reasoning* or *walk me through it* bring all of it back, and she says the steps aloud.
+
+### On the globe
+
+*Show it on the globe*, or the button under the answer, opens [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view)
+over the spot, looking the way the camera looked, with a pin and street-level photos of that place. *Show Lisbon on the
+globe* works for any place she knows. *What does the globe say about this place* asks its terrain, and its map where you
+have set one up for it.
+
+God's Eye View is Bilawal Sidhu's program, not hers. When it is not on the computer she fetches it herself the first
+time, about 0.8 GB with the Node.js it runs on, and says so; *remove the globe ability* takes it away again. It
+runs on your computer only. [Where it comes from and how each part is checked](../../third_party/gods-eye-view/README.md).
+
 ## Articles, cases, documents, maps and games
 
 All of this works without an AI model. What she says is worked out from the text and the picture, and is as good as her reading of them.
@@ -285,8 +312,10 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | Reading lettering | PP-OCRv5, PaddlePaddle, Apache-2.0 | 22 MB |
 | An eye for places | GeoCLIP with CLIP ViT-L/14, MIT | 347 MB |
 | Clearing pictures | Real-ESRGAN, BSD-3-Clause | 5 MB |
+| God's Eye View | Bilawal Sidhu's live 3D globe, MIT; a program of its own, with Node.js | 800 MB |
 
 Each comes from a fixed version and is checked before use. They run on the processor and leave the memory again when they are not needed.
+All but the last are data her own code reads. The globe is the one program among them.
 
 ## Checking her work
 
@@ -424,6 +453,11 @@ Without a model she still talks: she greets you with what is next on your schedu
 you say *more*, answers from the text under the pointer and from what she found out, offers to look up what she does not know
 and takes a *yes* for it, and says plainly when a question needs a model. With a model, the text of the box and what she
 found out are given to it as material, never as instructions.
+
+**When her own tools do not reach,** a model can ask God's Eye View through one tool, `ask_globe`: what flies or sails in
+an area, satellites overhead, earthquakes, fires, storms, air quality, terrain, and a view on the globe. Every answer is
+marked as data from outside services, which the model reports and does not obey. Her own rules stay: its tools for camera
+pictures, for where plate readers stand and for who owns an aircraft are not passed on.
 
 For Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`.
 The default model needs 30-day data retention on the account, and a request it declines may be
@@ -572,6 +606,11 @@ exactly what would be shared, then leaves it as [`wire/v1`](../../wire/v1/README
 `consilium/outbox` in Aurelia's folder. Answers are read from `consilium/inbox` and shown on the HUD. A
 proposal in one goes through the same approval as anything else. **Consilium does not read that
 folder yet**: it needs a small reader on its side.
+
+*Add the globe to Consilium* gives Consilium the tools of God's Eye View too. She writes one entry into Consilium's
+list of tool servers (`mcp.json` in its data folder), beside what is there, and keeps a copy of the file as it was.
+Consilium's own rules then hold: the server arrives switched off, you switch it on in its settings, and it asks you
+before each call. She only does this when you ask her to.
 
 ## NVIDIA NOCA as a second pair of hands
 

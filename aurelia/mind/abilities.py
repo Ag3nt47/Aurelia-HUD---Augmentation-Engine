@@ -5,7 +5,9 @@ fetches it the first time she needs it, says so, and keeps it where large things
 ("what can you add", "get the sharpener"), and taken away again.
 
 Every file comes from a fixed version and is checked against a fixed digest before it is used. These are data that
-known code reads, never programs: something that would need new code is a request to the person, not a download.
+known code reads, never programs: something that would need new code is a request to the person, not a download. The one
+exception is the globe, God's Eye View: a finished program of another project, which the person asked her to install.
+mind/globe.py says where it comes from and how each part of it is checked.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from ..spatial.paths import store_dir
-from . import fetch
+from . import fetch, globe
 
 HF = "https://huggingface.co/"
 _SIGLIP = HF + "onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e350003/"
@@ -44,10 +46,12 @@ class Ability:
     called: str = ""                # other words for it, a pattern
     folder: str = ""                # under the folder for large things
     by_herself: bool = True         # whether she may fetch it without being asked
+    program: bool = False           # another project's program, which she installs: only the globe
+    megabytes: int = 0              # of a program, about
 
     @property
     def size(self) -> int:
-        return sum(size for _, size, _ in self.files.values())
+        return self.megabytes * 1_000_000 if self.program else sum(size for _, size, _ in self.files.values())
 
 
 CATALOGUE: tuple[Ability, ...] = (
@@ -76,6 +80,8 @@ CATALOGUE: tuple[Ability, ...] = (
                    "geoclip.whl": ("https://files.pythonhosted.org/packages/1c/07/d2253a204731ef8d1b2f9d6acdeb66ae7a0ea2fee8b274626b2b29f73119/geoclip-1.3.0-py3-none-any.whl", 40292198, "08a93791166a279d52b95c466a952c75f17f654cc61bdf6ab20355325b564dec")}),
     Ability("sharpener", "Clearing pictures", "clear up a small or hazy picture", "a number or a detail is not clear", "Real-ESRGAN general x4 v3, Xintao Wang", "BSD-3-Clause", called=r"sharp\w*|enhanc\w*|clear\w*|upscal\w*|image tools?|video tools?|picture tools?", folder="abilities/sharpener",
             files={"sharpener.onnx": (HF + "CoderViking/realesr-general-x4v3-onnx/resolve/c6a971706797c7502945a2b4c4274fce4900d4ab/realesr-general-x4v3.onnx", 4866417, "1940a93ee08283a0a7286183186357b1688fe9fa8ede74604b424586aaddf112")}),
+    Ability("globe", globe.NAME, "show a place on a live 3D globe and ask what flies, sails and lies there", "a place is worked out, or you ask for the globe", "God's Eye View by Bilawal Sidhu, and Node.js",
+            "MIT; some of its data is for non-commercial use", called=r"(the )?(3d |live )?globe|god'?s eye( view)?|earth view", folder="globe", program=True, megabytes=globe.MEGABYTES),
 )
 BY_KEY = {a.key: a for a in CATALOGUE}
 
@@ -101,6 +107,8 @@ class Abilities:
         return (self._where or store_dir()) / BY_KEY[key].folder
 
     def has(self, key: str) -> bool:
+        if BY_KEY[key].program:
+            return globe.installed(self.folder(key) if self._where else None)
         return fetch.here(self.folder(key), BY_KEY[key].files)
 
     def file(self, key: str, name: str) -> Path:
@@ -119,7 +127,11 @@ class Abilities:
             self.getting[key] = value
             told(value)
         try:
-            self._get(self.folder(key), ability.files, "", percent)
+            if ability.program:             # its own source, its own packages: mind/globe.py says how each is checked
+                steps = iter((8, 30, 55))
+                globe.install(lambda step: percent(next(steps, 80)), self.folder(key) if self._where else None)
+            else:
+                self._get(self.folder(key), ability.files, "", percent)
             self._failed.pop(key, None)
         except (OSError, ValueError) as wrong:
             self._failed[key], error = time.monotonic(), str(wrong)
@@ -153,6 +165,8 @@ class Abilities:
 
     def remove(self, key: str) -> bool:
         """Takes the files away. What was learned with them stays."""
+        if BY_KEY[key].program:
+            return globe.remove(self.folder(key) if self._where else None)
         there = [self.folder(key) / name for name in BY_KEY[key].files if (self.folder(key) / name).is_file()]
         for path in there:
             path.unlink()

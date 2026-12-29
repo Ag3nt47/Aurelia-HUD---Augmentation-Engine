@@ -15,6 +15,7 @@ CALLED = re.compile(rf"^\s*(?:hey,? |ok(?:ay)?,? |hi,? |so,? |or,? (?=aur))?{_NA
 
 #: Each is the whole of what was said, not a word inside it: "stop" is an order, "stop the server
 #: from crashing" is a request.
+_GLOBE = r"(?:the |a |your )?(?:3d |live )?(?:globe|god'?s eye(?: view)?)"
 _PATTERNS: tuple[tuple[str, str], ...] = (
     ("lay_out_copied", r"(lay out|break down|(make|build|show|give me) (me )?(a |the )?(card|board|breakdown|layout) (of|for|from)) (what i (just )?(copied|selected|marked|highlighted)|(my|the) (clipboard|selection))"),
     ("copied", r"(what did i (just )?(copy|select|mark|highlight)|what(['’]s| is) (in|on) (my|the) clipboard|what do(es)? (what i (just )?(copied|selected|marked|highlighted)|(my|the) (clipboard|selection)) say"
@@ -80,7 +81,11 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("eyes_only", r"(eyes only|(do not|don'?t|no) (peek(ing)?|cheat(ing)?|(read(ing)? (the |any )?)?(files?|meta ?data|file details)))"),
     ("all_tools", r"(use (everything|all (of )?(your |the )?tools)( you( have|'?ve)( got)?| you got)?|pull out all (of )?(the |your )?(tools|stops))"),
     ("file_facts", r"((read|show|get|check|open|give|what('s| is)( in)?)( me)? (the |its |this |that )?((file|picture|photo|image|video)'?s? )?(meta ?data|exif( data)?|properties|(file )?(details|information|info) (of|on|about) (the|this) (file|picture|photo|image|video))( (of|for|from|on) (this|that|it|the (file|picture|photo|image|video)|this (file|picture|photo|image|video)))?|read (the|this) file|(when|where|how) was (this|that|the)( (picture|photo|image|video|file))? (taken|made|recorded|shot|created)|(who|what camera) (made|took|shot|wrote) (this|that|it)( (picture|photo|image|video|file))?|what does the file say)"),
-    ("how_know", r"((how|why) (do|did|can|could) you (know|tell|work (it|that) out|get (that|there))( that)?|what (makes you|made you) (think|say) (so|that)|why( do you think)?( so| that)?|why there)"),
+    ("how_know", r"((how|why) (do|did|can|could) you (know|tell|work (it|that) out|get (that|there))( that)?|what (makes you|made you) (think|say) (so|that)|why( do you think)?( so| that)?|why there|(show|tell)( me)? (your|the) (reasoning|working|work|steps|evidence|proof)|explain (your (reasoning|thinking|answer)|(that|it|yourself)|how you (got|worked|figured) (that|it|there)( out)?)|walk me through (it|that|your (reasoning|thinking))|what (are|were) (your|the) clues|prove it)"),
+    ("globe", rf"((show|put|open|see|view|find|pull up|bring up) (me )?(it|this|that|there|here|(this|that|the) (place|spot|location|one)|.{{2,60}}?) (on|in|with) {_GLOBE}|(open|start|show( me)?|bring up|pull up|launch) {_GLOBE}|(stand|put me|take me|go|fly) there( on {_GLOBE})?|(take me|fly|go) to .{{2,60}}? (on|in|with) {_GLOBE})"),
+    ("globe_about", rf"(what (does|do) {_GLOBE} (say|know|show|have) (about|of|on|for) (it|this|that|there|here|(this|that|the) (place|spot|location))|(ask|check( with)?) {_GLOBE}( about (it|this|that|there|(this|that|the) (place|spot)))?|check (it|this|that|the (place|spot)) (on|with|against) {_GLOBE})"),
+    ("globe_consilium", rf"((add|give|connect|wire|hook up|link) {_GLOBE} (to|into|with|in|up to) consilium|let consilium use {_GLOBE}|(give|let) consilium( have)? {_GLOBE})"),
+    ("globe_stop", rf"((close|stop|shut( down)?|quit|end) {_GLOBE})"),
     ("how_sure", r"(how (sure|certain|confident) are you( (about|of) (this|that|it))?|are you (sure|certain)( (about|of) (this|that|it))?|what('s| is) the (chance|probability|likelihood))"),
     ("time", r"(what('s| is) the (time|date)|what time is it|what('s| is) today'?s? date|what day is it)"),
     ("deeds", r"(what (have|did) you (done|do)( (so far|for me|just now|today))?|(show|open)( me)? (your|the) (log|steps|actions|deeds)|what were your (last )?(steps|actions))"),

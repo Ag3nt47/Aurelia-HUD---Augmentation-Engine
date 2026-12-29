@@ -1,5 +1,9 @@
 """Shows how she works out where a picture was taken: the steps, what each goes by, what is ruled out, and the map.
 
+Her reasoning is there to be checked. Each step stands on a card with what it goes by, how sure it is and how long it took,
+and the step she is at is shown as it runs. Whatever in the picture a step goes by (a sign, a word, a plant) gets a
+numbered box on the picture itself, with the same number on the card. "How do you know?" brings all of it back.
+
 The first answer comes from the picture alone. If there are names in it, the map is asked where they meet, and photos from
 there are laid beside this one. Of a person or a home she says the country or the state, and stops.
 """
@@ -7,8 +11,10 @@ there are laid beside this one. Of a person or a home she says the country or th
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional, Sequence
 
 from ..mind import deduce, roads, spot
@@ -25,6 +31,26 @@ log = logging.getLogger("aurelia.hud")
 STORY = "aurelia-proof-where"
 ASKED_S = 180.0                                 # so long "how do you know?" is about this
 WAIT_S = 900.0                                  # so long she waits for what she fetches before she lets it be
+MARKS = 6                                       # so many things are marked on a picture at the most
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """Something in the picture that a step goes by, and where in it."""
+
+    label: str
+    says: str
+    box: tuple[float, float, float, float]      # left, top, width, height, in pixels of the picture
+
+
+def _first_up(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _inside(inner: tuple, outer: tuple) -> bool:
+    """Whether the middle of one box lies in the other."""
+    x, y = inner[0] + inner[2] / 2, inner[1] + inner[3] / 2
+    return outer[0] <= x <= outer[0] + outer[2] and outer[1] <= y <= outer[1] + outer[3]
 
 
 class Whereabouts:
@@ -34,12 +60,21 @@ class Whereabouts:
         self.book = deduce.Clues()
         self._turn = 0                          # of the last question: an answer to an older one is dropped
         self.last: Optional[tuple[float, Deduction]] = None
+        self.evidence: list[Evidence] = []      # of the last answer, in the order of their numbers
+        self._lettering: list = []              # what was read in the picture, each with its place
+        self._sign: Optional[tuple] = None      # where the road sign is
+        self._grows: dict[str, tuple] = {}      # what was found growing or standing there, and where
+        self._doing = ""                        # the step she is at
+        self._took: dict[str, float] = {}       # level -> seconds until it was known
+        self._began = 0.0
+        self._shown: Optional[tuple] = None     # what the last cards were made of, for showing them again
 
     # -- what is there to go by
     def _read(self, pictures: Sequence[Any]) -> list[str]:
         if not self.research.abilities.want("reader", wait=True):
             return []
         read = {n: self.research.nets.writing(p, 0.6) for n, p in enumerate(pictures[:3])}
+        self._lettering, self._sign = [w for w in read.get(0, []) if w.score >= 0.75], None
         first = list(dict.fromkeys(w.text for all_ in read.values() for w in all_ if w.score >= 0.75))
         return roads.tidy([*first, *(line for n, all_ in read.items() for line in self._again(pictures[n], all_))])
 
@@ -59,6 +94,8 @@ class Whereabouts:
         piece = picture[max(0, int(top)):int(bottom), max(0, int(left)):int(right)]
         if piece.size == 0:
             return []
+        if picture is not None and self._sign is None:
+            self._sign = (max(0.0, left), max(0.0, top), min(right, picture.shape[1]) - max(0.0, left), min(bottom, picture.shape[0]) - max(0.0, top))
         return [w.text for w in self.research.nets.writing(cv2.resize(piece, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), 0.6)]
 
     def _people(self, picture: Any) -> list[float]:
@@ -74,6 +111,7 @@ class Whereabouts:
         if not seen or not self.research.abilities.has("seeker"):
             return []
         there = {s.name: s.box for s in self.research.nets.seek(picture, [c.said for c, _ in seen], 0.22)}
+        self._grows = {name: tuple(box) for name, box in there.items()}
         return [(c, worth) for c, worth in seen if c.said in there]
 
     # -- the answer
@@ -88,17 +126,20 @@ class Whereabouts:
                 threading.Thread(target=self._later, args=(turn, subject, list(pictures), name, setting), name="aurelia-places", daemon=True).start()
             return False
         began, eyes = time.monotonic(), self.research.eyes
+        self._began, self._took, self._grows, self._doing, self.evidence = began, {}, {}, "", []
         words = self._read(pictures)
         logs = self.hunch.look(pictures)
         read, looks = deduce.written(words), [eyes.numbers(p) for p in pictures]
         closer = deduce.may_go_closer(name, setting, self._people(pictures[0]))
         world = self.hunch.world()
         found = deduce.deduce(world, logs, read=read, closer=closer)
+        found.names = deduce.names_in(words)
+        self._doing = "Looking closer: the road, the spot, the direction" if closer and self.research.scholar.online else "Looking for what grows and stands there"
         self._show(found, subject, len(pictures))
         self.research._say.emit(deduce.sentence(found, self._sure) + self.proof._read_of(found.step(COUNTRY).name if found.step(COUNTRY) else ""))
-        found.names = deduce.names_in(words)
         if closer and turn == self._turn and self.research.scholar.online:
             self._closer(found, pictures[0], subject, len(pictures), turn, words)
+        self._doing = "Looking for what grows and stands there" if found.step(SPOT) is None else ""
         if found.step(SPOT) is None and turn == self._turn and (seen := self._clues(pictures[0], looks)) and turn == self._turn:
             before, after = found.step(COUNTRY), deduce.deduce(world, logs, seen, read, closer)     # what grows and stands there, once it is found in the picture
             now, codes = after.step(COUNTRY), deduce._codes()
@@ -106,6 +147,11 @@ class Whereabouts:
                 after.names, found = found.names, after         # one that fits nowhere near is more likely misread than telling, and is not told
                 self._show(found, subject, len(pictures))
                 self.research._say.emit(self._also(seen, before, now))
+        if turn == self._turn:
+            self._doing = ""
+            self._show(found, subject, len(pictures), self._shown[3] if self._shown else None)
+            if (agrees := self.proof.earth.check(found)) and turn == self._turn:
+                self.research._say.emit(agrees)
         self._keep(found, subject, time.monotonic() - began)
         return True
 
@@ -144,6 +190,9 @@ class Whereabouts:
         code = deduce._codes().get(country.name, "") if country else ""
         met: Optional[spot.Meeting] = None
         sign = roads.board(words, code) if code and country.chance >= 50 else None
+        if sign is not None:
+            self._doing = "Asking the map where the road sign is true"
+            self._show(found, subject, count)
         if sign is not None and self._from_sign(found, sign, code, subject, count, turn):
             return
         advert = next((s for s in found.steps if s.level == AREA and s.why and s.why[0].startswith("a board gives")), None)
@@ -153,6 +202,8 @@ class Whereabouts:
             return
         if found.names and code and country.chance >= 50:
             self.research._say.emit(f"There {'is a name' if len(found.names) == 1 else 'are names'} in it: {deduce._and(found.names[:3])}. Checking the map.")
+            self._doing = f"Asking the map where {deduce._and(found.names[:3])} {'is' if len(found.names) == 1 else 'meet'}"
+            self._show(found, subject, count)
             places = spot.candidates(found.names, code)
             named = found.step(AREA)
             sign = found.spot if named is not None and named.why and named.why[0].startswith("a sign") else None
@@ -174,6 +225,8 @@ class Whereabouts:
             self._show(found, subject, count)
         if found.spot is None or found.within > 0.6:
             return
+        self._doing = "Laying photos taken there beside this one"
+        self._show(found, subject, count)
         match = spot.beside(picture, spot.views(found.spot.lat, found.spot.lon), enough=lambda: turn != self._turn)
         if match is None or turn != self._turn:
             if met is not None and found.step(SPOT) is not None:
@@ -213,6 +266,7 @@ class Whereabouts:
     def landmark(self, name: str, at: Place, chance: int, subject: "Subject", picture: Any) -> None:
         """A famous thing is in it, and its place is known. The photos others took around it tell where this one was taken from."""
         self._turn += 1
+        self._began, self._took, self._grows, self._doing, self._lettering, self._sign = time.monotonic(), {}, {}, "", [], None
         turn, land = self._turn, country_name(at.country) if at.country else ""
         near = nearest(at.lat, at.lon)
         land = land or (country_name(near.country) if near else "")
@@ -251,34 +305,105 @@ class Whereabouts:
 
     # -- on the screen
     def why(self) -> bool:
-        """"How do you know?", soon after: the steps once more, each with its reason."""
+        """"How do you know?", soon after: the steps once more, each with its reason, and the cards and marks back on the screen."""
         if self.last is None or time.monotonic() - self.last[0] > ASKED_S or not self.last[1].steps:
             return False
         found = self.last[1]
+        if self._shown is not None and self._shown[0] is found:
+            self._show(*self._shown)
+        number = {e.says: n for n, e in enumerate(self.evidence, 1)}
         said = [f"{step.name[0].upper() + step.name[1:]}: {deduce._and(step.why[:2])}." for step in found.steps if step.level != SPOT and step.why][:4]
         self.host.say("Step by step. " + " ".join(said[:2]))
         for one in said[2:]:
             self.host.say(one)
         if found.out:
             self.host.say(f"And not {deduce._the(found.out[0][0])}, because {found.out[0][1]}.")
+        if number:
+            self.host.say(f"I marked {'it' if len(number) == 1 else f'the {len(number)} things I went by'} on the picture.")
         return True
 
+    # -- what a step goes by, in the picture
+    def _gather(self, found: Deduction) -> list[Evidence]:
+        """Where in the picture each clue is. Only what was really found there is marked."""
+        out: list[Evidence] = []
+
+        def box_of(word: Any) -> tuple:
+            return (word.middle[0] - word.size[0] / 2, word.middle[1] - word.size[1] / 2, word.size[0], word.size[1])
+
+        def lettering(key: str) -> Optional[tuple]:
+            parts = [p for p in re.split(r"[^\w]+", key.lower()) if len(p) >= 3]
+            hit = next((w for w in self._lettering if key and key.lower() in w.text.lower()), None) or next((w for w in self._lettering if parts and any(p in w.text.lower() for p in parts)), None)
+            return box_of(hit) if hit is not None else None
+
+        road, whole = found.step(ROAD), False
+        if self._sign is not None and road is not None and road.why and road.why[0].startswith("the sign"):
+            out.append(Evidence("The road sign", road.why[0][10:], self._sign))
+            whole = True                        # the sign is marked as one: not each word on it again
+        for label, says in found.clues:
+            if label in ("The writing is",) and self._lettering:
+                box = box_of(max(self._lettering, key=lambda w: w.size[1]))
+            elif "“" in says:
+                box = lettering(says.split("“")[-1].split("”")[0])
+            elif label.startswith(("A sign names", "A road is called", "An address", "A web address", "A telephone", "A price", "A number plate")):
+                box = lettering(says.split(",")[0].lstrip("+.")) or (self._sign if label.startswith(("A sign", "A road")) else None)
+            elif label == "Distances are in":
+                box = lettering("mile") or lettering("mph") or self._sign      # the smallest print is read in a second look, and belongs to the sign
+            else:
+                box = self._grows.get(label[:1].lower() + label[1:])
+            if box is not None and not (whole and _inside(box, self._sign)):
+                out.append(Evidence(label, says, tuple(box)))
+        place = found.step(SPOT)
+        for name in found.names[:3] if place is not None and place.why and "there" in place.why[0] else []:
+            if (box := lettering(name)) is not None:
+                out.append(Evidence("A name", name, box))
+        kept: list[Evidence] = []
+        for one in out:                         # a thing is marked once
+            if not any(_inside(one.box, k.box) or _inside(k.box, one.box) for k in kept):
+                kept.append(one)
+        return kept[:MARKS]
+
+    def _mark(self, subject: "Subject") -> None:
+        """Numbered boxes on the picture, where it is on the screen. A video moves on, and a crop is not where it was: neither is marked."""
+        look, picture = getattr(subject, "look", None), subject.picture
+        marks: list = []
+        if look is not None and not getattr(subject, "video", False) and picture is not None and self.evidence:
+            x, y, w, h = look.area
+            high, wide = picture.shape[:2]
+            if w >= 60 and h >= 60 and abs(w / h - wide / high) < 0.05 * wide / high:
+                k = w / wide
+                marks = [((x + e.box[0] * k - 3, y + e.box[1] * k - 3, e.box[2] * k + 6, e.box[3] * k + 6), str(n)) for n, e in enumerate(self.evidence, 1)]
+        self.proof._evidence.emit(marks)
+
     def _show(self, found: Deduction, subject: "Subject", count: int, match: Optional[spot.Match] = None) -> None:
-        self.last = (time.monotonic(), found)
+        self.last, self._shown = (time.monotonic(), found), (found, subject, count, match)
+        for step in found.steps:
+            self._took.setdefault(step.level, time.monotonic() - self._began)
+        self.evidence = self._gather(found)
+        number = {(e.label, e.says): n for n, e in enumerate(self.evidence, 1)}
         story = Story(STORY, "Where it was taken", ttl_seconds=300)
-        rows = [[s.level, with_doubt(s.name, s.chance), deduce._and(s.why[:2])[:110]] for s in found.steps] or [["Anywhere", "–", "nothing to go by"]]
+        chain = [{"id": f"s{n}", "title": f"{s.level}: {with_doubt(s.name, s.chance)}"[:120], "state": "done", "output": _first_up(deduce._and(s.why[:2]))[:300] if s.why else "",
+                  "seconds": round(self._took.get(s.level, 0.0), 1)} for n, s in enumerate(found.steps)]
         if found.step(COUNTRY) is None and found.countries:
-            rows.append(["Perhaps", ", ".join(with_doubt(n, c, " ") for n, c in found.countries[:3]), "how it looks"])
+            chain.append({"id": "perhaps", "title": "Perhaps " + ", ".join(with_doubt(n, c, " ") for n, c in found.countries[:3]), "state": "todo", "output": "Going by how it looks, and nothing else"})
+        if self._doing:
+            chain.append({"id": "now", "title": self._doing[:120], "state": "doing"})
+        elif found.stopped:
+            chain.append({"id": "stop", "title": "No closer", "state": "skipped", "output": (found.stopped[:1].upper() + found.stopped[1:])[:300]})
+        story.card("steps", "steps", "How I worked it out", {"steps": chain or [{"id": "none", "title": "Nothing to go by", "state": "failed"}]}, slot="secondary_right")
         note = f"{count} pictures of the video. " if count > 1 else ""
         note += "Names from © OpenStreetMap contributors. " if found.step(ROAD) or found.step(SPOT) else ""
         note += f"Photo beside it: {match.view.source}{f', {match.view.by}' if match and match.view.by else ''}. " if match else ""
-        story.card("steps", "table", "Step by step", {"columns": ["Step", "Answer", "Going by"], "rows": rows[:7], "caption": (note + (found.stopped[:1].upper() + found.stopped[1:] if found.stopped else ""))[:240]}, slot="secondary_right")
-        if found.clues or found.out:
-            rows = [[k, v[:90]] for k, v in found.clues[:6]] + [["Not " + n, why[:90]] for n, why in found.out[:2]]
-            story.card("clues", "table", "What gave it away", {"columns": ["Seen", "Says"], "rows": rows, "caption": ""}, slot="secondary_right")
+        note += "The numbers are on the picture. " if number else ""
+        if found.clues or found.out or self.evidence:
+            clues = list(dict.fromkeys([(e.label, e.says) for e in self.evidence] + list(found.clues[:6])))
+            rows = [[str(number.get(c, "")), c[0], c[1][:90]] for c in clues[:7]] + [["✕", "Not " + n, why[:90]] for n, why in found.out[:2]]
+            story.card("clues", "table", "What gave it away", {"columns": ["#", "Seen", "Says"], "rows": rows, "caption": note[:240]}, slot="secondary_right")
         if pins := self._pins(found):
             story.card("map", "map_pin", "On the map", {"pins": pins, "region": ""}, slot="primary_left")
+        if found.spot is not None and found.step(SPOT) is not None and not self._doing:
+            story.actions("do", "Go there", {"globe": "Stand there on the globe"}, primary="globe")
         self.proof._show(story)
+        self._mark(subject)
 
     @staticmethod
     def _pins(found: Deduction) -> list[dict]:

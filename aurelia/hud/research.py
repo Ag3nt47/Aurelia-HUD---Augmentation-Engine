@@ -196,6 +196,7 @@ class Research(QObject):
     def close(self) -> None:
         self._patient.stop()
         self.radar.close()
+        self.proof.earth.close()
         self.follower.close()
         self.closeups.clear()
         self.closeups.close()
