@@ -1311,20 +1311,27 @@ def _clip(text: str, most: int = 158) -> str:
 _PLURAL = re.compile(r"^(?!.*\b(?:lens|gas|bus|canvas|atlas|chess|tennis|christmas|news)\b)(?:[\w-]+ )*[\w-]+(?<![sui])s(?: or .*)?$", re.IGNORECASE)
 
 
+_FROM = {"African", "American", "Arctic", "Asian", "Atlantic", "Australian", "Bengal", "Canadian", "Chinese", "Egyptian", "English", "Eurasian", "European", "French", "German",
+         "Indian", "Japanese", "Mexican", "Pacific", "Persian", "Siberian", "Common", "Central", "Eastern", "Western", "Northern", "Southern", "Great", "Giant", "Lesser"}
+
+
 def _an(name: str, sort: str = "") -> str:
     """With its article, where a name wants one."""
     low = name.strip()
     if low.lower() in _STUFF:
         return low.lower()
+    if len(low.split()) > 1 and low.split()[0] in _FROM and " ".join(low.split()[1:]).islower() and not low.endswith("s"):
+        return f"{'an' if low[0] in 'AEIO' else 'a'} {low}"             # an Asian elephant, an African rock python
     if low[1:].islower() and low.split()[0] in _MAKER_WORDS:
         return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
     if sort == "thing" and low[1:].islower() and low.replace(" ", "").isalpha():
         low = low.lower()                       # "Box" is how a list wrote it
-    if low[:1].isupper() and sort in ("vehicle", "car", "dog", "cat", "bug", "bird", "thing") and not re.search(r"[^s]s$", low):
+    several = re.search(r"[^suia]s$", low) is not None and low.lower().split()[-1] not in ("lens", "chaos", "compass", "tennis", "cosmos")      # a minibus is one, and so is a cactus
+    if low[:1].isupper() and sort in ("vehicle", "car", "dog", "cat", "bug", "bird", "thing") and not several:
         return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
     if low in ("Moon", "Sun", "Earth", "Recycle Bin", "Start menu"):
         return f"the {low}"
-    if not low or low[0].isupper() or low.lower().startswith(("the ", "a ", "an ")) or re.search(r"[^s]s$", low):
+    if not low or low[0].isupper() or low.lower().startswith(("the ", "a ", "an ")) or several:
         return low
     return f"{'an' if low[0].lower() in 'aeiou' else 'a'} {low}"
 

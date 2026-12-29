@@ -132,3 +132,9 @@ def test_the_boat_is_meant_whatever_kind_of_boat_she_takes_it_for():
     from aurelia.mind.tracks import fits
     assert fits("lock onto the boat", "Gondola") and fits("the boat", "canoe") and fits("that ship", "Ferry") and fits("the gondola", "gondola")
     assert not fits("the boat", "Person") and not fits("the car", "gondola")
+
+
+def test_her_own_label_read_back_off_the_screen_is_told_from_lettering():
+    from aurelia.mind.tracks import own_label
+    assert own_label("3 person") and own_label("12 white car") and own_label("[VID] 7 boat") and own_label("4 persons")
+    assert not own_label("769") and not own_label("PH-KZR") and not own_label("Exit 12 Springfield") and not own_label("3 for 2 today")

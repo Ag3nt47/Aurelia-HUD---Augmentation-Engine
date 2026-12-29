@@ -375,6 +375,17 @@ COLOURS = {"white": "white", "black": "black", "dark": "black", "grey": "grey", 
 NEAR = {"white": {"grey"}, "grey": {"white", "black"}, "black": {"grey", "blue"}, "orange": {"red", "yellow", "brown"}, "red": {"orange", "pink"}, "brown": {"orange", "red"}}
 
 
+def own_label(text: str) -> bool:
+    """One of the labels she draws beside what she follows: a number, perhaps a colour, and what she takes the thing for.
+    Read back off the screen it is no lettering of the picture."""
+    from .nets import _COMMON
+    found = re.fullmatch(r"\W*(?:\[\s*\w{2,4}\s*\]\s*)?\d{1,3}\s+((?:[a-z]+\s?){1,3})\W*", text.lower().strip())
+    if not found:
+        return False
+    names = {word for name in _COMMON for word in name.lower().split()} | set(KINDS) | set(COLOURS)
+    return all(word in names or word.rstrip("s") in names for word in found[1].split())
+
+
 def is_one(words: str) -> bool:
     """Whether the words can be about a thing in a video at all: "follow up on the mail" is not."""
     from .nets import _COMMON

@@ -759,7 +759,7 @@ class Research(QObject):
             self.host.say(f"I did not have to guess: {look.name} is what it says itself." if look.about != "own" else f"You told me it is {look.name}.")
             return True
         others = [g for g in look.sight.guesses[1:4]] if look.sight else []
-        self.host.say(f"I am {look.chance} percent sure that it is {look.name}." + (f" If not, then perhaps {others[0].name}." if others and look.chance < 90 else ""))
+        self.host.say(f"I am {look.chance} percent sure that it is {_an(look.name, look.sort)}." + (f" If not, then perhaps {_an(others[0].name, look.sort)}." if others and look.chance < 90 else ""))
         return True
 
     def _read_file(self, everything: bool) -> bool:

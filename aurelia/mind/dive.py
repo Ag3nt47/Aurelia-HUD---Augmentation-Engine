@@ -34,6 +34,7 @@ from .eyes import _ALIVE, _FITS, FLIES, KINDS_ONLY, PEOPLE, PLAIN, Sight, crop, 
 from . import signs
 from .lookup import TAIL, shop_links
 from .nets import Box, Nets, Seen, Written, _cut, _shared
+from .tracks import own_label
 from .sureness import doubt, with_doubt
 
 if TYPE_CHECKING:
@@ -396,7 +397,7 @@ class Diver:
     def _lettering(self, look: "Look", view: View) -> None:
         if look.sort in CREATURES | {"sky", "plant", "food"} or not self.abilities.want("reader", "to read lettering", wait=True):
             return
-        found = self.nets.writing(view.picture, 0.35)
+        found = [one for one in self.nets.writing(view.picture, 0.35) if not own_label(one.text)]      # her own label beside something that moved is no lettering
         others, everything = [], " ".join(one.text for one in found)
         outside = look.sort in ("place", "scene") or bool(STREETS.search(look.name)) or any(STREETS.search(d.name) for d in look.details)
         self._brands(look, found)
