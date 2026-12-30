@@ -578,3 +578,39 @@ def test_with_nothing_to_look_closer_with_the_window_promises_nothing(app, helpe
     ambient.tick()
     app.processEvents()
     assert ambient.thing is None and story.state != "open"
+
+
+def test_what_the_pointer_rests_on_in_a_video_has_its_window_at_once_too(app, helper, playing, parked, monkeypatch):
+    """The hand rests on the grey car: the same window as for what she takes up by herself, filled in where it stands. A
+    person is followed and nothing opens about them."""
+    research = playing
+    monkeypatch.setattr(research_module.sight, "ready", lambda: True)
+    research.eyes = StillEyes(Guess("sedan", "car", 0.14))
+    research.scholar.lookup.about = lambda name, sort="", **more: Found(name, sort, line="A sedan is a car with a boot of its own.")
+    walker = a_car(26, "")
+    walker.names.clear()
+    walker.names["person"] = 3
+    research.follower.tracker.tracks.append(walker)
+    research.follower.tracker.locked = 26
+    research.follower.rested.emit(walker)
+    assert research.scholar.standing is None and research.pointed is None
+    research.follower.tracker.locked = 25
+    research.follower.rested.emit(parked)
+    story, windows = window_about(helper, research)
+    assert research.by_herself is None and research.pointed == 25
+    assert story.state == "open" and windows["seen"].title == "Grey car" and windows["seen"].payload["caption"] == "Looking into it…"
+    frame = story.frames["seen"]
+    threading.Thread(target=research._study_one, args=(parked, [np.full((80, 120, 3), 150, np.uint8)]), daemon=True).start()
+    assert until(app, lambda: "ready" == research.scholar.standing.state)
+    after, windows = window_about(helper, research)
+    assert after is story and after.frames["seen"] is frame and windows["seen"].title == "Grey sedan" and windows["seen"].payload["caption"] != "Looking into it…"
+
+
+def test_a_car_gone_before_she_saw_enough_of_it_is_still_looked_into(app, helper, playing, parked, monkeypatch):
+    research, studied = playing, []
+    monkeypatch.setattr(research_module.sight, "ready", lambda: True)
+    monkeypatch.setattr(research, "_study_one", lambda track, pictures: studied.append((track.number, len(pictures))))
+    research.follower.tracker.locked = 25
+    research.follower.rested.emit(parked)
+    research.follower.tracker.tracks, research.follower.tracker.locked = [], None          # the camera walked past it
+    assert until(app, lambda: studied == [(25, 1)], 5.0)

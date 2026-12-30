@@ -223,6 +223,7 @@ class Research(QObject):
         self.hands_off = False                  # a video is followed with nobody at the pointer
         self._video_root = 0                    # the window that video is in, where the system says
         self.by_herself: Optional[int] = None   # the thing in it she locked on to unasked
+        self.pointed: Optional[int] = None      # the thing in it the pointer came to rest on
         self._taken: tuple[str, bytes] = ("", b"")      # what the follower called that thing when she took it up, and how it looked, as a picture file
         self._closer: Optional[int] = None      # and whether she got to look at it more closely: its number then
         self._thing.connect(self._thing_came)
@@ -230,6 +231,7 @@ class Research(QObject):
         self.scholar.followed = lambda: self.follower.on
         self.follower.met.connect(self._came_by)
         self.follower.held.connect(self._holds)
+        self.follower.rested.connect(self._rested_on)
         self._pointed_out: set[str] = set()
         self._searched: list[str] = []                 # what she looked for herself
         self._vain_of: Any = None
@@ -1263,8 +1265,8 @@ class Research(QObject):
         run, mine = self.follower.run, track.number == self.by_herself
         import cv2
         import numpy as np
-        first = self.scholar.standing if mine else None
-        first = first if first is not None and first.track == track.number else None       # she took it up by herself: a window about it stands already, and what is found goes into its story
+        first = self.scholar.standing if self._has_window(track.number) else None
+        first = first if first is not None and first.track == track.number else None       # she took it up by herself, or the pointer rested on it: a window about it stands already, and what is found goes into its story
         if first is not None:
             self._closer = track.number
         if track.name.lower() in PEOPLE:        # followed like anything else, but never told who they are
@@ -1308,7 +1310,7 @@ class Research(QObject):
             # Asked for by the person. A car she took up by herself is not read, and not after she has let go of it either: its plate is nobody's business.
             look.rows |= self._written_on(pictures)
         if first is not None and self.scholar.online:
-            if self.by_herself != track.number:
+            if not self._has_window(track.number):
                 return                          # let go of for good while she looked: nothing is asked about it
             self._thing.emit(look, ASKING, run, None)       # what it is stands in its window while the encyclopedia is asked
         if self.scholar.online:
@@ -1331,6 +1333,25 @@ class Research(QObject):
         self.scholar.standing = look
         self.scholar._put(look)
 
+    def _has_window(self, number: Optional[int]) -> bool:
+        """Whether a window about it stood before anything was known of it: she took it up by herself, or the pointer rests on it."""
+        return number is not None and number in (self.by_herself, self.pointed)
+
+    def _rested_on(self, track: Any) -> None:
+        """The pointer came to rest on something in the video: its window stands at once, as for what she takes up by herself. People
+        are followed and not looked into, so nothing opens about them."""
+        if track.name.lower() in PEOPLE or not self.follower.on or self.follower.tracker.locked != track.number:
+            return
+        self.pointed = track.number
+        story = self.takes_up(track)
+        run = self.follower.run
+
+        def left() -> None:                     # gone from the picture before there were views enough of it: she goes by how it looked
+            look = self.scholar.standing
+            if run == self.follower.run and look is not None and look.story == story:
+                self.lets_go(track, self.follower.handed_on(track.number))
+        QTimer.singleShot(2600, self, left)
+
     def takes_up(self, track: Any) -> str:
         """She took this one up by herself, on the window's thread: a window about it stands at once, with the name the follower has for
         it and how it looks in the video, and a line that says she is looking into it. What it is more closely and what is known of it
@@ -1352,7 +1373,8 @@ class Research(QObject):
         self._show(self._thing_scene(look, LOOKING if able else ""))
         self.record.add("thing locked", name=words, track=track.number)
         if not able:
-            self.ambient.answered(track.number)
+            if track.number == self.by_herself:
+                self.ambient.answered(track.number)
             self.follower.called("")            # and its tag does not say "ANALYZING" either
         return look.story
 
@@ -1391,12 +1413,13 @@ class Research(QObject):
         """More is known about the thing she took up by herself: it goes into the story that stands about it. On the window's thread,
         where she also lets go of things: so nothing can come up about one after it was let go of for good."""
         before = self.scholar.standing
-        if run != self.follower.run or self.by_herself != look.track or before is None or before.story != look.story:
+        if run != self.follower.run or not self._has_window(look.track) or before is None or before.story != look.story:
             return
         self.scholar.standing = look
         self._show(self._thing_scene(look, line, more))
         if look.state == "ready":
-            self.ambient.answered(look.track)
+            if look.track == self.by_herself:
+                self.ambient.answered(look.track)
             if self.follower.tracker.locked == look.track:
                 self.follower.called("")        # no longer "ANALYZING": what she found stands at the side
 

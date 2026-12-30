@@ -288,6 +288,7 @@ class Follower(QObject):
     _drawn = Signal(object)
     _over = Signal(int)
     held = Signal(object, object, str)      # its number, where it is on the desktop, and what to call it; or None where the pointer is on nothing that moves
+    rested = Signal(object)                 # the pointer came to rest on this one, and she locked on to it
     met = Signal(object)                    # something came by, and stayed long enough to be sure of it
 
     def __init__(self, tokens: dict[str, Any], parent: QObject, *, find: Callable[[Any], list], study: Callable[[Track, list], None], profile: str = "balanced",
@@ -691,6 +692,7 @@ class Follower(QObject):
                             self.tracker.locked = caught.number
                     if self.tracker.locked is None and not self._wanted and (under := self._pointed_at()):
                         self._take(under)
+                        self.rested.emit(under)
                     mine = self.locked
                     if sought and self._looked_for:
                         glimpse = None if again else next((one.box for one in seen if one.score >= 0.4 and fits(sought, one.name)), None)
