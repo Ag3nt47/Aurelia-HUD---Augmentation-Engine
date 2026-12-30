@@ -76,6 +76,20 @@ def test_two_names_for_one_thing_are_one_and_a_weak_sighting_starts_nothing():
     assert [t.name for t in tracker.tracks] == ["Car"]
 
 
+def test_what_is_large_and_close_is_followed_on_a_weaker_word_once_it_was_seen_twice():
+    """A car that fills the foreground, cut off by the edge: the finder is only a little sure of it, and it is what the
+    person sees first. A small thing of which the finder is as unsure starts nothing, as before."""
+    near = cloth(300, 200, (190, 190, 195), 4)
+    tracker = Tracker()
+    for n in range(6):
+        tracker.next(scene((WHITE, 40, 40), (near, 200, 160)), n / RATE)
+        if n in (0, 3):
+            tracker.found([car(200, 160, near, 0.24), car(40, 40, WHITE, 0.24)], n / RATE)
+            assert bool(tracker.shown) == (n == 3)          # one sighting of it shows nothing yet
+    [track] = tracker.shown
+    assert track.box[2] == 300 and track.hits == 2
+
+
 def test_another_scene_forgets_all():
     tracker = Tracker()
     tracker.next(scene((WHITE, 100, 150)), 0.0)

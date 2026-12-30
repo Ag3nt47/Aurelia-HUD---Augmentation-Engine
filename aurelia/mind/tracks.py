@@ -34,6 +34,9 @@ SURE = 0.6
 #: Below this the finder's word is only good for staying on something that is followed already.
 NEW = 0.4
 WEAK = 0.18
+#: What fills this much of the picture is taken up on a weaker word: the finder is least sure of what is close, large and
+#: cut off by the edge, and that is what a person sees first. It is still shown only once it was seen twice.
+LARGE, LARGE_NEW = 0.03, 0.2
 
 
 @dataclass
@@ -250,7 +253,7 @@ class Tracker:
         """What was in the picture of the time ``at``. Returns the tracks that are new."""
         found: list[Seen] = []
         for one in sorted(seen, key=lambda one: -one.score):
-            if one.score < NEW and not any(shared(one.box, track.box) > 0.05 or track.lost for track in self.tracks):
+            if one.score < self._least(one) and not any(shared(one.box, track.box) > 0.05 or track.lost for track in self.tracks):
                 continue
             if not any(_same(one.box, other.box, one.name == other.name) for other in found):
                 found.append(one)
@@ -288,7 +291,7 @@ class Tracker:
                 track.looks = looks[n] if track.looks is None else 0.8 * track.looks + 0.2 * looks[n]
         new = []
         for n, one in enumerate(found):
-            if n in used or one.score < NEW or boxes[n] is None or len(self.tracks) >= self.most:
+            if n in used or one.score < self._least(one) or boxes[n] is None or len(self.tracks) >= self.most:
                 continue
             if any(not track.lost and _same(track.box, boxes[n], track.name == one.name) and not (self.keen(one.name) and track.name != one.name) for track in self.tracks):    # type: ignore[arg-type]
                 continue                                    # a second name for one that is followed already
@@ -300,6 +303,11 @@ class Tracker:
         self._again(now)
         self._one_each()
         return [track for track in new if track in self.tracks]
+
+    def _least(self, one: Seen) -> float:
+        """How sure the finder must be of something that is not followed yet."""
+        whole = self._size[0] * self._size[1]
+        return LARGE_NEW if whole and one.box[2] * one.box[3] >= LARGE * whole else NEW
 
     def _again(self, now: float) -> None:
         """One that came out from behind another was taken for a new one, as little of it showed. Now that more does, it is known again."""
