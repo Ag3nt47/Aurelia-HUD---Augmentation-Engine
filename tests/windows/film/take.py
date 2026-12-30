@@ -1419,6 +1419,7 @@ def send(path, name):
 
 SENDING = threading.Event()
 LISTEN = "off"                                  # voiced.py talks to her
+EXTRA = []                                      # more for her command line: silent.py has her say nothing aloud
 NEEDS_VIDEO, NEEDS_WRITER = {"c", "lake", "boat", "ignore"}, {"e", "document"}
 SHUT = {"mail", "notes", "maps", "earth", "reading", "album", "haze", "game", "blind"}
 
@@ -1480,7 +1481,7 @@ def main():
     threading.Thread(target=load, daemon=True).start()
     time.sleep(3)                           # how she wakes is part of it
     mark("scene", name="wakes")
-    app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", LISTEN, "--no-updates", "--voice", "natural", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
+    app = subprocess.Popen([sys.executable, str(HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--listen", LISTEN, "--no-updates", "--voice", "natural", "--touch", "off", "--verbose", *EXTRA], env=env, stdout=errors, stderr=errors)
     ends = time.time() + 90
     while time.time() < ends and not (OUT / "where.json").is_file():
         time.sleep(0.5)

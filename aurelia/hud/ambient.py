@@ -44,12 +44,17 @@ class Where:
 _ALSO_WORDS = {"nice", "split", "bath", "reading", "mobile", "orange", "tours", "male", "bar", "pau", "best", "street", "city", "center", "centre", "video", "market", "old town", "walking", "driving", "summer", "winter", "spring", "sunny", "along", "central", "union", "victoria", "university"}
 
 
+_WAYS = r"(?:road|street|avenue|boulevard|square|lane|bridge|strasse|straße|gasse|platz|rue|via|calle|rua)"
+
+
 def named_in(title: str) -> list:
     """The town a video's own title names: "Walking in Ljubljana", and "Stritarjeva street, Ljubljana - Video" as well."""
     import re
     found = [p for p in places.find(title) if p.lat or p.lon]
-    if found:
-        return found
+    # "Nanjing Road, Shanghai": a street that is named after a town is not in that town
+    apart = [p for p in found if not re.search(rf"\b{re.escape(p.name)}\W+{_WAYS}\b", title, re.IGNORECASE)]
+    if apart or found:
+        return apart or found
     words = re.findall(r"[A-ZÀ-Ý][\w'’-]+(?: [A-ZÀ-Ý][\w'’-]+)?", title)
     for said in [*words, *(part for word in words for part in word.split())]:
         if said.lower() in _ALSO_WORDS:

@@ -205,7 +205,10 @@ Rest the pointer on a video of a street, and she works through it by herself and
 | A car that is large enough in the picture | Its number plate gets a light amber box that goes along with the car. That is all: what the plate says is not read out, not kept and not looked up |
 | The street itself | A map of where it is, once she knows: from the page's title, or from a name on a sign that stands in one place only. With it the news from that town, and, when aircraft were seen in the video, what flies over that town now (now, and not when it was filmed) |
 
-A sign is taken one at a time, the largest first, and not again for a minute and a half. A name she read only once, and not well, is not asked
+A sign is taken one at a time, the largest first, and not again for a minute and a half. **Put the pointer on a sign** and that one is
+taken at once, whatever she was on, and held for as long as the pointer stays. Under the map of the street is a button, *Stand there on
+the globe*. What stands still on the screen while the camera moves, such as a channel's mark in a corner, a clock or a caption, is laid over
+the video and is not read as a sign of the street (it takes her four seconds of a moving camera to tell). A name she read only once, and not well, is not asked
 about until she has read it a second time: the map is asked for what the sign says most often. Two lines of one board are one sign.
 The names are looked up on the map of [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, near where the video is and nowhere else;
 a name that is in several towns, with nothing to say which, is left alone.
@@ -244,7 +247,8 @@ How far to trust them, measured on pictures she had never seen:
 
 ## Where a photo was taken
 
-*Where was this taken?* over a photo or a video. She goes as far as the picture carries her, and says where she stops:
+*Where was this taken?* over a photo or a video, or the button of that name on the card of a photo that was taken out of doors.
+She goes as far as the picture carries her, and says where she stops:
 
 1. **Half of the world, country, state, area,** from the picture alone: what grows there, how the land, the light and the streets look, the
    language and the names on its signs, the side they drive on, kinds of kerbs, poles and plates. This is done on your computer.
@@ -300,6 +304,9 @@ have set one up for it.
 God's Eye View is Bilawal Sidhu's program, not hers. When it is not on the computer she fetches it herself the first
 time, about 0.8 GB with the Node.js it runs on, and says so; *remove the globe ability* takes it away again. It
 runs on your computer only. [Where it comes from and how each part is checked](../../third_party/gods-eye-view/README.md).
+
+When it is on the computer already, she has it ready as soon as she knows a place: the program is started and the pieces of
+its page are asked for once, so that the globe opens at once when you ask for it. Nothing is fetched from the internet for this.
 
 ## Articles, cases, documents, maps and games
 
@@ -404,9 +411,16 @@ and some sixty parks, mountains and sights are known besides. The time in the ai
 
 They let every click through, fade under the pointer and are painted only when something changes. `--no-visor` leaves them out.
 
+**Warnings come by themselves, and quietly.** Memory that has been almost full for twenty seconds, a processor flat out for a minute
+and a half, a graphics card that is hot or out of memory: one line at the edge with the program that is at fault ("Memory is almost
+full: chrome holds the most, 3.1 gigabytes"), once, and again only after it was well for a while. Only what cannot wait is said
+aloud: a battery that is all but empty, a disk that is all but full.
+
 ## Cards
 
-A model draws its answers as cards, in [OpenUI Lang](../../third_party/openui/README.md). A card grows on the screen while
+A model draws its answers as cards, in [OpenUI Lang](../../third_party/openui/README.md). It says how long each stays: a figure for a
+glance goes by itself after some twenty seconds, one to work from stays until you close it, and without a word from the model it is
+five minutes. A card grows on the screen while
 it is being written, can be changed where it stands ("make that a chart"), and its figures about the computer, your
 schedule and your attention stay up to date. *Lay this out* writes a card in the same language by rule, with no model, from
 the text the pointer is in. A button that names one of her own harmless orders, *look up* or *put it on my schedule*, is carried out

@@ -156,3 +156,10 @@ def test_where_the_street_is_once_a_sign_says_so(app, helper, playing):
     assert until(app, lambda: bool(shown)) and shown[0].name == "Ljubljana" and shown[0].exact and round(shown[0].lat, 2) == 46.05
     ambient.end()
     assert until(app, lambda: not open_stories(helper))                        # the video is over: all of it goes
+
+
+def test_a_street_named_after_a_town_is_not_in_that_town():
+    from aurelia.hud.ambient import named_in
+    assert [p.name for p in named_in("Nanjing Road, Shanghai - Video")] == ["Shanghai"]
+    assert [p.name for p in named_in("Old town of Funchal, Madeira - Video")] == ["Funchal"]
+    assert [p.name for p in named_in("Lisbon trams - Video")] == ["Lisbon"]

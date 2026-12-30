@@ -64,6 +64,25 @@ jobs:
       - run: python -m pip install -q -e ".[assistant,natural-voice,test]" imageio-ffmpeg
       - run: python -u tests/windows/film/voiced.py ${{ runner.temp }}/film ${{ matrix.part }}
         env: {PYTHONUTF8: "1"}
+  # "[scout] [silent]" films the film in which nobody speaks or types; "[silent a]", "[silent b]" or "[silent c]" one part of it
+  silent:
+    if: contains(github.event.head_commit.message, '[silent')
+    runs-on: windows-latest
+    timeout-minutes: 58
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[silent a]') && '["a"]' || contains(github.event.head_commit.message, '[silent b]') && '["b"]' || contains(github.event.head_commit.message, '[silent c]') && '["c"]' || '["a","b","c"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -q -e ".[assistant,natural-voice,test]" imageio-ffmpeg
+      - run: python -u tests/windows/film/silent.py ${{ runner.temp }}/film ${{ matrix.part }}
+        env: {PYTHONUTF8: "1"}
   # "[scout] [globe]" only tries whether she gets God's Eye View by herself on a fresh machine, and what it answers
   globe:
     if: contains(github.event.head_commit.message, '[globe]')

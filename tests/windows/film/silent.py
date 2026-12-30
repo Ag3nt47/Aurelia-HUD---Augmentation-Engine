@@ -1,0 +1,427 @@
+"""The fifth film: nobody speaks to her and nobody types. Videos and photos are on the screen, a hand moves the mouse
+over them, and what Aurelia marks, looks up, opens and takes down again is her own doing.
+
+    python tests/windows/film/silent.py OUT [a|b|c|scene ...]
+
+The hand is written here: where it rests, and which of her buttons it presses. Which signs she reads in a street, what
+the map knows of them and what is in the news about the town is whatever it is on the day of the film."""
+
+import ctypes
+import math
+import os
+import random
+import re
+import time
+from ctypes import wintypes
+
+import take
+from take import AT, CREDITS, OUT, PORT, SITE, SPOTS, _reach, at, browse, click, front, hush, keys, mark, move, note, rest, shot, stroll, user, wheel, where
+
+# name -> the file on Wikimedia Commons, where the piece that is shown begins, how long it is, and the title of the page it
+# plays on. The town is in the title, as it is in the title of a video on any site: she is given nothing else.
+VIDEOS = {
+    "lisbon": ("Lisboa ~ Lisbon Trams, June 2018.webm", 0, 150, "Lisbon trams, Portugal - Video"),
+    "funchal": ("Old Town Funchal, Madeira. Narrow Restaurant Street With Art On Doors -- Nice Walks.webm", 300, 150, "Old town of Funchal, Madeira - Video"),
+    "piran": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 392, 150, "A walk through Piran, Slovenia - Video"),
+    "shanghai": ("Walking China - A Short Stroll Along Nanjing Road, THE Most Famous Shopping Street in Shanghai.webm", 4, 120, "Nanjing Road, Shanghai - Video"),
+}
+MORE = {"tangier": ("Plane landing at Tangier airport over Sidi Kacem beach.webm", 30, 37, "Plane landing at Tangier, Morocco - Video"),
+        "ducks": ("A group of ducks swimming in a small rural pond.webm", 0, 21, "Ducks on a pond - Video")}
+VIDEOS.update(MORE)
+# Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
+PHOTOS = {"tram": "Tram 28 Lisbon Portuguese", "sign": "Avenue des Champs-Élysées, street sign", "fox": "Red Fox drinking from a lake in Gennevilliers, France",
+          "harbour": "Vista del puerto de Bergen desde la montaña Fløyen, Noruega, 2019-09-08, DD 46", "square": "Cathedral Square in Vilnius"}
+NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
+GLOBE = []                                      # the globe that was started before the camera ran
+TOWNS = {"a": ("Lisbon", "Shanghai"), "b": ("Funchal", "Piran")}
+
+
+def pictures():
+    for name, title in PHOTOS.items():
+        take.titled(f"p{NUMBER[name]}", title)
+    return {}
+
+
+IN = {"a": ("lisbon", "shanghai", *MORE), "b": ("funchal", "piran")}
+
+
+def videos():
+    import sys
+    wanted = [name for part, names in IN.items() for name in names if not sys.argv[2:] or part in sys.argv[2:]]
+    for name, (title, start, long, _) in VIDEOS.items():
+        if name not in wanted:
+            continue
+        found = take.film(name, [title])
+        if found:
+            take.cut(found[0][0], name, start, long)
+            CREDITS.append(found[0][1])
+            found[0][0].unlink()                # the whole of it is not needed again
+
+
+def pages(key):
+    for name, (_, _, _, title) in VIDEOS.items():
+        (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>{title}</title></head><body style="{take.DARK};background:#000;overflow:hidden">
+<video src="{name}.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
+    take.MAIL, take.SHEETS, take.THINGS, take.ALONE = "<title>-</title>", {}, (), tuple(f"p{n}" for n in NUMBER.values())
+    served(key)                                 # starts the server, and writes a page for each photo
+
+
+served = take.pages
+
+
+def before():
+    """The globe is on this computer and has been looked at once, as it would be on anybody's after the first time."""
+    from aurelia.mind import globe
+    from aurelia.mind.places import look_up
+    import sys
+    if sys.argv[2:] and not {"a", "b"} & set(sys.argv[2:]):
+        return                                  # photos only: no globe in those scenes
+    take.stage.resize()
+    take.stage.quiet_browser()
+    global TOWNS
+    TOWNS = [town for part, towns in TOWNS.items() for town in towns if not sys.argv[2:] or part in sys.argv[2:]]
+    began = time.time()
+    try:
+        globe.install(lambda step: print(f"GLOBE {time.time() - began:5.0f} s getting {step}", flush=True))
+        mine = globe.Globe()
+        port = mine.start()
+        GLOBE.append(mine)
+        print(f"GLOBE on port {port} after {time.time() - began:.0f} s; {mine.warm()} pieces of its page asked for", flush=True)
+        for town in TOWNS:
+            place = look_up(town)
+            if place is None:
+                continue
+            os.startfile(mine.view(place.lat, place.lon, None, place.name, 9000.0))     # the way she opens it: in the browser this computer uses
+            time.sleep(70)                      # drawn without a graphics card, the first time
+            shot(f"globe-before-{town.lower()}")
+            keys("ctrl", "w")
+            time.sleep(2)
+    except Exception as error:                  # no globe: the film goes on without that scene
+        print("GLOBE failed", repr(error)[:300], flush=True)
+
+
+# -- the hand
+def play(name, wait=4):
+    """A video over the whole screen."""
+    if not (SITE / f"{name}.mp4").is_file():
+        mark("no video", name=name)
+        return False
+    move(1500, 880, 0.4)
+    browse(f"http://127.0.0.1:{PORT}/{name}.html", wait)
+    for _ in range(3):
+        keys("f11")
+        box, ends = wintypes.RECT(), time.time() + 6
+        while time.time() < ends:
+            time.sleep(0.3)
+            user.GetWindowRect(user.GetForegroundWindow(), ctypes.byref(box))
+            if box.top == 0 and box.bottom == user.GetSystemMetrics(1):
+                break
+        if box.top == 0 and box.bottom == user.GetSystemMetrics(1):
+            time.sleep(1.0)
+            return True
+        front()
+        time.sleep(1.5)
+    return True
+
+
+def until(test, most, each=0.25):
+    ends = time.time() + most
+    while time.time() < ends:
+        got = test()
+        if got:
+            return got
+        time.sleep(each)
+    return test()
+
+
+def up(story, part=""):
+    """Whether a window of hers is up: by its story, and its part if one is named."""
+    return [k for k in where() if "/" in k and "#" not in k and k.startswith(story) and (not part or k.endswith("/" + part))]
+
+
+def watched(name, most=30):
+    """The hand comes to rest on the video, and she takes it up: brackets on what moves, and the first signs read."""
+    move(960 + random.randint(-60, 60), 620 + random.randint(-30, 30))
+    began = time.time()
+    got = until(lambda: where().get("following") or where().get("signs"), most)
+    mark("watched", name=name, after=round(time.time() - began, 1), following=where().get("following"), signs=[s[1] for s in where().get("signs") or []])
+    return bool(got)
+
+
+def things(wanted, least=50):
+    return [t for t in where().get("things") or [] if re.search(wanted, t[0], re.I) and t[3] > least and 80 < t[1] < 1840 and 80 < t[2] < 1000]
+
+
+def along(wanted, long=3.0, least=50):
+    """On to something that moves, along with it for a while, and off it again: the reticle locks on, holds and lets go."""
+    near = until(lambda: things(wanted, least), 8)
+    if not near:
+        return mark("nothing to go along with", wanted=wanted, there=[t[0] for t in where().get("things") or []][:8])
+    it = max(near, key=lambda t: t[3])
+    mark("along", it=it[:4])
+    move(it[1], it[2], 0.6)
+    note("hand", on=True)
+    ends = time.time() + long
+    while time.time() < ends:
+        now = [t for t in things(wanted, 30) if math.hypot(t[1] - it[1], t[2] - it[2]) < 1.4 * max(80, t[3])]
+        if now:
+            it = min(now, key=lambda t: math.hypot(t[1] - it[1], t[2] - it[2]))
+            x, y = at()
+            if math.hypot(it[1] - x, it[2] - y) > 14:
+                _reach(x, y, it[1], it[2], 0.28, 0.0)
+        time.sleep(0.12)
+    note("hand", on=False)
+    return it
+
+
+def off(spots=((1180, 150), (760, 170), (1420, 210))):
+    """Off whatever it was on, into the sky, where nothing is."""
+    free = [s for s in spots if not take.under(*s)] or list(spots)
+    move(*random.choice(free))
+    time.sleep(random.uniform(0.6, 1.0))
+
+
+def sign(most=14.0, stay=9.0):
+    """On to a sign she has read, and stays: she takes that one, looks it up, shows what stands behind it and reads down
+    the card. Then off it, and what was up about it goes."""
+    def readable():
+        return [s for s in where().get("signs") or [] if s[0] == "sign" and 120 < s[2] < 1800 and 90 < s[3] < 990 and s[4] * s[5] > 900]
+    found = until(readable, most)
+    if not found:
+        return mark("no sign to rest on", read=[s[1] for s in where().get("signs") or []])
+    it = max(found, key=lambda s: s[4] * s[5])
+    name = it[1]
+    began = time.time()
+    while time.time() - began < stay + 8:
+        now = next((s for s in where().get("signs") or [] if s[1] == name), None)
+        if now is None:
+            break
+        x, y = now[2] + now[4] / 2, now[3] + now[5] / 2
+        px, py = at()
+        if math.hypot(x - px, y - py) > 10:
+            move(x, y, 0.45) if time.time() - began < 0.8 else _reach(px, py, x, y, 0.25, 0.0)
+        if time.time() - began > stay and up("aurelia-video-sign"):
+            break
+        time.sleep(0.15)
+    mark("sign", text=name, held=[s[1] for s in where().get("signs") or [] if s[6]], card=up("aurelia-video-sign"), after=round(time.time() - began, 1))
+    shot(f"sign-{re.sub(r'[^a-z0-9]', '', name.lower())[:16]}")
+    time.sleep(4.0 if up("aurelia-video-sign") else 0.5)        # the card is read down
+    off()
+    gone = until(lambda: not up("aurelia-video-sign"), 20)
+    mark("sign let go", text=name, gone=bool(gone))
+    return name
+
+
+def press(story, part, action, wait=1.2):
+    """One of her buttons, pressed with the mouse."""
+    spot = until(lambda: where().get(f"{story}/{part}#{action}"), 10)
+    if not spot:
+        return mark("no button", story=story, action=action, up=[k for k in where() if "/" in k][:12])
+    move(spot[0], spot[1])
+    time.sleep(0.5)
+    click()
+    time.sleep(wait)
+    return True
+
+
+def place(name, most=40):
+    """Where the street is: her map of it, what she knows of it, the news from there, and the globe over it."""
+    got = until(lambda: up("aurelia-video-place", "map") or up("aurelia-video-place"), most)
+    mark("place", name=name, up=up("aurelia-video-place"))
+    if not got:
+        return False
+    time.sleep(3.0)
+    for part in ("map", "place", "news", "sky"):
+        box = next((where()[k] for k in up("aurelia-video-place", part)), None)
+        if box:
+            move(box[0] + box[2] * random.uniform(0.35, 0.65), box[1] + box[3] * random.uniform(0.35, 0.6))
+            time.sleep(2.2 if part in ("map", "news") else 1.4)
+    shot(f"place-{name}")
+    return True
+
+
+def globe(name, long=22.0):
+    """The button under her map: the globe, over where the video is."""
+    if not GLOBE:
+        return mark("no globe")
+    if not press("aurelia-video-place", "go", "globe"):
+        return False
+    time.sleep(4.0)
+    keys("win", "up")                           # its window, as large as the screen
+    time.sleep(long)
+    shot(f"globe-{name}")
+    move(900, 520)
+    wheel(2, 0.5)
+    time.sleep(6.0)
+    shot(f"globe-{name}-near")
+    keys("ctrl", "w")
+    time.sleep(1.5)
+    front()
+    time.sleep(1.0)
+    return True
+
+
+def leave():
+    """Out of the video: the browser's window is closed, and all she had up about it goes with it."""
+    keys("f11")
+    time.sleep(0.8)
+    keys("ctrl", "shift", "w")
+    time.sleep(1.0)
+    move(1300, 700)
+    gone = until(lambda: not [k for k in where() if "/" in k and "#" not in k and k.startswith("aurelia-video")], 25)
+    mark("left", gone=bool(gone), up=[k for k in where() if "/" in k and "#" not in k][:8])
+    time.sleep(1.0)
+
+
+# -- the scenes
+def trams():
+    """A square in Lisbon, from a camera that stands still: trams, people, a bus. She says where it is and shows the news."""
+    if not play("lisbon"):
+        return
+    watched("lisbon")
+    time.sleep(5.0)
+    shot("lisbon")
+    along("tram|streetcar|trolley|bus|train", 3.2, 80)
+    off()
+    along("person|pedestrian|man|woman", 2.4, 40)
+    off()
+    sign()
+    place("lisbon")
+    along("tram|streetcar|trolley|bus|car|van", 3.0, 60)
+    off()
+    sign(8.0)
+    globe("lisbon")
+    leave()
+
+
+def street(name, first="person|pedestrian|man|woman", then="car|van|truck|suv|person|bicycle"):
+    """A walk down a street, with a camera that moves: the signs of its restaurants and shops, the people, what drives by."""
+    if not play(name):
+        return
+    watched(name)
+    time.sleep(4.0)
+    shot(name)
+    sign()
+    along(first, 3.0, 40)
+    off()
+    mark("plates", marked=where().get("plates"))
+    place(name)
+    sign(10.0)
+    along(then, 2.6, 40)
+    off()
+    sign(8.0)
+    globe(name)
+    leave()
+
+
+def funchal():
+    street("funchal")
+
+
+def piran():
+    street("piran", "car|van|suv|taxi|jeep", "person|cyclist|bicycle|pedestrian|car")
+
+
+def shanghai():
+    street("shanghai", "person|pedestrian|umbrella", "person|umbrella|stroller|bicycle")
+
+
+def more():
+    """What else the search before filming found: each is watched, something in it is gone along with, and it is placed."""
+    for name in MORE:
+        if not play(name):
+            continue
+        watched(name)
+        time.sleep(4.0)
+        shot(name)
+        along("aircraft|airliner|plane|jet|duck|bird|goose|person", 3.2, 20)
+        off(((300, 820), (1500, 860)))
+        place(name, 25)
+        along("aircraft|airliner|plane|jet|duck|bird|goose|person", 3.0, 20)
+        off(((300, 820), (1500, 860)))
+        time.sleep(4.0)
+        leave()
+
+
+def photo(name, wait=4.0):
+    move(1560, 980)
+    number = NUMBER[name]
+    if not (SITE / f"p{number}.jpg").is_file():
+        mark("no picture", name=name)
+        return None
+    AT.clear()
+    browse(f"http://127.0.0.1:{PORT}/p{number}.html", wait)
+    return until(lambda: AT.get("p"), 15)
+
+
+def looked(name, box, spots=(), long=11.0, where_taken=False):
+    """The hand strolls over a photo and rests on it; then on a few things in it. Her card's own button asks where it was taken."""
+    x, y, w, h = box
+    stroll((x - 0.3 * w, y - 0.25 * h), (x + 0.28 * w, y + 0.2 * h), pause=(0.2, 0.4))
+    rest(name, x, y + 0.04 * h, 15, then=long)
+    shot(name)
+    for part, across, down in spots:
+        rest(f"{name}: {part}", x + across * w, y + down * h, 12, then=4.5)
+        shot(f"{name}-{part}")
+    if where_taken:
+        rest(f"{name} again", x, y + 0.04 * h, 8, then=2.0)
+        story = next((k.split("/")[0] for k in where() if k.startswith("aurelia-found") and k.endswith("/do")), "")
+        if story and press(story, "do", "where_taken", 2.0):
+            move(x + 0.1 * w, y - 0.1 * h)
+            until(lambda: [k for k in where() if "/" in k and ("steps" in k or "clues" in k or "where" in k.split("/")[0])], 60)
+            hush(40, 3)
+            time.sleep(6.0)
+            shot(f"{name}-where")
+            for key in [k for k in where() if "/" in k and "#" not in k and any(part in k for part in ("steps", "clues", "map"))][:3]:
+                spot = where()[key]
+                move(spot[0] + spot[2] * 0.5, spot[1] + spot[3] * 0.45)
+                time.sleep(2.2)
+        else:
+            mark("no where button", name=name, up=[k for k in where() if "/" in k and "#" not in k][:10])
+
+
+def tram():
+    box = photo("tram")
+    if box:
+        looked("tram", box, (("the tram", -0.28, 0.0), ("a car", 0.3, 0.3), ("the sign", 0.38, -0.12)), where_taken=True)
+    take.shut()
+
+
+def street_sign():
+    box = photo("sign")
+    if box:
+        looked("sign", box, (), long=8.0, where_taken=True)
+    take.shut()
+
+
+def fox():
+    box = photo("fox")
+    if box:
+        looked("fox", box, (("its head", 0.22, -0.06), ("the water", -0.1, 0.3)), long=13.0)
+    take.shut()
+
+
+def harbour():
+    box = photo("harbour")
+    if box:
+        looked("harbour", box, (("a ship", -0.34, -0.36), ("the houses", -0.2, 0.2)), where_taken=True)
+    take.shut()
+
+
+def square():
+    box = photo("square")
+    if box:
+        looked("square", box, (("the tower", -0.36, 0.12), ("the cathedral", 0.1, 0.18)), where_taken=True)
+    take.shut()
+
+
+take.PARTS = {"a": [trams, shanghai, more], "b": [funchal, piran], "c": [tram, street_sign, fox, harbour, square]}
+take.SCENES = [scene for part in take.PARTS.values() for scene in part]
+take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
+take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself
+take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "trams", "funchal", "piran", "shanghai", "more"}, set()
+take.SHUT = set()
+take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
+
+if __name__ == "__main__":
+    take.main()
