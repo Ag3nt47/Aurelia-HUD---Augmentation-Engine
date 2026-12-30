@@ -370,6 +370,7 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | Finding details | D-FINE, Apache-2.0 | 42 MB |
 | Finding by name | OWLv2, Google, Apache-2.0 | 167 MB |
 | Reading lettering | PP-OCRv5, PaddlePaddle, Apache-2.0 | 22 MB |
+| Following in videos | D-FINE small, trained on COCO, Apache-2.0 | 42 MB |
 | Finding number plates | D-FINE nano plate detector by tinylens, trained on Open Images, Apache-2.0. It says where a plate is and cannot read one | 18 MB |
 | An eye for places | GeoCLIP with CLIP ViT-L/14, MIT | 347 MB |
 | Clearing pictures | Real-ESRGAN, BSD-3-Clause | 5 MB |

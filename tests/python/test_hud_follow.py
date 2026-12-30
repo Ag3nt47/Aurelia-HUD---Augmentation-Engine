@@ -1103,3 +1103,18 @@ def test_without_what_finds_plates_she_says_so_and_does_not_guess(app, helper):
     assert research._find_plates(np.zeros((64, 64, 3), np.uint8)) is None and wanted == ["plates"]
     research.abilities = SimpleNamespace(want=lambda key, why="": True)
     assert research._find_plates(np.zeros((64, 64, 3), np.uint8)) == [(4, 5, 60, 18, 0.8)]
+
+
+def test_the_chairs_of_a_street_are_left_out_once_somebody_is_in_it():
+    from types import SimpleNamespace
+    from aurelia.hud.follow import Follower
+    one = lambda name, x, score=0.8: SimpleNamespace(name=name, score=score, box=(x, 100, 80, 80))
+    follower = SimpleNamespace(locked=None, _pointer=lambda: (1000, 500, 0.0), area=(0, 0, 1280, 720), _scale=1.0, _looked_for="")
+    names = lambda seen: [thing.name for thing in Follower._worth(follower, seen)]
+    street = [one("Person", 0), one("Chair", 200), one("Umbrella", 400), one("Car", 600)]
+    assert names(street) == ["Person", "Car"]
+    assert names(street[1:3]) == ["Chair", "Umbrella"]                         # nobody there: then the room is what there is
+    follower._looked_for = "the umbrella"
+    assert "Umbrella" in names(street)
+    follower._looked_for, follower._pointer = "", lambda: (240, 140, 0.0)
+    assert names(street) == ["Person", "Chair", "Car"]                         # the pointer is on it

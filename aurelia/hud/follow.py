@@ -43,6 +43,10 @@ STILL_S = 2.0
 PEOPLE = {"person"}
 #: Of these the colour helps to tell one from another.
 COLOURED = {"car", "truck", "bus", "motorcycle", "bicycle", "umbrella", "kite", "suitcase", "handbag", "backpack", "boat", "train", "airplane"}
+#: What a street is full of and nobody follows: left out as long as somebody or something that moves by itself is in sight.
+SCENERY = {"chair", "dining table", "potted plant", "bench", "couch", "bottle", "wine glass", "cup", "bowl", "book", "vase", "clock", "handbag", "backpack", "tie", "umbrella",
+           "television", "refrigerator", "fork", "knife", "spoon", "cell phone", "remote", "parking meter", "fire hydrant", "traffic light", "stop sign", "sink", "bed", "toilet", "oven", "microwave"}
+GOES = {"person", "car", "truck", "bus", "motorcycle", "bicycle", "train", "airplane", "boat", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"}
 REST_S = 1.5
 #: So often the signs in it are read, and so long a count is kept once the video is out of sight.
 READ_S, AGAIN_S = 4.0, 180.0
@@ -720,6 +724,7 @@ class Follower(QObject):
                     pieces += 1
                     spot = self._piece(pieces, full.shape[1], full.shape[0]) if self._close is not None else None
                     seen = self._in_front(self._look_at(full, spot, quick=flies(self._looked_for)) if spot else self._find(picture))
+                seen = self._worth(seen)
                 sought, again = self._looked_for, glimpse is not None
                 took = time.monotonic() - began
                 with self._lock:
@@ -829,6 +834,22 @@ class Follower(QObject):
         words, held = self._looked_for, set(mine.names) if mine is not None else set()
         return [Seen(one.name, one.score, tuple(v * self._scale for v in (one.box[0] + left, one.box[1] + top, one.box[2], one.box[3])))    # type: ignore[arg-type]
                 for one in seen if (words and fits(words, one.name)) or one.name in held]
+
+    def _worth(self, seen: list) -> list:
+        """Without the furniture of a street, once there is anybody in it. What is asked for by name, held, or under the pointer stays."""
+        if not any(one.name.lower() in GOES and one.score >= 0.4 for one in seen):
+            return seen
+        held, spot = self.locked, None
+        if self._pointer is not None and self.area is not None:
+            x, y, _ = self._pointer()
+            spot = (x - self.area[0]) * self._scale, (y - self.area[1]) * self._scale
+
+        def stays(one: Any) -> bool:
+            if one.name.lower() not in SCENERY or held is not None and held.name == one.name or self._looked_for and fits(self._looked_for, one.name):
+                return True
+            x, y, w, h = one.box
+            return spot is not None and x <= spot[0] <= x + w and y <= spot[1] <= y + h
+        return [one for one in seen if stays(one)]
 
     def _in_front(self, seen: list) -> list:
         """Without what is in another program's window that lies over a part of the video."""

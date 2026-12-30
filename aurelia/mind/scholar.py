@@ -199,12 +199,17 @@ book|clock|vase|keyboard|mouse|laptop|television|cell phone|backpack|umbrella|ha
 sports car|convertible|trailer truck|garbage truck|tow truck|police van|moving van|limousine|station wagon|cab|streetcar|tram|sign|pole|curb|lane|intersection|driveway""".replace("\n", "").split("|"))
 
 
+#: Of these a plain name is in the news for its own sake: lions, the Moon.
+OWN_NEWS = {"animal", "bird", "bug", "plant", "dog", "cat", "sky", "game"}
+
+
 class Scholar:
     """``see(rect)`` gives (blue-green-red pixels, JPEG) of a place on the screen, or None.
     ``tell(what, look)`` with what one of state, say, notice; ``show(scene)`` puts windows up."""
 
     def __init__(self, *, eyes: Eyes, lookup: Lookup, knowledge: Knowledge, braid: Braid, record: Record, see: Callable[[tuple], Optional[tuple[Any, bytes]]],
                  tell: Callable[[str, Any], None], show: Callable[[dict], None], online: bool = True, rest: tuple[float, float] = (REST_S, DIG_S), projects: Callable[[], list[str]] = list) -> None:
+        self.town: Callable[[], str] = lambda: ""          # where the video plays that is being watched, once that is known
         self.eyes, self.lookup, self.knowledge, self.braid, self.record = eyes, lookup, knowledge, braid, record
         self.resting: Callable[[], None] = lambda: None             # now and then while there is nothing to do
         self.followed: Callable[[], bool] = lambda: False           # whether the things in this video are followed one by one
@@ -1136,7 +1141,11 @@ class Scholar:
 
     def _news_of(self, look: Look, name: str) -> None:
         try:
-            news = self.lookup.news_of(name, look.sort)
+            if name.islower() and look.sort not in OWN_NEWS:       # what is written about cars or harbours anywhere is not about this one
+                town = self.town()
+                news = [n for n in self.lookup.news(f'"{name}" "{town}"', only=name) if town.lower() in n["title"].lower()] if town else []
+            else:
+                news = self.lookup.news_of(name, look.sort)
         except Exception as error:      # a thread of its own: nothing catches it further up
             log.debug("No news of %s: %s", name, error)
             return

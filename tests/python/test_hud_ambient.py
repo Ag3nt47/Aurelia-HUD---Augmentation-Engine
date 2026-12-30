@@ -614,3 +614,18 @@ def test_a_car_gone_before_she_saw_enough_of_it_is_still_looked_into(app, helper
     research.follower.rested.emit(parked)
     research.follower.tracker.tracks, research.follower.tracker.locked = [], None          # the camera walked past it
     assert until(app, lambda: studied == [(25, 1)], 5.0)
+
+
+def test_a_sign_nothing_is_known_about_gets_no_window(app, helper, playing, monkeypatch):
+    """What it says can be read in the picture. A card that says "nothing by this name" only covers the street."""
+    from aurelia.hud import ambient as module
+    research, ambient, finds = playing, playing.ambient, playing.follower.finds
+    monkeypatch.setattr(module.premises, "find", lambda *a, **k: None)
+    ambient.begin("Walking in Ljubljana - Video")
+    one = finds.add(street(), SIGN, "KAVARNA ZVEZDA", (200, 100, 120, 40), time.monotonic(), score=0.97)
+    ambient.saw(one.key, signs.read("KAVARNA ZVEZDA"))
+    time.sleep(0.3)
+    ambient.tick()
+    ambient.tick()
+    assert until(app, lambda: not ambient.on)
+    assert SIGN_STORY not in open_stories(helper) and not one.held

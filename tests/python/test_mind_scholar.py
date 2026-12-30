@@ -1311,3 +1311,22 @@ def test_a_storm_over_a_cathedral_is_a_cathedral_and_a_tram_in_a_street_can_be_a
     assert list(_weather_behind(kept(("dome", "thing", 0.097), ("thunderstorm", "sky", 0.096), ("cathedral", "place", 0.093))))[:2] == ["dome", "cathedral"]   # nor the "or"
     look.sight = Sight((Guess("tram", "vehicle", 0.126), Guess("street", "place", 0.085)))
     assert photo_of_a_place(SimpleNamespace(about="picture", whole=look, picture=np.zeros((40, 60, 3), np.uint8), deeper={}))       # a billboard in that photo
+
+
+def test_a_car_in_a_video_is_not_met_with_the_news_of_cars_anywhere():
+    """A plain name is in the news all over the world. Only what is about the place of the video belongs beside it."""
+    from types import SimpleNamespace
+    from aurelia.mind.scholar import Scholar
+    asked = []
+    rows = [{"title": "Tram derails in Gdansk", "link": "", "source": "", "at": ""}, {"title": "Lisbon tram line reopens", "link": "", "source": "", "at": ""}]
+    lookup = SimpleNamespace(news=lambda words, only="": asked.append(words) or rows, news_of=lambda name, sort: asked.append(name) or rows)
+    town = [""]
+    scholar = SimpleNamespace(lookup=lookup, town=lambda: town[0], _still=lambda look: True)
+    def news_for(name, sort):
+        look = SimpleNamespace(sort=sort, found=SimpleNamespace(news=[]))
+        Scholar._news_of(scholar, look, name)
+        return [row["title"] for row in look.found.news]
+    assert news_for("tram", "vehicle") == [] and asked == []
+    town[0] = "Lisbon"
+    assert news_for("tram", "vehicle") == ["Lisbon tram line reopens"]
+    assert len(news_for("lion", "animal")) == 2 and len(news_for("Ford Fiesta", "vehicle")) == 2

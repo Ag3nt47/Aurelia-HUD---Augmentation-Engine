@@ -217,6 +217,7 @@ class Research(QObject):
                                  name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
                                  lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates)
         self.ambient = Ambient(self)            # what she does with a playing video by herself
+        self.scholar.town = lambda: self.ambient.where.name if self.ambient.where is not None and self.follower.area is not None else ""
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
         self._scenery, self._no_video = False, ("", 0.0)      # whether it was seen to be more than text; and the window that only seemed to play one

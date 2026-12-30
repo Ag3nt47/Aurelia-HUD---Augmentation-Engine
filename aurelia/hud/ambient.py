@@ -393,6 +393,11 @@ class Ambient(QObject):
         if beside:
             rows = {"It says": rows.pop("It says"), "Under it": " · ".join(beside)[:80], **rows}
         one.note = kind.upper()[:22]
+        if found is None and sign.kind == signs.BUILDING and not any(label != "Find it on a map" for label, _ in sign.links) and not self.by_hand and self.research.scholar.online:
+            # What it says stands in the picture, and more is not known: that is no window. The next sign has its turn.
+            self.research.record.add("sign passed over", text=sign.text)
+            self._let_go()
+            return
         story = Story(SIGN_STORY, sign.text[:60], ttl_seconds=45)
         story.entity("sign", "SIGN", "generic", (found.name if found else sign.text)[:60], rows, subtitle=kind,
                      tags=["© OpenStreetMap contributors"] if found else [], slot="secondary_right")

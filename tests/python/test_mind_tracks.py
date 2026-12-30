@@ -200,3 +200,28 @@ def test_a_clip_that_begins_again_is_noticed_once(length):
 def test_traffic_that_goes_on_is_no_clip_that_begins_again(seed, every):
     rounds, found = watched(0, 90, seed=seed, every=every)
     assert found == [] and not rounds.again
+
+
+def test_a_tram_is_red_whatever_its_windows_show_and_a_windscreen_does_not_make_a_bus_blue():
+    """Cream above and dark red below is a red tram; the sky in a tall windscreen is not the colour of a yellow bus."""
+    def painted(top, below, share):
+        piece = np.zeros((100, 200, 3), np.uint8)
+        piece[:] = top
+        piece[int(100 * (1 - share)):] = below
+        return colour_of(piece, (0.0, 0.0, 200.0, 100.0), 1.0)
+    assert painted((170, 175, 180), (35, 30, 130), 0.45) == "red"              # the pictures are blue, green, red
+    assert painted((200, 140, 70), (30, 170, 220), 0.4) in ("yellow", "orange")
+    assert painted((190, 190, 190), (185, 185, 185), 0.5) in ("grey", "white")
+
+
+def test_what_no_look_sees_any_more_is_let_go_at_once():
+    """It walked out of its box, and the wall behind it stayed: two looks without it are enough, well before the time is up."""
+    wall = np.random.default_rng(3).integers(0, 255, (360, 640, 3), np.uint8)
+    following = Tracker()
+    following.next(wall, 0.0)
+    following.found([Seen("Person", 0.9, (200, 100, 60, 150))], 0.0)
+    assert len(following.shown) == 1
+    for at in (0.1, 0.2):
+        following.next(wall, at)
+        following.found([], at)
+    assert not following.shown

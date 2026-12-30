@@ -37,6 +37,9 @@ WEAK = 0.18
 #: What fills this much of the picture is taken up on a weaker word: the finder is least sure of what is close, large and
 #: cut off by the edge, and that is what a person sees first. It is still shown only once it was seen twice.
 LARGE, LARGE_NEW = 0.03, 0.2
+#: What carries a thing between two looks stays on whatever is in that place, also when the thing has walked out of it. So one that this
+#: many looks running did not see is let go, and one that has become this much larger or smaller than when it was last seen.
+UNSEEN, GROWN = 2, 2.6
 
 
 @dataclass
@@ -50,6 +53,8 @@ class Track:
     lost: bool = False                                      # nothing carries it now
     full: float = 0.0                                       # how large it is when all of it shows
     since: float = 0.0                                      # when it was first seen
+    missed: int = 0                                         # looks running that did not see it
+    size: float = 0.0                                       # how large it was when a look last saw it
     looks: Optional[np.ndarray] = None                      # its colours, to tell it from the next one
     colours: Counter = field(default_factory=Counter)
     names: Counter = field(default_factory=Counter)
@@ -92,12 +97,25 @@ def alike(a: Optional[np.ndarray], b: Optional[np.ndarray]) -> float:
 
 def colour_of(small: np.ndarray, box: Place, scale: float) -> str:
     """What one would call its colour. The windows and the shade below a car are dark whatever its colour is, so
-    black is only said when hardly anything else is there."""
+    black is only said when hardly anything else is there. A warm colour is paint, and is looked for below the windows; blue
+    is as often the sky in the glass, so a good deal of it must be there."""
     import cv2
     x, y, w, h = (part * scale for part in box)
-    piece = small[max(0, int(y + h * 0.1)):max(0, int(y + h * 0.8)), max(0, int(x + w * 0.15)):max(0, int(x + w * 0.85))]
+    left, right = max(0, int(x + w * 0.15)), max(0, int(x + w * 0.85))
+    piece = small[max(0, int(y + h * 0.1)):max(0, int(y + h * 0.8)), left:right]
     if piece.shape[0] < 4 or piece.shape[1] < 4:
         return ""
+    lower = small[max(0, int(y + h * 0.4)):max(0, int(y + h * 0.8)), left:right]
+    share, blue = 0.0, 0.0
+    if lower.size:
+        hue, strong, light = (part.ravel().astype(int) for part in cv2.split(cv2.cvtColor(lower, cv2.COLOR_BGR2HSV)))
+        paint = (strong > 95) & (light > 48)
+        warm = {"red": paint & ((hue < 7) | (hue >= 165)), "orange": paint & (hue >= 7) & (hue < 17), "yellow": paint & (hue >= 17) & (hue < 34)}
+        share, blue = sum(float(part.mean()) for part in warm.values()), float((paint & (hue >= 85) & (hue < 130)).mean())
+        name = max(warm, key=lambda one: int(warm[one].sum()))
+        painted = "brown" if share and name != "red" and np.median(light[warm[name]]) < 125 else name
+        if share > 0.26:
+            return painted
     hue, strong, light = (part.ravel().astype(int) for part in cv2.split(cv2.cvtColor(piece, cv2.COLOR_BGR2HSV)))
     bright = light > 70
     if bright.mean() < 0.3:
@@ -110,7 +128,9 @@ def colour_of(small: np.ndarray, box: Place, scale: float) -> str:
                   "green": int(((hue >= 34) & (hue < 85)).sum()), "blue": int(((hue >= 85) & (hue < 130)).sum()), "purple": int(((hue >= 130) & (hue < 155)).sum()),
                   "pink": int(((hue >= 155) & (hue < 172)).sum())}
         name = max(counts, key=lambda one: counts[one])
-        return "brown" if name == "orange" and np.median(light) < 150 else name
+        if name == "blue" and blue < 0.3 and share > 0.12:
+            return painted                      # the sky in a tall windscreen
+        return "brown" if name == "orange" and np.median(light) < 150 else "red" if name == "pink" and np.median(light) < 160 else name
     return "white" if np.percentile(light, 65) > 185 else "grey"
 
 
@@ -194,7 +214,7 @@ def carry_along(before: np.ndarray, after: np.ndarray, boxes: Sequence[Place], s
 class Tracker:
     """Give it every picture with ``next``, and what the finder saw, whenever it is done, with ``found``."""
 
-    def __init__(self, most: int = 24) -> None:
+    def __init__(self, most: int = 40) -> None:
         self.most = most
         self.tracks: list[Track] = []
         self.locked: Optional[int] = None                   # the one that was asked for, which is never dropped to make room
@@ -248,7 +268,8 @@ class Tracker:
         return not cut
 
     def _move(self, track: Track, box: Optional[Place], took: float, colours: np.ndarray) -> None:
-        if box is None or not self._in_sight(box) or alike(track.looks, looks_of(colours, box, self._scale)) < 0.55:
+        grown = box[2] * box[3] / track.size if box is not None and track.size else 1.0
+        if box is None or not 1 / GROWN < grown < GROWN or not self._in_sight(box) or alike(track.looks, looks_of(colours, box, self._scale)) < 0.55:
             track.lost = True                               # gone, or something else is in front of it: that is not to carry it off
             return
         was = track.middle
@@ -298,12 +319,17 @@ class Tracker:
             assert box is not None
             track.box = box                                 # the finder knows the edges, motion only how they went since
             track.at, track.score, track.lost, track.hits = now, found[n].score, False, track.hits + 1
+            track.missed, track.size = 0, box[2] * box[3]
             track.names[found[n].name] += found[n].score    # type: ignore[assignment]
             track.colours[named[n]] += bool(named[n])
             if found[n].score >= NEW:
                 track.full = 0.8 * track.full + 0.2 * box[2] * box[3]
             if looks[n] is not None and (track.looks is None or alike(track.looks, looks[n]) > 0.8 or track.hits < 5):    # not what half hides it
                 track.looks = looks[n] if track.looks is None else 0.8 * track.looks + 0.2 * looks[n]
+        for t, track in enumerate(self.tracks):
+            if t not in taken and not track.lost:
+                track.missed += 1
+                track.lost = track.missed >= UNSEEN * (2 if track.number == self.locked else 1)
         new = []
         for n, one in enumerate(found):
             if n in used or one.score < self._least(one) or boxes[n] is None or len(self.tracks) >= self.most:
@@ -312,7 +338,7 @@ class Tracker:
                 continue                                    # a second name for one that is followed already
             self._number += 1
             track = Track(self._number, boxes[n], now, one.score, names=Counter({one.name: one.score}),    # type: ignore[arg-type]
-                          since=now, full=boxes[n][2] * boxes[n][3], looks=looks[n], colours=Counter([named[n]] if named[n] else []))
+                          since=now, full=boxes[n][2] * boxes[n][3], size=boxes[n][2] * boxes[n][3], looks=looks[n], colours=Counter([named[n]] if named[n] else []))
             self.tracks.append(track)
             new.append(track)
         self._again(now)
@@ -338,6 +364,7 @@ class Tracker:
                     best, most = new, same
             if best:
                 old.box, old.at, old.score, old.speed, old.lost, old.trail = best.box, best.at, best.score, best.speed, False, best.trail
+                old.missed, old.size = best.missed, best.size
                 old.hits, old.full = old.hits + best.hits, best.full
                 old.names.update(best.names)
                 self.tracks.remove(best)

@@ -82,8 +82,9 @@ class Nets:
         return self._find(self._net("finder", "finder.onnx", soon), _OBJECTS, picture, least, quiet.SOON if soon else quiet.LOWEST)
 
     def moving(self, picture: np.ndarray, least: float = 0.18) -> list[Seen]:
-        """The same, several times a second, for what plays: it knows 80 kinds of things and takes a third of the time."""
-        return self._find(self._net("tracker", "tracker.onnx", True), _COMMON, picture, least, quiet.SOON)
+        """The same, several times a second, for what plays: it knows 80 kinds of things. The smallest network of
+        its family was used once and took under half the time: of 21 people who stood large in eleven street pictures it saw none, this one all."""
+        return self._find(self._net("tracker", "following.onnx", True), _COMMON, picture, least, quiet.SOON)
 
     @staticmethod
     def _find(net: Any, called: tuple[str, ...], picture: np.ndarray, least: float, level: int = quiet.LOWEST) -> list[Seen]:
