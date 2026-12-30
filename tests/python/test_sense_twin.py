@@ -152,7 +152,7 @@ def test_a_program_that_listens_is_found_and_who_talks_to_it():
             assert not why and (port, False) in listening[server.pid] and (own.getsockname()[1], False) in listening[os.getpid()]
             assert {(server.pid, os.getpid()), (os.getpid(), server.pid)} & talking
         node = next(node for node in net.nodes if str(port) in dict(node.facts).get("Ports", ""))
-        assert node.kind == "program" and "MB" in dict(node.facts)["Memory"] and ("computer", node.id, "") in net.lines and net.nodes[0].kind == "computer"
+        assert node.kind == "program" and dict(node.facts)["Memory"].endswith((" MB", " GB")) and ("computer", node.id, "") in net.lines and net.nodes[0].kind == "computer"
         assert "create_server" not in str(net)                  # no command line of another program is read
     finally:
         server.communicate("")
