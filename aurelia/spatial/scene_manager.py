@@ -117,6 +117,9 @@ class SceneManager(QObject):
         self.afresh: set[str] = set()
         #: What stays free at the edges, and what is looked at: (box, how much it matters). In the units windows are placed in.
         self.room: Callable[[], tuple[list, list]] = lambda: ([], [])
+        #: Whether every window stands where it belongs, whatever goes by: over a playing video, where signs and people pass the edges
+        #: all the time. A window that had to step aside before goes back.
+        self.fixed: Callable[[], bool] = lambda: False
         #: Storylines of her own that a richer view draws than their component has: storyline -> what makes it. No app outside can add one.
         self.makers: dict[str, Callable[[WindowSpec, dict[str, Any]], Any]] = {}
         #: What else stands in the columns: has ``wanted() -> int`` (its height, 0 for nothing), ``put(rect)``, ``side`` and ``rank``.
@@ -289,6 +292,8 @@ class SceneManager(QObject):
             return
         self._waits = False
         keep, subject = self.room()
+        fixed = self.fixed()
+        home = lambda side, wish: side if not fixed or side == wish else ""       # noqa: E731
         columns: dict[tuple, list[tuple[rails.Piece, Any]]] = {}
         widths: dict[tuple, int] = {}
 
@@ -343,7 +348,7 @@ class SceneManager(QObject):
                 named = story.scene.storyline_id.startswith(NAMED_SIDE)
                 wish = {"primary_left": "left", "secondary_right": "right"}.get(window.slot, "") if named else side_of(story.scene.storyline_id, window.component)
                 on_top = window.component == "map_pin" and not named
-                piece = rails.Piece((story.scene.storyline_id, window.id), self._tall(story, window, frame, across(screen)), story.sides.get(window.id, ""), wish,
+                piece = rails.Piece((story.scene.storyline_id, window.id), self._tall(story, window, frame, across(screen)), home(story.sides.get(window.id, ""), wish), wish,
                                     (on_top, story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer, firm=True, top=on_top)
                 columns.setdefault(screen, []).append((piece, (story, window.id, frame)))
         shown = [guest for guest in self.guests if guest.wanted()]
@@ -358,7 +363,7 @@ class SceneManager(QObject):
             room = max(GUEST_ROOM if first else tall, self._room.get(id(guest), (0,))[0] if first else 0, 0 if moving and first else tall) if columns.get(screen) else tall
             # Back after a moment away, it takes the side it had: the columns do not change places with it.
             stack = columns.setdefault(screen, [])
-            piece = rails.Piece(id(guest), room, guest.side or (self._room_side.get(id(guest), "") if stack else ""), getattr(guest, "place", "right"), (guest.rank,), True,
+            piece = rails.Piece(id(guest), room, home(guest.side or (self._room_side.get(id(guest), "") if stack else ""), getattr(guest, "place", "right")), getattr(guest, "place", "right"), (guest.rank,), True,
                                 firm=hasattr(guest, "place"), shorter=guest.shorter() if hasattr(guest, "shorter") else ())
             stack.insert(len(stack) if getattr(guest, "foot", False) else 0, (piece, guest))
             if first:

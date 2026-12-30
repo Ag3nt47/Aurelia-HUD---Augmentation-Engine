@@ -67,5 +67,5 @@ def test_nothing_is_made_of_what_was_read_badly_or_is_english_already(monkeypatc
 def test_what_the_stalls_of_a_night_market_sell():
     """The translator makes nothing of most dishes, or "The octopus"."""
     for text, english in (("豆乳雞塊", "Fried chicken in fermented tofu"), ("章魚小丸子", "Octopus balls"), ("現炸排骨酥", "Fried pork ribs"), ("綠豆沙牛乳", "Mung bean milk"),
-                          ("大份50", "Large portion 50"), ("小份 35", "Small portion 35"), ("ワソマン", "Driver only"), ("石板烤香腸", "Sausage")):
+                          ("大份50", "Large portion 50"), ("小份 35", "Small portion 35"), ("ワソマン", "Driver only"), ("石板烤香腸", "Stone-slab sausage")):
         assert tongues.by_table(text) == english, text

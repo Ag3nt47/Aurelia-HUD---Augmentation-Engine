@@ -277,6 +277,7 @@ class Assistant(QObject):
         self.board.chosen.connect(lambda name: self.hear(f"Tell me where “{name}” stands.", typed=True))
         manager.outbound.connect(self._on_outbound)
         manager.room = self._room
+        manager.fixed = lambda: self.research.follower.area is not None
         self._settle = QTimer(self, singleShot=True, interval=0)
         self._settle.timeout.connect(self._redraw)
         manager.placed.connect(self._placed)
@@ -1300,6 +1301,11 @@ class Assistant(QObject):
         return tuple(shown.rect) if shown is not None else None
 
     def _room(self) -> tuple[list, list]:
+        if (video := self.research.follower.area) is not None:
+            # A playing video: signs, people and the pointer pass the edges of it all the time. The map stays top left all the same, what
+            # she looks into right: she reads what goes by beneath her windows, and shows a picture of it.
+            keep = [piece.geometry().getRect() for piece in (self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
+            return keep, [(space.from_pixels(video).toAlignedRect().getRect(), 1.0)]
         keep, subject = self._room_of()
         if (sign := self.research.ambient.subject()) is not None:      # the sign she took hold of in a video: nothing of hers goes over it
             x, y, w, h = sign

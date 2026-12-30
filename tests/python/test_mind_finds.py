@@ -231,3 +231,14 @@ def test_the_map_not_reached_is_nothing_found():
 def test_opening_hours_the_way_a_person_reads_them():
     assert premises.hours_said("Mo-Fr 08:00-18:00; Sa 09:00-13:00") == "Monday to Friday 08:00 to 18:00, Saturday 09:00 to 13:00"
     assert premises.hours_said("24/7") == "always" and premises.hours_said("") == ""
+
+
+def test_a_sign_that_went_right_out_of_the_picture_stops_nothing():
+    """Carried on at its last speed it was looked for beyond the edge, where there is no picture at all: that ended the following of the whole video."""
+    finds = Finds()
+    one = finds.add(street(), SIGN, "CAFE", (200, 100, 120, 40), 0.0, score=0.9)
+    finds.next(street(12), 0.1)
+    one.speed = (9000.0, 0.0)
+    finds.next(street(24), 0.6)
+    one.speed = (-9000.0, -9000.0)
+    finds.next(street(36), 1.6)

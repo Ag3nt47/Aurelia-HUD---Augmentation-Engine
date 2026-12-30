@@ -105,8 +105,7 @@ def test_a_sign_is_taken_looked_up_shown_beside_it_and_let_go(app, helper, playi
     assert one.note in ("CAFÉ", "CAFE") and ambient.subject() is not None
     assert len(helper.said) == said                                            # and not a word was said
     keep, subject = helper._room()
-    x, y, w, h = ambient.subject()
-    assert any(k[0] <= x and k[1] <= y and k[0] + k[2] >= x + w for k in keep)  # none of her windows goes over the sign itself
+    assert helper.manager.fixed() and all(matters <= 1 for _, matters in subject)       # her windows keep their places: the map does not dodge a sign
     # It leaves the picture: what she found out is read for a moment longer, then comes down. The map of the street stays.
     finds.gone.append(finds.all.pop(one.key))
     ambient.tick()

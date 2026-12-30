@@ -1363,3 +1363,27 @@ def test_a_video_is_taken_up_again_when_the_browser_answers_again(app, helper, m
     research.scholar.point = (900, 200, 0.0)
     research._take_up_again(0)
     assert len(begun) == 1                                          # the pointer has left it
+
+
+def test_places_are_fixed_while_a_video_plays(app, helper):
+    assert not helper.manager.fixed()
+    helper.research.follower.area = (0, 0, 1280, 720)
+    helper.research.ambient.subject = lambda: (10, 40, 200, 80)             # a sign at the left edge, where the map stands
+    keep, subject = helper._room()
+    assert helper.manager.fixed() and all(matters <= 1 for _, matters in subject) and (2, 32, 216, 120) not in keep
+    helper.research.follower.area = None
+
+
+def test_the_desktop_is_no_video(app, helper):
+    from aurelia.sense.snap import Target
+    begun = []
+    helper.research.follower.start = lambda area, pid=0: begun.append(area)
+    helper.research._follow((0, 0, 1920, 1080), Target("image", (0, 0, 1920, 1080), window="Desktop", app="explorer"))
+    assert not begun
+
+
+def test_her_own_captions_are_no_signs(app, helper):
+    from types import SimpleNamespace
+    said = lambda text: helper.research._own_words(SimpleNamespace(text=text), None)
+    assert all(map(said, ("In English", "It says", "AURELIA", "IN THIS VIDEO", "SEEN ON THE WAY")))
+    assert not any(map(said, ("Accessible Elevator", "Bank Sepah", "Restaurante Velhinho", "Exit")))

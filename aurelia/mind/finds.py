@@ -131,7 +131,9 @@ class Finds:
             around, left, top = _cut(grey, expected, reach)
             patch = one.patch
             shrink = max(1.0, max(patch.shape) / 96.0)
-            if shrink > 1:
+            if not around.size or not patch.size:       # it went out of the picture altogether
+                around, patch = np.zeros((0, 0), np.uint8), np.zeros((1, 1), np.uint8)
+            elif shrink > 1:
                 size = lambda picture: cv2.resize(picture, (max(4, round(picture.shape[1] / shrink)), max(4, round(picture.shape[0] / shrink))), interpolation=cv2.INTER_AREA)
                 around, patch = size(around), size(patch)
             alike = 0.0

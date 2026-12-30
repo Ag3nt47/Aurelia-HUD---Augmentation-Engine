@@ -75,6 +75,9 @@ _OWN_TAG = re.compile(rf"analy[sz]ing|\b\w*gle chrome\b|\bchrome$|full ?screen|p
 
 _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
 _OWN_NOTES = ("analyzing", "analysing")         # what she writes beside a thing while she looks into it
+#: What stands in her own windows, for one that opened just as the picture was taken.
+_CAPTIONS = {"itsays", "inenglish", "onthemap", "language", "sign", "lettering", "aurelia", "inthisvideo", "seenontheway", "whereitis", "whereisthis", "wherethisis", "gothere", "gofurther", "asseen",
+             "standthereontheglobe", "whattheywear", "findonelikeit", "finditonamap", "howiknow", "nothingbythisnamenearhere", "lookingcloser", "lookingintoit", "asseeninthevideo", "vehicle"}
 OWN_SHARE = 0.25                # a word of which so much lies in one of her own tags is hers, though the rest of it sticks out
 
 
@@ -1015,6 +1018,8 @@ class Research(QObject):
     def _follow(self, area: tuple, target: Any) -> None:
         if self.host.ignoring or self.host._away or target.private or games.known(target.window):      # a game is played along with, not followed
             return
+        if target.app.lower() in ("explorer", "explorer.exe") and target.window in ("", "Desktop", "Program Manager"):
+            return                              # the desktop: a window that closed over it is no video
         if re.search(r"\bgoogle (?:maps|earth)\b|openstreetmap|\bbing maps\b|\bapple maps\b|\bgod.s eye view\b", target.window or "", re.IGNORECASE):
             return                              # a map that is being moved is no video: it is read as a map
         if self._no_video[0] and self._no_video[0] == target.window and time.monotonic() - self._no_video[1] < 120.0:
@@ -1190,7 +1195,7 @@ class Research(QObject):
             rest = said.replace(key_of(find.text), "") or said       # "TONYS · RESTAURANT", read in one piece
             if len(rest) >= 3 and (rest in note or SequenceMatcher(None, rest, note).ratio() >= 0.75):
                 return True
-        return said in ("plate", "analysing", "lysing")
+        return said in ("plate", "analysing", "lysing") or said in _CAPTIONS or len(said) >= 8 and any(said in caption or SequenceMatcher(None, said, caption).ratio() >= 0.85 for caption in _CAPTIONS)
 
     def _own_label(self, text: str) -> bool:
         """Whether this is one of the labels she draws over a video: a number, a colour and what she takes the thing for."""
@@ -1257,7 +1262,7 @@ class Research(QObject):
         if not (area[0] <= x <= area[0] + area[2] and area[1] <= y <= area[1] + area[3]):
             return
         root, _ = window_at(area[0] + area[2] / 2, area[1] + area[3] / 2)
-        if root and root == self._video_root:
+        if root and root == self._video_root and window_at(x, y)[0] == root:      # and nothing else lies under the pointer, like the globe beside it
             log.info("The video is there still: following it again")
             self._follow(area, video)
         elif tries < 2:

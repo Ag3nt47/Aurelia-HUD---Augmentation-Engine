@@ -73,3 +73,12 @@ def test_a_list_gives_way_before_a_window_is_rolled_up():
     assert spots["seen"].rect[3] in (144, 190) and spots["video"].rect[3] == 76, "each has at least its least"
     alone = rails.arrange(screen, [seen, video])
     assert alone["seen"].rect[3] == 310 and alone["video"].rect[3] == 150       # with room for all of it, it has all of it
+
+
+def test_the_map_goes_back_to_the_left_over_a_video():
+    """In a night market a sign came by at the left edge: the map dodged to the right, and stayed there for good."""
+    from aurelia.spatial import rails
+    screen, video = (0, 0, 1920, 1080), [((0, 0, 1920, 1080), 1.0)]
+    pieces = [rails.Piece("map", 245, wish="left", rank=(True, 1), firm=True, top=True), rails.Piece("sign", 300, wish="right", firm=True)]
+    spots = rails.arrange(screen, pieces, (), video)
+    assert spots["map"].side == "left" and spots["sign"].side == "right"

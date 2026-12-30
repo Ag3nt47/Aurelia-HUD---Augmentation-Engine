@@ -530,7 +530,7 @@ def metro():
     sign()
     place("metro")
     for turn in range(3):
-        person(least=120, shop=turn == 1)
+        person(least=120)       # the shops refuse this computer: the buttons are shown, not pressed
         sign(5.0)
     shot("metro-late")
     leave()
