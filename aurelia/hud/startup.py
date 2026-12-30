@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, QRectF, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..mind.trend import Trend, about
 from ..reticle.window import glass, keep_out_of_captures
 from ..spatial.paths import store_dir
 from ..spatial.widgets import paint
@@ -162,6 +163,9 @@ class Watchman:
         self._room, self._told, self._since = room, set(), {}
         self._most = most or heaviest          # which program holds the most of the memory, or works the processor hardest
         self.urgent: set[str] = set()           # of what was said last: what cannot wait, and is said aloud whatever her mood
+        self._climb = Trend(180.0, 75.0)        # memory, in percent
+        self._filled = 0.0                      # how full it was when she warned that it is filling up: well again is ten below that
+        self._drain = Trend(1800.0, 480.0)      # the battery moves in whole percents: it takes minutes to see how fast it goes
 
     def look(self, vitals: dict[str, float], now: Optional[float] = None) -> list[str]:
         now = time.monotonic() if now is None else now
@@ -170,10 +174,21 @@ class Watchman:
         except OSError:
             free = 1e9
         battery = vitals.get("battery", 100.0) if not vitals.get("charging") else 100.0
+        full = empty = None                     # in how many minutes, if it goes on like this
+        if "memory" in vitals:
+            self._climb.add(now, vitals["memory"])
+            full = self._climb.minutes_to(97.0)
+        if "battery" in vitals and not vitals.get("charging"):
+            self._drain.add(now, vitals["battery"])
+            empty = self._drain.minutes_to(3.0)
+        else:
+            self._drain.clear()
         #: name -> whether it is so, whether it is well again, for how long it must last, what is said
         found = {"empty": (battery <= 7, battery > 15, 0, f"The battery is at {battery:.0f} percent. Plug in now, or save your work."),
                  "battery": (battery <= 18, battery > 30, 0, f"The battery is down to {battery:.0f} percent."),
                  "disk": (free < 4, free > 8, 0, f"The disk is nearly full: {free:.1f} gigabytes are left."),
+                 "filling": (full is not None and full <= 8 and 60 <= vitals["memory"] < 94, vitals.get("memory", 0) < self._filled - 10, 9, f"Memory is filling up. At this rate it is full {about(full or 1)}."),
+                 "draining": (empty is not None and empty <= 30 and battery > 18, battery > 60, 9, f"The battery is going fast. At this rate it is empty {about(empty or 1)}."),
                  "memory": (vitals.get("memory", 0) >= 94, vitals.get("memory", 0) < 85, 20, "Memory is almost full. Closing a program would help."),
                  "flat out": (vitals.get("cpu", 0) >= 97, vitals.get("cpu", 0) < 80, 90, "The processor has been flat out for a minute and a half."),
                  "heat": (vitals.get("heat", 0) >= 88, vitals.get("heat", 0) < 78, 12, f"The graphics card is at {vitals.get('heat', 0):.0f} degrees. It needs air."),
@@ -187,8 +202,10 @@ class Watchman:
                 continue
             if now - self._since.setdefault(name, now) >= lasts and name not in self._told:
                 self._told.add(name)
-                if name in ("memory", "flat out") and (which := self._most(name)):
-                    sentence = f"Memory is almost full: {which}." if name == "memory" else f"{sentence[:-1]}: {which}."
+                if name == "filling":
+                    self._filled = vitals["memory"]
+                if name in ("memory", "filling", "flat out") and (which := self._most("memory" if name == "filling" else name)):
+                    sentence = f"Memory is almost full: {which}." if name == "memory" else f"{sentence} {which[0].upper()}{which[1:]}." if name == "filling" else f"{sentence[:-1]}: {which}."
                 if name in ("empty", "disk"):
                     urgent.add(sentence)
                 said.append(sentence)
