@@ -1220,3 +1220,51 @@ def test_a_guess_is_said_as_one_and_without_a_figure():
     look = SimpleNamespace(name="van", sort="vehicle", sure="likely", trait="", chance=56, detail=None)
     assert Scholar._called(look) == "This looks like a van."            # "looks like" says it: the figure stands in the box
     assert Scholar._called(SimpleNamespace(name="van", sort="vehicle", sure="sure", trait="", chance=97, detail=None)) == "This is a van."
+
+
+def test_a_named_place_needs_to_stand_clear_and_spellings_are_one_name():
+    from aurelia.mind.eyes import _no_thin_landmarks
+    kept = lambda *guesses: {g[0].lower(): Guess(*g) for g in guesses}
+    # A square with a cathedral looked a little more like the Kremlin than like St. Peter's: neither is said.
+    left = _no_thin_landmarks(kept(("Moscow Kremlin", "place", 0.106), ("St. Peter's Basilica", "place", 0.099), ("cathedral", "place", 0.099), ("dome", "thing", 0.094)))
+    assert list(left) == ["cathedral", "dome"]
+    # The Eiffel Tower, far ahead of all else, is the Eiffel Tower.
+    left = _no_thin_landmarks(kept(("Eiffel Tower", "place", 0.16), ("tower", "place", 0.11)))
+    assert next(iter(left)) == "eiffel tower"
+    # And a plain harbour in front is not touched by a named place further down.
+    left = _no_thin_landmarks(kept(("harbor", "place", 0.121), ("Sydney Opera House", "place", 0.09)))
+    assert list(left) == ["harbor", "sydney opera house"]
+    assert Sight((Guess("harbor", "place", 0.121), Guess("harbour with boats", "scene", 0.118), Guess("dock", "thing", 0.1))).words() == "harbor"
+
+
+def test_when_the_plain_name_finds_nothing_the_more_exact_one_she_all_but_saw_is_asked(tmp_path, monkeypatch):
+    class Shelf(Lookup):
+        def about(self, name, sort="", news=True, **more):
+            self.asked = [*getattr(self, "asked", []), name]
+            return Found(name=name, title="Red fox", text="The red fox is the largest of the true foxes.", sources=["an encyclopedia"]) if name == "red fox" else Found(name=name)
+    shelf = Shelf(web, raw)
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("fox", "thing", 0.126), ("red fox", "animal", 0.119), ("kit fox", "animal", 0.09)]), monkeypatch, lookup=shelf)
+    made.on(PICTURE)
+    until(lambda: "ready" in [s for w, s in told if w == "state"])
+    assert shelf.asked[:2] == ["fox", "red fox"]
+    assert made.look.found.title == "Red fox" and dict((k, v) for k, v, _ in made.rows()).get("Asked as") == "red fox"
+    made.close()
+
+
+def test_a_photo_of_a_street_plaque_she_cannot_name_is_the_street_it_names(tmp_path, monkeypatch):
+    from aurelia.mind.nets import Written
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("brass", "thing", 0.089), ("traffic sign", "thing", 0.088)]), monkeypatch, online=False)
+    rows = [Written("8°Arrt", 0.85, (643, 240), (238, 98), 0.0), Written("AVENUE", 1.0, (643, 477), (419, 108), 0.0), Written("DES", 1.0, (641, 575), (123, 57), 0.0), Written("CHAMPS ELYSEES", 0.92, (636, 665), (880, 152), 0.0)]
+    monkeypatch.setattr(Scholar, "nets", property(lambda self: SimpleNamespace(writing=lambda picture, least=0.6, longest=1280: rows)))
+    look = Look(Target("image", (0, 0, 1280, 935), label="", window="Photo - Chrome", app="chrome"), "k", 0.0)
+    look.picture, look.about = np.zeros((935, 1280, 3), np.uint8), "picture"
+    assert made._lettered(look)
+    assert look.name == "Avenue des Champs Elysees" and look.sort == "place" and look.sure == "sure"
+    assert look.deeper["Street sign"] == look.name and photo_of_a_place(look)
+    assert "AVENUE" in look.rows["It says"]
+    # A photo with a few small words in a corner is not a sign.
+    small = Look(Target("image", (0, 0, 1280, 935), label="", window="Photo - Chrome", app="chrome"), "k", 0.0)
+    small.picture = np.zeros((935, 1280, 3), np.uint8)
+    rows[:] = [Written("Photo by someone", 0.95, (1100, 900), (160, 22), 0.0)]
+    assert not made._lettered(small)
+    made.close()

@@ -126,6 +126,8 @@ def started(self, *a, **k):
                         for key, region in (getattr(frame.content, "regions", None) or {}).items():
                             spot = frame.content.mapToGlobal(region.center().toPoint())
                             at[f"{name}/{part}#{key}"] = [spot.x(), spot.y()]
+            # Which of her buttons was pressed, by its window: a press that arrived shows here.
+            at["chosen"] = {f"{name}/{part}": frame.content.chosen for name, story in self.manager.stories.items() for part, frame in story.frames.items() if getattr(frame.content, "chosen", None)}
             look = self.research.scholar.look
             at["box"] = [list(r) for r in self.research.rows()] if look else None
             at["state"] = look.state if look else ""

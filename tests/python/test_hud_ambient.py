@@ -104,6 +104,7 @@ def test_the_sign_under_the_pointer_is_taken_at_once_and_held_while_the_pointer_
     monkeypatch.setattr(ambient, "_pointer", lambda: (5, 5))
     ambient.tick()
     assert not ambient.by_hand                                                 # the pointer left: it goes the way any other does
+    time.sleep(0.05)                                                           # a clock that ticks every 16 ms must have moved on
     ambient.tick()
     assert ambient.on != other.key
 

@@ -15,7 +15,7 @@ import time
 from ctypes import wintypes
 
 import take
-from take import AT, CREDITS, OUT, PORT, SITE, SPOTS, _reach, at, browse, click, front, hush, keys, mark, move, note, rest, shot, stroll, user, wheel, where
+from take import AT, CREDITS, OUT, PORT, SITE, SPOTS, _reach, at, browse, click, front, hush, keys, mark, move, note, rest, shot, stroll, under, user, wheel, where
 
 # name -> the file on Wikimedia Commons, where the piece that is shown begins, how long it is, and the title of the page it
 # plays on. The town is in the title, as it is in the title of a video on any site: she is given nothing else.
@@ -33,7 +33,7 @@ PHOTOS = {"tram": "Tram 28 Lisbon Portuguese", "sign": "Avenue des Champs-Élys�
           "harbour": "Vista del puerto de Bergen desde la montaña Fløyen, Noruega, 2019-09-08, DD 46", "square": "Cathedral Square in Vilnius"}
 NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
 GLOBE = []                                      # the globe that was started before the camera ran
-TOWNS = {"a": ("Lisbon", "Shanghai"), "b": ("Funchal", "Piran")}
+TOWNS = {"g": ("Lisbon",)}             # the globe has a take of its own
 
 
 def pictures():
@@ -42,7 +42,7 @@ def pictures():
     return {}
 
 
-IN = {"a": ("lisbon", "shanghai", *MORE), "b": ("funchal", "piran")}
+IN = {"a": ("lisbon",), "b": ("funchal",), "d": ("piran",), "e": ("shanghai", *MORE), "g": ("lisbon",)}
 
 
 def videos():
@@ -74,8 +74,8 @@ def before():
     from aurelia.mind import globe
     from aurelia.mind.places import look_up
     import sys
-    if sys.argv[2:] and not {"a", "b"} & set(sys.argv[2:]):
-        return                                  # photos only: no globe in those scenes
+    if sys.argv[2:] and "g" not in sys.argv[2:]:
+        return                                  # the globe is in one take only: drawn without a graphics card it is all a test computer can carry
     take.stage.resize()
     take.stage.quiet_browser()
     global TOWNS
@@ -92,6 +92,10 @@ def before():
             if place is None:
                 continue
             os.startfile(mine.view(place.lat, place.lon, None, place.name, 9000.0))     # the way she opens it: in the browser this computer uses
+            time.sleep(12)
+            for _ in range(3):                  # shown larger, the globe draws fewer points: 150 percent is less than half the work,
+                keys("ctrl", "plus")            # and the browser keeps that for this address
+                time.sleep(0.6)
             time.sleep(70)                      # drawn without a graphics card, the first time
             shot(f"globe-before-{town.lower()}")
             keys("ctrl", "w")
@@ -214,14 +218,39 @@ def sign(most=14.0, stay=9.0):
 
 def press(story, part, action, wait=1.2):
     """One of her buttons, pressed with the mouse."""
-    spot = until(lambda: where().get(f"{story}/{part}#{action}"), 10)
-    if not spot:
+    key = f"{story}/{part}"
+    if not until(lambda: where().get(f"{key}#{action}"), 10):
         return mark("no button", story=story, action=action, up=[k for k in where() if "/" in k][:12])
-    move(spot[0], spot[1])
-    time.sleep(0.5)
-    click()
-    time.sleep(wait)
-    return True
+    for attempt in range(3):
+        frame = where().get(key)
+        if not frame:
+            break
+        if frame[3] <= 40:                      # rolled up to its title line: a click on that opens it, as for anybody
+            move(frame[0] + frame[2] * 0.4, frame[1] + frame[3] / 2)
+            time.sleep(0.35)
+            click()
+            until(lambda: (where().get(key) or [0, 0, 0, 0])[3] > 40, 4)
+        last, ends = None, time.time() + 4      # her windows settle into their column first: the button is pressed where it stands
+        while time.time() < ends:
+            now = where().get(f"{key}#{action}")
+            if now and now == last:
+                break
+            last = now
+            time.sleep(0.35)
+        if not last:
+            continue
+        move(last[0], last[1])
+        time.sleep(0.45)
+        now, frame = where().get(f"{key}#{action}"), where().get(key) or [0, 0, 0, 0]
+        if not now or abs(now[0] - last[0]) > 4 or abs(now[1] - last[1]) > 4 or frame[3] <= 40:
+            continue                            # it moved while the hand was on its way
+        click()
+        if until(lambda: (where().get("chosen") or {}).get(key) == action, 2.5):
+            mark("pressed", story=story, action=action, tries=attempt + 1)
+            time.sleep(wait)
+            return True
+        mark("press missed", story=story, action=action, at=now, frame=frame, over=under(*now))
+    return mark("button not pressed", story=story, action=action)
 
 
 def place(name, most=40):
@@ -311,6 +340,17 @@ def street(name, first="person|pedestrian|man|woman", then="car|van|truck|suv|pe
     off()
     sign(8.0)
     globe(name)
+    leave()
+
+
+def over_lisbon():
+    """The globe over where the video is, by the button under her map."""
+    if not play("lisbon"):
+        return
+    watched("lisbon")
+    time.sleep(4.0)
+    place("lisbon")
+    globe("lisbon", 34.0)
     leave()
 
 
@@ -415,11 +455,12 @@ def square():
     take.shut()
 
 
-take.PARTS = {"a": [trams, shanghai, more], "b": [funchal, piran], "c": [tram, street_sign, fox, harbour, square]}
+# One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
+take.PARTS = {"a": [trams], "b": [funchal], "c": [tram, street_sign, fox, harbour, square], "d": [piran], "e": [shanghai, more], "g": [over_lisbon]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself
-take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "trams", "funchal", "piran", "shanghai", "more"}, set()
+take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "d", "e", "g", "over_lisbon", "trams", "funchal", "piran", "shanghai", "more"}, set()
 take.SHUT = set()
 take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
 

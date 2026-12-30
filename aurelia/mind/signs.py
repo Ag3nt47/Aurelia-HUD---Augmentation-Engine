@@ -189,9 +189,11 @@ def read_whole(board: list[list[Any]], *, on_road_sign: bool = False) -> Optiona
     """What one sign says with all its rows: the name of a street, or where a road leads and how far it is."""
     rows = [" ".join(one.text for one in row).strip(" '\"‘’“”") for row in board]
     rows = [_GLUED.sub(r"\1 \2", text) for text in rows if text]
-    for text in rows:
+    # "AVENUE", "DES", "CHAMPS ELYSEES" are three rows of one plaque, and one name
+    spans = [" ".join(rows[a:a + long]) for long in (4, 3, 2, 1) for a in range(len(rows) - long + 1)]
+    for text in spans:
         if _STREET.fullmatch(text) and len(text) > 5 and not re.match(r"\d+ (?:street|st|road|rd|way|place)\b", text, re.IGNORECASE):
-            return Sign(STREET, text, {"Street": text.title() if text.isupper() else text}, [("The street on a map", on_map(text))])
+            return Sign(STREET, text, {"Street": named(text)}, [("The street on a map", on_map(text))])
     if sign := next((s for s in map(road, rows) if s and "Means" in s.rows), None) if len(rows) < 3 else None:
         return sign
     sign = road(" / ".join(rows))
@@ -201,6 +203,14 @@ def read_whole(board: list[list[Any]], *, on_road_sign: bool = False) -> Optiona
         sign.text = ", ".join(rows)[:70]
         return sign
     return None
+
+
+_SMALL = re.compile(r"(?<=\s)(Des|De|Du|La|Le|Les|Del|Della|Di|Da|Do|Dos|Das|El|Los|Las|Van|Von|Der|Den|Of|The|And|Y|E)(?=\s)")
+
+
+def named(text: str) -> str:
+    """A name as one writes it: a plaque has it in capitals."""
+    return _SMALL.sub(lambda m: m[1].lower(), text.title()) if text.isupper() else text
 
 
 def plate_said(text: str, around: str = "") -> str:

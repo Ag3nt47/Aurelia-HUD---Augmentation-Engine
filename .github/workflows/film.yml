@@ -64,7 +64,7 @@ jobs:
       - run: python -m pip install -q -e ".[assistant,natural-voice,test]" imageio-ffmpeg
       - run: python -u tests/windows/film/voiced.py ${{ runner.temp }}/film ${{ matrix.part }}
         env: {PYTHONUTF8: "1"}
-  # "[scout] [silent]" films the film in which nobody speaks or types; "[silent a]", "[silent b]" or "[silent c]" one part of it
+  # "[scout] [silent]" films the film in which nobody speaks or types; "[silent a]" to "[silent e]" or "[silent g]" (the globe) one part of it
   silent:
     if: contains(github.event.head_commit.message, '[silent')
     runs-on: windows-latest
@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[silent a]') && '["a"]' || contains(github.event.head_commit.message, '[silent b]') && '["b"]' || contains(github.event.head_commit.message, '[silent c]') && '["c"]' || '["a","b","c"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[silent a]') && '["a"]' || contains(github.event.head_commit.message, '[silent b]') && '["b"]' || contains(github.event.head_commit.message, '[silent c]') && '["c"]' || contains(github.event.head_commit.message, '[silent d]') && '["d"]' || contains(github.event.head_commit.message, '[silent e]') && '["e"]' || contains(github.event.head_commit.message, '[silent g]') && '["g"]' || '["a","b","c","d","e","g"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -57,6 +57,32 @@ SAME = {"Monarch": "monarch butterfly", "full moon": "Moon", "killer whale": "or
 KINDS_ONLY = {"web browser logo", "company logo", "app icon", "animal", "car", "dog", "cat", "bird", "insect", "vehicle", "food", "plant", "flower", "tree", "building", "mammal", "dessert", "toy", "tool", "furniture"}
 
 
+#: Names in the lists that are names: they keep their capital.
+PROPER = {"Christmas", "Easter", "French", "German", "Belgian", "Persian", "Siamese", "Jacuzzi", "Frisbee", "Segway", "Moon", "Sun", "Earth"}
+#: A place that has a name of its own is easily said and easily wrong: it is the one in the picture only when it leads this far.
+LANDMARK_LEAD, LANDMARK_LEAST = 0.02, 0.125
+
+
+def _landmark(guess: "Guess") -> bool:
+    """The Moscow Kremlin, and not "harbor": a place with a name of its own."""
+    return guess.sort == "place" and any(word[:1].isupper() for word in guess.name.split())
+
+
+def _no_thin_landmarks(kept: dict) -> dict:
+    """A square with a cathedral is not the Kremlin because it looks a little more like it than like St. Peter's: a named place
+    that does not stand clear of everything else is left out, and what is left says what kind of place it is."""
+    out, ranked = dict(kept), list(kept.items())
+    for n, (key, guess) in enumerate(ranked[:4]):
+        if not _landmark(guess):
+            break                               # a plain thing leads: named places further down do no harm
+        after = next((g.score for _, g in ranked[n + 1:]), 0.0)
+        if guess.score < LANDMARK_LEAST or guess.score - after < LANDMARK_LEAD:
+            del out[key]
+        else:
+            break
+    return out
+
+
 #: One of these by itself is all there is: a piece of its fur or its wing looks like many other things.
 ALONE = {"animal", "dog", "cat", "bird", "bug", "plant", "sky", "screen", "food"}
 #: What belongs to a thing is looked for by name.
@@ -128,9 +154,10 @@ class Sight:
         if self.sure == "no":
             return "something I cannot name"
         first = self.guesses[0].name
-        words, alive = set(first.lower().split()), self.guesses[0].sort in ALIVE
+        spelt = lambda name: {re.sub(r"our$", "or", re.sub(r"re$", "er", word)) for word in name.lower().split()}     # harbour is harbor, and centre is center
+        words, alive = spelt(first), self.guesses[0].sort in ALIVE
         close = [g.name for g in self.guesses[1:3] if g.name.lower() not in KINDS_ONLY and self.guesses[0].score - g.score < 0.006 and alive == (g.sort in ALIVE)
-                 and not words <= set(g.name.lower().split()) and not words >= set(g.name.lower().split())]     # "Bicycle helmet or helmet" are one
+                 and not words <= spelt(g.name) and not words >= spelt(g.name)]     # "Bicycle helmet or helmet" are one
         return first if self.sure == "sure" or not close else f"{first} or {close[0].lower() if close[0][1:].islower() and ' ' not in close[0] else close[0]}"   # "minivan or billboard": a list wrote it with a capital
 
 
@@ -325,7 +352,10 @@ class Eyes:
                 continue
             if guess.name in SAME:
                 guess = Guess(SAME[guess.name], guess.sort, guess.score)
+            elif guess.sort == "thing" and guess.name[:1].isupper() and guess.name[1:].islower() and guess.name.split()[0] not in PROPER:
+                guess = Guess(guess.name.lower(), guess.sort, guess.score)      # "Fox", "Street light": one list wrote every name with a capital
             kept.setdefault(re.sub(r"[^a-z0-9]", "", guess.name.lower()), guess)
+        kept = _no_thin_landmarks(kept)
         first = next(iter(kept.values()), None)
         if first and first.sort == "screen" and (alive := next((g for g in list(kept.values())[1:3] if g.sort not in ("screen", "scene") and g.score >= LIKELY + (0.0 if first.name == "barcode" else 0.02)), None)):
             key = re.sub(r"[^a-z0-9]", "", alive.name.lower())       # a Dalmatian has the stripes of a barcode, but no barcode looks like a Dalmatian

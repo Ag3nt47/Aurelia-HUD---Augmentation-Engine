@@ -61,3 +61,12 @@ def test_lettering_that_is_no_sign_is_shown_and_not_said():
     assert signs.said([signs.read("Damianmorys")]) == ""
     shop = signs.read("Black Bear Diner")
     assert shop.rows.get("It is a") and signs.said([shop]) == "A sign says Black Bear Diner."
+
+
+def test_a_street_name_spread_over_the_rows_of_its_plaque_is_one_name():
+    from types import SimpleNamespace as Row
+    rows = [[Row(text="8°Arrt")], [Row(text="AVENUE")], [Row(text="DES")], [Row(text="CHAMPS ELYSEES")]]
+    read = signs.read_whole(rows)
+    assert read is not None and read.kind == signs.STREET
+    assert read.rows["Street"] == "Avenue des Champs Elysees"
+    assert signs.named("RUE DE LA PAIX") == "Rue de la Paix" and signs.named("Knoll Drive") == "Knoll Drive"

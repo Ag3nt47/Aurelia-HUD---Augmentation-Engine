@@ -618,6 +618,8 @@ class Scholar:
             return False
         if look.sight.chance < 75 and (told := self._caption(look, label)):
             look.sight, best = told, told.best
+        if look.sight.sure == "no" and self._lettered(look):
+            return True
         if look.sight.sure == "no" and (main := self._main(look)):
             return main
         if look.sight.sure == "no":
@@ -627,6 +629,15 @@ class Scholar:
         look.name, look.sort, look.sure = best.name if look.sight.sure == "sure" else look.sight.words(), best.sort, look.sight.sure
         look.trait = self.eyes.traits(look.sight) or ("in a drawing" if look.drawn else "")
         return True
+
+    @staticmethod
+    def _more_exact(look: Look) -> str:
+        """A close second guess that is a kind of the first: "red fox" for "fox"."""
+        if look.sight is None or not look.sight.guesses:
+            return ""
+        first = look.sight.guesses[0]
+        word = re.split(r" or |, ", look.name)[0].lower()
+        return next((g.name for g in look.sight.guesses[1:5] if first.score - g.score < 0.03 and g.name.lower() != word and re.search(rf"\b{re.escape(word)}$", g.name.lower())), "")
 
     def _in_context(self, look: Look) -> bool:
         """What stands around it says what it is: a bright disc in a dark sky is the Moon, and in flat colours it is a drawn one."""
@@ -645,6 +656,34 @@ class Scholar:
         look.name, look.sort, look.sure, look.context = seen.name, "sky", "sure", seen.why
         look.trait = f"in a drawing of a {seen.sky} sky" if seen.drawn else f"going by the {seen.sky} sky around it"
         self.record.add("in context", name=seen.name, why=seen.why, drawn=seen.drawn, of=look.record)
+        return True
+
+    def _lettered(self, look: Look) -> bool:
+        """She cannot name the picture, but it is mostly lettering: a sign. What it says is what it is about, and a street's
+        plaque is that street."""
+        nets = self.nets
+        if nets is None or look.picture is None:
+            return False
+        try:
+            found = [one for one in nets.writing(look.picture, 0.6, 1280) if signs.sound(one) and len(one.text) > 1]
+        except Exception as error:              # without the reader it stays what it was: something she cannot name
+            self.record.add("error", where="reading a picture she could not name", error=f"{type(error).__name__}: {error}", of=look.record)
+            return False
+        tall, wide = look.picture.shape[:2]
+        large = [one for one in found if one.size[1] >= 0.045 * tall]
+        if not large or sum(one.size[0] * one.size[1] for one in large) < 0.03 * tall * wide:
+            return False
+        boards = sorted(signs.whole(large), key=lambda rows: -sum(one.size[0] * one.size[1] for row in rows for one in row))
+        read = signs.read_whole(boards[0]) or signs.read(" ".join(one.text for row in boards[0] for one in row))
+        says = " / ".join(" ".join(one.text for one in row) for rows in boards[:2] for row in rows)[:120]
+        if read is not None and read.kind == signs.STREET:
+            look.name, look.sort, look.sure, look.trait = read.rows.get("Street", read.text), "place", "sure", "by the street sign in the picture"
+            look.deeper["Street sign"] = look.name
+            look.links += list(read.links)
+        else:
+            look.name, look.sort, look.sure, look.trait = "sign", "thing", "sure", ""
+        look.rows["It says"] = says
+        self.record.add("lettered", name=look.name, says=says, sign=read.kind if read else "", of=look.record)
         return True
 
     def _main(self, look: Look) -> bool:
@@ -992,6 +1031,12 @@ class Scholar:
                 self._tell("notice", f"New to me: {look.name}. Researching it.")
             began = time.monotonic()
             look.found = self.lookup.aircraft(look.name) if look.about == "aircraft" else self.lookup.about(re.split(r" or |, ", look.name)[0], look.sort, news=False)
+            if look.found.empty and look.about == "picture" and (exact := self._more_exact(look)):
+                # "fox" is a family, a film studio and a river: the red fox she all but saw is one thing
+                again = self.lookup.about(exact, look.sort, news=False)
+                if not again.empty:
+                    look.found = again
+                    look.rows["Asked as"] = exact
             self.record.add("looked_up", name=look.name, sources=look.found.sources, title=look.found.title, empty=look.found.empty, ms=round((time.monotonic() - began) * 1000), of=look.record)
             if look.about == "map" and (around := self.lookup.around(*look.spot)):
                 look.rows["Around here"] = ", ".join(around)

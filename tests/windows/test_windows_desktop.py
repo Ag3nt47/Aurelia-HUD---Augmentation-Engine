@@ -512,3 +512,12 @@ def test_what_her_senses_cost_while_the_pointer_moves(finder, form):
         assert moving < 60 and resting < 15, (moving, resting)
     finally:
         senses.stop()
+
+
+@pytest.mark.parametrize("how", ["plain", "whole"])
+def test_a_click_of_the_real_mouse_on_one_of_her_buttons_arrives(how):
+    """Her own buttons are for the mouse: a press must come back out of her, with the reticle over it as well."""
+    done = subprocess.run([sys.executable, str(Path(__file__).with_name("pressing.py")), *(["whole"] if how == "whole" else [])], capture_output=True, text=True, timeout=120)
+    told = [line for line in done.stdout.splitlines() if line.startswith(("BUTTON", "POINTER", "PRESSED", "FAILED"))]
+    print(f"pressing ({how}):", *told, sep="\n   ")
+    assert any(line.startswith("PRESSED True") for line in told), (told, done.stderr[-600:])
