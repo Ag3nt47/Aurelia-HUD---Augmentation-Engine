@@ -49,7 +49,7 @@ _DANGER = re.compile(
     r"|-(delete|exec)\b", re.IGNORECASE)
 _PRIVATE_FILES = re.compile(
     r"(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.netrc|\.pgpass|\.npmrc|\.pypirc|id_(rsa|ed25519|ecdsa)|\.pem\b|\.pfx\b|\.p12\b|\.kdbx\b|(^|[\\/\s\"'])\.env\b|"
-    r"credentials|/etc/(shadow|sudoers)|cookies|login data|wallet|config[\\/]+sam\b|key3?4?\.db)", re.IGNORECASE)
+    r"credentials|\bmcp(-trust)?\.json|/etc/(shadow|sudoers)|cookies|login data|wallet|config[\\/]+sam\b|key3?4?\.db)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)

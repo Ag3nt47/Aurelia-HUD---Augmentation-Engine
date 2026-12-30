@@ -34,7 +34,7 @@ from ..sense.privacy import Privacy, redact
 from . import desktop
 from .host import Host, Reply
 from .ledger import Ledger
-from .policy import AUTONOMY, Action, judge, must_ask
+from .policy import AUTONOMY, Action, Verdict, judge, must_ask
 
 log = logging.getLogger("aurelia.control")
 #: How long the pointer takes to travel to where it will click, so that a person can follow it.
@@ -424,8 +424,9 @@ class Operator:
         return Action(kind, args, app, window, element.role if element else "", element.name if element else "", element.inside if element else "",
                       secret=bool(element and element.protected), private=private or self.privacy.private(app, window), own=own, intent=intent[:300])
 
-    def _do(self, action: Action, view: Optional[View] = None, by_ref: Optional[Element] = None, element: Optional[Element] = None, point=None) -> Outcome:
-        verdict = judge(action)
+    def _do(self, action: Action, view: Optional[View] = None, by_ref: Optional[Element] = None, element: Optional[Element] = None, point=None,
+            outside: Optional[tuple[Verdict, Callable[[], tuple[bool, str]]]] = None) -> Outcome:
+        verdict = outside[0] if outside else judge(action)
         ask = must_ask(verdict, self.autonomy)
         title = _title(action)
         if ask is None:
@@ -433,12 +434,13 @@ class Operator:
             self.ledger.end(self.ledger.begin(action.kind, action.args, risk=verdict.risk, window=action.window, target=action.label, approved="not allowed"), "refused", why)
             return Outcome(False, f"Not done: {why}. A person has to do this.", result="refused")
         digest = _digest(action, view, point)
-        grant = _digest(replace(action, args={"kind": action.args.get("keys") or ""}, label=action.label, intent=""), None, None)
+        # "exact": a yes that lasts covers this very call and no other of its kind.
+        grant = _digest(replace(action, args={"kind": action.args.get("keys") or action.args.get("exact") or ""}, label=action.label, intent=""), None, None)
         approved = None
         # Said by the person in so many words: their word is the yes, short of what is risky, and unless she is set to ask about everything.
         worded = bool(ask) and getattr(self._worded, "on", False) and verdict.risk != "high" and self.autonomy != "advisor"
         if ask and not worded and not (verdict.risk == "medium" and grant in self._granted):
-            question = Ask(next(self._asks), title, verdict.risk, verdict.reason, _command(action), _details(action, verdict), UNDO.get(action.kind, ""), digest,
+            question = Ask(next(self._asks), title, verdict.risk, verdict.reason, _command(action), _details(action, verdict), UNDO.get(action.kind, "") or str(action.args.get("undo", "")), digest,
                            allow_session=verdict.risk == "medium", rect=element.rect if element else ((point[0] - 20, point[1] - 14, 40, 28) if point else None))
             self._tell("asking", {"text": title, "rect": question.rect})
             answer = self._ask(question)
@@ -460,7 +462,11 @@ class Operator:
         number = self.ledger.begin(action.kind, action.args, risk=verdict.risk, window=action.window, target=action.label, approved=approved or ("said by the person" if worded else None))
         self._tell("acting", {"text": title, "rect": element.rect if element else None, "point": point, "risk": verdict.risk})
         try:
-            outcome = self._take(action, view, by_ref, point, number) if view is not None else self._run(action)
+            if outside:
+                good, said = outside[1]()
+                outcome = Outcome(good, said, self._note("ran", f"{title}: {said}", changed=True), result="done" if good else "failed")       # the other program says itself what came of it
+            else:
+                outcome = self._take(action, view, by_ref, point, number) if view is not None else self._run(action)
         except Stopped:
             self.ledger.end(number, "unknown", "Stopped by the person.")
             raise
@@ -630,6 +636,13 @@ class Operator:
                 return Outcome(False, f"No open window matches “{window}”.", result="failed")
             return self._do(Action("focus", {"pid": match["pid"], "title": match["title"]}, app=match["app"], window=match["title"]))
 
+    def elsewhere(self, kind: str, title: str, whole: str, do: Callable[[], tuple[bool, str]], *, risk: str, reason: str, args: Optional[dict] = None, undo: str = "", intent: str = "") -> Outcome:
+        """Something done through another program's own interface, such as a home's: judged by its caller, and from there on like the
+        rest: asked about, written down, stopped. ``whole`` is all that a yes covers; ``args`` is what is really sent."""
+        with self._turn:
+            self._check()
+            return self._do(Action(kind, {"title": title, "whole": whole, "undo": undo, **(args or {})}, label=title, intent=intent), outside=(Verdict(risk, reason), do))
+
     def _run(self, action: Action) -> Outcome:
         args = action.args
         if action.kind == "run":
@@ -742,6 +755,8 @@ def _digest(action: Action, view: Optional[View], point) -> str:
 def _title(action: Action) -> str:
     what, args = action.label or action.role or "this place", action.args
     text = " ".join(str(args.get("text", "")).split())
+    if "whole" in args:
+        return args["title"]
     return {
         "click": lambda: f"Click “{what[:60]}”", "scroll": lambda: f"Scroll {args['direction']}", "drag": lambda: f"Drag “{what[:60]}”",
         "type": lambda: f"Type “{redact(text)[:60]}{'…' if len(text) > 60 else ''}”", "keys": lambda: f"Press {'+'.join(args['keys'])}",
@@ -752,6 +767,8 @@ def _title(action: Action) -> str:
 def _command(action: Action) -> str:
     """Everything a yes will cover, word for word. Nothing is shortened out of sight."""
     args = action.args
+    if "whole" in args:
+        return args["whole"]
     if action.kind == "run":
         return args["command"] + (f"\nin {args['folder']}" if args["folder"] else "")
     if action.kind == "type":

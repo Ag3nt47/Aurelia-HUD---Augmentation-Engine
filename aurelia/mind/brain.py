@@ -122,6 +122,9 @@ class Brain:
     def hurry(self, on: bool) -> None:
         """Another stands ready, so a failure is told at once instead of being tried again in silence."""
 
+    def exchange(self, gone: Callable[[str], bool], new: list[Tool]) -> None:
+        """Other tools in the middle of a talk, which goes on: those whose names ``gone`` is true for go, and ``new`` ones come."""
+
     def aside(self, system: str) -> Optional["Brain"]:
         """Another conversation with the same model, without tools, for work in the background. None where that costs money or cannot be had."""
         return None
@@ -145,8 +148,15 @@ class ClaudeBrain(Brain):
         self.model, self.effort = model, effort
         self.address = str(getattr(client, "base_url", "") or "")
         self._system = system
-        self._tools = [{"name": t.name, "description": t.description, "input_schema": t.schema, "eager_input_streaming": True} for t in tools]
+        self._tools = self._written(tools)
         self.messages: list[dict] = []
+
+    @staticmethod
+    def _written(tools: list[Tool]) -> list[dict]:
+        return [{"name": t.name, "description": t.description, "input_schema": t.schema, "eager_input_streaming": True} for t in tools]
+
+    def exchange(self, gone: Callable[[str], bool], new: list[Tool]) -> None:
+        self._tools = [t for t in self._tools if not gone(t["name"])] + self._written(new)
 
     def reset(self) -> None:
         self.messages = []
@@ -262,9 +272,16 @@ class OpenBrain(Brain):
         # conversation, without which it silently forgets the start of it on a small card.
         self._url = base_url.rstrip("/").removesuffix("/v1") + "/api/chat" if self._ollama else base_url.rstrip("/") + "/chat/completions"
         self._system = {"role": "system", "content": system}
-        self._tools = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.schema}} for t in tools]
+        self._tools = self._written(tools)
         self.messages: list[dict] = []
         self._used = -1e9
+
+    @staticmethod
+    def _written(tools: list[Tool]) -> list[dict]:
+        return [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.schema}} for t in tools]
+
+    def exchange(self, gone: Callable[[str], bool], new: list[Tool]) -> None:
+        self._tools = [t for t in self._tools if not gone(t["function"]["name"])] + self._written(new)
 
     def reset(self) -> None:
         self.messages = []

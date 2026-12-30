@@ -160,6 +160,14 @@ class Feature(QObject):
         """One of its own orders, as an offer or a button names it."""
         return Command(f"{self.key}.{name}", text)
 
+    def offer_anew(self, own: Callable[[str], bool]) -> None:
+        """Its tools are others than they were. The model she talks with gets them at once, and the talk goes on: one made
+        anew would have forgotten it. ``own`` tells the names of this feature's tools. On the window's thread."""
+        brain = self.hud.talk.brain
+        if brain is not None:
+            few = self.hud.profile.name != "full" and self.hud.brain_choice in ("auto", "ollama")       # as Assistant.set_brain has it
+            brain.exchange(own, [one.tool for one in (self.tools() if self.on else []) if one.small or not few])
+
     def work(self, do: Callable[[], Any], then: Optional[Callable[[Any], None]] = None) -> None:
         """Does it on a thread of its own, and hands what it gives to ``then`` on the window's thread. Nothing comes back once
         the feature was switched off; what fails is logged and comes back as None."""
