@@ -129,7 +129,7 @@ class Widgets(Feature):
 
     def _pinnable(self, story: str) -> bool:
         """Those that stay as long as the person wants. Others of hers go with what they are about, whatever is said of them."""
-        return story.startswith((self.story_id(), "aurelia-apps-", "aurelia-card-"))
+        return story.startswith((self.story_id(), "aurelia-apps-", "aurelia-card-", "aurelia-hologram-"))
 
     def _named(self, words: str) -> str:
         """The open window of hers that goes by these words."""
