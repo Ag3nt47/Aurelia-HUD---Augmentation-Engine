@@ -39,6 +39,16 @@ MAX_REMEMBERED = 12
 RECAP = "aurelia:recap"
 #: Storylines whose place was asked for by name ("top_left"): that counts for more than a tidy share between the columns.
 NAMED_SIDE = ("aurelia-widgets-", "widget.")
+#: Where things stand, always: what she is looking into this moment to the right; every map at the top left, as in a game; and what
+#: is known by now, a task, a note and all the rest to the left under it.
+RESEARCH = ("aurelia-found", "aurelia-video-sign", "aurelia-video-person", "aurelia-video-now", "aurelia-proof", "aurelia-clearing", "aurelia-advice", "aurelia-skin", "news")
+
+
+def side_of(storyline: str, kind: str) -> str:
+    """The column a window belongs in: "left" or "right"."""
+    return "right" if kind != "map_pin" and storyline.startswith(RESEARCH) else "left"
+
+
 FOCUS_SEND_MS = 45
 REMOTE_FOCUS_MS = 8000
 TTL_RETRY_MS = 10_000
@@ -329,9 +339,11 @@ class SceneManager(QObject):
                         and not self.animator.busy(f"{story.scene.storyline_id}/{window.id}")):
                     keep, near = [*keep, frame.geometry().getRect()], True
                     continue
-                wish = {"primary_left": "left", "secondary_right": "right"}.get(window.slot, "")
+                named = story.scene.storyline_id.startswith(NAMED_SIDE)
+                wish = {"primary_left": "left", "secondary_right": "right"}.get(window.slot, "") if named else side_of(story.scene.storyline_id, window.component)
+                on_top = window.component == "map_pin" and not named
                 piece = rails.Piece((story.scene.storyline_id, window.id), self._tall(story, window, frame, across(screen)), story.sides.get(window.id, ""), wish,
-                                    (story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer, firm=story.scene.storyline_id.startswith(NAMED_SIDE))
+                                    (on_top, story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer, firm=True, top=on_top)
                 columns.setdefault(screen, []).append((piece, (story, window.id, frame)))
         shown = [guest for guest in self.guests if guest.wanted()]
         moving, self._pointer_was = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3, (here.x(), here.y())
@@ -343,7 +355,7 @@ class SceneManager(QObject):
             first = guest is shown[0]
             room = max(GUEST_ROOM if first else tall, self._room.get(id(guest), (0,))[0] if first else 0, 0 if moving and first else tall) if columns.get(screen) else tall
             # Back after a moment away, it takes the side it had: the columns do not change places with it.
-            columns.setdefault(screen, []).insert(0, (rails.Piece(id(guest), room, guest.side or (self._room_side.get(id(guest), "") if columns.get(screen) else ""), "right", (guest.rank,), True), guest))
+            columns.setdefault(screen, []).insert(0, (rails.Piece(id(guest), room, guest.side or (self._room_side.get(id(guest), "") if columns.get(screen) else ""), getattr(guest, "place", "right"), (guest.rank,), True, firm=hasattr(guest, "place")), guest))
             if first:
                 self._room, self._room_of = {id(guest): (room, screen)}, id(guest)
         for guest in self.guests:
@@ -352,7 +364,7 @@ class SceneManager(QObject):
             guest.side = ""
             room, screen = self._room.get(id(guest), (0, None))
             if room and not shown and columns.get(screen):     # it is away for a moment, as when the pointer is on one of the windows: its room is kept
-                columns[screen].insert(0, (rails.Piece(id(guest), room, self._room_side.get(id(guest), ""), "right", (guest.rank,), True), _Away(id(guest), self._room_side)))
+                columns[screen].insert(0, (rails.Piece(id(guest), room, self._room_side.get(id(guest), ""), getattr(guest, "place", "right"), (guest.rank,), True), _Away(id(guest), self._room_side)))
             elif not shown:
                 self._room.pop(id(guest), None)
         if self.dock.isVisible():

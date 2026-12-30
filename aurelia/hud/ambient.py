@@ -20,7 +20,9 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ..mind import places, premises, signs
 from ..mind.finds import SIGN, one_board, reads_alike
 from ..mind.places import country_name
+from ..mind.sightings import CALLSIGN, SIGN as SHOT_SIGN
 from ..spatial.storyteller import Story
+from .sightings import jpeg, rows_of
 
 SIGN_STORY, PLACE_STORY = "aurelia-video-sign", "aurelia-video-place"
 HOLD_S, LONGEST_S, AGAIN_S = 4.5, 14.0, 90.0    # a sign is held at least so long; no longer when others wait; and not again so soon
@@ -33,6 +35,7 @@ WORTH = {"airplane": 9, "aeroplane": 9, "helicopter": 9, "boat": 6, "ship": 6, "
 STAYS_S = 2.5           # so long a thing must be going to stay in the picture, by the way it moves, to be taken up by herself
 UNSURE_S = 2.6          # how long a sign read once, and not well, waits to be read again before it is asked about
 SCROLL_AFTER_S = 2.2
+LATE_S = 5.5                    # the window of a sign that went by before it was known stands so long
 LINGER_S = 6.0                  # a sign the camera has walked past: what she found out about it is still read for this long
 ANSWER_S = 8.0                  # and this long the map may still take to answer about it
 log = logging.getLogger("aurelia.hud")
@@ -101,6 +104,8 @@ class Ambient(QObject):
         self.asked: dict[str, str] = {}                 # what each sign said when the map was asked about it
         self.on: Optional[str] = None
         self.by_hand = False                    # the pointer is on the sign she holds
+        self.late: Any = None                   # the snapshot whose window is up although the sign has gone by
+        self._late_at = self._late_next = 0.0
         self.since = self.shown_at = self.left_at = 0.0
         self._kept: Any = None                          # the sign she is on, kept for when the camera has walked past it
         self.thing: Optional[int] = None                # with nobody at the pointer: the thing in the video she is on by herself
@@ -140,7 +145,9 @@ class Ambient(QObject):
 
     def end(self) -> None:
         self._timer.stop()
+        self.research.sightings.end()
         self._let_go()
+        self._drop_late()
         self._drop_thing()
         self.host.visor.rest(False)
         self.host._back.emit(PLACE_STORY)
@@ -205,7 +212,8 @@ class Ambient(QObject):
                 self._let_go()
             elif self.shown_at and now - self.shown_at > SCROLL_AFTER_S:
                 self._scroll((now - self.shown_at - SCROLL_AFTER_S) * 26.0)
-        if self.on is None and self.thing is None and (one := self._next(follower)) is not None:
+        self._late(now)
+        if self.on is None and self.thing is None and self.late is None and (one := self._next(follower)) is not None:
             self._take(one)                     # not while her window about a thing stands: that one is read to its end first, and the sign has the next turn
         self._things(follower, now)
         if self.where is None and not self.land and self.read and self._hunches < 3 and now - self._hunch_at > 8.0:
@@ -337,6 +345,8 @@ class Ambient(QObject):
         return True
 
     def _take(self, one: Any) -> None:
+        self._drop_late()
+        self.research.sightings.first = one.key
         self.on, self.since, self.shown_at = one.key, time.monotonic(), 0.0
         self._kept, self.left_at = one, 0.0
         one.held, one.note = True, "ANALYSING"
@@ -362,7 +372,10 @@ class Ambient(QObject):
     def _look_up(self, key: str, sign: signs.Sign, where: Optional[Where], land: str) -> None:
         found = None
         try:
-            if sign.kind in (signs.BUILDING, signs.STREET):
+            snapshot = self.research.sightings.look_into(key)       # read again from its best view, translated and looked for, whether it is in sight still or not
+            if snapshot is not None:
+                found = snapshot.found
+            elif sign.kind in (signs.BUILDING, signs.STREET):
                 found = premises.find(sign.text.title() if sign.text.isupper() else sign.text, (where.lat, where.lon) if where else None, land or (where.country if where else ""),
                                       ask=self.research.scholar.lookup._web)
         except Exception:
@@ -390,10 +403,13 @@ class Ambient(QObject):
             kind = found.kind or kind
         elif sign.kind == signs.BUILDING and self.research.scholar.online:
             rows["On the map"] = "nothing by this name near here" if self.where else "not looked for: I do not know yet where this is"
+        snapshot = self.research.sightings.album.of(key)
+        if snapshot is not None and snapshot.english:
+            rows = {"It says": rows.pop("It says"), "In English": snapshot.english[:110], **rows, "Language": snapshot.language}
         if beside:
             rows = {"It says": rows.pop("It says"), "Under it": " · ".join(beside)[:80], **rows}
         one.note = kind.upper()[:22]
-        if found is None and sign.kind == signs.BUILDING and not any(label != "Find it on a map" for label, _ in sign.links) and not self.by_hand and self.research.scholar.online:
+        if found is None and not (snapshot is not None and snapshot.english) and sign.kind == signs.BUILDING and not any(label != "Find it on a map" for label, _ in sign.links) and not self.by_hand and self.research.scholar.online:
             # What it says stands in the picture, and more is not known: that is no window. The next sign has its turn.
             self.research.record.add("sign passed over", text=sign.text)
             self._let_go()
@@ -409,11 +425,60 @@ class Ambient(QObject):
         self.links = {f"link{n}": address for n, (_, address) in enumerate(links)}
         if links:
             story.actions("do", "GO FURTHER", {f"link{n}": label[:40] for n, (label, _) in enumerate(links)}, slot="secondary_right")
+        self._with_picture(story, snapshot)
         self.host._on_scene(story.build())
         self.host.manager.open_all(SIGN_STORY)
         self.shown_at = time.monotonic()
         self.host.sounds.play("found")
         self.research.record.add("sign shown", text=sign.text, rows=rows)
+
+    @staticmethod
+    def _with_picture(story: Story, snapshot: Any) -> None:
+        if snapshot is not None and snapshot.best is not None:
+            snapshot.shown = True
+            story.image("seen", "AS SEEN", snapshot.text[:110], jpeg(snapshot), kind="jpeg", slot="secondary_right")
+
+    # -- what has gone out of sight and is known by now
+    def _late(self, now: float) -> None:
+        """A sign that went by faster than it could be looked up: its window comes when it is known, from the snapshot of it."""
+        if self.late is not None:
+            if now - self._late_at > LATE_S or self.on is not None or self.thing is not None:
+                self._drop_late()
+            return
+        if self.on is not None or self.thing is not None or now < self._late_next:
+            return
+        album = self.research.sightings.album
+        waiting = [one for one in (*album.known(SHOT_SIGN), *album.known(CALLSIGN)) if one.done and one.told and not one.shown and now - one.last < 90.0]
+        if not waiting:
+            return
+        one = max(waiting, key=lambda s: (s.kind == CALLSIGN, s.found is not None, s.last))
+        one.shown, self.late, self._late_at = True, one, now
+        found, rows = one.found, rows_of(one)
+        story = Story(SIGN_STORY, one.title[:60], ttl_seconds=45)
+        story.entity("sign", "AIRCRAFT" if one.kind == CALLSIGN else "SIGN", "generic", one.title[:60], rows, subtitle=((found.kind if found else one.name) or "lettering")[:60],
+                     tags=["© OpenStreetMap contributors"] if found else [], slot="secondary_right")
+        self._with_picture(story, one)
+        self.links = {}
+        if found is not None and found.site:
+            self.links = {"link0": found.site}
+            story.actions("do", "GO FURTHER", {"link0": "Its site"}, slot="secondary_right")
+        self.host._on_scene(story.build())
+        self.host.manager.open_all(SIGN_STORY)
+        self.host.sounds.play("found")
+        if found is not None and (found.lat or found.lon):
+            self.behind.setdefault(next(iter(one.keys), one.text), found)
+            if self.where is not None:
+                self._put_place()
+            elif not found.others:
+                self._placed.emit(Where(found.town or found.name, found.lat, found.lon, found.country, f"{found.name} is there, and nowhere else by that name", exact=True))
+        self.research.record.add("sign shown", text=one.text, rows=rows, late=True)
+
+    def _drop_late(self) -> None:
+        if self.late is None:
+            return
+        self.late, self._late_next = None, time.monotonic() + 0.6
+        if (there := self.host.manager.stories.get(SIGN_STORY)) is not None and there.state == "open":
+            self.host._back.emit(SIGN_STORY)
 
     def _scroll(self, by: float) -> None:
         story = self.host.manager.stories.get(SIGN_STORY)
@@ -434,6 +499,7 @@ class Ambient(QObject):
                 if other.kind == SIGN and other is not one and one_board(one.box, other.box):
                     self.done[other.key] = time.monotonic()
         self.on, self.shown_at, self._kept, self.left_at = None, 0.0, None, 0.0
+        self.research.sightings.first = ""
         if (there := self.host.manager.stories.get(SIGN_STORY)) is not None and there.state == "open":
             self.host._back.emit(SIGN_STORY)        # what was up about it comes down with it
 

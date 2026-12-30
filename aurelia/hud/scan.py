@@ -34,6 +34,7 @@ class ScanPanel(QWidget):
     """Stands at the top of a column of windows; ``changed`` is told when it needs more room or less."""
 
     rank = float("inf")                 # it is never rolled up
+    place = "left"                      # the column it belongs in: what is known stands there
 
     def __init__(self, tokens: dict[str, Any], changed: Callable[[], None]) -> None:
         super().__init__()

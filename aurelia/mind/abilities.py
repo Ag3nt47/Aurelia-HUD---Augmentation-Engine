@@ -23,6 +23,7 @@ from typing import Callable, Optional
 
 from ..spatial.paths import store_dir
 from . import fetch, globe
+from .languages import READERS, TRANSLATORS
 
 HF = "https://huggingface.co/"
 _SIGLIP = HF + "onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e350003/"
@@ -48,6 +49,7 @@ class Ability:
     by_herself: bool = True         # whether she may fetch it without being asked
     program: bool = False           # another project's program, which she installs: only the globe
     megabytes: int = 0              # of a program, about
+    listed: bool = True             # one of a family of many: it stands in her list only once it is here
 
     @property
     def size(self) -> int:
@@ -91,6 +93,14 @@ CATALOGUE: tuple[Ability, ...] = (
                    "hand.onnx": (HF + "opencv/handpose_estimation_mediapipe/resolve/4b2a0b446e5cf2f11fb6b2c7251091c035d2c1f7/handpose_estimation_mediapipe_2023feb.onnx", 4099621, "db0898ae717b76b075d9bf563af315b29562e11f8df5027a1ef07b02bef6d81c")}),
     Ability("globe", globe.NAME, "show a place on a live 3D globe and ask what flies, sails and lies there", "a place is worked out, or you ask for the globe", "God's Eye View by Bilawal Sidhu, and Node.js",
             "MIT; some of its data is for non-commercial use", called=r"(the )?(3d |live )?globe|god'?s eye( view)?|earth view", folder="globe", program=True, megabytes=globe.MEGABYTES),
+    *(Ability(f"reader_{key}", name, does, "a sign is written in them", "PP-OCRv5, PaddlePaddle", "Apache-2.0", called=rf"{name.split()[1].lower()} (letters|reader)", folder=f"abilities/reader_{key}", listed=False,
+              files={"what.onnx": (f"{HF}{repo}/resolve/{version}/inference.onnx", *net), "signs.yml": (f"{HF}{repo}/resolve/{version}/inference.yml", *letters)})
+      for key, name, does, repo, version, net, letters in READERS),
+    *(Ability(f"translate_{key}", f"Translating {tongue}", f"translate {tongue} into English", "a sign is in that language", "OPUS-MT, Helsinki-NLP, University of Helsinki, as ONNX by Xenova", licence,
+              called=rf"(translat\w* )?(from )?({'|'.join(tongue.lower().replace(' and ', ', ').split(', '))})( translat\w*)?", folder=f"abilities/translate_{key}", listed=False,
+              files={"encoder.onnx": (f"{HF}{repo}/resolve/{version}/onnx/encoder_model_quantized.onnx", *first), "decoder.onnx": (f"{HF}{repo}/resolve/{version}/onnx/decoder_model_merged_quantized.onnx", *second),
+                     "tokenizer.json": (f"{HF}{repo}/resolve/{version}/tokenizer.json", *pieces)})
+      for key, tongue, licence, repo, version, first, second, pieces in TRANSLATORS),
 )
 BY_KEY = {a.key: a for a in CATALOGUE}
 
@@ -191,4 +201,4 @@ class Abilities:
 
     def rows(self) -> list[tuple[Ability, str]]:
         """Each, with how it stands: here, 40 %, or its size."""
-        return [(a, "here" if self.has(a.key) else f"{self.getting[a.key]} %" if a.key in self.getting else megabytes(a.size)) for a in CATALOGUE]
+        return [(a, "here" if self.has(a.key) else f"{self.getting[a.key]} %" if a.key in self.getting else megabytes(a.size)) for a in CATALOGUE if a.listed or a.key in self.getting or self.has(a.key)]

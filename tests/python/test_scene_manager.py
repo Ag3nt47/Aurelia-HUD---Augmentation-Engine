@@ -429,10 +429,12 @@ def test_windows_stand_in_columns_at_the_edges_and_never_over_the_middle():
     assert 0 < len(crowd) < 30 and 29 in crowd and 0 not in crowd
 
 
-def test_beside_a_picture_at_the_edge_her_columns_stay_while_the_hand_goes_to_a_button(hud):
+def test_beside_a_picture_at_the_edge_her_columns_stay_while_the_hand_goes_to_a_button(hud, monkeypatch):
     """A photo against the left edge of the screen: both her columns stand to its right, none on it. The hand leaves the
     photo for one of her buttons and is on nothing on the way: the columns do not go back to the edges, onto the photo.
     When something in the middle is looked at, they do."""
+    from aurelia.spatial import scene_manager
+    monkeypatch.setattr(scene_manager, "side_of", lambda storyline, kind: "right" if kind in ("timeline", "action_deck") else "left")
     from PySide6.QtCore import QPoint
     full = hud._screen_for(None).getRect() if hasattr(hud, "_screen_for") else (0, 0, 1920, 1080)
     photo = (full[0] + 16, full[1] + 60, full[2] - 16 - 34 - 2 * 350, full[3] - 160)       # room for two slim columns beside it
@@ -466,7 +468,7 @@ def test_a_window_that_goes_leaves_no_gap_and_a_title_opens_again(app):
     manager = SceneManager(motion=False, screen=QRect(0, 0, 1280, 700), pointer=lambda: QPoint(640, 350))
     manager.set_muted(True)
     for n in range(4):
-        story = Story(f"s{n}", f"Story {n}")
+        story = Story(f"aurelia-found-{n}", f"Story {n}")
         for w in range(2):
             story.entity(f"w{w}", f"Card {n} {w}", "generic", "x", {f"k{i}": "v" for i in range(6)}, slot="secondary_right")
         assert manager.handle(story.build(), narrate=False)
@@ -474,7 +476,7 @@ def test_a_window_that_goes_leaves_no_gap_and_a_title_opens_again(app):
     boxes = [frame.geometry() for frame in frames.values() if frame.isVisible()]
     assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:]) and not any(b.intersects(QRect(360, 0, 560, 700)) for b in boxes)
     rolled = [key for key, frame in frames.items() if frame.rolled]
-    assert rolled and all(key[0] != "s3" for key in rolled)             # the newest is whole
+    assert rolled and all(key[0] != "aurelia-found-3" for key in rolled)             # the newest is whole
     manager.unroll(*rolled[0])
     assert not frames[rolled[0]].rolled
     first = min((f for f in frames.values() if f.geometry().x() > 640), key=lambda f: f.geometry().y())
@@ -534,9 +536,11 @@ def test_a_window_taken_away_while_it_glides_ends_its_move_quietly(hud, capfd):
     assert "already deleted" not in capfd.readouterr().err      # and no error for every step that was left
 
 
-def test_windows_under_the_box_about_the_pointer_stay_put_while_the_pointer_travels(hud):
+def test_windows_under_the_box_about_the_pointer_stay_put_while_the_pointer_travels(hud, monkeypatch):
     """The box changes with everything the pointer passes, and goes when the pointer is on a window of hers. A button in
     a window under it is still where it was when the hand gets there."""
+    from aurelia.spatial import scene_manager
+    monkeypatch.setattr(scene_manager, "side_of", lambda storyline, kind: "right" if kind in ("timeline", "action_deck") else "left")
     from PySide6.QtCore import QPoint, QPointF
 
     class Box:
@@ -564,9 +568,11 @@ def test_windows_under_the_box_about_the_pointer_stay_put_while_the_pointer_trav
     assert places() != was and min(y for _, y, _, _ in places()) > min(y for _, y, _, _ in was)
 
 
-def test_a_column_stands_still_while_a_hand_is_in_it_and_closes_up_when_the_hand_has_gone(hud):
+def test_a_column_stands_still_while_a_hand_is_in_it_and_closes_up_when_the_hand_has_gone(hud, monkeypatch):
     """A hand on its way to a button: more is found meanwhile, the box at the head of the column grows, and nothing in
     the column moves. Once the hand is elsewhere, all take their places."""
+    from aurelia.spatial import scene_manager
+    monkeypatch.setattr(scene_manager, "side_of", lambda storyline, kind: "right" if kind in ("timeline", "action_deck") else "left")
     from PySide6.QtCore import QPoint, QPointF
 
     class Box:
@@ -595,3 +601,21 @@ def test_a_column_stands_still_while_a_hand_is_in_it_and_closes_up_when_the_hand
     here[:] = [-500, -500]                                          # the hand has gone
     hud.tidy(); settle()
     assert places() != was
+
+
+def test_maps_stand_top_left_research_right_and_all_else_left_under_them(app):
+    from aurelia.spatial.scene_manager import SceneManager
+    from aurelia.spatial.storyteller import Story
+    manager = SceneManager(motion=False, screen=QRect(0, 0, 1920, 1080), pointer=lambda: QPoint(960, 540))
+    manager.set_muted(True)
+    note = Story("aurelia-notes", "Notes").entity("note", "A note", "generic", "x", {"a": "b"}, slot="secondary_right")
+    sign = Story("aurelia-video-sign", "A sign").entity("sign", "SIGN", "generic", "x", {"a": "b"}, slot="primary_left")
+    sign.map("spot", "WHERE IT IS", [{"id": "p0", "lat": 46.05, "lon": 14.5, "label": "Here", "severity": "info"}])
+    for story in (note, sign):
+        assert manager.handle(story.build(), narrate=False)
+        manager.open_all(story.id if hasattr(story, "id") else story.build()["storyline_id"])
+    manager.tidy()
+    where = {window: frame.geometry() for story in manager.stories.values() for window, frame in story.frames.items()}
+    assert where["spot"].x() < 100 and where["note"].x() < 100 and where["sign"].x() > 960
+    assert where["spot"].y() < where["note"].y()        # whatever came first: the map is at the head of the column
+    manager.shutdown()

@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 import numpy as np
 
@@ -162,14 +162,16 @@ class Nets:
         return sorted(out, key=lambda s: -s.score)
 
     # -- what is written on things
-    def writing(self, picture: np.ndarray, least: float = 0.6, longest: int = 1280) -> list[Written]:
+    def writing(self, picture: np.ndarray, least: float = 0.6, longest: int = 1280, letters: str = "", known: Optional[Callable[[Box], bool]] = None, soon: bool = False) -> list[Written]:
+        """``letters``: another reader that is asked as well, for the letters of the country this is in. ``known``: tells of a place
+        that what stands there was read well already, and need not be read again. ``soon``: it goes by and will be gone."""
         import cv2
         height, width = picture.shape[:2]
         scale = min(longest / max(height, width), 4.0)
         tall, wide = (max(32, round(v * scale / 32) * 32) for v in (height, width))
         given = (cv2.resize(picture[..., :3], (wide, tall), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC).astype(np.float32) / 255 - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
-        with quiet.counting():
-            chart = self._net("reader", "where.onnx").run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
+        with quiet.counting(quiet.SOON if soon else quiet.LOWEST):
+            chart = self._net("reader", "where.onnx", soon).run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
         out = []
         for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
             if len(outline) < 4:
@@ -187,7 +189,9 @@ class Nets:
                 continue
             more = 1.5 * a * b / (a + b)
             middle, size = (cx * width / wide, cy * height / tall), ((a + more) * width / wide, (b + more) * height / tall)
-            text, score = self.line(_cut(picture, middle, size, tilt))
+            if known is not None and known(Written("", 0.0, middle, size, tilt).box):
+                continue
+            text, score = self.line(_cut(picture, middle, size, tilt), letters=letters, soon=soon)
             if score >= least and text:
                 out.append(Written(text, score, middle, size, tilt))
         return sorted(out, key=lambda w: (round(w.middle[1] / 12), w.middle[0]))
@@ -210,18 +214,28 @@ class Nets:
             out.append((round((x - grow) * width / wide), round((y - grow) * height / tall), round((w + 2 * grow) * width / wide), round((h + 2 * grow) * height / tall)))
         return out
 
-    def line(self, strip: np.ndarray, turned: bool = True) -> tuple[str, float]:
-        """One line of lettering, already cut out and level. Either way up."""
+    def line(self, strip: np.ndarray, turned: bool = True, letters: str = "", soon: bool = False) -> tuple[str, float]:
+        """One line of lettering, already cut out and level. Either way up. With ``letters`` the reader of a country reads it too, and is
+        believed where it is about as sure: it knows the accents, or a script the other has never seen."""
+        best = self._line("reader", strip, turned, soon)
+        if letters and self.abilities.has(f"reader_{letters}"):
+            other = self._line(f"reader_{letters}", strip, turned, soon)
+            if other[0] and other[1] >= best[1] - 0.06:
+                return other
+        return best
+
+    def _line(self, reader: str, strip: np.ndarray, turned: bool, soon: bool) -> tuple[str, float]:
         import cv2
         best = ("", 0.0)
         for piece in (strip, cv2.rotate(strip, cv2.ROTATE_180)) if turned else (strip,):
             wide = max(48, min(1200, round(48 * piece.shape[1] / piece.shape[0])))
             given = (cv2.resize(piece[..., :3], (wide, 48), interpolation=cv2.INTER_AREA if piece.shape[0] > 48 else cv2.INTER_CUBIC).astype(np.float32) / 255 - 0.5) / 0.5
-            with quiet.counting():
-                said = self._net("reader", "what.onnx").run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0]
+            with quiet.counting(quiet.SOON if soon else quiet.LOWEST):
+                net = self._net(reader, "what.onnx", soon)
+                said = net.run(None, {net.get_inputs()[0].name: given.transpose(2, 0, 1)[None]})[0][0]
             signs, sure = said.argmax(1), said.max(1)
             at = [n for n in range(len(signs)) if signs[n] and (n == 0 or signs[n] != signs[n - 1])]
-            letters = _signs(self.abilities.file("reader", "signs.yml"))
+            letters = _signs(self.abilities.file(reader, "signs.yml"))
             text = "".join(letters[signs[n]] if signs[n] < len(letters) else "" for n in at)
             score = float(np.mean([sure[n] for n in at])) if at else 0.0
             if score > best[1]:
@@ -242,7 +256,7 @@ class Nets:
         return (np.clip(out, 0, 1) * 255).round().astype(np.uint8).transpose(1, 2, 0)[..., ::-1].copy()
 
 
-@lru_cache(2)
+@lru_cache(4)
 def _signs(path: Path) -> list[str]:
     """The letters the reader knows, in its order."""
     out, on = [""], False

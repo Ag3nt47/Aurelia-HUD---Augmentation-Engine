@@ -353,6 +353,7 @@ def _on(box: tuple, point: tuple[float, float], more: float) -> bool:
 
 class Follower(QObject):
     """``find(picture)`` is the quick finder. ``study(track, pictures)`` is told of the one that was asked for."""
+    passing: Optional[Callable[..., None]] = None       # told of every thing in each picture that is looked at: snapshots are kept of the vehicles
 
     _drawn = Signal(object)
     _over = Signal(int)
@@ -827,6 +828,11 @@ class Follower(QObject):
                     if run != self._run or self._newest is None or self._newest[0] <= done_at:
                         continue
                     done_at, _, full = self._newest
+                if self.passing is not None and not self._chasing and self.looks:
+                    with self._lock:
+                        by = [(t, self.words(t, closer=False)) for t in self.tracker.shown if not t.lost and t.stays and t.name.lower() not in PEOPLE]
+                    for track, words in by:
+                        self.passing(track, full, self._scale, done_at, words)
                 took = self._plate_one(full, run) if not self._chasing and self.looks else 0.0
                 with self._fresh:
                     self._fresh.wait_for(lambda: run != self._run, timeout=max(0.15, took * (1 / self.share - 1)))

@@ -317,7 +317,7 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
     from aurelia.mind.nets import Written
     research = helper.research
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0),
+    research.nets = SimpleNamespace(writing=lambda picture, least, **more: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0),
                                                                              Written("157 white sedan", 0.9, (300, 90), (60, 14), 0.0), Written("Black Bear Diner", 0.9, (500, 90), (90, 14), 0.0), Written("Search", 0.9, (300, 355), (60, 14), 0.0), Written("Video - Google Chrome", 0.9, (300, 200), (90, 14), 0.0)])
     research.follower.area = (0, 0, 640, 360)
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
@@ -329,20 +329,21 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
         research._read_signs(np.zeros((360, 640, 3), np.uint8))
     app.processEvents()
     assert [s.text for s in research._passed.values()] == ["EXIT 12", "STOP", "Black Bear Diner"]       # each once, and no plate of who passes
-    assert [row.name for row in research.panel.rows] == ["EXIT 12", "STOP", "Black Bear Diner"] and research.panel.isVisible()
+    kept = research.sightings.album.known("sign")
+    assert [one.text for one in kept] == ["EXIT 12", "STOP", "Black Bear Diner"] and all(one.best is not None for one in kept)      # and a snapshot of each
     page = [Written(f"Pre owned cars number {n} at low prices near you", 0.95, (300, 20 + 30 * n), (400, 16), 0.0) for n in range(5)]
-    research.nets.writing = lambda picture, least: [Written("Vehicles for sale", 0.95, (300, 200), (90, 16), 0.0), *page]
+    research.nets.writing = lambda picture, least, **more: [Written("Vehicles for sale", 0.95, (300, 200), (90, 16), 0.0), *page]
     for _ in range(3):
         research._read_signs(np.zeros((360, 640, 3), np.uint8))
     assert len(research._passed) == 3                       # a page full of sentences came over it: that is no street
     helper.heard = (("where was this taken", time.monotonic()),)      # her own bar, caught in the picture as it was typed
-    research.nets.writing = lambda picture, least: [Written("where", 0.95, (300, 300), (60, 16), 0.0), Written("taken", 0.95, (420, 300), (60, 16), 0.0), Written("Harbour Cafe", 0.95, (200, 250), (90, 16), 0.0)]
+    research.nets.writing = lambda picture, least, **more: [Written("where", 0.95, (300, 300), (60, 16), 0.0), Written("taken", 0.95, (420, 300), (60, 16), 0.0), Written("Harbour Cafe", 0.95, (200, 250), (90, 16), 0.0)]
     for _ in range(2):
         research._read_signs(np.zeros((360, 640, 3), np.uint8))
     app.processEvents()
     assert [s.text for s in research._passed.values()][3:] == ["Harbour Cafe"]
     # A card of hers opens over the video: the picture is read before its place is known, and what it says is still no sign.
-    research.nets.writing = lambda picture, least: [Written("How much it tells", 0.95, (420, 200), (120, 16), 0.0)]
+    research.nets.writing = lambda picture, least, **more: [Written("How much it tells", 0.95, (420, 200), (120, 16), 0.0)]
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
     helper._boxes = [*helper._boxes, (380, 170, 200, 90)]
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
@@ -361,7 +362,7 @@ def test_an_advert_that_moves_does_not_make_a_page_a_video(app, helper):
     research.follower.start = lambda area, pid=0: (began.append(area), setattr(research.follower, "area", area))
     page = [Written(f"Mistletoe claims world record for its genome {n}", 0.95, (300, 20 + 30 * n), (400, 16), 0.0) for n in range(6)]
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least: page)
+    research.nets = SimpleNamespace(writing=lambda picture, least, **more: page)
     news, street = Target("image", (0, 0, 640, 360), window="News - Browser"), Target("image", (0, 0, 640, 360), window="Street - Browser")
     research._follow(news.rect, news)
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
@@ -369,9 +370,9 @@ def test_an_advert_that_moves_does_not_make_a_page_a_video(app, helper):
     research._follow(news.rect, news)
     assert len(began) == 1                                  # it is a page to read, and stays one
     research._follow(street.rect, street)
-    research.nets.writing = lambda picture, least: []
+    research.nets.writing = lambda picture, least, **more: []
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
-    research.nets.writing = lambda picture, least: page     # a shop's page comes over the street
+    research.nets.writing = lambda picture, least, **more: page     # a shop's page comes over the street
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
     research._follow(street.rect, street)
     assert len(began) == 3                                  # and the street is still a video when one comes back to it
@@ -614,11 +615,11 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
     from aurelia.mind.nets import Written
     research, seen = helper.research, []
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least: (seen.append(picture.copy()), [])[1])
+    research.nets = SimpleNamespace(writing=lambda picture, least, **more: (seen.append(picture.copy()), [])[1])
     research.follower.area, helper._boxes = (100, 50, 640, 360), [(500, 60, 200, 80), (100, 50, 640, 360)]
     research._read_signs(np.full((360, 640, 3), 200, np.uint8))
     assert not seen[0][20:80, 410:590].any() and seen[0][200:].all() and seen[0][:, :390].all()      # the panel is blank, the street is not
-    research.nets.writing = lambda picture, least: [Written(t, 0.95, (50, 20 * n), (60, 14), 0.0) for n, t in enumerate(("white", "car", "ANALYZING", "Police"))]
+    research.nets.writing = lambda picture, least, **more: [Written(t, 0.95, (50, 20 * n), (60, 14), 0.0) for n, t in enumerate(("white", "car", "ANALYZING", "Police"))]
     assert research._written_on([np.zeros((80, 160, 3), np.uint8)]) == {"Written on it": "Police"}
     # The tag at her reticle says what window it is in, and moves with the hand: a piece of it, read near the pointer, is no sign.
     # The same words on a wall across the picture are one.
@@ -628,12 +629,12 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
     research.follower.place_check = lambda: None
     research._video, research._gone_since, research._own_lately = SimpleNamespace(window="Hotel Union, Ljubljana - Video", app="chrome"), 0.0, []
     research.scholar.point = (400, 250, 0.0)
-    research.nets.writing = lambda picture, least: [Written("tel Union, Ljub", 0.95, (330, 196), (120, 16), 0.0), Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)]
+    research.nets.writing = lambda picture, least, **more: [Written("tel Union, Ljub", 0.95, (330, 196), (120, 16), 0.0), Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)]
     research._read_signs(np.full((360, 640, 3), 200, np.uint8))
     assert found == ["HOTEL UNION"], found
     # All of the tag, read where the hand was a moment ago and with its bracket for a word: so much of a window's title is on no shop.
     found.clear()
-    research.nets.writing = lambda picture, least: [Written("IMG Hotel Union, Ljubljana - Vid", 0.95, (150, 320), (260, 16), 0.0)]
+    research.nets.writing = lambda picture, least, **more: [Written("IMG Hotel Union, Ljubljana - Vid", 0.95, (150, 320), (260, 16), 0.0)]
     research._read_signs(np.full((360, 640, 3), 200, np.uint8))
     assert found == [], found
     # Another program's window lies over the left of the video: what it says there is no sign either.
@@ -642,7 +643,7 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
     research._video_root, kept = 11, research_module.window_at
     research_module.window_at = lambda x, y: (22, 5) if x < 400 else (11, 4)
     try:
-        research.nets.writing = lambda picture, least: [Written("GRAND CAFE", 0.95, (100, 60), (160, 30), 0.0), Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)]
+        research.nets.writing = lambda picture, least, **more: [Written("GRAND CAFE", 0.95, (100, 60), (160, 30), 0.0), Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)]
         research._read_signs(np.full((360, 640, 3), 200, np.uint8))
         assert found == ["HOTEL UNION"], found
     finally:
@@ -775,7 +776,7 @@ def test_what_is_read_off_her_own_tag_is_no_sign(app, helper):
     try:
         # A word that reaches out of the tag by more than half its length, and one under the tag at the reticle. Neither says anything of hers.
         helper.reticle.tag_box = (500, 300, 120, 20)
-        research.nets = SimpleNamespace(writing=lambda picture, least: (seen.append(picture.copy()), [Written("KIOSK", 0.95, (410, 109), (60, 16), 0.0), Written("BAKERY", 0.95, (490, 262), (100, 18), 0.0),
+        research.nets = SimpleNamespace(writing=lambda picture, least, **more: (seen.append(picture.copy()), [Written("KIOSK", 0.95, (410, 109), (60, 16), 0.0), Written("BAKERY", 0.95, (490, 262), (100, 18), 0.0),
                                                                                            Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)])[1])
         research._read_signs(np.full((360, 640, 3), 200, np.uint8))
         assert found == ["HOTEL UNION"], found
@@ -783,7 +784,7 @@ def test_what_is_read_off_her_own_tag_is_no_sign(app, helper):
         # No rectangle is known for it this time: a piece of her note is hers by what it says.
         found.clear()
         research.follower.sheet, helper.reticle.tag_box = None, None
-        research.nets.writing = lambda picture, least: [Written("ANALYZIN", 0.95, (300, 109), (80, 16), 0.0), Written("ANALYZINI", 0.95, (300, 209), (84, 16), 0.0), Written("25 white car ANALYZI", 0.95, (200, 309), (150, 16), 0.0),
+        research.nets.writing = lambda picture, least, **more: [Written("ANALYZIN", 0.95, (300, 109), (80, 16), 0.0), Written("ANALYZINI", 0.95, (300, 209), (84, 16), 0.0), Written("25 white car ANALYZI", 0.95, (200, 309), (150, 16), 0.0),
                                                         Written("ANALYSIS LAB", 0.95, (500, 160), (160, 30), 0.0), Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)]
         research._read_signs(np.full((360, 640, 3), 200, np.uint8))
         assert found == ["ANALYSIS LAB", "HOTEL UNION"], found

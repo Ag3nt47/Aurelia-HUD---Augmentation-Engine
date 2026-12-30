@@ -1,0 +1,191 @@
+"""A quick snapshot of every sign, vehicle and aircraft number that comes into a video, kept for as long as it takes to find out about it.
+
+A street goes by faster than anything can be looked up. So what matters is not that a sign is still there, but that it was
+there once: its sharpest view is kept, and read, translated and looked up from that, whether the camera has gone on or not.
+
+Only the bookkeeping is here: what was seen, which view of it is best, and what is to be looked into next. People are never kept.
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Any, Iterable, Optional
+
+import numpy as np
+
+SIGN, VEHICLE, CALLSIGN = "sign", "vehicle", "aircraft number"
+VIEWS, MOST = 3, 160            # views kept of each; and how many are kept in all
+READ_AFTER_S = 0.7              # a sign is given this long to come nearer and be read once more, unless it is gone before
+LOOK_AFTER_S = 1.0              # and a vehicle this long, for a better view of it
+BETTER = 1.7                    # a view this much better than the one that was looked into is worth another look
+AGAIN_S = 6.0                   # what has to wait for a translator is asked again so soon
+SAME_S = 45.0                   # the same words after this long are another sign of the same shop
+
+
+@dataclass
+class Sighting:
+    kind: str
+    number: int
+    text: str = ""                              # what it says, or what the follower calls it: "grey car"
+    lines: tuple[str, ...] = ()                 # of a sign: one below the other
+    keys: set[str] = field(default_factory=set)     # what it is known by where it is followed
+    views: list[tuple[float, Any]] = field(default_factory=list, repr=False)       # how good, and the picture, the best first
+    said: dict[tuple[str, ...], tuple[int, float]] = field(default_factory=dict, repr=False)      # each reading: how often, how well
+    first: float = 0.0
+    last: float = 0.0
+    looked: float = 0.0                         # how good the best view was when it was looked into
+    tries: int = 0
+    again_at: float = 0.0
+    done: bool = False
+    busy: bool = False
+    shown: bool = False                         # its window has been up
+    english: str = ""                           # what it says, translated
+    language: str = ""
+    found: Any = None                           # what stands behind it on the map
+    name: str = ""                              # of a vehicle: what it is, when that is sure enough
+    chance: int = 0
+    colour: str = ""
+    rows: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def best(self) -> Any:
+        return self.views[0][1] if self.views else None
+
+    @property
+    def title(self) -> str:
+        """What a person would call it."""
+        if self.kind == VEHICLE:
+            return " ".join(filter(None, (self.colour, self.name))) if self.name else self.text
+        return getattr(self.found, "name", "") or self.text
+
+    @property
+    def told(self) -> bool:
+        """Whether anything is known of it that does not stand on it."""
+        return bool(self.english or self.found is not None or self.name or self.rows)
+
+
+def flat(text: str) -> str:
+    return re.sub(r"[\W_]", "", text.lower())
+
+
+def alike(a: str, b: str) -> bool:
+    """The same lettering, read twice: "Mobll" is "Mobil", and a part of a longer line is that line, half hidden."""
+    a, b = flat(a), flat(b)
+    if not a or not b:
+        return False
+    if a == b or min(len(a), len(b)) >= 4 and (a in b or b in a):
+        return True
+    return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.78
+
+
+def sharp(picture: np.ndarray) -> float:
+    """How crisp it is: a smear while the camera turns has no edges."""
+    import cv2
+    grey = cv2.cvtColor(picture[..., :3], cv2.COLOR_BGR2GRAY) if picture.ndim == 3 else picture
+    return float(np.sqrt(max(0.0, cv2.Laplacian(grey, cv2.CV_32F).var())))
+
+
+class Album:
+    """Safe to use from any thread."""
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.all: list[Sighting] = []
+        self._count = 0
+
+    def clear(self) -> None:
+        with self.lock:
+            self.all = []
+
+    def _keep(self, one: Sighting, picture: Any, good: float) -> None:
+        if picture is None or not picture.size:
+            return
+        if len(one.views) < VIEWS or good > one.views[-1][0]:
+            one.views = sorted([*one.views, (good, picture)], key=lambda view: -view[0])[:VIEWS]
+
+    def _new(self, kind: str, at: float) -> Sighting:
+        self._count += 1
+        one = Sighting(kind, self._count, first=at, last=at)
+        self.all.append(one)
+        if len(self.all) > MOST:                    # the oldest that is done with goes first
+            self.all.remove(min(self.all[:-1], key=lambda s: (not s.done, s.last)))
+        return one
+
+    def sign(self, lines: Iterable[str], keys: Iterable[str], picture: Any, at: float, score: float, size: float, kind: str = SIGN) -> Optional[Sighting]:
+        """A sign was read. ``keys``: what its lines are followed by. ``size``: how tall its letters are."""
+        lines, keys = tuple(line.strip() for line in lines if line.strip()), set(filter(None, keys))
+        if not lines:
+            return None
+        text = " ".join(lines)
+        with self.lock:
+            one = next((s for s in reversed(self.all) if s.kind == kind and at - s.last < SAME_S and (keys & s.keys and at - s.last < 4.0 or alike(s.text, text)
+                        or any(alike(a, b) and len(flat(a)) >= 5 for a in lines for b in s.lines))), None)
+            if one is None:
+                one = self._new(kind, at)
+            one.keys |= keys
+            one.last = max(one.last, at)
+            times, best = one.said.get(lines, (0, 0.0))
+            one.said[lines] = (times + 1, max(best, score))
+            # Read as most often; of those what says most, and then what was read best. A reading of more lines is the whole board.
+            before = one.lines
+            one.lines = max(one.said, key=lambda said: (min(one.said[said][0], 3) + (len(said) > 1) + 2 * (one.said[said][1] - 0.8), len("".join(said)), one.said[said][1]))
+            one.text = " ".join(one.lines)
+            self._keep(one, picture, size * (0.4 + score) * (1 + 0.15 * len(lines)))
+            if one.done and one.found is None and one.tries < 3 and one.lines != before and not alike(" ".join(before), one.text):
+                one.done, one.english, one.language = False, "", ""       # it says something else than was looked up
+            return one
+
+    def vehicle(self, number: int, words: str, colour: str, picture: Any, at: float, area: float, whole: bool = True) -> Sighting:
+        """A vehicle is in the picture. ``whole``: none of it is cut off by the edge."""
+        key = f"v{number}"
+        with self.lock:
+            one = next((s for s in reversed(self.all) if s.kind == VEHICLE and key in s.keys), None)
+            if one is None:
+                one = self._new(VEHICLE, at)
+                one.keys.add(key)
+            one.text, one.colour, one.last = words or one.text, colour or one.colour, max(one.last, at)
+            self._keep(one, picture, (area ** 0.5) * (1.0 if whole else 0.6) * min(1.0, 0.5 + sharp(picture) / 60) if picture is not None else 0.0)
+            if one.done and one.tries < 3 and one.views and one.views[0][0] > BETTER * one.looked:
+                one.done = False
+            return one
+
+    def wants_view(self, number: int, area: float) -> bool:
+        """Whether a view of this size would be among the best of that vehicle: pictures are not cut out for nothing."""
+        key = f"v{number}"
+        with self.lock:
+            one = next((s for s in reversed(self.all) if s.kind == VEHICLE and key in s.keys), None)
+            return one is None or len(one.views) < VIEWS or area ** 0.5 > 1.12 * one.views[-1][0]
+
+    def of(self, key: str) -> Optional[Sighting]:
+        with self.lock:
+            return next((s for s in reversed(self.all) if key in s.keys), None)
+
+    def next(self, now: float, able: Iterable[str] = (SIGN, VEHICLE, CALLSIGN), first: str = "") -> Optional[Sighting]:
+        """What is to be looked into now, marked as busy. ``first``: the one the person or she herself is on goes before all others."""
+        able = tuple(able)
+        with self.lock:
+            open_ = [s for s in self.all if s.kind in able and not s.done and not s.busy and now >= s.again_at and s.views
+                     and (now - s.first >= (LOOK_AFTER_S if s.kind == VEHICLE else READ_AFTER_S) or now - s.last > 0.5 or first and first in s.keys)]
+            if not open_:
+                return None
+            one = max(open_, key=lambda s: (bool(first) and first in s.keys, s.tries == 0, s.kind != VEHICLE, s.views[0][0]))
+            one.busy, one.tries, one.looked = True, one.tries + 1, one.views[0][0]
+            return one
+
+    def finish(self, one: Sighting, now: float, wait: bool = False) -> None:
+        """``wait``: something it needs is still on its way, and it is asked again."""
+        with self.lock:
+            one.busy, one.done = False, not wait or one.tries >= 12
+            one.again_at = now + AGAIN_S if wait else 0.0
+
+    def known(self, kind: str) -> list[Sighting]:
+        """What has been seen, the latest last."""
+        with self.lock:
+            return sorted((s for s in self.all if s.kind == kind), key=lambda s: s.first)
+
+    def waiting(self) -> int:
+        with self.lock:
+            return sum(not s.done for s in self.all)

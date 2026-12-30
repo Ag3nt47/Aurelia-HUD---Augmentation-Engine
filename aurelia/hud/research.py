@@ -45,6 +45,7 @@ from ..spatial.paths import set_store
 from ..spatial.storyteller import Story
 
 from .ambient import PLACE_STORY, SIGN_STORY, Ambient
+from .sightings import Sightings
 from .closeup import Closeups
 from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof, first
@@ -237,6 +238,8 @@ class Research(QObject):
                                  name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
                                  lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates)
         self.ambient = Ambient(self)            # what she does with a playing video by herself
+        self.sightings = Sightings(self)        # a snapshot of all that comes by in it, and what each turned out to be
+        self.follower.passing = self.sightings.passes
         self.scholar.town = lambda: self.ambient.where.name if self.ambient.where is not None and self.follower.area is not None else ""
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
@@ -1008,6 +1011,7 @@ class Research(QObject):
         self.follower.start(tuple(round(v) for v in area), target.pid)
         self._figures = {}
         self._listing.start()
+        self.sightings.begin(target.window or "", target.window == self.ambient.title)
         self.ambient.begin(target.window or "")
         guide = getattr(self.host, "guide", None)
         if guide is not None:
@@ -1059,7 +1063,9 @@ class Research(QObject):
                 left, top = int(x - area[0]), int(y - area[1])
                 picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
         shot = time.monotonic()
-        written = self.nets.writing(picture, 0.85)
+        written = self.nets.writing(picture, 0.6, longest=1600 if max(picture.shape[:2]) >= 1500 else 1280, letters=self.sightings.letters(), soon=True)
+        unsure = [one for one in written if one.score < 0.85]           # good enough for a snapshot, which is read again larger, and not for a tag in the video
+        written = [one for one in written if one.score >= 0.85]
         if run != self.follower.run:
             return                              # that video is gone
         if len(written) > 24 or sum(len(one.text.split()) > 5 for one in written) >= 4:
@@ -1081,7 +1087,8 @@ class Research(QObject):
         hers = [box for box, _ in self._own_lately] + [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
         title, pointer = re.sub(r"\W", "", (self._video.window if self._video else "").lower()), self.scholar.point
         own_process = os.getpid()
-        for one in written:
+        street, keys = [], {}
+        for one in [*written, *unsure]:
             flat = re.sub(r"\W", "", one.text.lower())
             if area and self._video_root and (over := window_at(area[0] + one.middle[0], area[1] + one.middle[1]))[0] not in (0, self._video_root) and over[1] != own_process:
                 continue                        # another program's window lies over that part of the video: what it says is no sign of the street
@@ -1100,17 +1107,24 @@ class Research(QObject):
                 continue
             if self._own_label(one.text) or self._own_words(one, area):
                 continue                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
+            if one.score < 0.85:
+                street.append(one)
+                continue
             if figure := signs.figure(one.text):
                 if one.score >= 0.9 and one.text.strip() not in {str(number) for number, _, _ in list(getattr(self.follower.sheet, "things", ()))}:     # her own small numbers
                     self._figures[round(one.middle[0] / 60), round(one.middle[1] / 40)] = figure, now
                 continue
+            street.append(one)
             if sign := signs.read(one.text):
                 key = self.follower.found(SIGN, sign.text, one.box, picture, shot, one.score)       # carried along from now on, and taken hold of when its turn comes
                 if key is None and self.follower.laid_over(one.box):
+                    street.pop()
                     continue                        # a channel's mark in the corner of the video: no sign of the street
                 self._read_just_now[re.sub(r"\W", "", sign.text.lower())] = sign, ((area[0] if area else 0) + one.middle[0], (area[1] if area else 0) + one.middle[1])
                 if key:
+                    keys[id(one)] = key
                     self.ambient.saw(key, sign)
+        self.sightings.read(street, keys, picture, shot)
 
     def _own_words(self, one: Any, area: Any) -> bool:
         """Whether this is a piece of what she wrote under a sign herself. Her words go along with the sign, so they are not quite where they were
@@ -1156,7 +1170,7 @@ class Research(QObject):
         now = time.monotonic()
         rows = _in_the_video(sheet.things, sheet.locked, sheet.held, sheet.note) if sheet is not None else []
         self._figures = {spot: (sign, at) for spot, (sign, at) in self._figures.items() if now - at < FIGURE_S}
-        read = [*(sign for sign, _ in list(self._figures.values())[-3:]), *list(self._passed.values())[-3:]]
+        read = [sign for sign, _ in list(self._figures.values())[-3:]]      # the signs stand in the list of what was seen, each with its picture
         rows += [Row("#" if sign.kind in signs.FIGURES else "≡", sign.text[:80], (sign.rows.get("Means") or sign.rows.get("Leads to") or sign.rows.get("Road") or sign.rows.get("It is a") or sign.kind)[:110], None, "read") for sign in read]
         self.panel.show_rows(VIDEO, rows, QPointF(sheet.geometry().center()) if sheet is not None else QPointF())
 

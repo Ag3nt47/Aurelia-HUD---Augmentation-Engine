@@ -59,7 +59,7 @@ def checks(host: Any) -> list[Check]:
         return now["battery"] > 20 or bool(now.get("charging")), f"{now['battery']:.0f} %" + (", charging" if now.get("charging") else "")
     return [Check("Sight", sees, "I cannot see the names of things in other programs"), Check("Reticle", lambda: (host.reticle.on, "holding the pointer" if host.reticle.replace_cursor else "beside the pointer")),
             Check("Recognition", knows, "I cannot name pictures yet"), Check("Voice", speaks), Check("Thinking", lambda: (True, host.talk.brain.name if host.talk.brain else "built-in rules")),
-            Check("Abilities", lambda: (True, f"{sum(host.research.abilities.has(a.key) for a in CATALOGUE)} of {len(CATALOGUE)} here, the rest on call")),
+            Check("Abilities", lambda: (True, f"{sum(host.research.abilities.has(a.key) for a in CATALOGUE if a.listed)} of {sum(a.listed for a in CATALOGUE)} here, the rest on call")),
             Check("Storage", room, "The disk is nearly full"), Check("Power", power, "The battery is low")]
 
 

@@ -44,7 +44,7 @@ def test_words_far_apart_are_on_two_signs():
 def on_word(written, rect):
     made = Scholar.__new__(Scholar)
     view = View(np.zeros((300, 700, 3), np.uint8), 0, 0, 1.0)
-    made.diver = SimpleNamespace(around=lambda place: view, abilities=SimpleNamespace(has=lambda key: True), nets=SimpleNamespace(writing=lambda picture, least: written))
+    made.diver = SimpleNamespace(around=lambda place: view, abilities=SimpleNamespace(has=lambda key: True), nets=SimpleNamespace(writing=lambda picture, least, **more: written))
     look = Look(Target("word", rect, label="Holladay", source="ocr"), (), 0.0)
     return made._on_a_sign(look), look
 
