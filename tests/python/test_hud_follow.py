@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from aurelia.hud.follow import Follower
-from aurelia.mind.eyes import Guess, Sight, fitting
+from aurelia.mind.eyes import Guess, Sight, fitting, holds
 from aurelia.mind.nets import Seen
 from aurelia.mind.tracks import Track, Tracker
 from aurelia.sense.snap import Target
@@ -30,6 +30,7 @@ def reader(writing):
 
 class Film:
     """A white car goes to the right and a red one to the left. Pictures are red-green-blue, as a screen gives them."""
+    sure = 0.9
 
     def __init__(self):
         self.began = time.monotonic()
@@ -47,7 +48,7 @@ class Film:
 
     def find(self, picture):
         time.sleep(0.02)
-        return [Seen(name, 0.9, box) for name, box, _ in self.places()]
+        return [Seen(name, self.sure, box) for name, box, _ in self.places()]
 
 
 @pytest.fixture
@@ -1201,3 +1202,84 @@ def test_plates_are_looked_for_while_a_name_takes_long(app):
     for thread in threads:
         thread.join(3)
         assert not thread.is_alive()
+
+
+def _sight(*named):
+    return Sight(tuple(Guess(name, sort, score) for name, sort, score in named))
+
+
+def test_a_second_look_tells_rocks_from_a_boat():
+    """What the eye said of cut-outs from street videos, and what the finder had called them."""
+    assert not holds(_sight(("breakwater", "thing", 0.107), ("dock", "place", 0.1), ("watercraft", "thing", 0.085)), "Boat")
+    assert not holds(_sight(("stairs", "thing", 0.1), ("mortar", "thing", 0.096), ("bench", "thing", 0.072)), "Bench")
+    assert not holds(_sight(("prison", "thing", 0.12), ("seat belt", "thing", 0.119)), "Bench")
+    assert not holds(_sight(("cafe", "place", 0.102), ("recreational vehicle", "vehicle", 0.08)), "Truck")
+    assert not holds(_sight(("mobile home", "thing", 0.117), ("recreational vehicle", "vehicle", 0.093)), "Truck")
+    assert not holds(_sight(("donkey", "animal", 0.09)), "Horse") and not holds(Sight(), "Kite") and not holds(_sight(("digital clock", "thing", 0.12)), "Kite")
+    assert holds(_sight(("motorboat", "vehicle", 0.123), ("speedboat", "thing", 0.12)), "Boat") and holds(_sight(("park bench", "thing", 0.124)), "Bench")
+    assert holds(_sight(("wheelchair", "thing", 0.124), ("bicycle", "vehicle", 0.112)), "Bicycle")
+    for taken_for in ("Truck", "Bus", "Train"):
+        assert holds(_sight(("tram", "vehicle", 0.139)), taken_for)
+    assert holds(Sight(), "Person") and holds(_sight(("stairs", "thing", 0.1)), "Car")           # these are not doubted
+    assert _sight(("tram", "vehicle", 0.131), ("billboard", "thing", 0.13)).words() == "tram"
+    assert _sight(("tram", "vehicle", 0.131), ("trolleybus", "vehicle", 0.13)).words() == "tram or trolleybus"
+
+
+class Harbour(Film):
+    """A boat, and rocks that the finder takes for one."""
+    sure = 0.7
+
+    def places(self):
+        return [("Boat", (60, 120, 90, 50), (240, 240, 240)), ("Boat", (400, 230, 90, 50), (200, 20, 20)), ("Person", (300, 60, 24, 60), (20, 40, 200))]
+
+
+def _harbour(app, check, seen=None):
+    made, met = seen or Harbour(), []
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda *_: None, profile="full", screen=lambda: made, check=check)
+    follower.met.connect(lambda track: met.append((track.name, track.box[0] < 200)))
+    follower.start((0, 0, 640, 360))
+    return follower, met
+
+
+def test_what_a_second_look_does_not_call_a_boat_is_never_shown_as_one(app):
+    asked = []
+    def check(piece, kind):
+        asked.append(kind)
+        return piece[..., 0].mean() > 150                   # the white one. The rocks are red
+    follower, met = _harbour(app, check)
+    try:
+        boats = lambda: [box.x() for _, text, box in (follower.sheet.things if follower.sheet else ()) if "boat" in text]
+        wrong = lambda: any(x > 200 for x in boats())
+        assert until(app, lambda: wrong() or boats() and ("Boat", True) in met) and not wrong()
+        assert until(app, lambda: wrong() or follower.looks > 30) and not wrong() and ("Boat", False) not in met
+        assert follower.counted["Boat"] == 1 and set(asked) == {"boat"} and len(asked) < 9         # nobody is looked at twice for being a person
+        assert "2" not in follower.summary()
+        assert follower.lock("the red boat") is not None or follower._wanted
+        assert until(app, lambda: any(x > 200 for x in boats())), "what is asked for by name is shown"
+    finally:
+        follower.close()
+
+
+def test_without_an_eye_only_what_is_steady_and_sure_is_a_boat(app):
+    unsure = Harbour()
+    unsure.find = lambda picture: [Seen(name, 0.75 if box[0] < 200 else 0.65, box) for name, box, _ in unsure.places()]
+    follower, met = _harbour(app, lambda piece, kind: None, unsure)
+    try:
+        assert until(app, lambda: ("Boat", True) in met and follower.looks > 20)
+        assert ("Boat", False) not in met and not any(box.x() > 200 for _, text, box in follower.sheet.things if "boat" in text)
+    finally:
+        follower.close()
+
+
+def test_a_tram_the_finder_is_sure_of_does_not_wait_for_a_second_look(app):
+    street, asked = Harbour(), []
+    street.places = lambda: [("Bus", (60, 120, 90, 50), (240, 240, 240))]
+    street.sure = 0.8
+    follower, met = _harbour(app, lambda piece, kind: asked.append(kind) or False, street)
+    try:
+        assert until(app, lambda: follower.sheet and follower.sheet.things) and not asked
+        street.sure = 0.5                                   # and it stays, also when it is less plain for a while
+        looks = follower.looks
+        assert until(app, lambda: follower.looks > looks + 5) and follower.sheet.things and not asked
+    finally:
+        follower.close()

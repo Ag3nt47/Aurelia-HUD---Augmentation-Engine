@@ -83,14 +83,17 @@ class Nets:
 
     def moving(self, picture: np.ndarray, least: float = 0.18) -> list[Seen]:
         """The same, several times a second, for what plays: it knows 80 kinds of things. The smallest network of
-        its family was used once and took under half the time: of 21 people who stood large in eleven street pictures it saw none, this one all."""
-        return self._find(self._net("tracker", "following.onnx", True), _COMMON, picture, least, quiet.SOON)
+        its family was used once and took under half the time: of 21 people who stood large in eleven street pictures it saw none, this one all.
+
+        It is given the picture in its own shape. Pulled to a square, a wide one took more than twice as long (0.45 s and 0.20 s) and
+        showed no more: 91 and 90 of 100 people and cars in twelve street pictures."""
+        return self._find(self._net("tracker", "following.onnx", True), _COMMON, picture, least, quiet.SOON, _as_wide(picture))
 
     @staticmethod
-    def _find(net: Any, called: tuple[str, ...], picture: np.ndarray, least: float, level: int = quiet.LOWEST) -> list[Seen]:
+    def _find(net: Any, called: tuple[str, ...], picture: np.ndarray, least: float, level: int = quiet.LOWEST, size: tuple[int, int] = (640, 640)) -> list[Seen]:
         import cv2
         height, width = picture.shape[:2]
-        given = cv2.resize(picture, (640, 640))[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
+        given = cv2.resize(picture, size)[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
         with quiet.counting(level):
             logits, boxes = net.run(["logits", "pred_boxes"], {net.get_inputs()[0].name: given})
         scores = 1 / (1 + np.exp(-logits[0]))
@@ -322,6 +325,13 @@ def clearer(picture: np.ndarray) -> np.ndarray:
     parts = cv2.cvtColor(np.ascontiguousarray(picture[..., :3]), cv2.COLOR_RGB2LAB)
     parts[..., 0] = cv2.createCLAHE(2.0, (8, 8)).apply(parts[..., 0])
     return cv2.cvtColor(parts, cv2.COLOR_LAB2RGB)
+
+
+def _as_wide(picture: np.ndarray, longest: int = 640) -> tuple[int, int]:
+    """The width and height a picture is given to the quick finder in: its own shape, in steps of 32, which that network needs."""
+    height, width = picture.shape[:2]
+    wide, tall = (max(256, 32 * math.ceil(longest * side / max(height, width) / 32)) for side in (width, height))
+    return wide, tall
 
 
 def _cut(picture: np.ndarray, middle: tuple[float, float], size: tuple[float, float], tilt: float) -> np.ndarray:

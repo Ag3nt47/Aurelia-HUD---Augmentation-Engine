@@ -30,6 +30,11 @@ class Piece:
     held: bool = False          # the person opened it or is reading it: the last to be rolled up
     firm: bool = False          # it belongs on that side: it goes elsewhere only when it does not fit, or would lie on what is looked at
     top: bool = False           # it stands at the head of its column: a map
+    shorter: tuple[int, ...] = ()       # a list: the lesser heights it can have, the tallest first. It gives way before anything is rolled up for it
+
+    @property
+    def least(self) -> int:
+        return min(self.height, *self.shorter) if self.shorter else self.height
 
 
 @dataclass(frozen=True)
@@ -160,14 +165,14 @@ def arrange(screen: Rect, pieces: list[Piece], keep: Iterable[Rect] = (), subjec
             continue
 
         def room_for(side: str) -> bool:
-            return _stack([p.height for p in sides[side]] + [piece.height], free[side]) is not None
+            return _stack([p.least for p in sides[side]] + [piece.least], free[side]) is not None
 
         # Where it belongs has no room left for it: then the side with more room is as good as any.
         asks = 1.2 if piece.firm and piece.wish in columns and room_for(piece.wish) else 0.15
 
         def cost(side: str) -> float:
             fits = room_for(side)
-            load = sum(p.height + GAP for p in sides[side]) / max(1, room[side])
+            load = sum(p.least + GAP for p in sides[side]) / max(1, room[side])
             return (0 if fits else 1.5) + 2.0 * hides[side] + 0.6 * load + (asks if piece.wish not in ("", side) else 0) + (0 if room[side] else 9)
 
         sides[min(("right", "left"), key=cost)].append(piece)
@@ -177,9 +182,10 @@ def arrange(screen: Rect, pieces: list[Piece], keep: Iterable[Rect] = (), subjec
     for side, stack in sides.items():
         stack.sort(key=lambda p: (not p.top, order[p.key]))
         rolled: set[Hashable] = set()
+        lists = {p.key: p.least for p in stack if p.shorter}
 
         def tall() -> list[int]:
-            return [TITLE if p.key in rolled else p.height for p in stack]
+            return [TITLE if p.key in rolled else lists.get(p.key, p.height) for p in stack]
 
         tops = _stack(tall(), free[side])
         for piece in sorted(stack, key=matters):
@@ -198,6 +204,12 @@ def arrange(screen: Rect, pieces: list[Piece], keep: Iterable[Rect] = (), subjec
                 rolled.add(piece.key)
             else:
                 tops = again
+        for piece in (p for p in stack if p.key in lists and p.key not in rolled):      # what is left over is for the lists, the upper one first
+            for height in (piece.height, *piece.shorter):
+                lists[piece.key] = height
+                if (longer := _stack(tall(), free[side])) is not None:
+                    tops = longer
+                    break
         x, _, wide, _ = columns[side]
         for piece, top, height in zip(stack, tops or [], tall()):
             placed[piece.key] = Spot((x, top, wide, height), side, piece.key in rolled)

@@ -19,6 +19,7 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
+from ..mind.eyes import DOUBTED, LONG
 from ..mind.finds import PLATE, Finds, describe, is_vehicle, plate_again, plate_among, plate_on, plate_view, same_plate
 from ..mind.flight import FLIES, Flights, flies
 from ..mind.nets import Seen
@@ -48,6 +49,7 @@ SCENERY = {"chair", "dining table", "potted plant", "bench", "couch", "bottle", 
            "television", "refrigerator", "fork", "knife", "spoon", "cell phone", "remote", "parking meter", "fire hydrant", "traffic light", "stop sign", "sink", "bed", "toilet", "oven", "microwave"}
 GOES = {"person", "car", "truck", "bus", "motorcycle", "bicycle", "train", "airplane", "boat", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"}
 REST_S = 1.5
+CHECK_S, MOST_CHECKS = 2.0, 5   # what a second look did not agree with gets another one after so long, and so many at most
 #: So often the signs in it are read, and so long a count is kept once the video is out of sight.
 READ_S, AGAIN_S = 4.0, 180.0
 READ_EVERY = {"lite": 2.0, "balanced": 1.0, "full": 0.6}       # a street is read this often: a sign is gone in a few seconds
@@ -365,10 +367,12 @@ class Follower(QObject):
                  own: Callable[[], list] = list, valid: Callable[[], bool] = lambda: True, screen: Optional[Callable[[], Any]] = None,
                  name: Optional[Callable[[Any, str, frozenset], tuple[str, int]]] = None, pointer: Optional[Callable[[], tuple[float, float, float]]] = None,
                  read: Optional[Callable[[Any], None]] = None, close: Optional[Callable[[Any], list]] = None,
-                 lettering: Optional[Callable[[Any], list]] = None, plates: Optional[Callable[[Any], Optional[list]]] = None) -> None:
+                 check: Optional[Callable[[Any, str], Optional[bool]]] = None, lettering: Optional[Callable[[Any], list]] = None, plates: Optional[Callable[[Any], Optional[list]]] = None) -> None:
         super().__init__(parent)
         self.tokens, self._find, self._study, self._own, self._valid, self._screen = tokens, find, study, own, valid, screen
         self._name, self._pointer, self._read = name, pointer, read
+        self._check = check                     # whether a piece of the picture is a boat, say, or only rocks that look like one. None from it: nothing there can tell
+        self._checked: dict[int, tuple[str, Optional[bool], int, float, float]] = {}      # number -> what was asked, what came of it, how often, when, and how large it was
         self._close = close                     # the thorough finder, for a piece of the picture at a time
         self._lettering = lettering             # where something is written on a piece of the picture, and not what
         self._plates = plates                   # where number plates are on a piece of the picture, and how sure: never what one says. None from it: she has no plate finder
@@ -443,6 +447,8 @@ class Follower(QObject):
         self.finds, self.plates, self._plate_seen, self._plate_kept, self._plate_by, self._grey = Finds(), {}, {}, {}, {}, None
         if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
             self.counted = before[0]
+        self._checked = {}
+        self.tracker.doubts = self._doubts
         self.tracker.keen = lambda name: bool(words := self._looked_for) and fits(words, name)
         self.flights, self.ball, self._ball_at, self._chasing = Flights(), None, 0.0, False
         self._scale = min(1.0, WIDEST / max(area[2], area[3], 1))
@@ -955,8 +961,53 @@ class Follower(QObject):
         under = [t for t in self.tracker.shown if t.stays and t.number != self._left_alone and t.box[0] <= x <= t.box[0] + t.box[2] and t.box[1] <= y <= t.box[1] + t.box[3]]
         return min(under, key=lambda t: t.box[2] * t.box[3], default=None)
 
+    def _doubts(self, track: Track) -> bool:
+        """Whether the finder's word alone is not enough to show it: scenery is taken for a boat, a truck or a bench, and a wrong word
+        is worse than none. What was asked for by name or is held is shown as it is."""
+        kind = track.name.lower()
+        if self._check is None or kind not in DOUBTED or track.number == self.tracker.locked or (words := self._looked_for) and fits(words, track.name):
+            return False
+        if kind in LONG and "Car" in track.names:
+            return False                        # a car or a truck, it is not sure which: it is no awning
+        if track.score >= (0.72 if kind in LONG else 0.8):          # no scenery got as far as that, and a tram is not kept waiting
+            self._checked[track.number] = (kind, True, 1, time.monotonic(), track.box[2] * track.box[3])
+            return False
+        asked, agreed, *_ = self._checked.get(track.number, ("", False))
+        if agreed is None:                      # nothing here can look a second time: it must be steady, and the finder sure of it
+            return not (track.stays and track.score >= 0.7)
+        return not agreed or asked != kind and not (asked in LONG and kind in LONG)
+
+    def _check_one(self, full: Any, run: int) -> float:
+        """The second look at one that is not shown yet. One that did not pass gets another when it has come closer, or after a while."""
+        if self._check is None:
+            return 0.0
+        now, waiting = time.monotonic(), []
+        with self._lock:
+            for track in self.tracker.doubted:
+                kind, size = track.name.lower(), track.box[2] * track.box[3]
+                asked, agreed, times, at, large = self._checked.get(track.number, (kind, False, 0, 0.0, 0.0))
+                if agreed is None or asked == kind and times and (size < 1.6 * large and now - at < CHECK_S or times >= MOST_CHECKS):
+                    continue
+                waiting.append((times, -size, track.number, kind, track.box, size))
+        if not waiting:
+            return 0.0
+        times, _, number, kind, box, size = min(waiting)
+        x, y, w, h = (v / self._scale for v in box)
+        piece = full[max(0, int(y)):int(y + h), max(0, int(x)):int(x + w), ::-1]
+        if min(piece.shape[:2]) < 24:
+            return 0.0                          # too small for anybody to tell
+        agreed = self._check(piece.copy(), kind)
+        if run == self._run:
+            with self._lock:
+                self._checked[number] = (kind, agreed, times + 1, time.monotonic(), size)
+        log.debug("a second look at a %s: %s", kind, {None: "nothing to look with", True: "it is one", False: "it is none"}[agreed])
+        return time.monotonic() - now
+
     def _name_one(self, full: Any, run: int) -> float:
-        """A closer look at one of them that has no name of its own yet, or was much smaller when it got it. Returns how long it took."""
+        """A closer look at one of them that has no name of its own yet, or was much smaller when it got it. Returns how long it took.
+        What is not shown yet for want of a second look goes first."""
+        if took := self._check_one(full, run):
+            return took
         if self._name is None:
             return 0.0
         with self._lock:

@@ -28,7 +28,7 @@ from ..mind.nets import Nets
 from ..mind.advisers import Advisers
 from ..mind.brain import BrainError
 from ..mind.commands import Command
-from ..mind.eyes import BODIES, KINDS_ONLY, KNOWN_KINDS, PEOPLE as PERSONS, Eyes, crop, fitting
+from ..mind.eyes import BODIES, KINDS_ONLY, KNOWN_KINDS, PEOPLE as PERSONS, Eyes, crop, fitting, holds
 from ..mind.finds import SIGN, key_of, reads_alike
 from ..mind.knowledge import Knowledge
 from ..mind.lookup import Lookup, brief
@@ -235,7 +235,7 @@ class Research(QObject):
         self._listing = QTimer(self, interval=500)
         self._listing.timeout.connect(self._list_video)
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
-                                 name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
+                                 name=self._name_moving, check=self._is_one, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
                                  lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates)
         self.ambient = Ambient(self)            # what she does with a playing video by herself
         self._look_turn = 0             # which part of a street is looked at closely next
@@ -1035,6 +1035,12 @@ class Research(QObject):
         """The thorough one, for what was asked for and is not seen."""
         return self.nets.things(picture.copy(), 0.3, soon=True) if self.abilities.has("finder") else self._find_moving(picture.copy())
 
+    def _is_one(self, picture: Any, kind: str) -> Optional[bool]:
+        """Whether what the finder calls a boat or a truck is one, by a second look. None where she has nothing to look with."""
+        if not sight.ready():
+            return None
+        return holds(self.eyes.judge(self.eyes.numbers(crop(picture, (0, 0, picture.shape[1], picture.shape[0]), 0.0)), 60), kind)
+
     def _name_moving(self, picture: Any, kind: str, but: frozenset = frozenset()) -> tuple[str, int]:
         """Which car, which dog. On the finder's thread. ``but``: what it was said not to be."""
         if not sight.ready():
@@ -1174,6 +1180,7 @@ class Research(QObject):
         self._figures = {spot: (sign, at) for spot, (sign, at) in self._figures.items() if now - at < FIGURE_S}
         read = [sign for sign, _ in list(self._figures.values())[-3:]]      # the signs stand in the list of what was seen, each with its picture
         rows += [Row("#" if sign.kind in signs.FIGURES else "≡", sign.text[:80], (sign.rows.get("Means") or sign.rows.get("Leads to") or sign.rows.get("Road") or sign.rows.get("It is a") or sign.kind)[:110], None, "read") for sign in read]
+        self.panel.foot, self.panel.place = 2, "left"
         self.panel.show_rows(VIDEO, rows, QPointF(sheet.geometry().center()) if sheet is not None else QPointF())
 
     def _sign_came(self, sign: signs.Sign) -> None:

@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QPainter, QPen
+from PySide6.QtGui import QPainter, QPen, QRegion
 from PySide6.QtWidgets import QWidget
 
 from ..micro import small, unrolled
@@ -178,7 +178,7 @@ class BaseFrame(QWidget):
         self.setMouseTracking(True)
         self.spec, self.tokens, self.provider = spec, tokens, provider
         self.window_id = spec.id
-        self.expand = 1.0          # 0: a line, 1: the whole box
+        self.expand = 1.0          # 0: the beginning of its title, 1: the whole box
         self.whole_mark: Optional[str] = None
         self._drag: Optional[QPoint] = None
         self.by_hand = False            # somebody put it where it is
@@ -211,7 +211,7 @@ class BaseFrame(QWidget):
         """Up: the title alone is left of it. What it holds stays as it is."""
         if up != self.rolled:
             self.rolled = up
-            self.content.setVisible(not up and self.expand >= 1.0)
+            self._show_content()
             self.update()
 
     def _close_rect(self) -> QRectF:
@@ -249,8 +249,27 @@ class BaseFrame(QWidget):
 
     def set_expand(self, amount: float) -> None:
         self.expand = max(0.0, min(1.0, amount))
-        self.content.setVisible(self.expand >= 1.0 and not self.rolled)
+        self._show_content()
         self.update()
+
+    def _open_part(self) -> tuple[int, int]:
+        """How wide and how tall the box is so far. It begins with its title and runs down over what it holds, so at no time is it
+        an empty box: a busy computer may stand still at any of these steps for a second."""
+        across = 0.35 + 0.65 * min(1.0, self.expand / 0.45)
+        down = max(0.0, (self.expand - 0.45) / 0.55)
+        head = min(HEADER, self.height())
+        return round(self.width() * across), round(head + (self.height() - head) * down)
+
+    def _show_content(self) -> None:
+        """What it holds is there as far as the box has opened."""
+        if self.expand >= 1.0 or self.rolled:
+            self.content.clearMask()
+            self.content.setVisible(not self.rolled)
+            return
+        wide, tall = self._open_part()
+        if tall > HEADER + 1:
+            self.content.setMask(QRegion(0, 0, max(1, wide - 2), tall - HEADER - 1))
+        self.content.setVisible(tall > HEADER + 1)
 
     def set_marks(self, marks: dict[str, str]) -> None:
         whole = marks.get(WHOLE_WINDOW)
@@ -304,26 +323,24 @@ class BaseFrame(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         full = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        # The box opens from a line: first across, then down.
-        across = min(1.0, self.expand / 0.45)
-        down = max(0.0, (self.expand - 0.45) / 0.55)
-        box = QRectF(full.left(), full.top(), max(2.0, full.width() * across), max(2.0, full.height() * down))
+        wide, tall = self._open_part()          # first across, with its title, then down
+        box = QRectF(full.left(), full.top(), wide - 1.0, tall - 1.0)
         severity = paint.color(tokens["severity"].get(self.spec.severity, tokens["accent"]))
         outline = paint.shell(box, tokens)
         painter.fillPath(outline, paint.color(tokens["panel"]))
-        if down > 0.2:
-            painter.save()
-            painter.setClipPath(outline)
-            painter.fillRect(QRectF(box.left(), box.top(), box.width(), HEADER), paint.color(tokens["panel_header"]))
-            if tokens.get("scanlines") and self.expand >= 1.0:
-                painter.setPen(QPen(paint.color(tokens["text"], 0.035), 1))
-                y = box.top() + HEADER + 3
-                while y < box.bottom():
-                    painter.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
-                    y += 3
-            # The severity is a bar down the leading edge, so it reads before any text does.
-            painter.fillRect(QRectF(box.left(), box.top(), 3, box.height()), severity)
-            painter.restore()
+        painter.save()
+        painter.setClipPath(outline)
+        painter.fillRect(QRectF(box.left(), box.top(), box.width(), HEADER), paint.color(tokens["panel_header"]))
+        if tokens.get("scanlines") and self.expand >= 1.0:
+            painter.setPen(QPen(paint.color(tokens["text"], 0.035), 1))
+            y = box.top() + HEADER + 3
+            while y < box.bottom():
+                painter.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
+                y += 3
+        # The severity is a bar down the leading edge, so it reads before any text does.
+        painter.fillRect(QRectF(box.left(), box.top(), 3, box.height()), severity)
+        self._draw_header(painter, full, severity)
+        painter.restore()
         lit = self.whole_mark is not None
         border = paint.color(tokens["accent"]) if lit else paint.color(tokens["border"])
         if tokens.get("glow") and (lit or self.expand < 1.0):
@@ -331,8 +348,6 @@ class BaseFrame(QWidget):
             painter.drawPath(outline)
         painter.setPen(QPen(border, float(tokens["border_width"]) + (0.6 if lit else 0)))
         painter.drawPath(outline)
-        if self.expand >= 1.0:
-            self._draw_header(painter, full, severity)
         painter.end()
 
     def _draw_header(self, painter: QPainter, full: QRectF, severity) -> None:

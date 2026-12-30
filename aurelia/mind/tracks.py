@@ -31,6 +31,8 @@ SMALL = 480
 KEEP_S = 2.5
 #: One look is enough for a thing the finder is this sure of. Others must be seen twice, so that a flicker is not shown.
 SURE = 0.6
+#: Somebody who walks by or a car is shown a little sooner: they are what goes, and hardly anything else is taken for them.
+PLAIN, PLAIN_SURE = {"person", "car"}, 0.5
 #: Below this the finder's word is only good for staying on something that is followed already.
 NEW = 0.4
 WEAK = 0.18
@@ -71,7 +73,7 @@ class Track:
 
     @property
     def shown(self) -> bool:
-        return not self.lost and (self.hits > 1 or self.score >= SURE)
+        return not self.lost and (self.hits > 1 or self.score >= (PLAIN_SURE if self.name.lower() in PLAIN else SURE))
 
     @property
     def stays(self) -> bool:
@@ -224,6 +226,7 @@ class Tracker:
         self.most = most
         self.tracks: list[Track] = []
         self.locked: Optional[int] = None                   # the one that was asked for, which is never dropped to make room
+        self.doubts: Callable[[Track], bool] = lambda track: False      # whether it is kept back until a second look agreed
         self.keen: Callable[[str], bool] = lambda name: False           # whether something of this name is being looked for
         self._number = 0
         self._past: deque[tuple[float, np.ndarray, np.ndarray]] = deque(maxlen=60)     # when, grey, in colour
@@ -231,7 +234,12 @@ class Tracker:
 
     @property
     def shown(self) -> list[Track]:
-        return [track for track in self.tracks if track.shown]
+        return [track for track in self.tracks if track.shown and not self.doubts(track)]
+
+    @property
+    def doubted(self) -> list[Track]:
+        """What is only not shown because nobody has looked at it a second time, or because that look did not agree."""
+        return [track for track in self.tracks if track.shown and self.doubts(track)]
 
     def track(self, number: Optional[int]) -> Optional[Track]:
         return next((track for track in self.tracks if track.number == number), None)

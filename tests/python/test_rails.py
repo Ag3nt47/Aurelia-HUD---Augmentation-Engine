@@ -59,3 +59,17 @@ def test_a_picture_in_the_middle_keeps_one_column_at_each_edge():
     photo = (410, 160, 1100, 680)
     assert rails.aside(SCREEN, [(photo, 1.0)]) is None and rails.aside(SCREEN, [(SCREEN, 1.0)]) is None and rails.aside(SCREEN, []) is None
     assert rails.columns(SCREEN, [(photo, 1.0)], 386) == {side: rails.strip(SCREEN, side, 386) for side in ("left", "right")}
+
+
+def test_a_list_gives_way_before_a_window_is_rolled_up():
+    screen = (0, 0, 1600, 900)
+    windows = [rails.Piece("map", 245, wish="left", rank=(True, 1), firm=True, top=True), *(rails.Piece(name, tall, wish="left", rank=(False, tall), firm=True) for name, tall in (("place", 150), ("news", 180)))]
+    seen = rails.Piece("seen", 310, wish="left", rank=(9,), held=True, firm=True, shorter=(236, 190, 144))
+    video = rails.Piece("video", 150, wish="left", rank=(9,), held=True, firm=True, shorter=(76,))
+    spots = rails.arrange(screen, [seen, *windows, video])
+    assert {spot.side for spot in spots.values()} == {"left"}
+    assert not any(spot.rolled for spot in spots.values())
+    assert min(spots, key=lambda key: spots[key].rect[1]) == "map"              # whoever came before it in the list
+    assert spots["seen"].rect[3] in (144, 190) and spots["video"].rect[3] == 76, "each has at least its least"
+    alone = rails.arrange(screen, [seen, video])
+    assert alone["seen"].rect[3] == 310 and alone["video"].rect[3] == 150       # with room for all of it, it has all of it

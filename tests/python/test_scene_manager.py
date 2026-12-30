@@ -619,3 +619,106 @@ def test_maps_stand_top_left_research_right_and_all_else_left_under_them(app):
     assert where["spot"].x() < 100 and where["note"].x() < 100 and where["sign"].x() > 960
     assert where["spot"].y() < where["note"].y()        # whatever came first: the map is at the head of the column
     manager.shutdown()
+
+
+def test_two_lists_stand_under_the_windows_and_nothing_moves_with_them(app):
+    """A street video: a map, what is known of the place, and two lists of which one changes twice a second. The map is at the very
+    top, and a button above the lists stays where it is whatever comes into them."""
+    from aurelia.hud.scan import Row, ScanPanel
+    from aurelia.spatial.scene_manager import SceneManager
+    from aurelia.spatial.storyteller import Story
+    manager = SceneManager(motion=False, screen=QRect(0, 0, 1920, 1040), pointer=lambda: QPoint(960, 540))
+    manager.set_muted(True)
+    now, seen = ScanPanel(manager.tokens, manager.tidy), ScanPanel(manager.tokens, manager.tidy)
+    now.foot, seen.foot = 2, 1
+    manager.guests += [now, seen]
+    picture = QImage(60, 40, QImage.Format.Format_RGB32)
+    now.show_rows("In this video", [Row("1", "Red tram")], QPointF(900, 500))
+    seen.show_rows("Seen on the way", [Row("≡", f"Shop {n}", "a shop", picture) for n in range(6)], QPointF(900, 500))
+    place = Story("aurelia-video-place", "Lisbon").map("map", "WHERE THIS IS", [{"id": "p0", "lat": 38.7, "lon": -9.1, "label": "Lisbon", "severity": "info"}])
+    place.actions("go", "GO THERE", {"globe": "Stand there on the globe"}).entity("place", "THIS STREET", "generic", "Lisbon", {"How I know": "the title says so"})
+    place.timeline("news", "NEWS", [{"id": f"n{n}", "ts": "BBC", "label": "Something happened in the town today"} for n in range(3)])
+    assert manager.handle(place.build(), narrate=False)
+    manager.open_all("aurelia-video-place")
+    frames = manager.stories["aurelia-video-place"].frames
+    where = lambda: {name: frame.geometry().getRect() for name, frame in frames.items()}
+    was = where()
+    assert was["map"][1] == min(y for _, y, _, _ in was.values()) == 14 and was["go"][1] > was["map"][1]
+    for many in (3, 9, 1, 6):
+        now.show_rows("In this video", [Row(str(n), f"Car {n}") for n in range(many)], QPointF(900, 500))
+        assert where() == was and not any(frame.rolled for frame in frames.values()), many
+        boxes = [QRect(*box) for box in was.values()] + [seen.geometry(), now.geometry()]
+        assert not any(a.intersects(b) for n, a in enumerate(boxes) for b in boxes[:n]), "nothing lies on anything"
+        assert max(y + h for _, y, _, h in was.values()) < seen.y() < now.y() and now.geometry().bottom() < 1040
+        assert now.shown() and seen.shown() and len(now.shown()) <= many
+        assert not now.grab().isNull()
+    manager.shutdown()
+
+
+def test_a_window_is_as_tall_as_what_it_shows(app):
+    from aurelia.spatial.widgets.entity_card import EntityCardView
+    from aurelia.spatial.widgets.image_canvas import ImageCanvasView
+    tokens = themes.resolve("aurelia")
+    spec = next(s for s in accept(load("scene-spawn.json")).message.windows if s.component == "entity_card")
+    card = EntityCardView(spec.data(), tokens)
+    tall = card.wanted_height(340)
+    card.resize(338, tall - 29)
+    card.layout(card._area())
+    assert card._area().bottom() - 40 < max(r.bottom() for r in card.regions.values()) <= card._area().bottom() + 1
+    view = ImageCanvasView.__new__(ImageCanvasView)
+    view.image = QImage(400, 60, QImage.Format.Format_RGB32)
+    assert view.wanted_height(340) < 130
+    view.image = QImage(300, 900, QImage.Format.Format_RGB32)
+    assert view.wanted_height(340) == 245
+
+
+def test_a_window_that_opens_or_folds_is_never_an_empty_box(app):
+    """In a film an opening window stood there for a second as a dark empty box: the computer was busy between its opening and its lines."""
+    tokens = themes.resolve("aurelia")
+    for name in ("scene-spawn.json", "scene-spawn-map.json"):
+        for spec in accept(load(name)).message.windows:
+            for motion in (0.0, 0.3, 0.6, 0.8, 1.0):
+                frame = widgets.build(spec, tokens, "consilium")
+                frame.place(QRect(100, 100, 420, 300))
+                frame.content.set_populate(motion)
+                frame.set_expand(motion)
+                picture = QImage(420, 300, QImage.Format.Format_ARGB32)
+                picture.fill(0)
+                frame.render(picture)
+                wide, tall = frame._open_part() if motion < 1 else (420, 300)
+                bright = lambda top, bottom: sum(picture.pixelColor(x, y).lightness() > 90 for y in range(top, bottom) for x in range(6, wide - 6))     # noqa: E731, B023
+                assert bright(4, 24) > 20, (spec.component, motion, "has no title")
+                if tall > 150:
+                    assert bright(30, tall - 4) > 20, (spec.component, motion, "holds nothing")
+                assert all(picture.pixelColor(x, y).alpha() == 0 for y in range(tall + 2, 300, 9) for x in range(0, 420, 9)), "nothing hangs out below the box"
+                frame.deleteLater()
+
+
+def test_the_lines_of_a_window_come_with_the_window(hud):
+    frame, steps = None, []
+    hud.handle(load("scene-spawn-minimal.json"), narrate=False)
+    frame = next(iter(next(iter(hud.stories.values())).frames.values()))
+    hud.animator._run = lambda key, duration, step, done=None, easing=None: steps.append((key, step, done))
+    frame.hide()
+    hud.animator.reveal("again", frame, QPointF(0, 0))
+    assert not frame.isVisible(), "while its line runs out there is no window yet"
+    steps.pop()[2]()
+    key, step, _ = steps.pop()
+    step(0.7)
+    assert frame.isVisible() and frame.expand == 0.7 and frame.content.populate == 0.7 and frame.content.isVisible()
+
+
+def test_a_newer_version_of_a_window_is_there_before_the_older_goes(hud):
+    raw = load("scene-spawn-minimal.json")
+    hud.handle(raw, narrate=False)
+    held = next(iter(hud.stories.values()))
+    window_id, old = next(iter(held.frames.items()))
+    old.update_spec = lambda spec: False
+    seen = []
+    old.hide = lambda: seen.append(held.frames[window_id].isVisible() if held.frames.get(window_id) not in (None, old) else [
+        f.isVisible() for f in QApplication.topLevelWidgets() if getattr(f, "window_id", "") == window_id and f is not old and f.isVisible()])
+    changed = json.loads(json.dumps(raw))
+    changed["windows"][0]["title"] = "Another title"
+    hud.handle(changed, narrate=False)
+    assert held.frames[window_id] is not old and held.frames[window_id].content.populate == 1.0
+    assert seen and seen[0], "the newer one is on the screen when the older one goes"
