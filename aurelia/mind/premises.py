@@ -68,6 +68,19 @@ def hours_said(text: str) -> str:
     return said.replace(";", ",").replace(" off", " closed").strip(" ,")
 
 
+#: What stands on any number of doors: it says what is to be had there, and not whose place it is.
+_ANYBODYS = set("""tickets ticket billets bilhetes bilhete biglietti entradas karten fahrkarten tour tours tourist tourism visit excursions info information informacion informação
+    souvenir souvenirs gifts gift hotel hostel rooms restaurant restaurante ristorante cafe café coffee bar pub pizza pizzeria kebab grill food drinks ice cream gelato gelati bakery pharmacy farmacia
+    farmácia pharmacie apotheke bank atm exchange cambio câmbio shop store market supermarket museum museu museo gallery parking garage taxi bus tram metro station train rent rental bikes bike car cars
+    sale sales outlet open closed entrance exit inside outside menu wifi free new best the a of and for to in de do da dos das la le les el il di du here now today toilets wc casa beer wine tapas sushi
+    hair barber salon nails tattoo laundry books toys shoes fashion police hospital church school""".split())
+
+
+def says_whose(name: str) -> bool:
+    """Whether it names one place. "TICKETS" and "Coffee Shop" stand on many, and the map would answer with any of them."""
+    return any(word not in _ANYBODYS and not word.isdigit() for word in re.findall(r"[^\W_]+", name.lower()))
+
+
 def _alike(name: str, theirs: str) -> bool:
     plain = lambda text: re.sub(r"[\W_]+", "", text.lower())
     a, b = plain(name), plain(theirs)
@@ -93,7 +106,7 @@ def _read(found: dict, name: str) -> Optional[Premises]:
 def find(name: str, near: Optional[tuple[float, float]] = None, country: str = "", town: str = "", ask: Callable[..., Any] = get_json, within_km: float = 12.0) -> Optional[Premises]:
     """The place of this name near there, or in that country when only one bears it. Nothing when it cannot be told which."""
     name = " ".join(name.split())
-    if len(re.sub(r"\W", "", name)) < 3:
+    if len(re.sub(r"\W", "", name)) < 3 or not says_whose(name):
         return None
     asked = {"q": f"{name}, {town}" if town and not near else name, "format": "jsonv2", "limit": 8, "addressdetails": 1, "extratags": 1, "dedupe": 1}
     if near is not None:

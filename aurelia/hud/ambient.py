@@ -150,7 +150,7 @@ class Ambient(QObject):
         if where is None:
             return
         spot = next((f for f in self.behind.values() if f is not None and (f.lat or f.lon)), None)
-        place = places.Place(spot.name, spot.country, lat=spot.lat, lon=spot.lon, exact=True) if spot is not None else places.Place(where.name, where.country, lat=where.lat, lon=where.lon, exact=where.exact)
+        place = places.Place(spot.name if where.name.lower() in spot.name.lower() else f"{spot.name}, {where.name}", spot.country, lat=spot.lat, lon=spot.lon, exact=True) if spot is not None else places.Place(where.name, where.country, lat=where.lat, lon=where.lon, exact=where.exact)
         self.research._on_scholar(lambda: self.research.proof.earth.show(place))
 
     def subject(self) -> Optional[tuple[int, int, int, int]]:
