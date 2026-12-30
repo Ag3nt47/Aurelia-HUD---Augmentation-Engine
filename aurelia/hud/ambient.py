@@ -26,6 +26,8 @@ SIGN_STORY, PLACE_STORY = "aurelia-video-sign", "aurelia-video-place"
 HOLD_S, LONGEST_S, AGAIN_S = 4.5, 14.0, 90.0    # a sign is held at least so long; no longer when others wait; and not again so soon
 UNSURE_S = 2.6          # how long a sign read once, and not well, waits to be read again before it is asked about
 SCROLL_AFTER_S = 2.2
+LINGER_S = 6.0                  # a sign the camera has walked past: what she found out about it is still read for this long
+ANSWER_S = 8.0                  # and this long the map may still take to answer about it
 log = logging.getLogger("aurelia.hud")
 _RANK = {signs.BUILDING: 3, signs.STREET: 2, signs.ROAD: 1}
 
@@ -82,7 +84,8 @@ class Ambient(QObject):
         self.asked: dict[str, str] = {}                 # what each sign said when the map was asked about it
         self.on: Optional[str] = None
         self.by_hand = False                    # the pointer is on the sign she holds
-        self.since = self.shown_at = 0.0
+        self.since = self.shown_at = self.left_at = 0.0
+        self._kept: Any = None                          # the sign she is on, kept for when the camera has walked past it
         self.where: Optional[Where] = None
         self.land = ""                                  # the country it looks like, two letters, when she is sure enough to search by it
         self.title = ""
@@ -150,7 +153,8 @@ class Ambient(QObject):
             held = pointed
         self.by_hand = pointed is not None and pointed.key == self.on
         if self.on and (self.on in gone or held is None):
-            self._let_go()
+            if not self._lingers(now):
+                self._let_go()
         elif held is not None and self.by_hand:
             # Held for as long as the pointer stays on it: it is read through to the end, and nothing else takes its place.
             if self._ask_at and (now >= self._ask_at or held.settled) and self.research.scholar.online:
@@ -204,8 +208,27 @@ class Ambient(QObject):
                  and not any(one_board(one.box, other.box) for other in done)]       # the second line of a board she has been on already
         return max(ready, key=lambda one: (_RANK.get(self.read[one.key].kind, 0), one.box[2] * one.box[3]), default=None)
 
+    def _lingers(self, now: float) -> bool:
+        """The camera has walked past the sign she was on. What she asked about it still comes, and is read down for a moment:
+        a walk passes a restaurant in three seconds, and that is no reason not to learn what it is."""
+        kept = self._kept
+        if kept is None or kept.key != self.on:
+            return False
+        if not self.left_at:
+            self.left_at = now
+            if self._ask_at and kept.settled and self.research.scholar.online:
+                self._ask(kept)
+        if self.on in self.asking:
+            return now - self.left_at < ANSWER_S
+        if not self.shown_at or now - self.shown_at >= LINGER_S:
+            return False
+        if now - self.shown_at > SCROLL_AFTER_S:
+            self._scroll((now - self.shown_at - SCROLL_AFTER_S) * 26.0)
+        return True
+
     def _take(self, one: Any) -> None:
         self.on, self.since, self.shown_at = one.key, time.monotonic(), 0.0
+        self._kept, self.left_at = one, 0.0
         one.held, one.note = True, "ANALYSING"
         self.host.sounds.play("lock")
         self.research.record.add("sign locked", text=one.text, sort=self.read[one.key].kind)
@@ -246,7 +269,7 @@ class Ambient(QObject):
 
     def _show(self, key: str, found: Optional[premises.Premises]) -> None:
         sign = self.read.get(key)
-        one = self.research.follower.finds.all.get(key)
+        one = self.research.follower.finds.all.get(key) or (self._kept if self._kept is not None and self._kept.key == key else None)
         if sign is None or one is None:
             return
         rows = {"It says": sign.text[:80], **{label: value for label, value in sign.rows.items() if label not in ("Street",)}}
@@ -295,7 +318,7 @@ class Ambient(QObject):
             for other in self.research.follower.finds.shown:
                 if other.kind == SIGN and other is not one and one_board(one.box, other.box):
                     self.done[other.key] = time.monotonic()
-        self.on, self.shown_at = None, 0.0
+        self.on, self.shown_at, self._kept, self.left_at = None, 0.0, None, 0.0
         if (there := self.host.manager.stories.get(SIGN_STORY)) is not None and there.state == "open":
             self.host._back.emit(SIGN_STORY)        # what was up about it comes down with it
 

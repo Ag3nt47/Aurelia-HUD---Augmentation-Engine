@@ -67,8 +67,11 @@ def test_a_sign_is_taken_looked_up_shown_beside_it_and_let_go(app, helper, playi
     keep, subject = helper._room()
     x, y, w, h = ambient.subject()
     assert any(k[0] <= x and k[1] <= y and k[0] + k[2] >= x + w for k in keep)  # none of her windows goes over the sign itself
-    # It leaves the picture: what was up about it comes down, the map of the street stays.
+    # It leaves the picture: what she found out is read for a moment longer, then comes down. The map of the street stays.
     finds.gone.append(finds.all.pop(one.key))
+    ambient.tick()
+    assert ambient.on == one.key and SIGN_STORY in open_stories(helper)
+    monkeypatch.setattr(ambient_module, "LINGER_S", 0.0)
     ambient.tick()
     assert ambient.on is None and until(app, lambda: open_stories(helper) == [PLACE_STORY])
     again = finds.add(street(), SIGN, "KAVARNA ZVEZDA", (200, 100, 120, 40), time.monotonic(), score=0.97)
@@ -165,3 +168,22 @@ def test_a_street_named_after_a_town_is_not_in_that_town():
     assert [p.name for p in named_in("Nanjing Road, Shanghai - Video")] == ["Shanghai"]
     assert [p.name for p in named_in("Old town of Funchal, Madeira - Video")] == ["Funchal"]
     assert [p.name for p in named_in("Lisbon trams - Video")] == ["Lisbon"]
+
+
+def test_a_sign_the_camera_walks_past_before_the_map_answers_still_gets_its_card(app, helper, playing, monkeypatch):
+    research, ambient, finds = playing, playing.ambient, playing.follower.finds
+    ambient.begin("Walking in Ljubljana - Video")
+    one = finds.add(street(), SIGN, "KAVARNA ZVEZDA", (200, 100, 120, 40), time.monotonic(), score=0.97)
+    ambient.saw(one.key, signs.read("KAVARNA ZVEZDA"))
+    time.sleep(0.3)
+    ambient.tick()
+    assert ambient.on == one.key
+    finds.gone.append(finds.all.pop(one.key))                                  # three seconds, and the walk is past the café
+    ambient.tick()
+    assert ambient.on == one.key                                               # she was on it: the map is asked all the same
+    assert until(app, lambda: SIGN_STORY in open_stories(helper))
+    fields = {f["label"]: f["value"] for f in helper.manager.stories[SIGN_STORY].scene.windows[0].payload["fields"]}
+    assert fields["Where"] == "Wolfova ulica 14, Ljubljana"
+    monkeypatch.setattr(ambient_module, "LINGER_S", 0.0)
+    ambient.tick()
+    assert ambient.on is None and until(app, lambda: SIGN_STORY not in open_stories(helper))

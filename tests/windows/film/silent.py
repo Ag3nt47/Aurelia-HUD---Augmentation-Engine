@@ -207,6 +207,8 @@ def sign(most=14.0, stay=9.0):
         if time.time() - began > stay and up("aurelia-video-sign"):
             break
         time.sleep(0.15)
+    if not up("aurelia-video-sign"):            # the camera walked past it: what she asked about it still comes
+        until(lambda: up("aurelia-video-sign"), 9)
     mark("sign", text=name, held=[s[1] for s in where().get("signs") or [] if s[6]], card=up("aurelia-video-sign"), after=round(time.time() - began, 1))
     shot(f"sign-{re.sub(r'[^a-z0-9]', '', name.lower())[:16]}")
     time.sleep(4.0 if up("aurelia-video-sign") else 0.5)        # the card is read down
