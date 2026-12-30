@@ -14,13 +14,10 @@ import re
 import sqlite3
 import threading
 import time
-from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QGuiApplication
 from pydantic import BaseModel, Field
 
 from ...mind import moments, sidebyside
@@ -28,12 +25,11 @@ from ...mind.articles import _list
 from ...mind.code import error_in
 from ...mind.commands import Command
 from ...mind.recollection import LEAST_TEXT, SORTS, Belongs, Page, Recollection, Rules, asked_for, bare
-from ...mind.understanding import subject_of, tells_nothing
+from ...mind.understanding import subject_of
 from ...spatial.paths import data_dir
 from ...spatial.storyteller import Story
-from ...spatial.widgets import paint
-from ..visor import Piece
-from . import Feature, Offered, offered
+from . import Offered, offered
+from ._standing import Follows, Lamp, Stay
 
 log = logging.getLogger("aurelia.hud")
 
@@ -42,7 +38,6 @@ PASSING_S = 3.0                 # gone past sooner than this, a window is not ke
 STILL_S = 4.0                   # the hand has rested so long: then a picture may be read without the reticle standing still under it
 PICTURE_EVERY_S = 120.0         # and no more often than this
 AWAY_S = 120.0                  # nobody has moved for so long: the time no longer counts as looked at
-MOST_TEXT = 12_000
 
 _SIGN = r"\bi (?:had|saw|read|was (?:reading|looking at|working on|writing|watching|on)|looked at|opened|visited|wrote|worked on|watched)\b"
 _OFF = "I keep no memory of the screen. To start one, type “turn on screen memory”, or use the menu."
@@ -59,86 +54,16 @@ class WhatBelongs(BaseModel):
     name: str = Field(min_length=2, max_length=80)
 
 
-@dataclass
-class Stay:
-    """One window, for as long as the person is on it."""
-
-    app: str
-    title: str
-    came: float                                 # by the clock that never jumps
-    address: str = ""
-    text: str = ""
-    seen: set = field(default_factory=set)
-    changed: bool = False                       # it says something that was not kept yet
-    kept: float = 0.0
-    last: float = 0.0                           # when somebody was last there
-    spoilt: bool = False                        # a password was asked for here, or it was just forgotten: nothing of it is kept
-    pictured: bool = False
-
-    @property
-    def key(self) -> tuple[str, str]:
-        return self.app, bare(subject_of(self.title, self.app))
-
-    def put(self, text: str) -> None:
-        """More of what it says. What is there already is not put there twice."""
-        text = text.strip()
-        mark = hash(text)
-        if not text or mark in self.seen or len(self.text) >= MOST_TEXT:
-            return
-        if len(self.seen) > 400:
-            self.seen.clear()
-        self.seen.add(mark)
-        if text in self.text:
-            return
-        if not self.text or self.text in text:
-            self.text = text[:MOST_TEXT]
-        else:
-            lines = [line for line in text.split("\n") if line.strip()]
-            new = [line for line in lines if line.strip() not in self.text]
-            if not new:
-                return
-            fresh = "\n".join(lines if len(new) > 0.6 * len(lines) else new)
-            self.text = f"{self.text}\n{fresh}"[:MOST_TEXT]
-        self.changed = True
-
-
-class Lamp(Piece):
-    """That she remembers the screen, in two words over the dials, for as long as she does."""
-
-    stays = False                               # none of her windows puts it out: it has to be seen
-    WORDS = {"on": "SCREEN MEMORY", "paused": "MEMORY PAUSED", "failing": "MEMORY FAILS"}
-
-    def __init__(self, tokens: dict[str, Any], state: Callable[[], str]) -> None:
-        super().__init__(tokens)
-        self._state = state
-
-    def says(self, r: Any) -> Any:
-        return self._state() or None
-
-    def sync(self, r: Any) -> bool:
-        if (screen := QGuiApplication.primaryScreen()) is not None:
-            area = screen.availableGeometry()
-            self.setGeometry(area.left() + 14, area.bottom() - 96, 122, 18)
-        return super().sync(r)
-
-    def draw(self, painter, tone, soft, words) -> None:
-        painter.fillRect(QRectF(0, 0, self.width(), 17), paint.color(self.tokens["panel"], 0.78))
-        lit = paint.color(self.tokens["severity"]["warning"]) if self._shown != "on" else tone
-        painter.setPen(Qt.PenStyle.NoPen if self._shown == "on" else lit)
-        painter.setBrush(lit if self._shown == "on" else Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(QPointF(9, 8.5), 3, 3)
-        self.write(painter, QRectF(18, 1, self.width() - 20, 15), self.WORDS[self._shown], words if self._shown == "on" else lit, -3)
-
-
 def _plain(text: Any, most: int = 160) -> str:
     text = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", str(text)).split())
     return text if len(text) <= most else text[:most - 1].rstrip() + "…"
 
 
-class Seen(Feature):
+class Seen(Follows):
     key, title = "seen", "Screen memory"
     names = ("memory of the screen", "screen memory", "memory", "remembering", "remembering the screen", "remembering my screen")
     on_by_default = False
+    LAMP = {"on": "SCREEN MEMORY", "paused": "MEMORY PAUSED", "failing": "MEMORY FAILS"}
     prompts = ("From now on I remember what is on the screen, on this computer only. The mark at the lower left shows it. “Forget the last hour” takes it back.",
                "The memory of the screen is off, and all it held is deleted.")
     when_off = {name: _OFF for name in ("recall", "compare", "forget", "pause", "resume", "status")}
@@ -181,18 +106,15 @@ class Seen(Feature):
         self.rules = Rules(self.folder() / "rules.json")
         self.store = Recollection(self.folder(), days=self.rules.days, megabytes=self.rules.megabytes)
         self.stay, self.failing = None, 0
-        self.lamp = Lamp(self.hud.manager.tokens, self._state)
-        self.hud.visor.pieces += (self.lamp,)
-        self._light()
+        self.lamp = Lamp(self.hud.manager.tokens, self.LAMP, self._state)
+        self.lamp.put(self.hud)
         self._with(lambda store: store.tidy(time.time()), self._opened)
 
     def stop(self) -> None:
         self._epoch += 1
         self.stay, self._found = None, ([], 0)
         if self.lamp is not None:
-            self.hud.visor.pieces = tuple(piece for piece in self.hud.visor.pieces if piece is not self.lamp)
-            self.lamp.hide()
-            self.lamp.deleteLater()
+            self.lamp.take_down(self.hud)
             self.lamp = None
         if self.store is not None:
             self.store.close()
@@ -207,9 +129,8 @@ class Seen(Feature):
         return "" if not self.on or self.rules is None else "paused" if self.rules.paused else "failing" if self.failing >= 3 else "on"
 
     def _light(self) -> None:
-        """Seen also where the instruments are switched off: then nobody else asks it to show itself."""
-        if self.lamp is not None and self.lamp.sync(None):
-            self.hud._instruments_drew()
+        if self.lamp is not None:
+            self.lamp.light(self.hud)
 
     def _opened(self, _: Any) -> None:
         if self.store is not None and self.store.anew:
@@ -228,37 +149,11 @@ class Seen(Feature):
         self.work(lambda: self._now(what, epoch), then)
 
     # -- in -------------------------------------------------------------------------------------------------------------
-    def focused(self, attention: Any) -> None:
-        on = self.hud._on
-        if on is None or on.target is None or self.rules is None or self.rules.paused or self.hud.senses.paused:
-            return
-        target = on.target
-        rungs = (target, *on.rungs)
-        title = next((r.window for r in rungs if r.window), "") or next((r.label for r in rungs if r.kind == "window"), "")
-        app = next((r.app for r in rungs if r.app), "")
-        if any(r.private for r in rungs):       # a password field: this window is left alone until they have been elsewhere
-            if self.stay is not None and (app, title) == (self.stay.app, self.stay.title):
-                self.stay.spoilt, self.stay.text = True, ""
-            else:
-                self._leave()
-            return
-        if attention is None or not (title or app) or tells_nothing(subject_of(title, app)):
-            return
-        address = next((r.extra["address"] for r in rungs if r.extra.get("address")), "")
-        now = time.monotonic()
-        if self.stay is None or (app, title) != (self.stay.app, self.stay.title) and Stay(app, title, now).key != self.stay.key:
-            self._leave()
-            spared = self.hud.privacy.private(app, title) or self.hud.privacy.private(app, address) or self.rules.spares(app, title, address)
-            self.stay = Stay(app, title, now, spoilt=spared)
-        stay = self.stay
-        stay.last, stay.address = now, address or stay.address
-        if stay.spoilt:
-            return
-        if address and (self.hud.privacy.private(app, address) or self.rules.spares(app, title, address)):
-            stay.spoilt, stay.text = True, ""
-            return
-        for text in sorted({r.text for r in rungs if r.text}, key=len, reverse=True):
-            stay.put(text)
+    def follows(self) -> bool:
+        return self.rules is not None and not self.rules.paused
+
+    def spares(self, app: str, title: str, address: str) -> bool:
+        return self.rules.spares(app, title, address)
 
     def tick(self, now: float) -> None:
         self._light()
@@ -308,11 +203,6 @@ class Seen(Feature):
         if self.failing == 3:
             self.note("I cannot write down what is on the screen any more. The disk may be full.")
 
-    def _read_off(self, app: str, title: str) -> str:
-        """The words of one window off its picture, and what its app names, in the lines they stand in."""
-        there = [t for t in self.hud.senses.everything() if t.app == app and t.window == title and not t.private and t.kind in ("line", "text", "field", "control", "link")]
-        return sidebyside.table_text([(tuple(t.rect), t.text if t.kind in ("text", "field") and t.text else t.label) for t in there])
-
     # -- what is asked ----------------------------------------------------------------------------------------------------
     def obey(self, order: Command, typed: bool) -> bool:
         name, text = order.name, order.text
@@ -357,16 +247,6 @@ class Seen(Feature):
         else:
             return False
         return True
-
-    def _tell(self, sentence: str) -> None:
-        """An answer with what stood on the screen in it. Said as any other, but the record she keeps of herself gets none of
-        it: there it would outlast what is forgotten."""
-        if self.hud.ignoring or self.hud.prompted:
-            self.say("I found it. Ask me again when I am back.")
-            return
-        self.hud.research.record.add("said", text="(from the memory of the screen: not written down)")
-        self.hud.chat.said(sentence)
-        self.hud.speaker.say(sentence)
 
     def _how_much(self, found: Any) -> None:
         if not found:

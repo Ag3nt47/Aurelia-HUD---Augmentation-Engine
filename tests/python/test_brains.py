@@ -172,3 +172,10 @@ def test_no_other_server_is_warmed_or_put_away():
     brain.warm()
     brain.release()
     assert seen == []
+
+
+def test_another_conversation_for_work_in_the_background_only_with_a_model_on_this_computer():
+    here = OpenBrain("the talk", [], model="small", base_url="http://127.0.0.1:11434/v1", context_tokens=8192)
+    aside = here.aside("prepare")
+    assert (aside.model, aside.context_tokens, aside._system["content"], bool(aside._tools)) == ("small", 8192, "prepare", False) and aside._ollama and aside.messages is not here.messages
+    assert OpenBrain("the talk", [], model="big", base_url="https://models.example/v1", key="k").aside("prepare") is None

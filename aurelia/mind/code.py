@@ -23,6 +23,16 @@ MEANS = {
 }
 
 
+def searchable(kind: str, words: str, strict: bool = False) -> str:
+    """An error in words others would use for it: nothing of the person's own goes into a search. ``strict``, for a search
+    nobody asked for: no quoted name goes along either, and no file, address, long number or name made of several words."""
+    plain = re.sub(r"['\"][^'\"]{12,}['\"]|0x[0-9a-f]+|(?:[A-Za-z]:)?[\\/][\w\\/.-]+", "", words)
+    if strict:
+        plain = re.sub(r"(?<!\w)['\"`‘“][^'\"`’”]*['\"`’”]", "", plain)
+        plain = re.sub(r"\S+@\S+|\S+://\S*|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{1,5}\b|\b\w*\d{5,}\w*\b|\b\w+_\w+\b|\b[A-Za-z]*[a-z][A-Z]\w*\b", "", plain)
+    return " ".join(f"{kind} {plain}".split())[:120]
+
+
 def error_in(text: str) -> Optional[tuple[str, dict[str, str], list[tuple[str, str]]]]:
     """The last error named in this text: its name, what is known of it, and where to read on."""
     found = list(ERROR.finditer(text))
@@ -36,8 +46,7 @@ def error_in(text: str) -> Optional[tuple[str, dict[str, str], list[tuple[str, s
     if line:
         name, number = (line[-1][0] or line[-1][2]), (line[-1][1] or line[-1][3])
         rows["At"] = re.split(r"[\\/]", name)[-1] + f", line {number}"
-    plain = re.sub(r"['\"][^'\"]{12,}['\"]|0x[0-9a-f]+|(?:[A-Za-z]:)?[\\/][\w\\/.-]+", "", words)      # nothing of the person's own goes into a search
-    q = quote_plus(f"{kind} {plain}"[:120])
+    q = quote_plus(searchable(kind, words))
     return kind, rows, [("Others who had it", f"https://stackoverflow.com/search?q={q}"), ("Search for it", f"https://www.google.com/search?q={q}")]
 
 

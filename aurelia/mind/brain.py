@@ -122,6 +122,10 @@ class Brain:
     def hurry(self, on: bool) -> None:
         """Another stands ready, so a failure is told at once instead of being tried again in silence."""
 
+    def aside(self, system: str) -> Optional["Brain"]:
+        """Another conversation with the same model, without tools, for work in the background. None where that costs money or cannot be had."""
+        return None
+
 
 class ClaudeBrain(Brain):
     """Claude through the Messages API. The history is only ever added to, which keeps the prompt
@@ -251,7 +255,7 @@ class OpenBrain(Brain):
             raise BrainError("A model on another computer is only reached over https.")
         self.name, self.model, self.sees, self.context_tokens = f"{model} on this computer" if self.local else f"{model} at {host}", model, sees, context_tokens
         self.address = base_url
-        self._ollama = base_url.rstrip("/").endswith(":11434/v1")
+        self._base, self._ollama = base_url, base_url.rstrip("/").endswith(":11434/v1")
         # A server on this computer is never reached through a proxy meant for the internet.
         self._client = client or httpx.Client(timeout=httpx.Timeout(300, connect=5), trust_env=not self.local, headers={"Authorization": f"Bearer {key}"} if key else {})
         # Ollama's own address, not its OpenAI-style one: only there does it take the size of the
@@ -273,6 +277,10 @@ class OpenBrain(Brain):
     def said(self, text: str) -> None:
         """What was answered before this model took over."""
         self.messages.append({"role": "assistant", "content": text})
+
+    def aside(self, system: str) -> Optional[Brain]:
+        # The same size of conversation, or Ollama would load the model a second time.
+        return OpenBrain(system, [], model=self.model, base_url=self._base, context_tokens=self.context_tokens, client=self._client) if self.local else None
 
     def _ollama_body(self, messages: list[dict], most: int) -> dict[str, Any]:
         # The size of the conversation is the same each time: another one makes Ollama load the model anew.
