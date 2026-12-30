@@ -34,4 +34,6 @@ def test_a_platform_is_not_the_restaurant_with_a_number_to_its_name():
 def test_a_first_name_is_no_street():
     from aurelia.mind.premises import _read
     found = {"name": "Yasin Sokağı", "category": "highway", "type": "residential", "lat": "40.99", "lon": "29.03", "address": {"road": "Yasin Sokağı", "city": "Istanbul"}}
+    hangar = {**found, "name": "Außenweg", "address": {"road": "Außenweg"}}
+    assert _read(hangar, "Außen") is None                                   # "Außenwaschplatz", half hidden: a place to wash aircraft
     assert _read(found, "Yasin") is None and _read(found, "Yasin Sokağı").kind == "street"

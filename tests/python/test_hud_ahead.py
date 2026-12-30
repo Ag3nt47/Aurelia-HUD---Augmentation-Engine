@@ -170,7 +170,7 @@ def test_two_at_once_are_one_line_and_lines_do_not_crowd(app, helper, work):  # 
     work.stay.came -= DWELL_S + 1
     work._told_at = time.monotonic()                                # one was said just now
     helper.features.tick(False)
-    assert ready(app, work, 2)
+    assert ready(app, work, 2) and until(app, lambda: len(work._untold) == 2)       # the word of each comes after it is done, on a busy computer a little later
     helper.features.tick(False)
     assert helper.lines == []
     work._told_at = -1e9

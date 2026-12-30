@@ -100,7 +100,7 @@ def _read(found: dict, name: str) -> Optional[Premises]:
     kind = "street" if found.get("category") == "highway" and sort in _STREETS or found.get("category") == "place" and sort == "square" else _CALLED.get(sort, sort.replace("_", " "))
     if kind in ("yes", "house", "building", "unclassified", ""):
         kind = _CALLED.get(str(tags.get("building", "")), "")
-    if kind == "street" and len(re.sub(r"[\W_]+", "", name)) < 0.6 * len(re.sub(r"[\W_]+", "", theirs)):
+    if kind == "street" and len(re.sub(r"[\W_]+", "", name)) < 0.75 * len(re.sub(r"[\W_]+", "", theirs)):
         return None                                 # "Yasin", the mark of whoever filmed it, is not the street "Yasin Sokağı": a street's sign says that it is one
     road = " ".join(filter(None, (str(address.get("road") or address.get("pedestrian") or ""), str(address.get("house_number", "")))))
     town = str(address.get("city") or address.get("town") or address.get("village") or address.get("municipality") or "")
