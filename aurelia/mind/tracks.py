@@ -31,6 +31,8 @@ SMALL = 480
 KEEP_S = 2.5
 #: One look is enough for a thing the finder is this sure of. Others must be seen twice, so that a flicker is not shown.
 SURE = 0.6
+#: Somebody who walks by or a car is shown a little sooner: they are what goes, and hardly anything else is taken for them.
+PLAIN, PLAIN_SURE = {"person", "car"}, 0.5
 #: Below this the finder's word is only good for staying on something that is followed already.
 NEW = 0.4
 WEAK = 0.18
@@ -71,7 +73,7 @@ class Track:
 
     @property
     def shown(self) -> bool:
-        return not self.lost and (self.hits > 1 or self.score >= SURE)
+        return not self.lost and (self.hits > 1 or self.score >= (PLAIN_SURE if self.name.lower() in PLAIN else SURE))
 
     @property
     def stays(self) -> bool:

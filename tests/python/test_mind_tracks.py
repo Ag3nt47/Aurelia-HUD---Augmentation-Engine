@@ -233,3 +233,30 @@ def test_what_stays_is_told_by_the_clock_where_looks_are_slow():
     assert Track(1, (0, 0, 9, 9), 5.0, hits=6, since=4.6).stays                     # quick looks
     assert Track(1, (0, 0, 9, 9), 6.4, hits=3, since=5.0).stays                     # slow ones
     assert not Track(1, (0, 0, 9, 9), 5.4, hits=3, since=5.0).stays and not Track(1, (0, 0, 9, 9), 9.0, hits=2, since=5.0).stays
+
+
+def test_a_person_is_shown_a_little_sooner_than_a_boat():
+    for name, shown in (("Person", True), ("Car", True), ("Boat", False)):
+        tracker = Tracker()
+        tracker.next(scene((WHITE, 100, 150)), 0.0)
+        tracker.found([Seen(name, 0.54, (100, 150, 90, 60))], 0.0)
+        assert bool(tracker.shown) == shown, name
+
+
+@pytest.mark.parametrize("height, width, given", [(720, 1280, (640, 384)), (1280, 720, (384, 640)), (600, 600, (640, 640)), (300, 2000, (640, 256)), (270, 480, (640, 384))])
+def test_the_quick_finder_is_given_a_picture_in_its_own_shape(height, width, given):
+    """Pulled to a square, a street video took more than twice as long to look at. What it finds is still told in the picture's own pixels."""
+    from aurelia.mind.nets import Nets
+
+    class Net:
+        def get_inputs(self): return [type("I", (), {"name": "p"})]
+        def run(self, _, fed):
+            self.shape = fed["p"].shape
+            logits = np.full((1, 2, 80), -9.0, np.float32)
+            logits[0, 0, 2] = 3.0
+            return logits, np.array([[[0.5, 0.5, 0.2, 0.4], [0.1, 0.1, 0.1, 0.1]]], np.float32)
+    nets, net = Nets(None), Net()
+    nets._net = lambda *_: net
+    [one] = nets.moving(np.zeros((height, width, 3), np.uint8))
+    assert net.shape == (1, 3, given[1], given[0]) and one.name == "Car"
+    assert one.box == (round(0.4 * width), round(0.3 * height), round(0.6 * width) - round(0.4 * width), round(0.7 * height) - round(0.3 * height))
