@@ -18,6 +18,13 @@ These were shown to Aurelia in the films, cropped by the screen they are on.
 | Driving video | project_video.mp4, Self-Driving Car Engineer | Udacity | MIT |
 | Street photos (where was this taken, blind round) | Mapillary photos, by way of OpenStreetView-5M | Mapillary contributors | CC BY-SA 4.0 |
 | Street video (white van) | Road traffic on Stritarjeva street | Sounds of Changes | CC BY 3.0 |
+| Night market video | 20251106 213507 Shengli night market walk (temp) | Saimmx | CC0 |
+| Metro video | Walking China, Shanghai, Taking Shanghai Underground, Line 1, Shanghai Metro, Travelling in China | Walking China | CC BY 3.0 |
+| Tram video | Hankai 705 naar Tennōji-ekimae vertrekt te halte Higashi-Tengachaya in Osaka, -8 januari 2023 | リリー 鉄道・旅行 / lily Train & Travel | CC BY 3.0 |
+| Aircraft video | Antonov An-26 Taking Off from Leipzig-Halle Airport | LEJ.approach/dvldi | CC BY 3.0 |
+| Crossing video | Cruce peatonal de Eje Central Lázaro Cárdenas y Avenida Madero, Ciudad de México | ProtoplasmaKid | CC BY-SA 4.0 |
+| Crossing photo | Girls in Shibuya Scramble Crossing (2014-05-31 16.29.05) | Yoshikazu TAKADA | CC BY 2.0 |
+| Istanbul video | One Day in Istanbul 4K | yasin ilcebay | CC BY 3.0 |
 
 The photos come from [Open Images](https://storage.googleapis.com/openimages/web/index.html) and
 [Wikimedia Commons](https://commons.wikimedia.org). Licences: [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/),

@@ -11,16 +11,15 @@
 
 ## See it work
 
-[![Aurelia on a Windows desktop, spoken to and never typed to: she works out from a road sign where a photo was taken and shows each step, takes a blind round of random street photos, locks onto a van in a playing video, lays four newsrooms side by side, says what the news means for a made-up convoy, and edits a report by voice](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+[![Aurelia over playing videos: she reads the signs of a night market in Taiwan and puts them into English, reads what a tram in Osaka says, reads the number on an aircraft's tail, lists what somebody wears, and opens a 3D globe over Istanbul](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
 
-**[Watch it with sound](media/aurelia-demo.mp4)** (99 seconds). Nobody types: she is spoken to, hears it with her own speech recognition,
-answers and acts. Ask where a photo was taken, and she works it out and shows how.
+**[Watch the short video](media/aurelia-demo.mp4)** (72 seconds). Nobody speaks and nobody types. She reads the street by herself: signs into
+English, people's clothes, vehicles, an aircraft's number. The map is at the top left, what she looks into on the right, what she knows on the left.
 
-*The real program on a real Windows desktop, a test computer at GitHub, with no AI model connected. The narrator is a computer voice,
-fed into her real speech recognition through a stand-in for the microphone; a script moves the pointer. Waits are cut out, tries she did
-not take are cut, the convoy mail, driver sheet and report are made up, and the scenes come from several recordings. Of random street
-photos she gets the country right about six times in ten at the first guess; what she says she stands by is right about 99 times in 100.
-Photos and videos: [credits](media/CREDITS.md).*
+*The real program on a real Windows desktop, a test computer at GitHub without a graphics card, with no AI model connected. A script moves
+the pointer. The scenes come from several recordings, waits are cut out or run fast, and passages with plainly wrong names were mostly left out. She
+still misses signs, translates some clumsily, and calls a tram a train. Looking at somebody's clothes took her 15 to 50 seconds on that
+computer. Photos and videos: [credits](media/CREDITS.md).*
 
 ```
 python -m pip install -e ".[assistant,natural-voice]"
@@ -68,7 +67,8 @@ with your approval.
 | **Tracks aircraft, live** | A tail number on a photo, *track flight BA117*, or *what is flying over Boston*: where it is now, its height, speed and route, on a map that moves on, from four open trackers. For airlines and public services also where they are stationed. Planes of private people are not followed |
 | **Works through a street video by herself** | Rest on a video of a street: each sign is locked on to in turn, with a card of what the place is, where and when it is open, which goes when the sign does. People, cars and animals are followed, number plates get a box and are never read out, and a map shows where the street is, with the news from there. All without a word |
 | **Hands off** | Leave the mouse alone while a video plays anywhere on the screen: after a few seconds she follows it by herself, takes cars, animals, boats and aircraft in turn, each with brackets and a window of what she knows, and lets go again. Signs come first, people are followed and never looked into, and a plate is not read. Move the mouse and it is yours again |
-| **Reads signs and plates** | Road signs and what they ask, exits and where they lead, street names with their map, signs on shops and buildings, in photos and in videos. A number plate tells the country and at times the year, never whose car it is |
+| **Reads signs and plates** | Road signs and what they ask, exits and where they lead, street names with their map, signs on shops and buildings, in photos and in videos. In a video each is kept as a snapshot, so the work goes on after it has gone by. Signs in other languages are put into English on your computer. An aircraft's number tells where it is registered. A number plate tells the country and at times the year, never whose car it is |
+| **What somebody wears** | Rest the pointer on one person: each piece of clothing with its colour, bags and jewellery where she can make them out, and buttons to look for something like it. Never who it is |
 | **Works out where a photo was taken** | *Where was this taken?* From the trees and the light to the half of the world, from the signs and the streets to the country and the area, from names in the picture to the very road, and from other people's photos to the spot and the way the camera looked. Each step says what it goes by and how sure it is. Of a person or a home she names the country or state and goes no closer |
 | **Gets to the bottom of a picture** | Where else it appears, signs of editing or AI, two pictures side by side, who says so and how old it is, and a *that's wrong* key (Ctrl+Alt+W) |
 | **Looks first** | What a file says about itself, such as when and where a photo was taken, is read only when looking did not tell her or when you ask, and she says so. *Eyes only* turns it off |
@@ -119,17 +119,23 @@ with your approval.
 
 These were tested with made-up counterparts: no real webcam, Home Assistant, tool server of somebody else, lost line or microphone was used yet. Each guide says what it cannot do.
 
-![Where was this taken: the country, the state, the road and the spot, each step with what gave it away, and the road sign marked on the photo](media/assistant-where.jpg)
+![A night market in Taiwan: a lantern read and put into English, the signs already seen on the left, and a map that shows the island, because the town is not known](media/assistant-signs.jpg)
 
-![A blind round of random street photos: her answer first, then where it was taken, with both scores at the bottom](media/assistant-blind.jpg)
+![A tram in Osaka, locked on to, with a sign beside the line read and put into English](media/assistant-tram.jpg)
 
-![The war in Ukraine across four newsrooms: what happened when, where, who says what, what may come, and what it means for a made-up convoy](media/assistant-news.jpg)
+![A cargo aircraft at Leipzig: the number read off its tail, and the country it is registered in](media/assistant-tail.jpg)
 
-![A playing video: the white van locked on by voice](media/assistant-spoken-van.jpg)
+![A photo of Shibuya Crossing: what is on it, what one person wears piece by piece, and buttons to find something like it](media/assistant-wear.jpg)
 
-![A report in a word processor, edited by voice: a word replaced, a word set in bold, the news written up and a sentence dictated](media/assistant-report.jpg)
+![Istanbul from above in God's Eye View, beside the street video it belongs to](media/assistant-globe.jpg)
 
 From earlier challenges:
+
+![Where was this taken: the country, the state, the road and the spot, each step with what gave it away, and the road sign marked on the photo](media/assistant-where.jpg)
+
+Of random street photos she gets the country right about six times in ten at the first guess; what she says she stands by is right about 99 times in 100.
+
+![The war in Ukraine across four newsrooms: what happened when, where, who says what, what may come, and what it means for a made-up convoy](media/assistant-news.jpg)
 
 ![A Moon drawn on the wallpaper: she says it is the Moon, in a drawing of a night sky, and brings up what is known and new about it](media/assistant-drawn-moon.jpg)
 
