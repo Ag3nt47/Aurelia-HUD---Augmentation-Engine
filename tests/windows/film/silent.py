@@ -537,7 +537,7 @@ def metro():
 
 
 def aircraft():
-    """An airport, from beside the runway: what aircraft it is, its number, and whose it is."""
+    """Leipzig airport, from beside the runway: what aircraft it is, its number, and whose it is."""
     if not play("leipzig"):
         return
     watched("leipzig")
