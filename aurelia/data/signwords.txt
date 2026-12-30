@@ -160,3 +160,4 @@ Tattoo studio = tatuagens | tatuajes | tatouage | tätowierung | tatuaggi | teto
 Massage = massagem | masaje | masajes | massaggi | masaža | masaż | masáže | masszázs | masaj | массаж | μασάζ | マッサージ | 按摩 | 足浴 | 마사지 | mát xa | นวด | hieronta
 Nail studio = manicure e pedicure | uñas | ongles | nagelstudio | unghie | nohti | paznokcie | nehty | körömstúdió | manikür | маникюр | νύχια | ネイルサロン | 美甲 | 네일
 Kebab = kebap | döner | döner kebap | dürüm | шаурма | шаверма | γύρος | giros | gyros | ケバブ | 케밥
+Driver only = ワンマン

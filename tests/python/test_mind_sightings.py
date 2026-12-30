@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from aurelia.mind.sightings import SIGN, VEHICLE, Album, alike
+from aurelia.mind.sightings import SIGN, VEHICLE, Album, alike, garbled
 
 
 def view(level=128, size=(20, 60)):
@@ -83,3 +83,27 @@ def test_a_careful_second_reading_stands_and_takes_the_garbled_double_with_it():
 def test_a_plain_word_is_a_sign_too_and_says_what_it_means():
     from aurelia.mind.sightings import everyday
     assert everyday("ATM") == "A cash machine" and everyday("Wi-Fi") == "Wireless internet" and everyday("MENU") and not everyday("Hotel Union")
+
+
+def test_a_mark_laid_over_the_video_goes_from_the_list_with_all_its_readings():
+    """The logo of the one who filmed it stood in the list three times, each time read a little differently."""
+    album = Album()
+    for text in ("Yasin itc yasni", "Yasini", "Hagia Sophia", "TÜNEL"):
+        album.sign([text], [text], np.full((20, 60, 3), 90, np.uint8), 1.0, 0.9, 20.0)
+    album.forget_marks(["Yasin ilcebay"])
+    assert [one.text for one in album.all] == ["Hagia Sophia", "TÜNEL"]
+    album.forget_marks([])
+    album.forget_marks(["TV"])                                                  # too short to go by
+    assert len(album.all) == 2
+
+
+def test_bits_of_words_are_no_sign():
+    for text in ("-Jgl SL Soutn shExp West", "Rstr brk CafeBr nnt"):
+        assert garbled(text), text
+    for text in ("Bank Sepah", "Chamran Exp. North", "McDonald's Drive In", "Vali-ye-Asr St. North", "KFC BBQ XL", "Restaurante Velhinho", "健康不油腻"):
+        assert not garbled(text), text
+    album = Album()
+    view = np.full((20, 60, 3), 90, np.uint8)
+    assert album.sign(["iyeshExp"], ["a"], view, 1.0, 0.9, 20.0, cut=True) is None and not album.all
+    album.sign(["Niyayesh Exp."], ["a"], view, 1.5, 0.9, 20.0)
+    assert album.sign(["Niyayesh Exp."], ["a"], view, 2.0, 0.9, 20.0, cut=True) is album.all[0]       # it leaves the picture: still that one

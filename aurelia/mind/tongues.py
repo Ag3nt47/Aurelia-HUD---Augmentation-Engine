@@ -117,7 +117,7 @@ def tongue(text: str, land: str = "") -> str:
 def by_table(text: str) -> str:
     """What the table says of it, whole or by its first and last words: "Farmácia Central" is a pharmacy called Central. "" when it is not in there."""
     known = table()
-    for form in (plain(text), bare(text)):
+    for form in (plain(text), bare(text), plain(text).replace("ソ", "ン")):         # the two letters are one stroke apart
         if form in known:
             return known[form]
     if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f]", text):         # written without gaps: what sort of place it is stands at the end

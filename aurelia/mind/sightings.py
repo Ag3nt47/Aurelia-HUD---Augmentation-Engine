@@ -123,6 +123,13 @@ def sharp(picture: np.ndarray) -> float:
     return float(np.sqrt(max(0.0, cv2.Laplacian(grey, cv2.CV_32F).var())))
 
 
+def garbled(text: str) -> bool:
+    """Whether a reading of several words is mostly bits of words: "-Jgl SL Soutn shExp West"."""
+    words = re.findall(r"[A-Za-z]{2,}", text)
+    odd = [w for w in words if re.search(r"[a-z][A-Z]", w) and not re.match(r"(?:Mc|Mac|De|La|Le)[A-Z]", w) or len(w) > 2 and not w.isupper() and not re.search(r"[aeiouyAEIOUY]", w) and w.lower() not in ("str", "blvd", "rd", "mrs", "ltd")]
+    return len(words) >= 3 and len(odd) >= 0.4 * len(words)
+
+
 class Album:
     """Safe to use from any thread."""
 
@@ -154,8 +161,9 @@ class Album:
         return one
 
     def sign(self, lines: Iterable[str], keys: Iterable[str], picture: Any, at: float, score: float, size: float, kind: str = SIGN,
-             of: Optional[Sighting] = None) -> Optional[Sighting]:
+             of: Optional[Sighting] = None, cut: bool = False) -> Optional[Sighting]:
         """A sign was read. ``keys``: what its lines are followed by. ``size``: how tall its letters are.
+        ``cut``: part of it is outside the picture, so it only adds to a sign that was seen whole: "iyeshExp nmat" is no sign.
         ``of``: it is this one, read again from its snapshot with more care, and that reading stands."""
         lines, keys = tuple(line.strip() for line in lines if line.strip()), set(filter(None, keys))
         if not lines:
@@ -165,6 +173,8 @@ class Album:
             one = of or next((s for s in reversed(self.all) if s.kind == kind and at - s.last < SAME_S and (keys & s.keys and at - s.last < 4.0 or alike(s.text, text)
                         or any(alike(a, b) and len(flat(a)) >= 5 for a in lines for b in s.lines))), None)
             if one is None:
+                if cut:
+                    return None
                 one = self._new(kind, at)
             one.keys |= keys
             one.last = max(one.last, at)
@@ -185,6 +195,19 @@ class Album:
             if one.done and one.found is None and one.tries < 3 and one.lines != before and not alike(" ".join(before), one.text):
                 one.done, one.english, one.language = False, "", ""       # it says something else than was looked up
             return one
+
+    def forget_marks(self, marks: Iterable[str]) -> None:
+        """What turned out to be laid over the video, and no part of the street: it came along from one scene into the next. The
+        readings of it so far go, however garbled: "Yasin itc", "Yasini"."""
+        from difflib import SequenceMatcher
+        marks = [mark for mark in map(flat, marks) if len(mark) >= 4]
+
+        def same(text: str) -> bool:
+            said = flat(text)
+            return any(SequenceMatcher(None, said, mark, autojunk=False).find_longest_match().size >= max(4, 0.5 * min(len(said), len(mark))) for mark in marks)
+        if marks:
+            with self.lock:
+                self.all = [one for one in self.all if one.kind != SIGN or not same(one.text)]
 
     def _absorb(self, one: Sighting) -> None:
         """The same sign may have been taken up twice, as long as one reading of it was garbled."""

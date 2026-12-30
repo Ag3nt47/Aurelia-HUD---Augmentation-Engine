@@ -39,11 +39,17 @@ def _groups(boxes: list[tuple[int, int, int, int]], gap: int) -> list[tuple[int,
     return out
 
 
+#: So long a place where a window of hers was counts as hers still, and from this many pixels on it is a window and no reticle.
+LATELY_S, WINDOW = 0.25, 20_000
+
+
 class Eyes:
     """Use one from one thread. ``own`` gives the boxes Aurelia is drawing in right now, ``beneath`` can say what
     lies under them."""
 
     _beneath: Any = None
+    unseen: Optional[np.ndarray] = None     # of the last careful picture: where not even a look beneath told what is there. None: no careful one
+    _lately: tuple = ()         # her windows a moment ago, and when
     sure = False                # whether the next pictures are worth asking for all that is hidden
 
     def __init__(self, own: Callable[[], Iterable[Box]] = tuple, beneath: Any = None) -> None:
@@ -56,6 +62,15 @@ class Eyes:
         self._clean: Optional[np.ndarray] = None
         self._known: Optional[np.ndarray] = None
         self._careful_at, self._careful_took = 0.0, 0.0
+
+    def _drawn(self) -> list[Box]:
+        """Where she draws: now, and for her windows also where they were just before. One that moved, grew or went while
+        the picture was taken still stands in it at its old place, and its words would be read as something in the street."""
+        now, boxes = time.monotonic(), [tuple(int(v) for v in box) for box in self._own()]
+        kept = {box: at for at, box in self._lately if now - at < LATELY_S}
+        kept.update((box, now) for box in boxes if box[2] * box[3] >= WINDOW)
+        self._lately = tuple((at, box) for box, at in kept.items())
+        return boxes + [box for box in kept if box not in boxes]
 
     def forget(self) -> None:
         """What was seen before is out of date: nothing was looked at for a while."""
@@ -79,11 +94,13 @@ class Eyes:
         right, bottom = min(self.origin[0] + self.size[0], int(box[0] + box[2])), min(self.origin[1] + self.size[1], int(box[1] + box[3]))
         if right <= left or bottom <= top:
             return np.zeros((0, 0, 3), np.uint8), (left, top)
+        self._drawn()                           # where they are before it, too
+        self.unseen = None
         shot = self._grabber.grab({"left": left, "top": top, "width": right - left, "height": bottom - top})
         fresh = cv2.cvtColor(np.frombuffer(shot.bgra, np.uint8).reshape(shot.height, shot.width, 4), cv2.COLOR_BGRA2RGB)
         x, y = left - self.origin[0], top - self.origin[1]
         height, width = fresh.shape[:2]
-        for own in self._own():
+        for own in self._drawn():
             ox, oy = int(own[0]) - left, int(own[1]) - top
             a, b, c, d = max(0, ox), max(0, oy), min(width, ox + int(own[2])), min(height, oy + int(own[3]))
             if c > a and d > b:
@@ -98,6 +115,7 @@ class Eyes:
         bottom = min(self.origin[1] + self.size[1], int(box[1] + box[3]))
         if right <= left or bottom <= top:
             return np.zeros((0, 0, 3), np.uint8), (left, top)
+        self._drawn()                           # where they are before it, too
         shot = self._grabber.grab({"left": left, "top": top, "width": right - left, "height": bottom - top})
         fresh = rgb(np.frombuffer(shot.bgra, np.uint8).reshape(shot.height, shot.width, 4))
         return self._without_self(fresh, left, top), (left, top)
@@ -110,7 +128,7 @@ class Eyes:
         height, width = fresh.shape[:2]
         behind, known = self._clean[y:y + height, x:x + width], self._known[y:y + height, x:x + width]
         boxes = []
-        for own in self._own():
+        for own in self._drawn():
             ox, oy = int(own[0]) - left, int(own[1]) - top
             a, b, c, d = max(0, ox), max(0, oy), min(width, ox + int(own[2])), min(height, oy + int(own[3]))
             if c > a and d > b:
@@ -132,6 +150,7 @@ class Eyes:
             piece = (slice(max(0, b - 4), d + 4), slice(max(0, a - 4), c + 4))
             self._mend(fresh[piece], behind[piece], known[piece], covered[piece])
         covered = covered.astype(bool)
+        self.unseen = covered
         known |= ~covered
         behind[:] = fresh
         return fresh

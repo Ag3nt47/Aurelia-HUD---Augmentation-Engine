@@ -193,7 +193,7 @@ def test_where_the_street_is_once_a_sign_says_so(app, helper, playing):
     ambient._place_known(Where("Ljubljana", 46.0503, 14.5068, "SI", "Kavarna Zvezda is there, and nowhere else by that name", exact=True))
     assert until(app, lambda: PLACE_STORY in open_stories(helper))
     windows = {w.id: w for w in helper.manager.stories[PLACE_STORY].scene.windows}
-    assert {f["label"]: f["value"] for f in windows["place"].payload["fields"]}["How I know"].startswith("Kavarna Zvezda is there")
+    assert {f["label"]: f["value"] for f in windows["place"].payload["fields"]}["Because"].startswith("Kavarna Zvezda is there")
     ambient._news_came([("The old town is closed to cars", "BBC", "2026-12-29"), ("A new bridge", "DW", "")])       # these were refused, and with them all that came later
     assert until(app, lambda: "news" in {w.id for w in helper.manager.stories[PLACE_STORY].scene.windows})
     # The button under its map: the globe over that very spot, and the globe was made ready as soon as the place was known.
@@ -311,6 +311,7 @@ def test_what_she_finds_out_fills_the_window_in_where_it_stands(app, helper, pla
     into what is there. The picture she cut from the video keeps its place and is not opened again, the line under it
     says what she is doing, and what she found out comes below it."""
     research, ambient, asked, answer = playing, playing.ambient, [], threading.Event()
+    monkeypatch.setattr(research_module, "EVERYDAY", frozenset())              # as for a thing one may not know
     monkeypatch.setattr(research_module.sight, "ready", lambda: True)
     research.eyes = StillEyes(Guess("sedan", "car", 0.14))
     research.scholar.lookup.about = lambda name, sort="", **more: (asked.append(name), answer.wait(5.0), Found(name, sort, line="A sedan is a car with a boot of its own.", text="A sedan is a passenger car in a three-box configuration.", sources=["Wikipedia"]))[2]
@@ -332,11 +333,26 @@ def test_what_she_finds_out_fills_the_window_in_where_it_stands(app, helper, pla
     assert len([name for name in helper.manager.stories if name.startswith("aurelia-found-track")]) == 1
 
 
+def test_what_a_car_is_everybody_knows(app, helper, playing, parked, monkeypatch):
+    """"A car, or an automobile, is a motor vehicle with wheels" stood beside every car of a street. How it looked is kept,
+    and what is its own: no article is fetched about what anybody knows."""
+    research, ambient, asked = playing, playing.ambient, []
+    monkeypatch.setattr(research_module.sight, "ready", lambda: True)
+    research.eyes = StillEyes(Guess("sedan", "car", 0.14))
+    research.scholar.lookup.about = lambda name, sort="", **more: asked.append(name)
+    ambient.tick()
+    threading.Thread(target=research._study_one, args=(parked, [PAINT]), daemon=True).start()
+    assert until(app, lambda: ambient._thing_known)
+    _, windows = window_about(helper, research)
+    assert not asked and windows["seen"].title == "Grey sedan" and windows["seen"].payload["caption"] == "As seen in the video"
+
+
 def test_the_window_of_a_thing_the_camera_walks_past_stays_until_it_was_read(app, helper, playing, parked, monkeypatch):
     """She takes up the grey car, and two seconds later the walk is past it: before she got to look at it closely. Its window
     stays. She looks closer from the picture she has, the encyclopedia answers after the car is long gone, and what it says
     is shown and stands for six seconds more. Only then is the next car taken up: two windows never stand for one look."""
     research, ambient, tracker, asked, answer = playing, playing.ambient, playing.follower.tracker, [], threading.Event()
+    monkeypatch.setattr(research_module, "EVERYDAY", frozenset())              # as for a thing one may not know
     monkeypatch.setattr(research_module.sight, "ready", lambda: True)
     research.eyes = StillEyes(Guess("taxi", "vehicle", 0.106), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))
     research.scholar.lookup.about = lambda name, sort="", **more: (asked.append(name), answer.wait(5.0), Found(name, sort, line="A car is a motor vehicle with wheels.", sources=["Wikipedia"]))[2]
@@ -370,6 +386,7 @@ def test_the_window_of_a_thing_the_camera_walks_past_stays_until_it_was_read(app
 def test_a_window_whose_answer_never_comes_goes_twelve_seconds_after_the_thing_left(app, helper, playing, parked, monkeypatch):
     """The encyclopedia does not answer. The window about a car that is long out of the picture does not wait for it for ever."""
     research, ambient, answer = playing, playing.ambient, threading.Event()
+    monkeypatch.setattr(research_module, "EVERYDAY", frozenset())              # as for a thing one may not know
     monkeypatch.setattr(research_module.sight, "ready", lambda: True)
     research.eyes = StillEyes(Guess("sedan", "car", 0.14))
     research.scholar.lookup.about = lambda name, sort="", **more: (answer.wait(5.0), Found(name, sort))[1]
@@ -631,3 +648,22 @@ def test_a_sign_nothing_is_known_about_gets_no_window(app, helper, playing, monk
     ambient.tick()
     assert until(app, lambda: not ambient.on)
     assert SIGN_STORY not in open_stories(helper) and not one.held
+
+
+def test_a_country_in_the_title_puts_the_video_on_the_map(app, helper, playing):
+    """"Shengli night market, Taiwan" names no town she knows. The country is on the map all the same, and gives way to the
+    town once a sign tells it. Nothing is looked for near its largest city."""
+    research, ambient = playing, playing.ambient
+    ambient.title = ""
+    ambient.begin("Shengli night market, Taiwan - Video")
+    app.processEvents()
+    assert ambient.where.name == "Taiwan" and ambient.where.country == ambient.land == "TW" and ambient.where.wide and not ambient.placed
+    windows = {w.id: w for w in helper.manager.stories[ambient_module.PLACE_STORY].scene.windows}
+    assert "Taiwan, Taiwan" not in str(windows["map"].payload)
+    assert "place" not in windows                                               # that the title says so needs no window
+    ambient._placed.emit(ambient_module.Where("Tainan", 22.99, 120.2, "TW", "a sign says so"))
+    app.processEvents()
+    assert ambient.where.name == "Tainan" and ambient.placed
+    ambient.title = ""
+    ambient.begin("A walk in the park - Video")
+    assert ambient.where is None and not ambient.land

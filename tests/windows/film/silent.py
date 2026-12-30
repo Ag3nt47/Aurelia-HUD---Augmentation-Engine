@@ -22,7 +22,8 @@ from take import AT, CREDITS, OUT, PORT, SITE, SPOTS, _reach, at, browse, click,
 VIDEOS = {
     "market": ("20251106 213507 Shengli night market walk (temp).webm", 0, 90, "Shengli night market, Taiwan - Video"),
     "tehran": ("Tehran Morning Drive in Nowrooz, Seoul Street, Chamran & Sadr Highway.webm", 60, 130, "Morning drive in Tehran, Iran - Video"),
-    "vancouver": ("Walking in Downtown, Vancouver during coronavirus pandemic.webm", 3, 122, "Walking downtown, Vancouver, Canada - Video"),
+    "metro": ("Walking China, Shanghai, Taking Shanghai Underground, Line 1, Shanghai Metro, Travelling in China.webm", 95, 130, "Metro line 1 in Shanghai, China - Video"),
+    "crossroads": ("Cruce peatonal de Eje Central Lázaro Cárdenas y Avenida Madero, Ciudad de México.webm", 0, 80, "Evening crossing, Mexico City - Video"),
     "leipzig": ("Antonov An-26 Taking Off from Leipzig-Halle Airport.ogv", 0, 135, "Leipzig airport, Germany - Video"),
     "osaka": ("Hankai 705 naar Tennōji-ekimae vertrekt te halte Higashi-Tengachaya in Osaka, -8 januari 2023.webm", 0, 43, "Tram in Osaka, Japan - Video"),
     "istanbul": ("One Day in Istanbul 4K.webm", 60, 110, "One day in Istanbul, Turkey - Video"),
@@ -34,7 +35,7 @@ NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
 GLOBE = []                                      # the globe that was started before the camera ran
 TOWNS = {"g": ("Istanbul",)}           # the globe has a take of its own
 #: Which translators and readers a take needs: on anybody's computer she fetches them when the first such sign comes by.
-ALSO = {"a": "translate_zh", "b": "reader_arabic", "c": "translate_ja translate_nl reader_latin", "e": "translate_de translate_ja reader_latin", "g": "translate_tr reader_latin"}
+ALSO = {"a": "translate_zh", "d": "translate_zh", "b": "reader_arabic", "c": "translate_ja translate_nl reader_latin", "e": "translate_de translate_ja reader_latin", "g": "translate_tr reader_latin"}
 
 
 def pictures():
@@ -43,7 +44,7 @@ def pictures():
     return {}
 
 
-IN = {"a": ("market",), "b": ("tehran",), "d": ("vancouver",), "e": ("leipzig", "osaka"), "g": ("istanbul",), "h": ("vancouver",)}
+IN = {"a": ("market",), "b": ("tehran",), "d": ("metro",), "e": ("leipzig", "osaka"), "g": ("istanbul",), "h": ("crossroads",)}
 
 
 def videos():
@@ -447,11 +448,11 @@ def click_at(x, y):
 def hands_off():
     """Nobody at the mouse. A video plays in a window, the pointer is parked on the taskbar, and she takes the video up by
     herself: brackets on what moves, the signs in turn, and one car after another with its window."""
-    if not (SITE / "vancouver.mp4").is_file():
-        mark("no video", name="vancouver")
+    if not (SITE / "crossroads.mp4").is_file():
+        mark("no video", name="crossroads")
         return
     move(1500, 880, 0.4)
-    browse(f"http://127.0.0.1:{PORT}/vancouver.html", 4)
+    browse(f"http://127.0.0.1:{PORT}/crossroads.html", 4)
     move(300, 1064)                             # on an empty stretch of the taskbar, away from the video, and left there
     mark("parked", at=[300, 1064])
     began = time.time()
@@ -519,8 +520,20 @@ def tehran():
     leave()
 
 
-def vancouver():
-    street("vancouver", "car|van|truck|suv|taxi|bus", 45, shop=True)
+def metro():
+    """People close by, standing still: what one after another wears, and signs in two languages."""
+    if not play("metro"):
+        return
+    watched("metro")
+    time.sleep(4.0)
+    shot("metro")
+    sign()
+    place("metro")
+    for turn in range(3):
+        person(least=120, shop=turn == 1)
+        sign(5.0)
+    shot("metro-late")
+    leave()
 
 
 def aircraft():
@@ -620,11 +633,11 @@ def cheese():
 
 
 # One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
-take.PARTS = {"a": [market], "b": [tehran], "c": [crossing, cheese], "d": [vancouver], "e": [aircraft, osaka], "g": [over_istanbul], "h": [hands_off]}
+take.PARTS = {"a": [market], "b": [tehran], "c": [crossing, cheese], "d": [metro], "e": [aircraft, osaka], "g": [over_istanbul], "h": [hands_off]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself
-take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "d", "e", "g", "h", "market", "tehran", "vancouver", "aircraft", "osaka", "over_istanbul", "hands_off"}, set()
+take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "d", "e", "g", "h", "market", "tehran", "metro", "aircraft", "osaka", "over_istanbul", "hands_off"}, set()
 take.SHUT = set()
 take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
 
@@ -633,4 +646,4 @@ if __name__ == "__main__":
     os.environ["FILM_ALSO"] = " ".join(also for part, also in ALSO.items() if not sys.argv[2:] or part in sys.argv[2:]) + " reader_fine"
     take.main()
 
-# Street scenes follow with the larger network since round eleven, and look on while signs are read since round twelve.
+# Street scenes follow with the larger network since round eleven, and look on while signs are read since round twelve. Round fifteen: a market is no page.

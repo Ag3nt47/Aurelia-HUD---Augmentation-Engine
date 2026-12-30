@@ -521,6 +521,8 @@ def test_what_lies_under_another_window_is_not_the_videos(app, film):
     film._beneath, film._pid = Beneath(), 2
     its_own = film.place_check()
     assert its_own(20, 20) and its_own(400, 150) and not its_own(150, 150)
+    del Beneath.places[5]                                       # the video was closed: what is seen there now is the desktop
+    assert not film.place_check()(20, 20)
 
 
 class Glimpses(Film):
@@ -1160,14 +1162,15 @@ def test_looks_go_on_while_signs_are_read(app, monkeypatch):
     begun, let_go, looks = threading.Event(), threading.Event(), []
     follower = Follower.__new__(Follower)
     follower._run, follower._newest, follower._fresh = 1, (time.monotonic(), None, np.zeros((90, 160, 3), np.uint8)), threading.Condition()
-    follower._chasing, follower.looks, follower._read_at, follower._moved, follower.share, follower.profile = False, 1, 0.0, time.monotonic(), 0.65, "balanced"
+    follower._chasing, follower.looks, follower._read_of, follower._moved, follower.share, follower.profile = False, 1, 0.0, time.monotonic(), 0.65, "balanced"
+    follower._best = (False, 1.0, time.monotonic(), np.zeros((90, 160, 3), np.uint8), None)
     follower._name_one = follower._plate_one = lambda full, run: 0.0
     follower._watching = lambda now: False
     def read(picture):
         begun.set()
         let_go.wait(5)
     follower._read = read
-    thread = threading.Thread(target=Follower._read_on, args=(follower, 1), daemon=True)
+    thread = threading.Thread(target=Follower._signs_on, args=(follower, 1), daemon=True)
     thread.start()
     assert begun.wait(3)
     assert follower._fresh.acquire(timeout=0.5)                                # the finder can go on: nothing is held while it reads
@@ -1286,3 +1289,43 @@ def test_a_tram_the_finder_is_sure_of_does_not_wait_for_a_second_look(app):
         assert until(app, lambda: follower.looks > looks + 5) and follower.sheet.things and not asked
     finally:
         follower.close()
+
+
+def test_a_market_full_of_signs_is_no_page(app, helper):
+    """She stopped following a night market after twenty seconds: more than two dozen signs hung there, and she took it for a page of text."""
+    from types import SimpleNamespace
+    from aurelia.mind.nets import Written
+    research = helper.research
+    research.abilities = SimpleNamespace(has=lambda key: True)
+    names = ["Noodle", "Grill", "Oyster", "Mango", "Bubble", "Taro", "Squid"]
+    boards = [Written(f"{names[n % 7]} {names[n // 7]}", 0.95, (40 + 140 * (n % 9), 30 + 60 * (n // 9)), (90, 20), 0.0) for n in range(36)]
+    research.nets = reader(lambda picture, least, **more: boards)
+    research.follower.area = (0, 0, 1300, 400)
+    research._video = SimpleNamespace(window="Night market - Video", pid=0)
+    research._read_signs(np.zeros((400, 1300, 3), np.uint8))
+    assert research._no_video[0] == "Night market - Video"          # nobody there: a page
+    research._no_video, research._scenery = ("", 0.0), False
+    research.follower.tracker = SimpleNamespace(shown=[SimpleNamespace(stays=True, lost=False, name="person", box=(10, 390, 5, 5), number=n) for n in range(3)], locked=None)
+    research._read_signs(np.zeros((400, 1300, 3), np.uint8))
+    assert not research._no_video[0] and research._scenery
+    assert len(research.sightings.album.known("sign")) >= 15
+
+
+def test_a_sign_beneath_her_own_window_is_read_where_she_could_look_there(app, helper):
+    from types import SimpleNamespace
+    from aurelia.mind.nets import Written
+    research = helper.research
+    research.abilities = SimpleNamespace(has=lambda key: True)
+    given = []
+    research.nets = reader(lambda picture, least, **more: given.append(picture.copy()) or [Written("Harbour Cafe", 0.95, (100, 60), (90, 16), 0.0)])
+    research.follower.area = (0, 0, 640, 360)
+    helper._boxes = [(40, 30, 200, 90)]                             # her own window stands over the sign
+    research._read_signs(np.full((360, 640, 3), 200, np.uint8))
+    assert not research.sightings.album.known("sign") and not given[0][60, 100].any()
+    research._own_lately = []
+    hidden = np.zeros((360, 640), bool)
+    hidden[300:, 500:] = True                                       # only this could not be seen
+    research.follower.unseen = hidden
+    research._read_signs(np.full((360, 640, 3), 200, np.uint8))
+    assert [one.text for one in research.sightings.album.known("sign")] == ["Harbour Cafe"]
+    assert given[1][60, 100].all() and not given[1][320, 600].any()

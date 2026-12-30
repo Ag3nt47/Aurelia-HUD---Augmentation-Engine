@@ -1022,6 +1022,9 @@ class Scholar:
                 if thread.name in here or tells_nothing(thread.name) or thread.name == OWN_DEEDS:
                     continue
                 said = next((b.text for b in reversed(thread.beads) if re.search(rf"\b{re.escape(first)}s?\b", b.text, re.IGNORECASE)), "")
+                title, words = re.sub(r"\W+", " ", thread.name).strip().lower(), re.sub(r"\W+", " ", said).strip().lower()
+                if words and title and (words in title or title in words and len(words) < len(title) + 30):
+                    continue                    # the window's own title, read there: that links nothing to anything
                 if said or first.casefold() in (n.casefold() for n in thread.names):
                     out.append(f"{brief(thread.name)}: “{said[:110]}”" if said else brief(thread.name))
         if note and not out:
@@ -1037,6 +1040,8 @@ class Scholar:
             near = sorted((distance_km(here, place), place) for place in find(text))[:1] if text else []
             if near and near[0][0] < 800:
                 km, place = near[0]
+                if km < 15 and place.name.lower() in name.lower():
+                    continue                    # "One day in Istanbul: Istanbul is right here"
                 out.append((km, f"{name}: {place.name} is {'right here' if km < 15 else f'{km:,.0f} km {heading(here, place)} of here'}"))
         return [words for _, words in sorted(out)][:3]
 

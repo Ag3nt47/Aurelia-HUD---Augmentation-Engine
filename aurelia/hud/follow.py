@@ -57,6 +57,7 @@ ONWARD_PX = 30
 CHECK_S, MOST_CHECKS = 2.0, 5   # what a second look did not agree with gets another one after so long, and so many at most
 #: So often the signs in it are read, and so long a count is kept once the video is out of sight.
 READ_S, AGAIN_S = 4.0, 180.0
+BEST_S = {False: 0.7, True: 1.4}         # so old the sharpest picture may be that is read; one seen beneath her windows is taken more seldom
 READ_EVERY = {"lite": 2.0, "balanced": 1.0, "full": 0.6}       # a street is read this often: a sign is gone in a few seconds
 #: A number plate is carried along with the piece of the car around it, so many times its width and height: by itself it is too small to follow.
 PLATE_ROOM = (2.5, 3.0)
@@ -358,6 +359,12 @@ def _on(box: tuple, point: tuple[float, float], more: float) -> bool:
     return x - more * w <= point[0] <= x + (1 + more) * w and y - more * h <= point[1] <= y + (1 + more) * h
 
 
+def sharpness(grey: Any) -> float:
+    """How much fine detail is in a picture. Only for holding pictures of one street against each other."""
+    import cv2
+    return float(cv2.Laplacian(grey[::2], cv2.CV_16S).std())
+
+
 class Follower(QObject):
     """``find(picture)`` is the quick finder. ``study(track, pictures)`` is told of the one that was asked for."""
     covered: Callable[[float, float], bool] = staticmethod(lambda x, y: False)      # whether a window of hers lies over that point
@@ -392,7 +399,6 @@ class Follower(QObject):
         self._grey: Any = None
         self.riding = True                      # whether the reticle takes hold of what moves
         self._kept: dict[tuple, tuple[Counter, float]] = {}         # what came by in a video, for when it is seen again
-        self._read_at = 0.0
         self._names: dict[int, tuple[str, int, float, int]] = {}     # number -> what it is, how sure, how large it was then, and how often it was looked at
         self.refused: dict[int, set[str]] = {}                      # number -> what it was said not to be, for the rest of the video
         self._left_alone: Optional[int] = None                      # let go of on purpose: the pointer alone does not take it again
@@ -419,6 +425,8 @@ class Follower(QObject):
         self._asked_at: Optional[tuple[float, float]] = None
         self._shots_since = 0.0
         self._shots: list[tuple[float, Any]] = []           # the best views of the one asked for
+        self._best: Optional[tuple[bool, float, float, Any, Any]] = None      # the picture to read signs in: seen beneath her windows, how sharp, when, the picture, what stays hidden in it
+        self.unseen: Any = None                             # of the picture that is read now: what is hidden in it, or None where that is not known
         self._read_of = 0.0                                 # when the picture was taken that is read for signs now: her tags have moved on since
         self._told_of: Optional[int] = None
         self._by_pointer: Optional[int] = None              # taken because the pointer came to rest on it: it makes way when the pointer rests on another
@@ -451,6 +459,7 @@ class Follower(QObject):
         self._pid, self._beneath = pid, None
         self.area, self.began, self._moved = area, time.monotonic(), time.monotonic()
         self.looks = self.frames = 0
+        self._best, self.unseen, self._read_of = None, None, 0.0
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
         self._rounds, self._came = Rounds(), []
         self._met, self._trams, self._names, self.refused, self._left_alone, self._last = set(), set(), {}, {}, None, {}
@@ -469,7 +478,8 @@ class Follower(QObject):
         keep_out_of_captures(self.sheet)
         self._run += 1
         self._threads = [threading.Thread(target=self._watch, args=(self._run,), name="aurelia-follow", daemon=True), threading.Thread(target=self._seek, args=(self._run,), name="aurelia-find", daemon=True),
-                         threading.Thread(target=self._read_on, args=(self._run,), name="aurelia-closer", daemon=True)]
+                         threading.Thread(target=self._read_on, args=(self._run,), name="aurelia-closer", daemon=True),
+                         threading.Thread(target=self._signs_on, args=(self._run,), name="aurelia-signs", daemon=True)]
         if self._plates is not None or self._lettering is not None:
             self._threads.append(threading.Thread(target=self._plates_on, args=(self._run,), name="aurelia-plates", daemon=True))
         for thread in self._threads:
@@ -685,8 +695,14 @@ class Follower(QObject):
                     marks = [(one.key, one.kind, describe(one), one.box, one.held) for one in self.finds.shown]
                     marks += [(f"plate{number}", PLATE, "PLATE", box, False) for number, box in self.plates.items()]
                     locked = self.tracker.locked
+                hidden = getattr(screen, "unseen", None) if self._beneath is not None else None
+                view = (hidden is not None, sharpness(self._grey), began, full, hidden)
                 with self._fresh:
                     self._newest = (began, picture, full)
+                    # Somebody who walks shakes the picture: of the last ones the sharpest is read, and one in which she saw what lies
+                    # beneath her own windows before one in which she did not. The signs of a street hang at its sides, where they stand.
+                    if self._best is None or began - self._best[2] > BEST_S[self._best[0]] or view[:2] > self._best[:2]:
+                        self._best = view
                     self._fresh.notify_all()
                 self._drawn.emit((run, shown, locked, ball, marks))
                 if began - told > 3.0:
@@ -853,21 +869,35 @@ class Follower(QObject):
                     if run != self._run or self._newest is None or self._newest[0] <= done_at:
                         continue
                     done_at, _, full = self._newest
-                began, took = time.monotonic(), 0.0
-                if not self._chasing and self.looks:                # a frisbee in a hand is looked at and nothing else
-                    took += self._name_one(full, run)
-                    if self._read is not None and began - self._read_at > READ_EVERY.get(self.profile, READ_S) and not self._watching(began) and began - self._moved < STILL_S:
-                        with self._fresh:
-                            newest = self._newest
-                        if newest is not None:
-                            begun, self._read_of = time.monotonic(), newest[0]
-                            self._read(newest[2][..., ::-1].copy())
-                            self._read_at = time.monotonic()
-                            took += self._read_at - begun
+                took = self._name_one(full, run) if not self._chasing and self.looks else 0.0       # a frisbee in a hand is looked at and nothing else
                 with self._fresh:
                     self._fresh.wait_for(lambda: run != self._run, timeout=max(0.12, took * (1 / self.share - 1)))
         except Exception:
-            log.exception("What reads the things in a video stopped")
+            log.exception("What names the things in a video stopped")
+
+    def _signs_on(self, run: int) -> None:
+        """The signs by themselves: one is gone in two or three seconds, and used to wait until a car had its name."""
+        if self._read is None:
+            return
+        try:
+            while run == self._run:
+                with self._fresh:
+                    self._fresh.wait_for(lambda: run != self._run or self._best is not None and self._best[2] > self._read_of, timeout=2.0)
+                    if run != self._run or self._best is None or self._best[2] <= self._read_of:
+                        continue
+                    best = self._best
+                began, took = time.monotonic(), 0.0
+                if not self._chasing and self.looks and not self._watching(began) and began - self._moved < STILL_S:
+                    with self._fresh:
+                        self._best = None
+                    self._read_of, self.unseen = best[2], best[4]
+                    self._read(best[3][..., ::-1].copy())
+                    took = time.monotonic() - began
+                    log.debug("a reading took %.1f s, of a picture %.1f s old, %s", took, began - best[2], "seen beneath my windows" if best[0] else "not seen beneath my windows")
+                with self._fresh:
+                    self._fresh.wait_for(lambda: run != self._run, timeout=max(0.12, READ_EVERY.get(self.profile, READ_S) - took, 0.5 * took * (1 / self.share - 1)))
+        except Exception:
+            log.exception("What reads the signs in a video stopped")
 
     def _plates_on(self, run: int) -> None:
         """Number plates by themselves: a car that comes by shows its plate for two seconds, and a name or a sign takes longer than that."""
@@ -964,7 +994,7 @@ class Follower(QObject):
             return None
         def its_own(x: float, y: float) -> bool:
             x, y = area[0] + x, area[1] + y
-            return next((pid for pid, (a, b, w, h) in windows if a <= x < a + w and b <= y < b + h), self._pid) == self._pid
+            return next((pid for pid, (a, b, w, h) in windows if a <= x < a + w and b <= y < b + h), 0) == self._pid       # no window there at all: the video is closed, and that is the desktop
         return its_own
 
     def _look_closer(self, full: Any, run: int) -> float:

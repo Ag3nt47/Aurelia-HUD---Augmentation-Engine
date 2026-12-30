@@ -77,3 +77,28 @@ def test_a_flat_patch_is_not_searched_for_shapes_and_the_screen_is_turned_round_
     assert any(abs(t.rect[2] - 130) < 6 and abs(t.rect[3] - 80) < 6 for t in find_shapes(flat, (0, 0)))
     shot = np.random.default_rng(5).integers(0, 255, (9, 11, 4), np.uint8)
     assert (rgb(shot) == shot[:, :, 2::-1]).all() and rgb(shot).flags["C_CONTIGUOUS"]
+
+
+def test_a_window_that_went_while_the_picture_was_taken_is_still_hers():
+    """Its words stood in the picture, and were read as a sign in the street."""
+    from aurelia.sense import screen
+    desktop, there = Desktop(), [(0, 0, 320, 80)]
+    desktop.video[:] = 50
+    eyes = Eyes.__new__(Eyes)
+    eyes._own, eyes._beneath, eyes.origin, eyes.size, eyes._clean, eyes._known = lambda: list(there), None, (0, 0), (WIDE, TALL), None, None
+    eyes._careful_at = eyes._careful_took = 0.0
+
+    def grab(box):
+        got = desktop.grab(box)
+        there.clear()                                       # it closes just after
+        return got
+    eyes._grabber = types.SimpleNamespace(grab=grab)
+    picture, _ = eyes.grab((0, 0, WIDE, TALL))
+    assert not (picture == (1, 2, 3)).all(axis=2).any()
+    assert eyes._drawn() == [(0, 0, 320, 80)]
+    eyes._lately = tuple((at - screen.LATELY_S, box) for at, box in eyes._lately)
+    assert eyes._drawn() == []
+    there.append((5, 5, 60, 60))                            # the reticle moves all the time: only where it is
+    eyes._drawn()
+    there.clear()
+    assert eyes._drawn() == []

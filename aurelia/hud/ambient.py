@@ -40,6 +40,7 @@ LATE_S = 5.5                    # the window of a sign that went by before it wa
 LINGER_S = 6.0                  # a sign the camera has walked past: what she found out about it is still read for this long
 ANSWER_S = 8.0                  # and this long the map may still take to answer about it
 log = logging.getLogger("aurelia.hud")
+TITLE_SAYS = "the page's title says so"
 _RANK = {signs.BUILDING: 3, signs.STREET: 2, signs.ROAD: 1}
 
 
@@ -51,6 +52,7 @@ class Where:
     country: str = ""
     how: str = ""                   # "the page's title says so", "two names I read meet there"
     exact: bool = False             # the very street, and not only the town
+    wide: bool = False              # only the country is known: it stands on the map by its largest city, and nothing is looked for near there
 
 
 #: Towns that are a word as well: a "nice walk" is not in Nice.
@@ -76,6 +78,15 @@ def named_in(title: str) -> list:
         if place is not None and place.name.lower() == said.lower() and place.people >= 100_000 and (place.lat or place.lon):
             return [place]
     return []
+
+
+def country_in(title: str) -> str:
+    """The country a video's title names, by its letters: "Shengli night market, Taiwan - Video"."""
+    import re
+    for part in reversed(re.split(r"\s[-–—|]\s|,|\bin\b|:", title)):
+        if (met := places._region(part.strip())) is not None and not met[1]:
+            return met[0]
+    return ""
 
 
 def stays(track: Any, size: tuple) -> float:
@@ -142,7 +153,17 @@ class Ambient(QObject):
         self._timer.start()
         named = named_in(title or "")
         if named and self.where is None:                # the page says where it is: a person would read that first too
-            self._placed.emit(Where(named[0].name, named[0].lat, named[0].lon, named[0].country, "the page's title says so"))
+            self._placed.emit(Where(named[0].name, named[0].lat, named[0].lon, named[0].country, TITLE_SAYS))
+        elif self.where is None and (land := country_in(title or "")):
+            self.land = land
+            name = country_name(land)
+            if (heart := places.heart_of(name)) is not None:
+                self._placed.emit(Where(name, heart.lat, heart.lon, land, TITLE_SAYS, wide=True))
+
+    @property
+    def placed(self) -> bool:
+        """Whether she knows the town, and not only the country."""
+        return self.where is not None and not self.where.wide
 
     def end(self) -> None:
         self._timer.stop()
@@ -217,10 +238,10 @@ class Ambient(QObject):
         if self.on is None and self.thing is None and self.late is None and (one := self._next(follower)) is not None:
             self._take(one)                     # not while her window about a thing stands: that one is read to its end first, and the sign has the next turn
         self._things(follower, now)
-        if self.where is None and not self.land and self.read and self._hunches < 3 and now - self._hunch_at > 8.0:
+        if not self.placed and not self.land and self.read and self._hunches < 3 and now - self._hunch_at > 8.0:
             self._hunch_at, self._hunches = now, self._hunches + 1
             threading.Thread(target=self._hunch, name="aurelia-video-land", daemon=True).start()
-        if self.where is None and not self._placing and len(self.read) >= 2:
+        if not self.placed and not self._placing and len(self.read) >= 2:
             self._work_out_where()
         if self.where is not None and now - self._sky_at > 45.0 and any("plane" in str(kind).lower() or "aircraft" in str(kind).lower() for kind in follower.counted):
             self._sky_at = now
@@ -368,7 +389,7 @@ class Ambient(QObject):
         self.read[one.key] = sign
         self.asking.add(one.key)
         self.asked[one.key] = one.text
-        threading.Thread(target=self._look_up, args=(one.key, sign, self.where, self.land), name="aurelia-video-sign", daemon=True).start()
+        threading.Thread(target=self._look_up, args=(one.key, sign, self.where if self.placed else None, self.land), name="aurelia-video-sign", daemon=True).start()
 
     def _look_up(self, key: str, sign: signs.Sign, where: Optional[Where], land: str) -> None:
         found = None
@@ -386,7 +407,7 @@ class Ambient(QObject):
     def _came(self, key: str, found: Optional[premises.Premises]) -> None:
         self.asking.discard(key)
         self.behind[key] = found
-        if found is not None and self.where is None and (found.lat or found.lon) and not found.others:
+        if found is not None and not self.placed and (found.lat or found.lon) and not found.others:
             self._placed.emit(Where(found.town or found.name, found.lat, found.lon, found.country, f"{found.name} is there, and nowhere else by that name", exact=True))
         if key == self.on:
             self._show(key, found)
@@ -403,7 +424,7 @@ class Ambient(QObject):
             rows = {"It says": sign.text[:80], **found.rows()}
             kind = found.kind or kind
         elif sign.kind == signs.BUILDING and self.research.scholar.online:
-            rows["On the map"] = "nothing by this name near here" if self.where else "not looked for: I do not know yet where this is"
+            rows["On the map"] = "nothing by this name near here" if self.placed else "not looked for: I do not know yet where this is"
         snapshot = self.research.sightings.album.of(key)
         if snapshot is not None and snapshot.english:
             rows = {"It says": rows.pop("It says"), "In English": snapshot.english[:110], **rows, "Language": snapshot.language}
@@ -539,7 +560,7 @@ class Ambient(QObject):
         threading.Thread(target=work, name="aurelia-video-where", daemon=True).start()
 
     def _place_known(self, where: Where) -> None:
-        if self.where is not None:
+        if self.placed or self.where is not None and where.wide:
             return
         self.where = where
         self.research.record.add("video placed", place=where.name, how=where.how, lat=round(where.lat, 4), lon=round(where.lon, 4))
@@ -552,7 +573,7 @@ class Ambient(QObject):
         try:
             room = self.research.proof.desk.room
             reports = room.about([town], town, most=4)
-            self._news.emit([(r.article.title[:110], r.outlet, r.article.at) for r in reports if town.lower() in r.article.whole.lower()][:4])
+            self._news.emit([(r.article.title[:110], r.outlet, r.article.at) for r in reports if town.lower() in r.article.whole[:len(r.article.title) + 300].lower()][:4])     # named far down, it is news about somewhere else
         except Exception:
             log.exception("The news of a place was not had")
 
@@ -575,13 +596,14 @@ class Ambient(QObject):
         where = self.where
         if where is None or not self.research.follower.on:
             return
-        land = country_name(where.country) if where.country else ""
+        land = country_name(where.country) if where.country and not where.wide else ""
         story = Story(PLACE_STORY, where.name[:60], ttl_seconds=600)
         spots = [(where.lat, where.lon, where.name[:40]), *((f.lat, f.lon, f.name[:30]) for f in self.behind.values() if f is not None and (f.lat or f.lon))][:8]
         story.map("map", "WHERE THIS IS", [{"id": f"p{n}", "lat": lat, "lon": lon, "label": label, "severity": "info" if n == 0 else "neutral"} for n, (lat, lon, label) in enumerate(spots)],
                   region=", ".join(filter(None, (where.name, land))), slot="primary_left")
         story.actions("go", "GO THERE", {"globe": "Stand there on the globe"}, slot="primary_left")
-        story.entity("place", "THIS STREET", "generic", where.name[:60], {"How I know": where.how}, slot="primary_left")        # the country stands under the map
+        if where.how != TITLE_SAYS:             # the name stands under the map: only what she worked out herself is explained
+            story.entity("place", "HOW I KNOW", "generic", where.name[:60], {"Because": where.how}, slot="primary_left")
         if self.headlines:
             story.timeline("news", f"NEWS FROM {where.name.upper()[:30]}", [{"id": f"n{n}", "ts": outlet[:40] or "news", "label": title} for n, (title, outlet, _) in enumerate(self.headlines)], slot="primary_left")
         if self.flying:

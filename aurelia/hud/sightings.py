@@ -20,7 +20,7 @@ from ..mind import premises, registered, signs, tails, vehicles
 from ..mind import eyes as sight
 from ..mind.eyes import PEOPLE
 from ..mind.nets import SURE
-from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat
+from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat, garbled
 from ..mind.tongues import READER, SPOKEN, Translator
 from .scan import Row, ScanPanel
 
@@ -92,10 +92,13 @@ class Sightings(QObject):
                 continue
             if not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) or everyday(line) for line in lines):
                 continue
+            if garbled(" ".join(lines)) or re.search(r"[|→←↑↓⇒]", " ".join(lines)) and not re.search(r"[^\W\d_]{4,}", " ".join(lines)):
+                continue
             room = 0.35 * tall
             view = picture[max(0, int(top - room)):min(height, int(bottom + room)), max(0, int(left - room)):min(width, int(right + room))].copy()
             cut = left < 4 or top < 4 or right > width - 4 or bottom > height - 4       # by the edge: not the view to keep
-            self.album.sign(lines, [keys.get(id(p), "") for p in pieces], view, at, score, tall * (0.45 if cut else 1.0))
+            self.album.sign(lines, [keys.get(id(p), "") for p in pieces], view, at, score, tall * (0.45 if cut else 1.0), cut=cut)
+        self.album.forget_marks([one.text for one in list(self.research.follower.finds.laid_over)])
         with self._wake:
             self._wake.notify_all()
 
@@ -186,7 +189,7 @@ class Sightings(QObject):
                 wait = wait or any(key.startswith("translate_") for key in list(research.abilities.getting))
         if one.found is None and research.scholar.online and not everyday(one.text):
             where = research.ambient.where
-            near = (where.lat, where.lon) if where is not None else None
+            near = (where.lat, where.lon) if where is not None and not where.wide else None
             names = [one.text, *one.lines] if len(one.lines) > 1 else [one.text]
             for name in list(dict.fromkeys(names))[:3]:
                 sort = signs.read(name)
@@ -282,7 +285,8 @@ class Sightings(QObject):
             return self.panel.clear()
         screen = self.host.manager._screen_for(QPointF(self.host.manager._pointer()))
         room = 4 if screen.height() < 1000 else 6 if screen.height() < 1300 else 8
-        written = [one for one in (*self.album.known(SIGN), *self.album.known(CALLSIGN)) if one.done and one.sure and (one.told or everyday(one.text) or len(flat(one.text)) >= 4)]
+        numbers = {flat(one.text) for one in self.album.known(CALLSIGN)}         # an aircraft's number stands there once, as what it is
+        written = [one for one in (*self.album.known(SIGN), *self.album.known(CALLSIGN)) if one.done and one.sure and (one.told or everyday(one.text) or len(flat(one.text)) >= 4) and not (one.kind == SIGN and flat(one.text) in numbers)]
         driven = self._apart(one for one in self.album.known(VEHICLE) if one.views and not one.nothing and (one.done or one.last - one.first > 1.0))
         written.sort(key=lambda one: (one.told, one.first))
         chosen = (written[-max(room - 3, room - len(driven)):] + driven[-max(3, room - len(written)):])[-room:] if driven else written[-room:]
@@ -296,7 +300,7 @@ class Sightings(QObject):
         """One of each sort: ten grey cars are one line, with the best picture of them."""
         out: dict[str, Sighting] = {}
         for one in vehicles:
-            name = one.tail or one.title.lower()
+            name = one.tail or ("aircraft" if any(word in one.title.lower() for word in ("plane", "aircraft", "jet")) else one.title.lower())      # one plane is white in the sun and grey against it
             held = out.pop(name, None)
             out[name] = held if held is not None and len(held.rows) >= len(one.rows) and held.views[0][0] > one.views[0][0] else one
         return list(out.values())

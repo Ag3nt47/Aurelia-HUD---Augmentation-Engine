@@ -57,6 +57,7 @@ VIDEO = "In this video"                     # the list of what is in it
 MOST_THINGS, FIGURE_S = 6, 5.0              # so many moving things are listed; a figure goes when it was not read for so long
 
 log = logging.getLogger("aurelia.hud")
+EVERYDAY = {"car", "truck", "bus", "van", "motorcycle", "bicycle", "scooter", "taxi", "train", "tram", "streetcar", "boat", "airplane", "aircraft", "dog", "cat", "bird", "horse"} | BODIES       # no article on these unasked
 PEOPLE = {"person"}            # what the finder calls them
 #: So common that a word for it somewhere else means nothing.
 EVERYWHERE = {"chair", "bottle", "cup", "book", "television", "laptop", "cell phone", "clock", "keyboard", "mouse", "handbag", "backpack", "tie", "traffic light", "bowl", "potted plant"}
@@ -244,7 +245,7 @@ class Research(QObject):
         self.follower.passing = self.sightings.passes
         self.follower.covered = lambda x, y: host._covered((x, y))
         self.wardrobe = Wardrobe(self)          # what somebody wears, once the pointer rests on them
-        self.scholar.town = lambda: self.ambient.where.name if self.ambient.where is not None and self.follower.area is not None else ""
+        self.scholar.town = lambda: self.ambient.where.name if self.ambient.placed and self.follower.area is not None else ""
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
         self._scenery, self._no_video = False, ("", 0.0)      # whether it was seen to be more than text; and the window that only seemed to play one
@@ -266,6 +267,7 @@ class Research(QObject):
         self.proof, self.radar = Proof(self), Radar(self)
         self.scholar.diver.lands, self.scholar.resting = self.proof.whereabouts.in_passing, self.proof.whereabouts.hunch.rest
         self._passed: dict[str, signs.Sign] = {}        # the signs a video went by
+        self._listed = 0.0              # when there last was something in the video to list
         self._figures: dict[tuple[int, int], tuple[signs.Sign, float]] = {}     # scores, times and prices in it: by where they stand, for they change
         self._read_just_now: dict[str, tuple[signs.Sign, tuple[float, float]]] = {}
         self._own_lately: list[tuple[tuple[int, int, int, int], float]] = []    # her own windows of the last half minute, for what was read just before one was known
@@ -1079,6 +1081,13 @@ class Research(QObject):
         # was taken, and the tag at her reticle. They go along with what they name: where one was a while ago says nothing, so these
         # are not kept in mind as her windows are.
         at_reticle = getattr(getattr(self.host, "reticle", None), "tag_box", None)
+        # Where she looked beneath her own windows the street is all there: a shop sign often hangs just where they stand.
+        unseen = self.follower.unseen
+        if unseen is not None and unseen.shape == picture.shape[:2]:
+            picture[unseen] = 0
+            mine, self._own_lately = [], []
+        else:
+            unseen = None
         tags = [*self.follower.tags_lately(), *([tuple(at_reticle)] if at_reticle else [])] if area else []
         self._own_lately = [(box, at) for box, at in self._own_lately if now - at < 30 and box not in mine] + [(box, now) for box in mine]
         for x, y, w, h in (*mine, *tags):       # her own windows and labels, where they cannot be kept out of the picture
@@ -1092,7 +1101,9 @@ class Research(QObject):
         written = [one for one in written if one.score >= 0.85]
         if run != self.follower.run:
             return                              # that video is gone
-        if len(written) > 24 or sum(len(one.text.split()) > 5 for one in written) >= 4:
+        # Many pieces of writing are a page of text, unless somebody walks about among them: a market street is hung with signs all over.
+        walks = sum(track.stays and not track.lost for track in list(self.follower.tracker.shown)) >= 2
+        if len(written) > (90 if walks else 24) or sum(len(one.text.split()) > 5 for one in written) >= (12 if walks else 4):
             self._read_just_now = {}
             if not self._scenery and self._video is not None:
                 self._no_video = self._video.window, time.monotonic()       # it never was anything else: it is read, not followed
@@ -1108,7 +1119,7 @@ class Research(QObject):
         self._read_just_now = {}
         typed = {word for text, at in getattr(self.host, "heard", ()) if time.monotonic() - at < 90 for word in re.findall(r"[a-z]+", text.lower())}
         # A window of hers that opened while the picture was taken is known by now.
-        hers = [box for box, _ in self._own_lately] + [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
+        hers = [] if unseen is not None else [box for box, _ in self._own_lately] + [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
         title, pointer = re.sub(r"\W", "", (self._video.window if self._video else "").lower()), self.scholar.point
         own_process = os.getpid()
         street, keys = [], {}
@@ -1196,6 +1207,14 @@ class Research(QObject):
         self._figures = {spot: (sign, at) for spot, (sign, at) in self._figures.items() if now - at < FIGURE_S}
         read = [sign for sign, _ in list(self._figures.values())[-3:]]      # the signs stand in the list of what was seen, each with its picture
         rows += [Row("#" if sign.kind in signs.FIGURES else "≡", sign.text[:80], (sign.rows.get("Means") or sign.rows.get("Leads to") or sign.rows.get("Road") or sign.rows.get("It is a") or sign.kind)[:110], None, "read") for sign in read]
+        if rows:
+            self._listed = now
+        elif self.panel.title != VIDEO or now - self._listed > 2.0:     # a moment without anything is no reason to go; a list of nothing is
+            if self.panel.title == VIDEO:
+                self.panel.clear()
+            return
+        else:
+            return
         self.panel.foot, self.panel.place = 2, "left"
         self.panel.show_rows(VIDEO, rows, QPointF(sheet.geometry().center()) if sheet is not None else QPointF())
 
@@ -1399,8 +1418,10 @@ class Research(QObject):
         if first is not None and self.scholar.online:
             if not self._has_window(track.number):
                 return                          # let go of for good while she looked: nothing is asked about it
-            self._thing.emit(look, ASKING, run, None)       # what it is stands in its window while the encyclopedia is asked
-        if self.scholar.online:
+            if name.lower() not in EVERYDAY:
+                self._thing.emit(look, ASKING, run, None)       # what it is stands in its window while the encyclopedia is asked
+        plain = first is not None and name.lower() in EVERYDAY
+        if self.scholar.online and not plain:   # what a car is everybody knows
             look.found = self.scholar.lookup.about(re.split(r" or |, ", name)[0], look.sort, news=not name.islower() and name.lower() not in BODIES)     # cars and SUVs are in the news everywhere
             look.rows |= {**({"In short": look.found.line} if look.found.line else {}), **look.found.facts}
             look.links = list(look.found.links)
