@@ -15,8 +15,9 @@ from typing import Any, Callable, Iterator, Optional
 
 import numpy as np
 
-EVERY_S = 0.4           # the best picture of so long is kept: while somebody walks a sign is plain for less than half a second
-MOST = 150              # and no more than these: some fifty megabytes
+EVERY_S = 0.19          # the best picture of so long is kept: while somebody walks a small sign is plain for a few pictures only
+MOST = 280              # and no more than these: some ninety megabytes
+BESIDE_S = 0.6          # so near in time to one that was gone through, only the parts of it that had lettering are looked at from near
 CRISPER = 1.25          # so much sharper than the one before, a picture is kept though it shows the same
 LEAST_TALL = 9          # letters lower than this say nothing, even enlarged
 CHANGED = 5.0           # a picture that differs less than this from the one before shows nothing new
@@ -29,6 +30,7 @@ class Moment:
     jpeg: bytes = field(repr=False)
     small: Any = field(repr=False)
     flying: list = field(default_factory=list)      # where aircraft were: what is painted on them is no sign
+    only: Optional[set[int]] = None                 # the parts to look at from near: those that had lettering a moment before or after. None: all of them
     theirs: Optional[Callable[[Any], bool]] = field(default=None, repr=False)      # tells what was laid over the video then, and is no sign
 
     def picture(self) -> Any:
@@ -46,7 +48,7 @@ class Moments:
         self._since = 0.0
         self._last: Any = None
         self._last_crisp = 0.0
-        self._gone: list[float] = []                # when those that were gone through were taken
+        self._gone: dict[float, Optional[set[int]]] = {}      # when those that were gone through were taken, and which parts had lettering
         self.dropped = 0
 
     def clear(self) -> None:
@@ -86,7 +88,7 @@ class Moments:
         if not ok:
             return
         with self._lock:
-            self._kept.append(Moment(best[1], jpeg.tobytes(), best[3], best[4], best[5]))
+            self._kept.append(Moment(best[1], jpeg.tobytes(), best[3], best[4], theirs=best[5]))
             if len(self._kept) > MOST:              # of the closest two in time one goes: every stretch keeps a picture
                 kept = list(self._kept)
                 del self._kept[min(range(1, len(kept) - 1), key=lambda n: kept[n + 1].at - kept[n - 1].at)]
@@ -101,18 +103,33 @@ class Moments:
             n = max(range(len(self._kept)), key=lambda n: (min((abs(self._kept[n].at - at) for at in self._gone), default=0.0), self._kept[n].at))
             one = self._kept[n]
             del self._kept[n]
-            self._gone.append(one.at)
+            near = [had for at, had in self._gone.items() if abs(at - one.at) <= BESIDE_S and had is not None]
+            one.only = set().union(*near) if near else None
+            self._gone[one.at] = None
             return one
 
+    def had(self, one: Moment, boxes: list[tuple], width: int, height: int) -> None:
+        """Where lettering was found in a picture that was gone through."""
+        parts = {n for n, (x, y, w, h, _) in enumerate(_parts(width, height)) if n and any(x <= a + c / 2 <= x + w and y <= b + d / 2 <= y + h for a, b, c, d in boxes)}
+        with self._lock:
+            if one.at in self._gone:
+                self._gone[one.at] = parts
 
-def pieces(nets: Any, picture: Any, letters: str = "", go_on: Callable[[], bool] = lambda: True) -> Iterator[list]:
+
+def _parts(width: int, height: int) -> list[tuple[int, int, int, int, int]]:
+    """The whole picture, then parts of it that overlap: where each is, and how long it is made for the reader."""
+    wide, tall = width / (COLUMNS - (COLUMNS - 1) * OVER), height / (ROWS - (ROWS - 1) * OVER)
+    return [(0, 0, width, height, 1600)] + [(round(c * wide * (1 - OVER)), round(r * tall * (1 - OVER)), round(wide), round(tall), 1280) for r in range(ROWS) for c in range(COLUMNS)]
+
+
+def pieces(nets: Any, picture: Any, letters: str = "", go_on: Callable[[], bool] = lambda: True, only: Optional[set[int]] = None) -> Iterator[list]:
     """All lettering of one picture, a part at a time: the whole of it, and then overlapping parts of it, enlarged."""
     from .nets import _shared, clearer
     height, width = picture.shape[:2]
     there: list = []
-    wide, tall = width / (COLUMNS - (COLUMNS - 1) * OVER), height / (ROWS - (ROWS - 1) * OVER)
-    parts = [(0, 0, width, height, 1600)] + [(round(c * wide * (1 - OVER)), round(r * tall * (1 - OVER)), round(wide), round(tall), 1280) for r in range(ROWS) for c in range(COLUMNS)]
-    for x, y, w, h, longest in parts:
+    for n, (x, y, w, h, longest) in enumerate(_parts(width, height)):
+        if n and only is not None and n not in only and not any(x <= one.middle[0] <= x + w and y <= one.middle[1] <= y + h for one in there):
+            continue
         if not go_on():
             return
         part = clearer(picture[y:y + h, x:x + w])

@@ -139,7 +139,7 @@ def test_what_the_quick_look_missed_is_found_in_the_kept_picture(app, work, monk
     from test_hud_follow import until
     research, asked = work.research, []
 
-    def pieces(nets, picture, letters, go_on):
+    def pieces(nets, picture, letters, go_on, only=None):
         asked.append(picture.shape)
         yield [Written("O PIANO", 0.95, (400.0, 200.0), (180.0, 40.0), 0.0), Written("Her own card", 0.95, (900.0, 600.0), (180.0, 40.0), 0.0)]
     monkeypatch.setattr(module.closer, "pieces", pieces)
@@ -165,7 +165,7 @@ def test_the_close_look_waits_for_room_and_goes_on_after_the_video(app, work, mo
     from test_hud_follow import until
     use, parts = [0.95], []
 
-    def pieces(nets, picture, letters, go_on):
+    def pieces(nets, picture, letters, go_on, only=None):
         if go_on():
             parts.append(1)
             yield [Written("O PIANO", 0.95, (400.0, 200.0), (180.0, 40.0), 0.0)]

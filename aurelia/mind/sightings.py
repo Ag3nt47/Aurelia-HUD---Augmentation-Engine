@@ -88,7 +88,8 @@ class Sighting:
         if self.kind != SIGN or self.told:
             return True
         if self.fixed:
-            return self.said.get(self.fixed, (0, 0.0))[1] >= 0.75
+            times, good = self.said.get(self.fixed, (0, 0.0))
+            return good >= 0.75 or times >= 3 and good >= 0.65         # hazy, and the same every time
         return sum(times for times, _ in self.said.values()) >= 2 or max((good for _, good in self.said.values()), default=0.0) >= 0.88
 
 
@@ -124,7 +125,8 @@ def smeared(a: str, b: str) -> bool:
     """Two hazy readings of one line, a moment apart: a word of it came out the same, and much of the rest."""
     a, b = a.lower(), b.lower()
     same = {w for w in re.findall(r"[^\W\d_]{4,}", a)} & set(re.findall(r"[^\W\d_]{4,}", b))
-    return bool(same) and min(len(a), len(b)) >= 10 and SequenceMatcher(None, flat(a), flat(b), autojunk=False).ratio() >= 0.6
+    much = SequenceMatcher(None, flat(a), flat(b), autojunk=False).ratio()
+    return min(len(a), len(b)) >= 10 and (bool(same) and much >= 0.6 or min(len(flat(a)), len(flat(b))) >= 12 and much >= 0.68)
 
 
 def sharp(picture: np.ndarray) -> float:
@@ -200,8 +202,9 @@ class Album:
             one.lines = max(one.said, key=lambda said: (min(one.said[said][0], 3) + (len(said) > 1) + 2 * (one.said[said][1] - 0.8), len("".join(said)), one.said[said][1]))
             if of is None and not one.fixed and len(one.said) >= 3 and max(good for _, good in one.said.values()) < 0.9:
                 one.lines = self._between(one)
-            if of is not None:
-                one.fixed = lines
+            if of is not None:              # it stands, unless a picture of the street had it plainer and as much of it
+                better = max(one.said, key=lambda said: one.said[said][1])
+                one.fixed = better if one.said[better][1] > score + 0.05 and len(flat("".join(better))) >= 0.9 * len(flat(text)) else lines
             elif one.fixed and score >= 0.95 and len(flat(text)) > len(flat("".join(one.fixed))):
                 one.fixed = lines                   # nearer now, and more of it
             one.lines = one.fixed or one.lines

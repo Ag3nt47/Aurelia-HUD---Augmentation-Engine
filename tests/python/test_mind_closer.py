@@ -130,3 +130,42 @@ def test_smeared_readings_of_one_line_are_one_sign():
         album.sign([text], [], view, 1.0 + n, 0.7, 12.0)
     assert len(album.known("sign")) == 1
     assert not smeared("HOTEL CENTRAL", "HOTEL MIRADOURO") and not smeared("Calle Mayor", "Calle Sol")
+
+
+def test_a_second_look_does_not_put_a_worse_reading_in_place_of_a_better_one():
+    from aurelia.mind.sightings import Album
+    album, view = Album(), np.zeros((30, 90, 3), np.uint8)
+    one = album.sign(["Green line"], [], view, 1.0, 0.95, 12.0)
+    assert album.sign(["6reen 1ine"], [], None, 1.0, 0.7, 0.0, "sign", one).text == "Green line"
+    assert album.sign(["Green lines daily"], [], None, 1.0, 0.93, 0.0, "sign", one).text == "Green lines daily"
+
+
+def test_a_hazy_word_that_is_the_same_every_time_is_believed():
+    from aurelia.mind.sightings import Album
+    album, view = Album(), np.zeros((30, 90, 3), np.uint8)
+    for n in range(3):
+        one = album.sign(["WIFI"], [], view, 1.0 + n, 0.7, 12.0)
+    album.sign(["WIFI"], [], None, 4.0, 0.7, 0.0, "sign", one)
+    assert one.sure
+
+
+def test_beside_a_picture_already_read_only_the_parts_with_lettering_are_looked_at():
+    moments = closer.Moments()
+    for n in range(4):
+        moments.offer(street(n), n * 0.3)
+        moments.settle()
+    first = moments.next()
+    assert first.only is None
+    moments.had(first, [(20, 20, 60, 20)], 1280, 720)                # top left
+    second = moments.next()
+    assert second.at == 0.0 and second.only is None                    # too far away in time to know
+    moments.had(second, [], 1280, 720)
+    assert moments.next().only == {1}
+
+    class Reader:
+        looks = 0
+
+        def writing(self, part, least, longest, letters, known):
+            type(self).looks += 1
+            return []
+    assert len(list(closer.pieces(Reader(), street(), only={1}))) == 2 == Reader.looks       # the whole, and that part

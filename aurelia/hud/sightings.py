@@ -33,7 +33,7 @@ VEHICLES = {"car", "truck", "bus", "train", "motorcycle", "boat", "airplane", "v
 LEAST_SIDE = 44                 # a vehicle smaller than this in the video's own pixels tells nothing
 ALOFT = {"airplane", "helicopter"}
 ROOM = 0.7                      # the kept pictures are gone through only while no more of the processor than this is in use
-AFTER_S = 180.0                 # and for so long after their video is over
+AFTER_S = 300.0                 # and for so long after their video is over
 WIDEST_VIEW, WIDEST_ALOFT = 960, 1600       # a view is kept no larger than this: what is painted on an aircraft is small, and all there is of it is wanted
 
 
@@ -99,11 +99,13 @@ class Sightings(QObject):
             video, began, self.closely_now = self._video, time.monotonic(), True
             self.changed.emit()
             try:
-                picture = moment.picture()
-                for written in closer.pieces(self.research.nets, picture, self.letters(), lambda: video == self._video and self._room()):
+                picture, boxes = moment.picture(), []
+                for written in closer.pieces(self.research.nets, picture, self.letters(), lambda: video == self._video and self._room(), moment.only):
+                    boxes += [one.box for one in written]
                     written = [one for one in written if moment.theirs is None or not moment.theirs(one)]
                     if written and video == self._video:
                         self.read(written, {}, picture, moment.at, moment.flying)
+                self.moments.had(moment, boxes, picture.shape[1], picture.shape[0])
             except Exception:
                 log.exception("A kept picture could not be gone through")
             log.debug("a kept picture took %.1f s; %d more to read, %d let go; %d signs so far", time.monotonic() - began, len(self.moments), self.moments.dropped, len(self.album.known(SIGN)))
@@ -446,6 +448,7 @@ def closely(nets: Any, one: Sighting, letters: str = "", fine: bool = False) -> 
         score = sum(p.score for p in pieces) / len(pieces)
         if not any(alike(a, b) for a in lines for b in one.lines) and len(flat("".join(lines))) < (0.6 if fine else 1.0) * len(flat(one.text)) or len(flat("".join(lines))) < 0.9 * read_well:
             continue                    # a corner of it only
+        lines = [closer.mended(line, score) for line in lines]
         if best is None or score * len(flat("".join(lines))) > best[1] * len(flat("".join(best[0]))):
             best = (lines, score)
         if score >= (0.8 if fine else SURE):
