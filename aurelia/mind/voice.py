@@ -20,11 +20,17 @@ from typing import Callable, Optional
 import numpy as np
 
 from . import fetch
+from .duplex import Duplex
+from .manner import Heard, listen
+from .turns import finished
 
 log = logging.getLogger("aurelia.voice")
 RATE = 16000
 FRAME = RATE * 30 // 1000            # 30 ms
 TALKING_ON_S = 14.0                  # after an exchange, no name is needed for this long
+REST_MS = 360                        # after so short a rest what was said is read already, and taken if it sounds complete
+SURE_MS = 480                        # longer than a "mm-hm": somebody wants the floor
+EARLY_S = 10.0                       # a longer speech is read once, when it is over
 
 
 class Detector:
@@ -41,6 +47,21 @@ class Detector:
         self.level = 0.0
         #: Raised while Aurelia speaks, so that its own voice from the speakers is not taken for a person.
         self.guard = 1.0
+        #: Below one for whisper mode: softer sounds are taken for speech too.
+        self.keen = 1.0
+        self.rested: Optional[np.ndarray] = None     # what was said until the short rest that is just now, for whoever takes it
+        self._number = self._last_loud = self._long = 0
+        self.marks: deque = deque(maxlen=8)          # for each finished piece, what tells whether anything came after a rest
+
+    @property
+    def mark(self) -> tuple[int, int]:
+        """This piece of speech and how far it goes: the same after a rest as long as nothing more was said."""
+        return self._number, self._last_loud
+
+    @property
+    def lasted_ms(self) -> int:
+        """How long someone has been speaking, rests at the end not counted."""
+        return self._last_loud * 30 if self.speaking else 0
 
     def feed(self, sound: np.ndarray, whole: bool = False) -> tuple[list[np.ndarray], bool]:
         """The finished pieces of speech in this sound, and whether someone just began to speak.
@@ -50,7 +71,7 @@ class Detector:
         while len(self._rest) >= FRAME:
             frame, self._rest = self._rest[:FRAME], self._rest[FRAME:]
             power = float(np.sqrt(np.mean(frame.astype(np.float32) ** 2)))
-            loud = power > max(260.0, self._floor * 3.2) * self.guard
+            loud = power > max(260.0 * self.keen, self._floor * 3.2) * self.guard
             self.level = min(1.0, power / 6000.0)
             if not loud:
                 # The room's own noise, followed down fast and up slowly.
@@ -61,10 +82,16 @@ class Detector:
                 if self._loud >= self._start:
                     self.speaking, began, self._still = True, True, 0
                     self._speech = list(self._before)
+                    self._number, self._last_loud, self._long = self._number + 1, self._start, self._start
                     self._before.clear()
             else:
                 self._speech.append(frame)
                 self._still = 0 if loud else self._still + 1
+                self._long += 1
+                if loud:
+                    self._last_loud, self.rested = self._long, None
+                elif self._still == REST_MS // 30:
+                    self.rested = np.concatenate(self._speech)
                 if self._still >= self._end or len(self._speech) >= self._longest:
                     done.append(self._take())
         if whole and self._speech:
@@ -73,10 +100,13 @@ class Detector:
 
     def _take(self) -> np.ndarray:
         said = np.concatenate(self._speech)
+        self.marks.append(self.mark)
+        self.rested = None
         self._speech, self.speaking, self._loud, self._still = [], False, 0, 0
         return said
 
     def drop(self) -> None:
+        self.rested = None
         self._speech, self.speaking, self._loud, self._still, self._rest = [], False, 0, 0, np.zeros(0, np.int16)
 
 
@@ -194,20 +224,30 @@ def is_echo(heard: str, spoken: list[str]) -> bool:
 
 class Hearing:
     """``feed`` takes sound from any source. ``heard(text, addressed)`` comes from a thread of its
-    own with what was said; ``began()`` at once when someone starts to speak; ``ready(problem)`` once
-    the ear is loaded, with nothing, or with why there is none."""
+    own with what was said; ``began()`` at once when someone starts to speak, ``sure()`` when it is more than a word of
+    agreement, ``nothing()`` when it was no speech, or she herself; ``ready(problem)`` once the ear is loaded, with nothing,
+    or with why there is none."""
 
     def __init__(self, ear: Callable[[], object], *, heard: Callable[[str, bool], None], began: Callable[[], None] = lambda: None, level: Callable[[float], None] = lambda v: None,
                  ready: Callable[[str], None] = lambda problem: None) -> None:
         self._make, self._heard, self._began, self._level, self._ready = ear, heard, began, level, ready
+        self.sure: Callable[[], None] = lambda: None
+        self.nothing: Callable[[], None] = lambda: None
         self.mode = "off"            # off, hold (while the key is down), open (call it by name)
         self.holding = False
         self.detector = Detector()
+        self.duplex: Optional[Duplex] = None         # takes her own voice out of the microphone, when there is one
+        self.last = Heard(0.0, 0.0, 0.0)             # how the last thing heard was said
+        self.over_her = False                        # and whether she was speaking meanwhile
         self.spoken: deque[str] = deque(maxlen=8)
         self.talking_until = 0.0
         self._speech: queue.Queue = queue.Queue(maxsize=8)
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
+        self._told = -1                              # the piece of speech that ``sure`` was called for
+        self._blind = False                          # she speaks with a voice nobody can listen in on
+        self._blind_loud = self._blind_quiet = 0
+        self._read: tuple = (None, "")               # what was read at a short rest, and of which piece
         self.ear = None
         self.problem = ""            # why the last try to get an ear failed; stands until one succeeds
         self.names: Callable[[], str] = lambda: ""      # what may be spoken of just now
@@ -221,7 +261,15 @@ class Hearing:
 
     def stop(self) -> None:
         self.mode = "off"
-        self._speech.put(None)
+        while True:                 # nobody waits for what is still unread, nor for a listener that never came
+            try:
+                self._speech.put_nowait(None)
+                return
+            except queue.Full:
+                try:
+                    self._speech.get_nowait()
+                except queue.Empty:
+                    pass
 
     def hold(self, down: bool) -> None:
         """The talk key."""
@@ -232,30 +280,80 @@ class Hearing:
             elif self.holding:
                 self.holding = False
                 for said in self.detector.feed(np.zeros(0, np.int16), whole=True)[0]:
-                    self._put(said, True)
+                    self._put(said, True, self.detector.marks[-1])
 
     def exchange(self) -> None:
         """Aurelia just answered: what comes next is taken as an answer to it."""
         self.talking_until = time.monotonic() + TALKING_ON_S
 
+    def hers(self, sounding: bool, tapped: bool = False) -> None:
+        """She speaks aloud, or no more. ``tapped``: with a voice whose sound can be taken out of the microphone's."""
+        known = tapped and self.duplex is not None
+        self._blind = sounding and not known
+        self.detector.guard = 2.6 if self._blind else 1.0
+
+    @property
+    def unsure(self) -> bool:
+        """Whether a sound just now may be she herself: with a voice that cannot be taken out, until headphones are likely."""
+        return self._blind and not (self._blind_quiet >= 60 and self._blind_loud * 12 < self._blind_quiet)
+
     def feed(self, sound: bytes) -> None:
         if self.mode == "off" and not self.holding:
             return
+        early = taken_back = sure = False
         with self._lock:
-            pieces, began = self.detector.feed(np.frombuffer(sound, np.int16))
+            samples, detector = np.frombuffer(sound, np.int16), self.detector
+            if self._blind and len(samples):        # does anything of her come back?
+                loud = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2))) > max(200.0, detector._floor * 2.5)
+                self._blind_loud, self._blind_quiet = self._blind_loud * 0.995 + loud * len(samples) / FRAME, self._blind_quiet * 0.995 + (not loud) * len(samples) / FRAME
+            if self.duplex is not None:
+                samples = self.duplex.feed(samples)
+                if self.duplex.retracted and detector.speaking:
+                    detector.drop()
+                    taken_back = True
+            pieces, began = detector.feed(samples)
+            marks = list(detector.marks)[len(detector.marks) - len(pieces):]
             holding = self.holding
+            if detector.lasted_ms >= SURE_MS and detector.mark[0] != self._told:
+                self._told, sure = detector.mark[0], True
+            if detector.rested is not None:
+                early, detector.rested = (detector.rested, detector.mark), None
         self._level(self.detector.level)
-        if began:
-            self._began()
-        for piece in pieces:
-            self._put(piece, holding)
+        if taken_back:
+            self.nothing()
+        if not self.unsure:
+            if began:
+                self._began()
+            if sure:
+                self.sure()
+        if early and self._speech.empty() and len(early[0]) < EARLY_S * RATE:
+            self._put(early[0], holding, early[1], True)
+        for piece, mark in zip(pieces, marks):
+            self._put(piece, holding, mark)
 
-    def _put(self, sound: np.ndarray, addressed: bool) -> None:
+    def _put(self, sound: np.ndarray, addressed: bool, mark: tuple = (), early: bool = False) -> None:
         if len(sound) >= RATE // 4:
             try:
-                self._speech.put_nowait((sound, addressed))
+                self._speech.put_nowait((sound, addressed, mark, early))
             except queue.Full:
                 log.info("Too much is being said at once; one piece was left out.")
+                self.nothing()
+
+    def _words(self, sound: np.ndarray, mark: tuple) -> str:
+        """What was said. What was read at a short rest is not read again when nothing came after it."""
+        if mark and self._read[0] == mark:
+            return self._read[1]
+        text = (self.ear.read(sound, self.names()) if isinstance(self.ear, WhisperEar) else self.ear.read(sound)).strip()
+        self._read = (mark, text)
+        return text
+
+    def _over(self, mark: tuple) -> bool:
+        """Ends the piece now, if nobody has gone on speaking since."""
+        with self._lock:
+            if not self.detector.speaking or self.detector.mark != mark:
+                return False
+            self.detector.drop()
+            return True
 
     def _tell_ready(self) -> None:
         try:
@@ -272,17 +370,24 @@ class Hearing:
             return
         self.problem = ""
         self._tell_ready()
-        from .commands import called
+        from .commands import called, understand
         while (item := self._speech.get()) is not None:
-            sound, addressed = item
+            sound, addressed, mark, early = item
             try:
-                text = (self.ear.read(sound, self.names()) if isinstance(self.ear, WhisperEar) else self.ear.read(sound)).strip()
+                text = self._words(sound, mark)
             except Exception:
                 log.exception("Speech could not be read")
+                self.nothing()
                 continue
+            if early and not (text and finished(called(text)[1], understand(text) is not None) and self._over(mark)):
+                continue                    # a rest in the middle: the whole of it comes later
             if not text or is_echo(text, list(self.spoken)):
+                if text and self._blind:
+                    self._blind_quiet = 0
+                self.nothing()
                 continue
             named, _ = called(text)
+            self.last, self.over_her = listen(sound), self._blind or bool(self.duplex and self.duplex.share > 0.05)
             self._heard(text, addressed or named or time.monotonic() < self.talking_until)
 
 

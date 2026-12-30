@@ -177,6 +177,7 @@ class Assistant(QObject):
         self._voice_here.connect(self._take_voice)
         self.speaker = Speaker(self, started=self._speaking, quiet=self._fell_silent)
         self.hearing = Hearing(lambda: open_ear(self.profile.hearing_model, self.profile.threads), heard=self._heard.emit, began=self._began.emit, level=self._level.emit, ready=self._ears.emit)
+        self.turns: Any = None          # who has the floor when both speak, and how softly she does: aurelia/hud/features/duplex.py
         self.listen = listen
         self.microphone: Optional[Microphone] = None
         self.keys = Hotkeys() if hotkeys else None
@@ -454,7 +455,8 @@ class Assistant(QObject):
 
     # The speaker's voice: the real one unless the HUD is muted.
     def speak(self, text: str, done, hold_ms: Optional[int] = None) -> None:
-        loud = not self.manager.policy.muted and not self.on_call and getattr(self._real_voice, "spoken", False)
+        loud = not self.manager.policy.muted and not self.on_call and not (self.turns and self.turns.hushed()) and getattr(self._real_voice, "spoken", False)
+        self.hearing.hers(loud, getattr(self._real_voice, "tapped", False))
         (self._real_voice if loud else self._no_voice).speak(text, done, hold_ms)
 
     def set_voice(self, kind: str) -> None:
@@ -518,12 +520,11 @@ class Assistant(QObject):
         if self.manager.director.active and not self.manager.director.paused:
             self.manager.director.toggle_pause()  # one voice at a time; it goes on afterwards
             self._held_tour = True
-        self.hearing.detector.guard = 2.6
         self.hearing.spoken.append(sentence)
         self.manager.caption.say(sentence, footnote=self._sent_picture, controls=False)
 
     def _fell_silent(self) -> None:
-        self.hearing.detector.guard = 1.0
+        self.hearing.hers(False)
         self.hearing.exchange()
         self._sent_picture = ""
         if self._held_tour:
@@ -614,9 +615,13 @@ class Assistant(QObject):
         """Someone starts to speak: Aurelia gives way at once."""
         self._make_ready()
         self.reticle.set_state("listen")
+        if self.turns and self.turns.began():
+            return
         cut = self.speaker.stop()
         if cut is not None:
             self.talk.cut_off(cut)
+            self.hearing.hers(False)
+            self.hearing.exchange()             # who cuts in need not say her name
 
     def _names_at_hand(self) -> str:
         """What may well be spoken of now: the names in what lies under the pointer, in the last story and on the storyboard.
@@ -635,6 +640,10 @@ class Assistant(QObject):
         if self.steps.dictating and self.steps.heard(text):
             self.bar.heard(text)
             return
+        if self.turns:
+            if (said := self.turns.taken(text, addressed)) is None:
+                return
+            text, addressed = said
         if not (addressed or in_bar or self.steps.dictating):
             return
         self.bar.heard(text)

@@ -48,6 +48,11 @@ class style:
 
     name, pace = ANGERONA, 1.35
     feeling = 1.0                      # slower over something grave, quicker over good news
+    ease, loud = 1.0, 1.0              # slower and softer late at night, or to someone who speaks quietly
+
+
+#: Hears what goes to the loudspeaker, as loud as it is played, so that she can be told from a person in the microphone.
+tap: Optional[object] = None
 
 
 def choose(name: str = "", pace: float = 0.0) -> None:
@@ -62,7 +67,7 @@ def feel(factor: float = 1.0) -> None:
 
 
 def _pace() -> float:
-    return min(FASTEST, max(SLOWEST, style.pace * style.feeling))
+    return min(FASTEST, max(SLOWEST, style.pace * style.feeling * style.ease))
 
 
 def folder() -> Path:
@@ -353,11 +358,14 @@ class _Stream(QIODevice):
         super().__init__(parent)
         self._held, self.whole, self._guard = bytearray(), False, threading.Lock()
         self._given = bytearray()               # the last of what was handed out, for how loud it is
+        self.duck, self.paused, self._loud = 1.0, False, style.loud
+        self.given = self.fed = 0                   # bytes that were played, and that there are so far
         self.open(QIODevice.OpenModeFlag.ReadOnly)
 
     def feed(self, sound: bytes, last: bool) -> None:
         with self._guard:
             self._held += sound
+            self.fed += len(sound)
             self.whole = last
 
     def isSequential(self) -> bool:
@@ -365,18 +373,37 @@ class _Stream(QIODevice):
 
     def bytesAvailable(self) -> int:
         with self._guard:
-            return len(self._held) + super().bytesAvailable() if self.whole else max(len(self._held), RATE)
+            return len(self._held) + super().bytesAvailable() if self.whole and not self.paused else max(len(self._held), RATE)
 
     def readData(self, most: int) -> bytes:
         with self._guard:
             most -= most % 2
-            out = bytes(self._held[:most])
-            del self._held[:most]
-            out = out if self.whole or out else bytes(min(most, 960))
+            want = 0.0 if self.paused else style.loud * self.duck
+            if self.paused and self._loud < 0.01:       # she holds her place, without a sound
+                out = bytes(min(most, 960))
+            else:
+                out = bytes(self._held[:min(most, 960) if self.paused else most])
+                del self._held[:len(out)]
+                self.given += len(out)
+                if want != 1.0 or self._loud != 1.0:
+                    out = self._softly(out, want)
+                out = out if self.whole and not self.paused or out else bytes(min(most, 960))
             self._given += out
             if len(self._given) > 4 * RATE:             # a second is enough: no loudspeaker holds back more
                 del self._given[:-2 * RATE]
-            return out
+        if tap is not None and out:
+            tap.add(self, out, RATE)
+        return out
+
+    def _softly(self, sound: bytes, want: float) -> bytes:
+        """As loud as wanted, and there in 20 ms: a step would click."""
+        import numpy as np
+        samples = np.frombuffer(sound, "<i2").astype(np.float32)
+        steps = np.minimum(np.arange(1, len(samples) + 1) / 480, 1.0)
+        samples *= self._loud + (want - self._loud) * steps
+        self._loud = self._loud + (want - self._loud) * float(steps[-1]) if len(steps) else self._loud
+        self._loud = want if abs(self._loud - want) < 1e-3 else self._loud
+        return samples.astype("<i2").tobytes()
 
     def loudness(self, behind: int = 0) -> float:
         """How loud it is, 0 to 1, so many bytes before the last that were handed out."""
@@ -395,7 +422,7 @@ class _Stream(QIODevice):
 class NaturalVoice(QObject):
     """A voice as ``spatial.narrator`` has them: ``speak`` and ``stop``."""
 
-    spoken = True
+    spoken = tapped = True
     _made = Signal(int, bytes, bool)
     _failed = Signal(int)
 
@@ -407,6 +434,7 @@ class NaturalVoice(QObject):
         self._whole = self._playing = False
         self._sink = self._buffer = None
         self._text, self._hold = "", None
+        self._duck, self._paused = 1.0, False
         self._made.connect(self._got)
         self._failed.connect(self._give_up)
         self._late = QTimer(self, singleShot=True)
@@ -427,12 +455,40 @@ class NaturalVoice(QObject):
     def stop(self) -> None:
         self._number += 1
         self._done = None
+        self._duck, self._paused = 1.0, False
         self._waiting.clear()
         self._whole = self._playing = False
         self._late.stop()
         self.hush()
         if self._instead:
             self._instead.stop()
+
+    def duck(self, loud: float) -> None:
+        """Turns her down while somebody else says something, or up again."""
+        self._duck = loud
+        if self._buffer is not None:
+            self._buffer.duck = loud
+
+    def hold(self, on: bool) -> bool:
+        """Silent, and later on from the same word. False when there is nothing to hold."""
+        if on and self._done is None:
+            return False
+        self._paused = on
+        if self._buffer is not None:
+            self._buffer.paused = on
+        return True
+
+    def softly(self, loud: float, pace: float) -> None:
+        """How what is said next sounds."""
+        style.loud, style.ease = loud, pace
+
+    def so_far(self) -> str:
+        """The part of the sentence that was heard, about."""
+        if self._buffer is None or not self._buffer.given:
+            return ""
+        seconds, words = self._buffer.given / (2 * RATE), self._text.split()
+        share = self._buffer.given / max(1, self._buffer.fed) if self._buffer.whole else min(1.0, seconds * 17 / max(1, len(self._text)))
+        return " ".join(words[:max(1, round(share * len(words)))])
 
     def _got(self, number: int, sound: bytes, last: bool) -> None:
         if number != self._number:
@@ -490,13 +546,14 @@ class NaturalVoice(QObject):
         form.setChannelCount(1)
         form.setSampleFormat(QAudioFormat.SampleFormat.Int16)
         self._buffer = _Stream(self)
+        self._buffer.duck, self._buffer.paused = self._duck, self._paused
         self._buffer.feed(b"".join([sound, *self._waiting]), self._whole)
         self._waiting.clear()
         self._sink = QAudioSink(device, form, self)
         number = self._number
 
         def changed(state) -> None:
-            if number == self._number and state in (QAudio.State.IdleState, QAudio.State.StoppedState) and self._whole:
+            if number == self._number and state in (QAudio.State.IdleState, QAudio.State.StoppedState) and self._whole and not self._paused:
                 self.hush()
                 QTimer.singleShot(60, self, lambda: number == self._number and self._next())
         self._sink.stateChanged.connect(changed)
@@ -509,5 +566,7 @@ class NaturalVoice(QObject):
             sink.stop()
             sink.deleteLater()
         if self._buffer is not None:
+            if tap is not None:
+                tap.over(self._buffer)
             self._buffer.deleteLater()
             self._buffer = None

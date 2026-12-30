@@ -126,6 +126,7 @@ class Sounds:
     def __init__(self, folder: Path, on: bool = True, loud: float = 0.24, speaking: Callable[[], bool] = lambda: False, played: Callable[[str], None] = lambda name: None) -> None:
         self.folder, self.on, self.loud, self._speaking, self.played = folder, on, loud, speaking, played
         self.quiet = False                      # for as long as the screen is ignored
+        self.soft = 1.0                         # less late at night; nothing on a call, where the other end would hear it, save a warning
         self._last: dict[str, float] = {}
         self._made: dict[str, object] = {}
         self._files: Optional[dict[str, Path]] = None
@@ -133,7 +134,7 @@ class Sounds:
 
     def play(self, name: str) -> bool:
         now = time.monotonic()
-        if not self.on or self.quiet or now - self._last.get(name, -99.0) < GAPS.get(name, 0.1):
+        if not self.on or self.quiet or self.soft <= 0 and name != "warning" or now - self._last.get(name, -99.0) < GAPS.get(name, 0.1):
             return False
         self._last[name] = now
         self.played(name)
@@ -143,7 +144,7 @@ class Sounds:
             effect = self._made.get(name) or self._load(name)
             if effect is None:
                 return True
-            effect.setVolume(self.loud * (UNDER_SPEECH if self._speaking() else 1.0))
+            effect.setVolume(self.loud * (self.soft or UNDER_SPEECH) * (UNDER_SPEECH if self._speaking() else 1.0))
             effect.play()
         except Exception as error:              # no sound is no reason for anything else to stop
             log.info("No sound effects: %s", error)

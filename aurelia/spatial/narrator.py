@@ -78,6 +78,19 @@ class QtVoice:
         self._late.stop()
         self._engine.stop()
 
+    def hold(self, on: bool) -> bool:
+        """Silent, and later on from about the same word."""
+        if self._done is None:
+            return False
+        self._engine.pause() if on else self._engine.resume()
+        self._late.start(60000)
+        return True
+
+    def softly(self, loud: float, pace: float) -> None:
+        """How what is said next sounds."""
+        self._engine.setVolume(loud)
+        self._engine.setRate(max(-1.0, min(1.0, pace - 1.0)))
+
 
 def default_voice(natural: bool = False):
     """The computer's own voice or, when it is wanted and here, Aurelia's."""
