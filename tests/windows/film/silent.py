@@ -404,6 +404,7 @@ def street(name, first="person|pedestrian|man|woman", then="car|van|truck|suv|pe
     place(name)
     sign(10.0)
     along(then, 2.6, 40)
+    mark("plates", marked=where().get("plates"), later=True)       # a car takes its turn: more are marked by now
     off()
     sign(8.0)
     globe(name)
