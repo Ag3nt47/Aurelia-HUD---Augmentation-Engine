@@ -21,7 +21,7 @@ from urllib.parse import quote_plus
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
-from ..mind import card, eyes as sight, fetch, games, mood, natural, registered, signs, vehicles
+from ..mind import card, eyes as sight, closer, fetch, games, mood, natural, registered, signs, vehicles
 from ..mind.abilities import BY_KEY, Abilities, megabytes
 from ..mind.dive import Diver, View
 from ..mind.nets import Nets
@@ -1153,25 +1153,33 @@ class Research(QObject):
         title, pointer = re.sub(r"\W", "", (self._video.window if self._video else "").lower()), self.scholar.point
         own_process = os.getpid()
         street, keys = [], {}
-        for one in [*written, *unsure]:
+        def not_the_streets(one: Any) -> bool:
+            """Whether it is hers, the page's or the browser's, by how things stood when this picture was taken: the closer look at it comes later."""
             flat = re.sub(r"\W", "", one.text.lower())
-            if area and self._video_root and (over := window_at(area[0] + one.middle[0], area[1] + one.middle[1]))[0] not in (0, self._video_root) and over[1] != own_process:
-                continue                        # another program's window lies over that part of the video: what it says is no sign of the street
             shared = SequenceMatcher(None, flat, title, autojunk=False).find_longest_match().size if area and title else 0
             if shared >= 12 or len(flat) >= 5 and flat in title and abs(area[0] + one.middle[0] - pointer[0]) < 460 and abs(area[1] + one.middle[1] - pointer[1]) < 60:
-                continue                        # the tag at her reticle, which says what window it is in and moves with the hand: so much of a window's title is on no shop
+                return True                        # the tag at her reticle, which says what window it is in and moves with the hand: so much of a window's title is on no shop
             if area and any(x - 6 <= area[0] + one.middle[0] <= x + w + 6 and y - 6 <= area[1] + one.middle[1] <= y + h + 6 for x, y, w, h in hers):
-                continue                        # her own card, read back
+                return True                        # her own card, read back
             if any(_within(one.box, (x - area[0] - 2, y - area[1] - 2, w + 4, h + 4)) >= OWN_SHARE for x, y, w, h in tags):
-                continue                        # a word that lies partly in one of her tags is hers too: the tag went on with its thing while the picture was read
+                return True                        # a word that lies partly in one of her tags is hers too: the tag went on with its thing while the picture was read
             if its_own is not None and not its_own(*one.middle):
-                continue                        # a page or the desktop, seen beside the video or over it
+                return True                        # a page or the desktop, seen beside the video or over it
             if typed and (said := re.findall(r"[a-z]+", one.text.lower())) and all(word in typed for word in said):
-                continue                        # what the person just typed into her bar, caught in the picture
+                return True                        # what the person just typed into her bar, caught in the picture
             if one.size[1] < 12 or _OWN_TAG.search(one.text) or _own_note(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
-                continue
+                return True
             if self._own_label(one.text) or self._own_words(one, area):
-                continue                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
+                return True                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
+            return False
+
+        covered = False
+        for one in [*written, *unsure]:
+            if area and self._video_root and (over := window_at(area[0] + one.middle[0], area[1] + one.middle[1]))[0] not in (0, self._video_root) and over[1] != own_process:
+                covered = True
+                continue                        # another program's window lies over that part of the video: what it says is no sign of the street
+            if not_the_streets(one):
+                continue
             if one.score < 0.85:
                 street.append(one)
                 continue
@@ -1189,7 +1197,7 @@ class Research(QObject):
                 if key:
                     keys[id(one)] = key
                     self.ambient.saw(key, sign)
-        self.sightings.read(street, keys, picture, shot)
+        self.sightings.read(street, keys, picture, shot, theirs=not_the_streets, keep=not covered)
 
     def _own_words(self, one: Any, area: Any) -> bool:
         """Whether this is a piece of what she wrote under a sign herself. Her words go along with the sign, so they are not quite where they were

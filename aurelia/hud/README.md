@@ -203,8 +203,10 @@ Rest the pointer on a video of a street, and she works through it by herself and
 | A sign on a shop, a café, a hotel; a street name | Takes hold of it with amber brackets that go along with it, writes what it is beside it, and puts a card at the edge away from it: what the place is, its address, when it is open, its site. After a few seconds the card scrolls; when the sign leaves the picture, or the next one waits, she lets go and the card goes. When the camera has walked past the sign before the map has answered, the card still comes, is read down for about six seconds and then goes |
 | A sign in another language | The same, with what it says in English. It is translated on your computer |
 | Any vehicle | A quick snapshot of it, and from that what it is. The model only when it clearly leads |
-| People, cars, animals | Each gets brackets and a number, and stands in the list at the edge. People are "person", and nothing more |
-| A car that is large enough in the picture | Its number plate gets a light amber box that goes along with the car. That is all: what the plate says is not read out, not kept and not looked up |
+| Cars, buses, trams, boats, aircraft | Each gets brackets and a number, and stands in the list at the edge |
+| People | Followed and counted, and no box, until you put the pointer on somebody: that one is boxed, followed and looked at closely |
+| A car that is large enough in the picture | Its number plate gets a light amber box that goes along with the car, with what it says beside it once that was read well, or twice alike. The car's line in the list shows it too, with the plate enlarged. It is gone when the video is, goes into no file, and is never looked up |
+| An aircraft | What it is, then the number on its tail. With the number: its type, airline and country, and where it is now, from the open networks and from God's Eye View where that is installed, with a map and a button that follows it on the globe. Not for one that belongs to a person or whose owner asked not to be shown |
 | The street itself | A map of where it is, once she knows: from the page's title, or from a name on a sign that stands in one place only. With it the news from that town, and, when aircraft were seen in the video, what flies over that town now (now, and not when it was filmed) |
 
 **What somebody wears.** Rest the pointer on one person, in a video or on a photo, or go along with them for a second as they
@@ -220,8 +222,7 @@ about 8 seconds on four idle cores, and longer while the computer is busy.
 **Hands off.** The pointer need not be on the video. Leave the mouse alone for three seconds while a video plays anywhere on the
 screen, and she finds it and follows it (it takes her about six seconds in all). With nobody at the pointer she also takes the
 things in it in turn: a car, a bus, a tram, a boat, an aircraft, a dog, a horse. Each gets the lock brackets and a window of what she
-knows of it for nine seconds, and is then let go, window and all. Signs come first. People are followed and not looked into by herself. A car she
-took up by herself is not read for its plate. What you locked yourself stays yours. Move the mouse, and from there the video is followed
+knows of it for nine seconds, and is then let go, window and all. Signs come first. People are followed and not looked into by herself. What you locked yourself stays yours. Move the mouse, and from there the video is followed
 only while the pointer is on it.
 
 A sign is taken one at a time, the largest first, and not again for a minute and a half. **Put the pointer on a sign** and that one is
@@ -243,7 +244,7 @@ read again from its snapshot by a larger reader, one line in a second or two. Si
 gone sooner is missed. Small, slanted and ornate lettering is still misread at times, and a name read wrongly is not found on the map.
 
 Plates are found by the *plate finder* ability, which she fetches the first time a car in a video is large enough (18 MB). It says where
-a plate is and cannot read one. Until it is there she goes by where lettering stands on a car, which found none of the 17 plates a person
+a plate is, and the reader for signs reads it. Until it is there she goes by where lettering stands on a car, which found none of the 17 plates a person
 sees in ten pictures of a street. The plate finder found 10 of those 17, all 8 that are clear and 2 of the 9 small ones, and marked nothing
 else: no sign, no shop front and none of her own windows. On 253 cars in photos in which people had drawn the plates it marked 89 of 113
 plates that could be seen, put 1 box in a wrong place (a board with a name on a car's door) and marked none of 45 cars that showed no
@@ -252,6 +253,12 @@ is marked only when two looks agree on where it is, which takes about a second: 
 a walk along parked cars 6 to 10 plates were marked where there were none before, each for about half a second to a second until the
 car was out of the picture, and none in a wrong place. One look takes about a tenth of a second on two processor cores, more than twice
 what the look at the lettering took: while cars are that near, her finder looks about three times a second instead of four.
+
+**Nothing readable is let go by.** The quick look has to keep up with the video, and misses what is small, slanted or dim. So she keeps
+the sharpest picture of every second and a half, and goes through each from near when there is time: the whole of it, then six parts,
+enlarged. Signs found that way are translated and looked up like the others, also when the street has long gone by. The title of the list
+says how many pictures she still has to read, so you know what she may have missed so far. The pictures are in memory only, and go
+with the video. This is slow on a computer without a strong processor, and never holds the video up.
 
 **The video comes first.** While she follows one, her networks take turns instead of all working at once, she stands level with other
 programs instead of ahead of them, and only the pieces of the screen where a box moved are painted again. Between two of her pictures
@@ -412,7 +419,7 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | Translating signs | OPUS-MT, Helsinki-NLP, University of Helsinki, Apache-2.0 or CC BY 4.0, as ONNX by Xenova; one language at a time | about 110 MB each |
 | Following in videos | D-FINE small, trained on COCO, Apache-2.0 | 42 MB |
 | Working on the graphics card | ONNX Runtime with DirectML, Microsoft, MIT; on Windows | 25 MB |
-| Finding number plates | D-FINE nano plate detector by tinylens, trained on Open Images, Apache-2.0. It says where a plate is and cannot read one | 18 MB |
+| Finding number plates | D-FINE nano plate detector by tinylens, trained on Open Images, Apache-2.0. It says where a plate is; the reader for signs reads it | 18 MB |
 | An eye for places | GeoCLIP with CLIP ViT-L/14, MIT | 347 MB |
 | Clearing pictures | Real-ESRGAN, BSD-3-Clause | 5 MB |
 | God's Eye View | Bilawal Sidhu's live 3D globe, MIT; a program of its own, with Node.js | 800 MB |

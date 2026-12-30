@@ -1,0 +1,153 @@
+"""Pictures of a video that are gone through once more, closely, for lettering the quick look missed.
+
+While a video plays the quick look has to keep up with it, and small, slanted or dim lettering is past before it is seen. So the
+sharpest picture of every moment is kept, and gone through from near when there is time: also when the scene is long gone. Nothing
+here is ever waited for by the video. The pictures are in memory only and go with the video."""
+
+from __future__ import annotations
+
+import re
+import threading
+from collections import deque
+from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
+from typing import Any, Callable, Iterator, Optional
+
+import numpy as np
+
+EVERY_S = 0.45          # the best picture of so long is kept: while somebody walks a sign is plain for less than a second
+MOST = 120              # and no more than these: some fifty megabytes
+LEAST_TALL = 9          # letters lower than this say nothing, even enlarged
+CHANGED = 5.0           # a picture that differs less than this from the one before shows nothing new
+COLUMNS, ROWS, OVER = 3, 2, 0.3
+
+
+@dataclass
+class Moment:
+    at: float
+    jpeg: bytes = field(repr=False)
+    small: Any = field(repr=False)
+    flying: list = field(default_factory=list)      # where aircraft were: what is painted on them is no sign
+    theirs: Optional[Callable[[Any], bool]] = field(default=None, repr=False)      # tells what was laid over the video then, and is no sign
+
+    def picture(self) -> Any:
+        import cv2
+        return cv2.imdecode(np.frombuffer(self.jpeg, np.uint8), cv2.IMREAD_COLOR)
+
+
+class Moments:
+    """Safe to use from any thread."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._kept: deque[Moment] = deque()
+        self._best: Optional[tuple] = None          # crispness, when, the picture, a small one, what flies, what is not the street's
+        self._since = 0.0
+        self._last: Any = None
+        self.dropped = 0
+
+    def clear(self) -> None:
+        with self._lock:
+            self._kept.clear()
+            self._best, self._last, self._since, self.dropped = None, None, 0.0, 0
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._kept)
+
+    def offer(self, picture: Any, at: float, flying: Optional[list] = None, theirs: Optional[Callable[[Any], bool]] = None) -> None:
+        import cv2
+        small = cv2.resize(cv2.cvtColor(picture[..., :3], cv2.COLOR_BGR2GRAY), (96, 54), interpolation=cv2.INTER_AREA)
+        half = cv2.resize(picture[..., :3], None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+        crisp = float(cv2.Laplacian(cv2.cvtColor(half, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+        with self._lock:
+            if self._best is None:
+                self._since = at
+            if self._best is None or crisp > self._best[0]:
+                self._best = (crisp, at, picture[..., :3].copy(), small, list(flying or []), theirs)
+            due = at - self._since >= EVERY_S
+        if due:
+            self.settle()
+
+    def settle(self) -> None:
+        """The best picture of the moment that is over is kept, unless it shows what the one before showed."""
+        import cv2
+        with self._lock:
+            best, self._best = self._best, None
+            if best is None or self._last is not None and float(np.abs(best[3].astype(np.int16) - self._last).mean()) < CHANGED:
+                return
+            self._last = best[3].astype(np.int16)
+        ok, jpeg = cv2.imencode(".jpg", best[2], [cv2.IMWRITE_JPEG_QUALITY, 93])
+        if not ok:
+            return
+        with self._lock:
+            self._kept.append(Moment(best[1], jpeg.tobytes(), best[3], best[4], best[5]))
+            if len(self._kept) > MOST:              # of the closest two in time one goes: every stretch keeps a picture
+                kept = list(self._kept)
+                del self._kept[min(range(1, len(kept) - 1), key=lambda n: kept[n + 1].at - kept[n - 1].at)]
+                self.dropped += 1
+
+    def next(self) -> Optional[Moment]:
+        """The latest first: what it says is still wanted then."""
+        with self._lock:
+            return self._kept.pop() if self._kept else None
+
+
+def pieces(nets: Any, picture: Any, letters: str = "", go_on: Callable[[], bool] = lambda: True) -> Iterator[list]:
+    """All lettering of one picture, a part at a time: the whole of it, and then overlapping parts of it, enlarged."""
+    from .nets import _shared, clearer
+    height, width = picture.shape[:2]
+    there: list = []
+    wide, tall = width / (COLUMNS - (COLUMNS - 1) * OVER), height / (ROWS - (ROWS - 1) * OVER)
+    parts = [(0, 0, width, height, 1600)] + [(round(c * wide * (1 - OVER)), round(r * tall * (1 - OVER)), round(wide), round(tall), 1280) for r in range(ROWS) for c in range(COLUMNS)]
+    for x, y, w, h, longest in parts:
+        if not go_on():
+            return
+        part = clearer(picture[y:y + h, x:x + w])
+        high, broad = part.shape[:2]
+
+        def known(box: tuple) -> bool:
+            return any(one.score >= 0.9 and _shared((box[0] + x, box[1] + y, box[2], box[3]), one.box) > 0.4 for one in there)
+        new = []
+        for one in nets.writing(part, 0.6, longest=longest, letters=letters, known=known):
+            left, top, across, down = one.box
+            if one.size[1] < LEAST_TALL or x and left < 5 or y and top < 4 or x + w < width - 2 and left + across > broad - 5 or y + h < height - 2 and top + down > high - 4:
+                continue                            # cut through by the edge of this part, and whole in the next
+            one = replace(one, middle=(one.middle[0] + x, one.middle[1] + y), text=mended(one.text, one.score))
+            if all(one.score > other.score for other in there if _shared(one.box, other.box) >= 0.3):
+                new.append(one)
+        there += new
+        yield new
+
+
+#: Words that stand on signs all over the world. A reading that is one of them but for a letter or two is that word.
+_WORDS = """restaurante restaurant ristorante trattoria pizzeria osteria taverna cafeteria coffee bakery panaderia pasteleria pastelaria padaria boulangerie patisserie brasserie bistro
+farmacia pharmacy pharmacie apotheke hospital hotel hostal hostel pousada pensao apartments supermercado supermarket supermarche mercado market marche minimarket
+tickets ticket inside outside information entrance entrada exit salida saida sortie ausgang eingang welcome closed fechado cerrado aberto abierto open
+yellow orange purple silver tours official sightseeing historical premium tourist museum museu museo gallery theatre teatro cinema library biblioteca university universidade school
+station estacion estacao airport aeropuerto aeroporto parking police policia polizei bombeiros souvenirs souvenir jewellery fashion shoes sapataria florist optica barber salon beauty
+avenue avenida boulevard street square piazza plaza praca parque garden jardim bridge castle palace palacio cathedral church igreja iglesia
+menu cocktails cerveja cerveza breakfast lunch dinner sandwich burger chicken espetada espetadas espada banana chocolate gelateria icecream seafood marisqueira bacalhau
+private property warning caution danger peligro perigo attention speed limit bicycle pedestrian electronics telephone insurance immobilien imobiliaria exchange cambio
+""".split()
+_BY_LENGTH: dict[int, list[str]] = {}
+for _word in _WORDS:
+    _BY_LENGTH.setdefault(len(_word), []).append(_word)
+
+
+def mended(text: str, score: float) -> str:
+    """"Reslaurante" is "Restaurante": only for words of six letters or more that were not read plainly, and off by one or two letters."""
+    if score >= 0.97:
+        return text
+
+    def one(found: re.Match) -> str:
+        word = found[0]
+        low = word.lower()
+        if len(low) < 6 or low in _WORDS:
+            return word
+        near = sorted(((SequenceMatcher(None, low, w, autojunk=False).ratio(), w) for n in (len(low) - 1, len(low), len(low) + 1) for w in _BY_LENGTH.get(n, [])), reverse=True)[:2]
+        if not near or near[0][0] < 0.76 or len(near) > 1 and near[0][0] - near[1][0] < 0.05:      # or two are as near: then it is not known which
+            return word
+        best = near[0][1]
+        return best.upper() if word.isupper() else best.capitalize() if word[0].isupper() else best
+    return re.sub(r"[^\W\d_]+", one, text)

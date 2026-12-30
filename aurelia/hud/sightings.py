@@ -11,12 +11,12 @@ import logging
 import threading
 import re
 import time
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from PySide6.QtCore import QObject, QPointF, Signal
 from PySide6.QtGui import QImage
 
-from ..mind import premises, registered, signs, tails, vehicles
+from ..mind import closer, premises, registered, signs, tails, vehicles
 from ..mind import eyes as sight
 from ..mind.eyes import PEOPLE
 from ..mind.lookup import COMPANY, PRIVATE, UNSHOWN
@@ -47,6 +47,8 @@ class Sightings(QObject):
         self.panel.place, self.panel.foot = "left", 1
         self.host.manager.guests.append(self.panel)
         self._wake = threading.Condition()
+        self.moments = closer.Moments()         # pictures of what went by, to be gone through closely
+        self.closely_now = False
         self._run = 0
         self._about: dict[str, Any] = {}        # what is known of a make of car: asked for once
         self._pictures: dict[int, tuple[float, QImage]] = {}
@@ -56,13 +58,43 @@ class Sightings(QObject):
     def begin(self, title: str, same: bool) -> None:
         if not same:
             self.album.clear()
+            self.moments.clear()
             self._pictures.clear()
         self._run += 1
         for able in ((SIGN, CALLSIGN), (VEHICLE,)):
             threading.Thread(target=self._work, args=(self._run, able), name=f"aurelia-look-into-{able[0]}", daemon=True).start()
+        threading.Thread(target=self._go_through, args=(self._run,), name="aurelia-look-closely", daemon=True).start()
+
+    def _go_through(self, run: int) -> None:
+        """The kept pictures one after the other, each closely, as long as this video is followed. What is found goes the same way as what the quick look finds."""
+        while run == self._run:
+            moment = None if self.host.ignoring or not self.research.abilities.has("reader") else self.moments.next()
+            if moment is None:
+                with self._wake:
+                    self._wake.wait(0.8)
+                continue
+            self.closely_now, began = True, time.monotonic()
+            self.changed.emit()
+            try:
+                picture = moment.picture()
+                for written in closer.pieces(self.research.nets, picture, self.letters(), lambda: run == self._run and not self.host.ignoring):
+                    written = [one for one in written if moment.theirs is None or not moment.theirs(one)]
+                    if written and run == self._run:
+                        self.read(written, {}, picture, moment.at, moment.flying)
+            except Exception:
+                log.exception("A kept picture could not be gone through")
+            log.debug("a kept picture took %.1f s; %d more to read, %d let go; %d signs so far", time.monotonic() - began, len(self.moments), self.moments.dropped, len(self.album.known(SIGN)))
+            self.closely_now = False
+            self.changed.emit()
+
+    @property
+    def to_read(self) -> int:
+        """How many pictures she has not gone through closely yet: she knows what she may still have missed."""
+        return len(self.moments) + self.closely_now
 
     def end(self) -> None:
         self._run += 1
+        self.moments.clear()
         with self._wake:
             self._wake.notify_all()
         self.panel.clear()
@@ -77,10 +109,14 @@ class Sightings(QObject):
         ambient = self.research.ambient
         return (ambient.where.country if ambient.where is not None else "") or ambient.land
 
-    def read(self, written: list[Any], keys: dict[int, str], picture: Any, at: float) -> None:
+    def read(self, written: list[Any], keys: dict[int, str], picture: Any, at: float, flying: Optional[list] = None,
+             theirs: Optional[Callable[[Any], bool]] = None, keep: bool = True) -> None:
         """On the reader's thread: all lettering in one picture that is of the street, and what each piece is followed by."""
         height, width = picture.shape[:2]
-        flying = [box for name, box in self._followed() if name.lower() in ALOFT]
+        if flying is None:                      # the quick look: this picture is kept too, for a closer one
+            flying = [box for name, box in self._followed() if name.lower() in ALOFT]
+            if keep:                            # no other program's window lay over the video
+                self.moments.offer(picture, at, flying, theirs)
         for board in signs.whole(written):
             pieces = [one for row in board for one in row]
             lines = [" ".join(one.text for one in row) for row in board]
@@ -300,7 +336,9 @@ class Sightings(QObject):
         chosen.sort(key=lambda one: -one.first)
         rows = [self._row(one) for one in chosen]
         sheet = self.research.follower.sheet
-        self.panel.show_rows(TITLE, rows, QPointF(sheet.geometry().center()) if sheet is not None else QPointF())
+        # She knows what she may have missed so far, and says so.
+        title = f"{TITLE} · {left} picture{'s' if left != 1 else ''} to read" if (left := self.to_read) else TITLE
+        self.panel.show_rows(title, rows, QPointF(sheet.geometry().center()) if sheet is not None else QPointF())
 
     def _apart(self, vehicles: Iterable[Sighting]) -> list[Sighting]:
         """One of each sort: ten grey cars are one line, with the best picture of them. One whose plate was read is a line of its own."""

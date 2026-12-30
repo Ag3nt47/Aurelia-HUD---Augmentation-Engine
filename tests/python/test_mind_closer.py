@@ -1,0 +1,87 @@
+"""Pictures of a video that are gone through once more, for what the quick look missed."""
+import cv2
+import numpy as np
+import pytest
+
+from aurelia.mind import closer
+from aurelia.mind.nets import Written
+
+
+def street(shift=0, blur=0):
+    picture = np.full((720, 1280, 3), 90, np.uint8)
+    rng = np.random.default_rng(3 + shift)
+    for _ in range(60):
+        x, y = int(rng.integers(0, 1200)), int(rng.integers(0, 660))
+        cv2.rectangle(picture, (x, y), (x + 70, y + 50), tuple(int(v) for v in rng.integers(0, 255, 3)), -1)
+    return cv2.GaussianBlur(picture, (0, 0), blur) if blur else picture
+
+
+def test_of_every_moment_the_sharpest_picture_is_kept():
+    moments, clear = closer.Moments(), street()
+    for at, picture in ((0.0, street(blur=6)), (0.5, clear), (1.0, street(blur=4)), (1.7, street(blur=5))):
+        moments.offer(picture, at, ["over there"])
+    assert len(moments) == 1
+    kept = moments.next()
+    assert kept.at == 0.5 and kept.flying == ["over there"] and np.abs(kept.picture().astype(int) - clear).mean() < 6
+    assert moments.next() is None
+
+
+def test_a_picture_that_shows_nothing_new_is_not_kept():
+    moments = closer.Moments()
+    for n in range(20):
+        moments.offer(street(), n * 0.5)
+    assert len(moments) == 1
+    for n in range(20, 24):
+        moments.offer(street(1), n * 0.5)
+    moments.settle()
+    assert len(moments) == 2
+
+
+def test_when_there_are_too_many_every_stretch_keeps_one(monkeypatch):
+    monkeypatch.setattr(closer, "MOST", 6)
+    moments = closer.Moments()
+    for n in range(14):
+        moments.offer(street(n), n * 1.0)
+        moments.settle()
+    assert len(moments) == 6 and moments.dropped == 8
+    times = [moments.next().at for _ in range(6)]
+    assert times == sorted(times, reverse=True) and times[0] == 13.0 and times[-1] == 0.0       # the latest is read first
+
+
+def test_what_the_edge_of_a_part_cuts_is_taken_from_the_part_that_has_all_of_it():
+    word = (700, 300, 160, 40)                  # in the picture's own pixels
+
+    class Reader:
+        looks = 0
+
+        def writing(self, part, least, longest, letters, known):
+            type(self).looks += 1
+            if self.looks == 1:
+                return []                       # too small to be found in the whole picture
+            found = np.argwhere(part[..., 0] == 255)
+            if not len(found):
+                return []
+            (top, left), (bottom, right) = found.min(0), found.max(0)
+            return [Written("Reslaurante", 0.8 if right - left > 150 else 0.95, ((left + right) / 2, (top + bottom) / 2), (float(right - left), float(bottom - top)), 0.0)]
+    picture = np.full((720, 1280, 3), 120, np.uint8)
+    picture[word[1]:word[1] + word[3], word[0]:word[0] + word[2]] = 255
+    found = [one for part in closer.pieces(Reader(), picture) for one in part]
+    assert {one.text for one in found} == {"Restaurante"} and Reader.looks == 7
+    assert all(abs(one.middle[0] - 780) < 3 and abs(one.middle[1] - 320) < 3 for one in found)
+
+
+def test_she_stops_in_the_middle_of_a_picture_when_the_video_is_gone():
+    looks = []
+
+    class Reader:
+        def writing(self, part, *_, **__):
+            looks.append(1)
+            return []
+    list(closer.pieces(Reader(), street(), go_on=lambda: len(looks) < 2))
+    assert len(looks) == 2
+
+
+@pytest.mark.parametrize("read, score, stands", [("Reslaurante", 0.9, "Restaurante"), ("TICKCETS INSIDE", 0.92, "TICKETS INSIDE"), ("Yeltow bus", 0.78, "Yellow bus"), ("Farmacla", 0.8, "Farmacia"),
+                                                 ("Velhinho", 0.8, "Velhinho"), ("Reslaurante", 0.99, "Reslaurante"), ("ATM", 0.7, "ATM"), ("O PIANO", 0.7, "O PIANO"), ("Martinez", 0.8, "Martinez")])
+def test_a_word_every_street_knows_is_mended_and_a_name_is_left_alone(read, score, stands):
+    assert closer.mended(read, score) == stands

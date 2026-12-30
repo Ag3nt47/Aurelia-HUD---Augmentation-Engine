@@ -131,3 +131,30 @@ def test_only_an_aircraft_that_may_be_followed_is_asked_for_at_the_globe(work, o
     work._callsign(one)
     assert asked == (["3c0001"] if followed else [])
     assert (one.spot, one.globe) == (((51.4, 12.2), "http://localhost:4173/x") if followed else (None, "")) and ("God's Eye View" in one.rows) == followed
+
+
+def test_what_the_quick_look_missed_is_found_in_the_kept_picture(app, work, monkeypatch):
+    """And what was hers or the browser's when the picture was taken is no sign later either."""
+    from aurelia.mind.nets import Written
+    from test_hud_follow import until
+    research, asked = work.research, []
+
+    def pieces(nets, picture, letters, go_on):
+        asked.append(picture.shape)
+        yield [Written("O PIANO", 0.95, (400.0, 200.0), (180.0, 40.0), 0.0), Written("Her own card", 0.95, (900.0, 600.0), (180.0, 40.0), 0.0)]
+    monkeypatch.setattr(module.closer, "pieces", pieces)
+    research.nets = SimpleNamespace(threads=1, line=lambda *_, **__: ("", 0.0), writing=lambda *_, **__: [])
+    picture = np.random.default_rng(1).integers(0, 255, (720, 1280, 3), np.uint8)
+    work.begin("a street", False)
+    try:
+        work.read([], {}, picture, time.monotonic(), theirs=lambda one: "card" in one.text)
+        assert work.to_read == 0 and not asked          # the moment is not over yet
+        work.moments.settle()
+        assert until(app, lambda: any(one.text == "O PIANO" for one in work.album.known("sign")), 5.0)
+        assert asked == [(720, 1280, 3)] and not any("card" in one.text for one in work.album.known("sign"))
+        assert until(app, lambda: work.to_read == 0, 3.0)
+        work.read([], {}, picture[::-1].copy(), time.monotonic(), keep=False)      # another program's window lies over the video
+        work.moments.settle()
+        assert work.to_read == 0
+    finally:
+        work.end()
