@@ -64,7 +64,7 @@ CREDITS = []
 
 def titled(name, title):
     """A photo from Wikimedia Commons that was chosen before, by its title: no search is asked for."""
-    got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "titles": "|".join(f"File:{title}{end}" for end in (".jpg", ".JPG", ".png", ".jpeg")),
+    got = json.loads(fetch("https://commons.wikimedia.org/w/api.php", {"action": "query", "format": "json", "formatversion": 2, "titles": "|".join(f"File:{title}{end}" for end in (".jpg", ".JPG", ".png", ".jpeg", ".tif")),
                                                                           "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 1280, "iiextmetadatafilter": "LicenseShortName|Artist"}) or b"{}")
     for page in (got.get("query") or {}).get("pages") or []:
         for info in page.get("imageinfo") or []:
@@ -1450,7 +1450,7 @@ def main():
     env = {**os.environ, "FILM_OUT": str(OUT), "AURELIA_HOME": str(HOME), "LOCALAPPDATA": str(HOME), "PYTHONUTF8": "1", "AURELIA_SENSE_NOTES": "1"}
     (HOME / "welcomed").touch()
     (OUT / "voice.jsonl").touch()
-    get = subprocess.Popen([sys.executable, "-c", "import os\nfrom aurelia.mind import natural, eyes; natural.fetch(); eyes.fetch_eyes(); print('fetched', natural.ready(), eyes.ready())\nfrom aurelia.mind.abilities import Abilities, CATALOGUE\na = Abilities()\nfor one in CATALOGUE:\n    if one.key != os.environ.get('FILM_WITHOUT') and not a.has(one.key): a.fetch(one.key)\nprint('abilities', [one.key for one in CATALOGUE if a.has(one.key)])"], env=env)
+    get = subprocess.Popen([sys.executable, "-c", "import os\nfrom aurelia.mind import natural, eyes; natural.fetch(); eyes.fetch_eyes(); print('fetched', natural.ready(), eyes.ready())\nfrom aurelia.mind.abilities import Abilities, CATALOGUE\na = Abilities()\nfor one in CATALOGUE:\n    if one.key != os.environ.get('FILM_WITHOUT') and (one.listed or one.key in os.environ.get('FILM_ALSO', '').split()) and not a.has(one.key): a.fetch(one.key)\nprint('abilities', [one.key for one in CATALOGUE if a.has(one.key)])"], env=env)
     key = pictures()
     get.wait(400)
     os.environ.update(env)
