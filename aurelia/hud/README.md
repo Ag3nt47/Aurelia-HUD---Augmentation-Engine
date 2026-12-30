@@ -249,6 +249,8 @@ What she takes a picture for is said carefully:
 
 - **A place with a name of its own** (the Kremlin, the Eiffel Tower) is said only when it stands clear of everything else the picture looks like. A square with a cathedral that looks a little more like one famous place than another is "a cathedral".
 - **A photo that is mostly lettering**, and that she cannot name by its looks, is read: the plaque of a street is that street, and can be asked where it is.
+- **Weather is not the subject**: a storm over a cathedral is a cathedral. The sky names a picture only when it stands clear of what is under it.
+- **One map for a video she follows**: a place in the page's title brings no second map beside the video's own.
 - **A plain name the encyclopedia has nothing clear for** ("fox" is a family, a studio and a river) is asked again as the more exact thing she all but saw ("red fox"). The box then shows *Asked as*.
 
 ## Where a photo was taken
