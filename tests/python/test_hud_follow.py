@@ -1329,3 +1329,16 @@ def test_a_sign_beneath_her_own_window_is_read_where_she_could_look_there(app, h
     research._read_signs(np.full((360, 640, 3), 200, np.uint8))
     assert [one.text for one in research.sightings.album.known("sign")] == ["Harbour Cafe"]
     assert given[1][60, 100].all() and not given[1][320, 600].any()
+
+
+def test_a_closed_video_is_not_followed_on_the_desktop(app, helper):
+    """The browser was closed, and she went on with the wallpaper behind it: "book", "laptop"."""
+    research = helper.research
+    research.follower.area, research.scholar.point = (0, 0, 640, 360), (300, 200, 0.0)
+    left = [100]                                                    # how far from the left the video's window begins
+    research.follower.place_check = lambda: lambda x, y: x >= left[0]
+    assert research._still_there()                                  # a part of it is hidden, no more
+    left[0] = 9999
+    assert research._still_there()                                  # not asked again within the half second
+    research._window_at = 0.0
+    assert not research._still_there()

@@ -248,6 +248,7 @@ class Research(QObject):
         self.scholar.town = lambda: self.ambient.where.name if self.ambient.placed and self.follower.area is not None else ""
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
+        self._window_at, self._window_gone = 0.0, False      # when it was last asked whether the window with the video is there still
         self._scenery, self._no_video = False, ("", 0.0)      # whether it was seen to be more than text; and the window that only seemed to play one
         self.hands_off = False                  # a video is followed with nobody at the pointer
         self._video_root = 0                    # the window that video is in, where the system says
@@ -1239,6 +1240,11 @@ class Research(QObject):
         under = host.beneath
         if inside and under is not None and self._video is not None and self._video.pid and under.pid and under.pid != self._video.pid:
             return False                        # another program's window lies over it
+        if time.monotonic() - self._window_at > 0.5:        # asks for every window there is: twice a second is soon enough
+            its_own, self._window_at = self.follower.place_check(), time.monotonic()
+            self._window_gone = its_own is not None and not any(its_own(across * area[2], down * area[3]) for across in (0.12, 0.5, 0.88) for down in (0.2, 0.5, 0.8))
+        if self._window_gone:
+            return False                        # the video was closed or put away: what is there now is the desktop
         if inside or self.hands_off or self.follower.tracker.locked is not None and self.follower.tracker.locked != self.by_herself:
             self._gone_since = 0.0
             return True
