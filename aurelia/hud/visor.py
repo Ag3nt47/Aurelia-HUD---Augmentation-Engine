@@ -418,7 +418,7 @@ class LockCard(_Unfolds):
         self.side, self.rank, self._tall_now = "", float("inf"), 0
 
     def says(self, r: Readings) -> Any:
-        if self.resting or not (r.held or r.locked) or not r.known or self.rect_of is None or self.aside and self.told():
+        if self.resting and not r.held or not (r.held or r.locked) or not r.known or self.rect_of is None or self.aside and self.told():
             return None
         measure = paint.metrics(self.tokens, -1.5)
         rows = tuple((name, tuple(paint.wrap(measure, value, self.WIDE - 108, self.LINES)), state) for name, value, state in r.known)
@@ -656,12 +656,14 @@ class Visor(QObject):
 
     def rest(self, resting: bool) -> None:
         """Nobody is at the pointer while she follows a video by herself: the box about what the pointer was left on says nothing
-        anybody reads, and lies in the picture. It fades away, and is back the moment the pointer moves."""
+        anybody reads, and lies in the picture. It fades away, and is back the moment the pointer moves. Not the box of what the
+        person pinned: that was put there on purpose, and a mouse held still beside a video may be somebody reading it."""
         if resting == self.resting:
             return
         self.resting = resting
         self._fade.stop()
-        if resting and self.card.motion and self.card.isVisible():
+        pinned = bool(self.card._shown and self.card._shown[2])
+        if resting and self.card.motion and self.card.isVisible() and not pinned:
             self._fade.start()                  # put away at its end
         else:
             self._rested()

@@ -286,11 +286,12 @@ def test_with_nobody_at_the_pointer_a_video_is_followed_and_things_in_it_are_tak
         research.follower.area, research._video, research.hands_off = None, None, False
 
 
-def test_a_thing_she_takes_up_shows_a_window_at_once(app, helper, playing, parked):
+def test_a_thing_she_takes_up_shows_a_window_at_once(app, helper, playing, parked, monkeypatch):
     """A walk along a row of parked cars, and nobody at the pointer. She takes up a grey car, and before she knows any more
     about it a window stands at the side: what the follower calls it, how it looks in the video, and a line that says
     she is looking into it. In the take that asked for this she took up five things, and not one of them got a window."""
     research, ambient = playing, playing.ambient
+    monkeypatch.setattr(research_module.sight, "ready", lambda: True)
     began = time.monotonic()
     ambient.tick()
     assert ambient.thing == 25 and research.by_herself == 25 and research.follower.tracker.locked == 25
@@ -440,13 +441,13 @@ def test_a_car_she_took_up_by_herself_is_never_read_for_what_stands_on_it(app, h
     assert ambient.thing is None and read == [] and story.state != "open" and research.scholar.standing is None
 
 
-def test_the_box_about_the_parked_pointer_goes_while_she_follows_a_video_by_herself(app, helper, playing):
+def test_the_box_about_the_parked_pointer_goes_while_she_follows_a_video_by_herself(app, helper, playing, monkeypatch):
     """The pointer was left on a button and a video plays. The box that says what the pointer is on tells nobody anything
     now, and lies in the picture: it fades away once nobody has been at the pointer for a while, and is back the moment
     the pointer moves."""
     ambient, card = playing.ambient, helper.visor.card
     helper.show_visor(True)
-    helper._on_focus(seen((110, 110), pinned=True))
+    helper._on_focus(seen((110, 110)))                                         # rested on, not pinned: nobody asked for this box
     assert until(app, card.isVisible, 2.0)
     ambient.tick()
     assert card.isVisible()                                                    # the pointer has only just come to rest
@@ -467,3 +468,113 @@ def test_the_box_about_the_parked_pointer_goes_while_she_follows_a_video_by_hers
     assert until(app, lambda: not card.isVisible(), 2.0)
     ambient.end()                                                              # the video is over: the box is there again for what the pointer is on
     assert card.isVisible() and card.windowOpacity() == 1.0
+
+
+def test_the_box_stays_for_somebody_who_holds_the_mouse_still_to_read_it(app, helper, playing):
+    """A video plays, and beside it the person has pinned a button and holds the mouse still to read what the box says about
+    it. That box was put there on purpose: it neither goes nor fades, however long the pointer rests."""
+    ambient, card = playing.ambient, helper.visor.card
+    helper.show_visor(True)
+    helper._on_focus(seen((110, 110), pinned=True))
+    assert until(app, card.isVisible, 2.0)
+    ambient._rested = (5000, 5000, time.monotonic() - 10)
+    ambient.tick()
+    assert card.isVisible()
+    helper.reticle.moved.emit(300, 200)
+    helper.visor.set_motion(True)                                              # nor does it start to go out where things move softly
+    ambient._rested = (5000, 5000, time.monotonic() - 10)
+    ambient.tick()
+    assert helper.visor.resting and not until(app, lambda: card.windowOpacity() < 1.0 or not card.isVisible(), 0.6)
+
+
+def test_a_cut_in_the_film_leaves_her_window_about_a_thing_to_be_read(app, helper, playing, parked, monkeypatch):
+    """She has taken up the grey car when the film cuts to another scene: the follower lets go of all it had, the car too.
+    Nobody took it from her. Its window stands on as for a car the camera walked past, and goes when its time is over."""
+    research, ambient, tracker = playing, playing.ambient, playing.follower.tracker
+    ambient.tick()
+    story, _ = window_about(helper, research)
+    assert ambient.thing == 25 and story.state == "open"
+    tracker.clear()                                                            # as the follower does on another scene
+    ambient.tick()
+    app.processEvents()
+    assert ambient.thing == 25 and ambient._thing_left and story.state == "open"
+    ambient._thing_left -= ambient_module.THING_LEFT_S + 0.1
+    ambient.tick()
+    app.processEvents()
+    assert ambient.thing is None and research.by_herself is None and story.state != "open"
+
+
+def test_a_sign_waits_its_turn_while_her_window_about_a_thing_stands(app, helper, playing, parked, monkeypatch):
+    """A street with shop signs. She has taken up the grey car, the walk is past it, and its window stands to be read when a
+    sign comes into the picture. She does not take the sign: its card would push the car's window out before it was read.
+    When the window has gone the sign has its turn. A sign the person puts the pointer on is another matter: that is wanted now."""
+    research, ambient, follower = playing, playing.ambient, playing.follower
+    ambient.tick()
+    story, _ = window_about(helper, research)
+    follower.tracker.tracks = []
+    ambient.tick()
+    assert ambient.thing == 25 and ambient._thing_left and story.state == "open"
+    ambient._thing_since -= 4.0                                                # well past the first seconds
+    one = follower.finds.add(street(), SIGN, "KAVARNA ZVEZDA", (300, 100, 120, 40), time.monotonic(), score=0.97)
+    ambient.saw(one.key, signs.read("KAVARNA ZVEZDA"))
+    time.sleep(0.3)
+    ambient.tick()
+    app.processEvents()
+    assert ambient.on is None and ambient.thing == 25 and story.state == "open"        # the sign waits
+    ambient._thing_left -= ambient_module.THING_LEFT_S + 0.1
+    ambient.tick()
+    app.processEvents()
+    assert ambient.thing is None and story.state != "open"                     # the window was read
+    ambient.tick()
+    assert ambient.on == one.key and ambient.thing is None                     # now the sign, and no car beside it
+    # Once more, and this time the person puts the pointer on a sign while her window about a car stands.
+    ambient._let_go()
+    follower.finds.all.clear()
+    follower.tracker.tracks, ambient._thing_next = [a_car(27, "blue")], 0.0
+    ambient.tick()
+    assert ambient.thing == 27 and ambient.on is None
+    other = follower.finds.add(street(), SIGN, "HOTEL UNION", (300, 100, 120, 40), time.monotonic(), score=0.97)
+    ambient.saw(other.key, signs.read("HOTEL UNION"))
+    x, y, w, h = follower.sign_box(other.key)
+    monkeypatch.setattr(ambient, "_pointer", lambda: (int(x + w / 2), int(y + h / 2)))
+    ambient.tick()
+    app.processEvents()
+    assert ambient.on == other.key and ambient.thing is None                   # wanted now: her window about the car makes way
+
+
+def test_a_hand_that_came_back_in_her_first_two_seconds_and_rests_is_noticed(app, helper, playing, parked, monkeypatch):
+    """She takes up the grey car. A second later the person moves the mouse somewhere and leaves it there. They are back:
+    once her first two seconds are over the car is let go of and its window goes, though the pointer has not moved since."""
+    research, ambient, at = playing, playing.ambient, [time.monotonic()]
+    monkeypatch.setattr(ambient_module.time, "monotonic", lambda: at[0])
+    ambient._rested = (5000, 5000, at[0] - 10)
+    ambient.tick()
+    story, _ = window_about(helper, research)
+    assert ambient.thing == 25
+    at[0] += 1.0
+    monkeypatch.setattr(ambient, "_pointer", lambda: (300, 200))               # the hand, once
+    ambient.tick()
+    assert ambient.thing == 25                                                 # within her first two seconds: not yet
+    at[0] += 1.5                                                               # the pointer has rested for a second and a half since
+    ambient.tick()
+    app.processEvents()
+    assert ambient.thing is None and research.by_herself is None and story.state != "open"
+
+
+def test_with_nothing_to_look_closer_with_the_window_promises_nothing(app, helper, playing, parked, monkeypatch):
+    """The model she tells cars apart with is not on this computer. The window about the grey car comes all the same, with its
+    name and its picture, but the line under it does not say that she is looking into it: nothing more will come. When the
+    car is out of the picture the window has been read, and goes after its six seconds without waiting for an answer."""
+    research, ambient = playing, playing.ambient
+    monkeypatch.setattr(research_module.sight, "ready", lambda: False)
+    ambient.tick()
+    story, windows = window_about(helper, research)
+    assert (windows["seen"].title, windows["seen"].payload["caption"]) == ("Grey car", "As seen in the video")
+    assert ambient._thing_known and research.scholar.standing.state == "ready"
+    research.follower.tracker.tracks = []
+    ambient.tick()
+    assert ambient.thing == 25 and story.state == "open"
+    ambient._thing_known -= ambient_module.THING_READ_S + 0.1
+    ambient.tick()
+    app.processEvents()
+    assert ambient.thing is None and story.state != "open"

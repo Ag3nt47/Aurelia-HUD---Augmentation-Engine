@@ -1273,8 +1273,7 @@ class Research(QObject):
         if not sight.ready():
             self._named.emit("")
             if first is not None:               # she cannot look closer: what its window says is all there is, and it says no longer that more is coming
-                first.state = "ready"
-                self._thing.emit(first, "", run, None)
+                self._thing.emit(replace(first, state="ready"), "", run, None)     # a look of its own: the one that stands is the window's thread's
             return
         numbers = np.mean([self.eyes.numbers(crop(p, (0, 0, p.shape[1], p.shape[0]), 0.0)) for p in pictures], axis=0)
         seen = fitting(self.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), track.name)
@@ -1347,8 +1346,14 @@ class Research(QObject):
         look.picture = self.follower.cut(track)
         look.jpeg = cv2.imencode(".jpg", look.picture, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes() if look.picture is not None else b""
         self._taken, self._closer = (words, look.jpeg), None
-        self._show(self._thing_scene(look, LOOKING))
+        able = sight.ready()
+        if not able:                            # she has nothing to look closer with: this is all there will be, and no line promises more
+            look.state = "ready"
+        self._show(self._thing_scene(look, LOOKING if able else ""))
         self.record.add("thing locked", name=words, track=track.number)
+        if not able:
+            self.ambient.answered(track.number)
+            self.follower.called("")            # and its tag does not say "ANALYZING" either
         return look.story
 
     def lets_go(self, track: Any, looked: bool) -> None:

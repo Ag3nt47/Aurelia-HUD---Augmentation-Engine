@@ -109,6 +109,7 @@ class Ambient(QObject):
         self._thing_story = ""
         self._thing_left = 0.0                          # when it left the picture or her time on it was up, while its window is still read
         self._thing_known = 0.0                         # when all she found out about it stood in that window
+        self._thing_moved = False                       # the pointer has moved since she took it up: somebody is back, however still they hold it now
         self._things_done: dict[int, float] = {}
         self._kinds_done: dict[str, float] = {}
         self._rested = (0, 0, 0.0)                      # where the pointer is, and since when
@@ -171,6 +172,7 @@ class Ambient(QObject):
             return self.end() if not follower.on else None
         now = time.monotonic()
         # Nobody is at the pointer and she follows the video by herself: what the box says about where the pointer was left is in the way.
+        # A box the person pinned is theirs and stays (the visor sees to that): they may well hold the mouse still to read it.
         self.host.visor.rest(self._idle(now) >= THINGS_AFTER_S)
         gone = {one.key for one in follower.finds.left()}
         held = follower.finds.all.get(self.on) if self.on else None
@@ -203,8 +205,8 @@ class Ambient(QObject):
                 self._let_go()
             elif self.shown_at and now - self.shown_at > SCROLL_AFTER_S:
                 self._scroll((now - self.shown_at - SCROLL_AFTER_S) * 26.0)
-        if self.on is None and (one := self._next(follower)) is not None:
-            self._take(one)
+        if self.on is None and self.thing is None and (one := self._next(follower)) is not None:
+            self._take(one)                     # not while her window about a thing stands: that one is read to its end first, and the sign has the next turn
         self._things(follower, now)
         if self.where is None and not self.land and self.read and self._hunches < 3 and now - self._hunch_at > 8.0:
             self._hunch_at, self._hunches = now, self._hunches + 1
@@ -233,13 +235,17 @@ class Ambient(QObject):
         idle, tracker = self._idle(now), follower.tracker
         if self.thing is not None:
             held = now - self._thing_since
-            if idle < 0.6 and held > 2.0 or self.on is not None and held > 3.0 or tracker.locked != (None if self._thing_left else self.thing):
-                # The person is back, a sign has its turn, or something was locked on to that is not hers: after she let go of it that may be this very thing, and then it is theirs.
+            self._thing_moved = self._thing_moved or idle < 0.6        # remembered: a hand that came back in her first two seconds and rests since is there all the same
+            theirs = tracker.locked is not None and (bool(self._thing_left) or tracker.locked != self.thing)
+            if self._thing_moved and held > 2.0 or self.on is not None or theirs:
+                # The person is back, they put the pointer on a sign (she takes none by herself while this window stands), or something
+                # was locked on to that is not hers: after she let go of it that may be this very thing, and then it is theirs.
                 self._drop_thing(unlock=not self._thing_left)
                 return
             track = tracker.track(self.thing)
-            if not self._thing_left and (track is None or track.lost or held > THING_S):
-                # Out of the picture, or her time on it is up: she lets go of it, and its window stands on to be read.
+            if not self._thing_left and (track is None or track.lost or tracker.locked is None or held > THING_S):
+                # Out of the picture, or her time on it is up: she lets go of it, and its window stands on to be read. A cut in the
+                # film is the same: the follower has let go of everything then, and nobody took the thing from her.
                 self._thing_left, looked = now, follower.handed_on(self.thing)
                 follower.unlock()
                 self.research.lets_go(self._thing_is, looked)
@@ -261,7 +267,7 @@ class Ambient(QObject):
         if follower.lock(str(one.number)) is None:
             self.research.by_herself = None
             return
-        self.thing, self._thing_is, self._thing_since, self._thing_left, self._thing_known = one.number, one, now, 0.0, 0.0
+        self.thing, self._thing_is, self._thing_since, self._thing_left, self._thing_known, self._thing_moved = one.number, one, now, 0.0, 0.0, False
         self._things_done[one.number] = self._kinds_done[f"{one.colour} {one.name}".lower()] = now
         self.host.sounds.play("lock")
         self._thing_story = self.research.takes_up(one)     # its window at once: what it is called and how it looks. The rest is filled in as it is found
