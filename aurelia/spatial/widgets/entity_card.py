@@ -6,16 +6,24 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QPainter, QPen
 
 from . import paint
-from .base_frame import SceneContent
+from .base_frame import HEADER, PAD, SceneContent
 
 ROW = 24
 LINE = 16                       # of a value too long to stand beside its name
 MOST_LINES = 4
+TALLEST = 520
 KIND_TAG = {"contact": "CNT", "cve": "CVE", "ticker": "TKR", "file": "FILE", "host": "HOST",
             "service": "SVC", "commit": "GIT", "generic": "ENT"}
 
 
 class EntityCardView(SceneContent):
+    def wanted_height(self, wide: int) -> int:
+        """What it takes to show all its rows in a column so wide, and no empty foot under them."""
+        measure, across = paint.metrics(self.tokens, -1, True), wide - 2 - 2 * PAD
+        rows = sum(ROW if measure.horizontalAdvance(value) <= across * 0.56 - 8 else 24 + LINE * len(paint.wrap(measure, value, across - 16, MOST_LINES))
+                   for value in (paint.fmt(item.value) for item in self.data.fields))
+        return min(TALLEST, HEADER + 7 + (46 if self.data.subtitle else 30) + 4 + rows + (24 if self.data.tags else 0) + PAD)
+
     def layout(self, area: QRectF) -> None:
         self.head = 46 if self.data.subtitle else 30
         top = area.top() + self.head + 4

@@ -21,6 +21,8 @@ VIEWS, MOST = 3, 160            # views kept of each; and how many are kept in a
 READ_AFTER_S = 0.7              # a sign is given this long to come nearer and be read once more, unless it is gone before
 LOOK_AFTER_S = 1.0              # and a vehicle this long, for a better view of it
 BETTER = 1.7                    # a view this much better than the one that was looked into is worth another look
+NEARER = 1.25                   # an aircraft whose number was not to be read yet is looked at again sooner
+APART_S = 0.4                   # two views of a vehicle are taken this far apart: two of one moment say the same, right or wrong
 AGAIN_S = 6.0                   # what has to wait for a translator is asked again so soon
 SAME_S = 45.0                   # the same words after this long are another sign of the same shop
 
@@ -34,6 +36,7 @@ class Sighting:
     keys: set[str] = field(default_factory=set)     # what it is known by where it is followed
     views: list[tuple[float, Any]] = field(default_factory=list, repr=False)       # how good, and the picture, the best first
     said: dict[tuple[str, ...], tuple[int, float]] = field(default_factory=dict, repr=False)      # each reading: how often, how well
+    fixed: tuple[str, ...] = ()                 # what the large reader made of it: that stands
     first: float = 0.0
     last: float = 0.0
     looked: float = 0.0                         # how good the best view was when it was looked into
@@ -48,6 +51,12 @@ class Sighting:
     name: str = ""                              # of a vehicle: what it is, when that is sure enough
     chance: int = 0
     colour: str = ""
+    kind_now: str = ""                          # what it was found to be, where that is another kind of thing than it was taken for: "tram"
+    nothing: bool = False                       # no vehicle at all: a sun shade that was taken for a bus
+    airline: str = ""                           # what is painted on an aircraft
+    tail: str = ""
+    newest: Any = field(default=None, repr=False)
+    taken: float = 0.0                          # when its newest view was taken
     rows: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -58,13 +67,39 @@ class Sighting:
     def title(self) -> str:
         """What a person would call it."""
         if self.kind == VEHICLE:
-            return " ".join(filter(None, (self.colour, self.name))) if self.name else self.text
+            if self.airline:
+                return f"{self.airline} {self.name or self.text.split()[-1]}"
+            return " ".join(filter(None, (self.colour, self.name or self.kind_now))) if self.name or self.kind_now else self.text
         return getattr(self.found, "name", "") or self.text
 
     @property
     def told(self) -> bool:
         """Whether anything is known of it that does not stand on it."""
         return bool(self.english or self.found is not None or self.name or self.rows)
+
+
+    @property
+    def sure(self) -> bool:
+        """Whether it says what is written here. One hazy reading, never confirmed, is not a sign that was read."""
+        if self.kind != SIGN or self.told:
+            return True
+        if self.fixed:
+            return self.said.get(self.fixed, (0, 0.0))[1] >= 0.75
+        return sum(times for times, _ in self.said.values()) >= 2 or max((good for _, good in self.said.values()), default=0.0) >= 0.88
+
+
+#: Words that name no place, and are signs all the same. Nobody needs a map for them: what they mean is said beside them.
+EVERYDAY = {word: means for means, words in {
+    "A cash machine": "atm cash cashpoint bankomat geldautomat multibanco cajero", "What is served here": "menu speisekarte ementa", "Wireless internet": "wifi freewifi wlan",
+    "Toilets": "wc toilet toilets restroom restrooms", "Taxis stop here": "taxi taxis", "It is open": "open", "It is closed": "closed", "Things cost less now": "sale sales sold soldes saldi saldos",
+    "The way out": "exit wayout emergencyexit", "The way in": "entrance entry", "Cars can be left here": "parking carpark", "The police": "police", "Stop here": "stop",
+    "Tickets are sold here": "tickets ticketsinside ticketoffice", "Information": "info information touristinformation", "To let": "tolet forrent", "For sale": "forsale", "Cork goods": "cork",
+    "Coffee": "coffee", "Pizza": "pizza pizzas", "Pasta": "pasta pastas", "Ice cream": "icecream gelato gelati", "Mind the wet floor": "wetfloor cautionwetfloor", "Do not enter": "noentry donotenter",
+}.items() for word in words.split()}
+
+
+def everyday(text: str) -> str:
+    return EVERYDAY.get(flat(text), "")
 
 
 def flat(text: str) -> str:
@@ -110,18 +145,24 @@ class Album:
         self._count += 1
         one = Sighting(kind, self._count, first=at, last=at)
         self.all.append(one)
+        for old in self.all:                        # of what is done with and gone the best view is enough
+            if old.done and at - old.last > 20.0:
+                old.newest = None
+                del old.views[1:]
         if len(self.all) > MOST:                    # the oldest that is done with goes first
             self.all.remove(min(self.all[:-1], key=lambda s: (not s.done, s.last)))
         return one
 
-    def sign(self, lines: Iterable[str], keys: Iterable[str], picture: Any, at: float, score: float, size: float, kind: str = SIGN) -> Optional[Sighting]:
-        """A sign was read. ``keys``: what its lines are followed by. ``size``: how tall its letters are."""
+    def sign(self, lines: Iterable[str], keys: Iterable[str], picture: Any, at: float, score: float, size: float, kind: str = SIGN,
+             of: Optional[Sighting] = None) -> Optional[Sighting]:
+        """A sign was read. ``keys``: what its lines are followed by. ``size``: how tall its letters are.
+        ``of``: it is this one, read again from its snapshot with more care, and that reading stands."""
         lines, keys = tuple(line.strip() for line in lines if line.strip()), set(filter(None, keys))
         if not lines:
             return None
         text = " ".join(lines)
         with self.lock:
-            one = next((s for s in reversed(self.all) if s.kind == kind and at - s.last < SAME_S and (keys & s.keys and at - s.last < 4.0 or alike(s.text, text)
+            one = of or next((s for s in reversed(self.all) if s.kind == kind and at - s.last < SAME_S and (keys & s.keys and at - s.last < 4.0 or alike(s.text, text)
                         or any(alike(a, b) and len(flat(a)) >= 5 for a in lines for b in s.lines))), None)
             if one is None:
                 one = self._new(kind, at)
@@ -132,11 +173,26 @@ class Album:
             # Read as most often; of those what says most, and then what was read best. A reading of more lines is the whole board.
             before = one.lines
             one.lines = max(one.said, key=lambda said: (min(one.said[said][0], 3) + (len(said) > 1) + 2 * (one.said[said][1] - 0.8), len("".join(said)), one.said[said][1]))
+            if of is not None:
+                one.fixed = lines
+            elif one.fixed and score >= 0.95 and len(flat(text)) > len(flat("".join(one.fixed))):
+                one.fixed = lines                   # nearer now, and more of it
+            one.lines = one.fixed or one.lines
             one.text = " ".join(one.lines)
+            if of is not None:
+                self._absorb(one)
             self._keep(one, picture, size * (0.4 + score) * (1 + 0.15 * len(lines)))
             if one.done and one.found is None and one.tries < 3 and one.lines != before and not alike(" ".join(before), one.text):
                 one.done, one.english, one.language = False, "", ""       # it says something else than was looked up
             return one
+
+    def _absorb(self, one: Sighting) -> None:
+        """The same sign may have been taken up twice, as long as one reading of it was garbled."""
+        for other in [s for s in self.all if s is not one and s.kind == one.kind and not s.busy and abs(s.last - one.last) < SAME_S and alike(s.text, one.text)]:
+            one.keys |= other.keys
+            one.first, one.last, one.shown = min(one.first, other.first), max(one.last, other.last), one.shown or other.shown
+            one.views = sorted([*one.views, *other.views], key=lambda view: -view[0])[:VIEWS]
+            self.all.remove(other)
 
     def vehicle(self, number: int, words: str, colour: str, picture: Any, at: float, area: float, whole: bool = True) -> Sighting:
         """A vehicle is in the picture. ``whole``: none of it is cut off by the edge."""
@@ -147,9 +203,26 @@ class Album:
                 one = self._new(VEHICLE, at)
                 one.keys.add(key)
             one.text, one.colour, one.last = words or one.text, colour or one.colour, max(one.last, at)
-            self._keep(one, picture, (area ** 0.5) * (1.0 if whole else 0.6) * min(1.0, 0.5 + sharp(picture) / 60) if picture is not None else 0.0)
-            if one.done and one.tries < 3 and one.views and one.views[0][0] > BETTER * one.looked:
+            good = (area ** 0.5) * (1.0 if whole else 0.6) * min(1.0, 0.5 + sharp(picture) / 60) if picture is not None else 0.0
+            last = next((view for view in one.views if view[1] is one.newest), None)
+            if last is not None and at - one.taken < APART_S:
+                if good > last[0]:                  # a better view of the same moment takes its place
+                    one.views, one.newest = [view for view in one.views if view is not last], picture
+                    self._keep(one, picture, good)
+            elif picture is not None:
+                one.taken, one.newest = at, picture
+                self._keep(one, picture, good)
+            if one.done and one.tries < 3 and one.views and one.views[0][0] > (NEARER if one.text.endswith("airplane") and not one.tail else BETTER) * one.looked:
                 one.done = False
+            return one
+
+    def callsign(self, number: str, key: str, picture: Any, at: float, good: float) -> Sighting:
+        """An aircraft's number was read. One letter more or less is another aircraft, so only the very same number is the same."""
+        with self.lock:
+            one = next((s for s in reversed(self.all) if s.kind == CALLSIGN and s.text == number), None) or self._new(CALLSIGN, at)
+            one.text, one.lines, one.last = number, (number,), max(one.last, at)
+            one.keys.add(key)
+            self._keep(one, picture, good)
             return one
 
     def wants_view(self, number: int, area: float) -> bool:

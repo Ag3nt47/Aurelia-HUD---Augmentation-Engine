@@ -580,12 +580,12 @@ class Ambient(QObject):
         spots = [(where.lat, where.lon, where.name[:40]), *((f.lat, f.lon, f.name[:30]) for f in self.behind.values() if f is not None and (f.lat or f.lon))][:8]
         story.map("map", "WHERE THIS IS", [{"id": f"p{n}", "lat": lat, "lon": lon, "label": label, "severity": "info" if n == 0 else "neutral"} for n, (lat, lon, label) in enumerate(spots)],
                   region=", ".join(filter(None, (where.name, land))), slot="primary_left")
-        story.entity("place", "THIS STREET", "generic", where.name[:60], {"Country": land, "How I know": where.how, "At": f"{where.lat:.4f}, {where.lon:.4f}"}, slot="primary_left")
+        story.actions("go", "GO THERE", {"globe": "Stand there on the globe"}, slot="primary_left")
+        story.entity("place", "THIS STREET", "generic", where.name[:60], {"How I know": where.how}, slot="primary_left")        # the country stands under the map
         if self.headlines:
-            story.timeline("news", f"NEWS FROM {where.name.upper()[:30]}", [{"label": title, "at": at, "detail": outlet} for title, outlet, at in self.headlines], slot="primary_left")
+            story.timeline("news", f"NEWS FROM {where.name.upper()[:30]}", [{"id": f"n{n}", "ts": outlet[:40] or "news", "label": title} for n, (title, outlet, _) in enumerate(self.headlines)], slot="primary_left")
         if self.flying:
             story.entity("sky", "IN THE AIR THERE NOW", "generic", f"{len(self.flying)} over {where.name}"[:60], {str(n + 1): line for n, line in enumerate(self.flying)},
                          subtitle="now, and not when this was filmed", slot="primary_left")
-        story.actions("go", "GO THERE", {"globe": "Stand there on the globe"}, slot="primary_left")
         self.host._on_scene(story.build())
         self.host.manager.open_all(PLACE_STORY)

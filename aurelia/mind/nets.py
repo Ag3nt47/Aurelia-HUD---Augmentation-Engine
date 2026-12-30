@@ -10,7 +10,7 @@ import math
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
@@ -83,14 +83,17 @@ class Nets:
 
     def moving(self, picture: np.ndarray, least: float = 0.18) -> list[Seen]:
         """The same, several times a second, for what plays: it knows 80 kinds of things. The smallest network of
-        its family was used once and took under half the time: of 21 people who stood large in eleven street pictures it saw none, this one all."""
-        return self._find(self._net("tracker", "following.onnx", True), _COMMON, picture, least, quiet.SOON)
+        its family was used once and took under half the time: of 21 people who stood large in eleven street pictures it saw none, this one all.
+
+        It is given the picture in its own shape. Pulled to a square, a wide one took more than twice as long (0.45 s and 0.20 s) and
+        showed no more: 91 and 90 of 100 people and cars in twelve street pictures."""
+        return self._find(self._net("tracker", "following.onnx", True), _COMMON, picture, least, quiet.SOON, _as_wide(picture))
 
     @staticmethod
-    def _find(net: Any, called: tuple[str, ...], picture: np.ndarray, least: float, level: int = quiet.LOWEST) -> list[Seen]:
+    def _find(net: Any, called: tuple[str, ...], picture: np.ndarray, least: float, level: int = quiet.LOWEST, size: tuple[int, int] = (640, 640)) -> list[Seen]:
         import cv2
         height, width = picture.shape[:2]
-        given = cv2.resize(picture, (640, 640))[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
+        given = cv2.resize(picture, size)[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
         with quiet.counting(level):
             logits, boxes = net.run(["logits", "pred_boxes"], {net.get_inputs()[0].name: given})
         scores = 1 / (1 + np.exp(-logits[0]))
@@ -162,9 +165,10 @@ class Nets:
         return sorted(out, key=lambda s: -s.score)
 
     # -- what is written on things
-    def writing(self, picture: np.ndarray, least: float = 0.6, longest: int = 1280, letters: str = "", known: Optional[Callable[[Box], bool]] = None, soon: bool = False) -> list[Written]:
+    def writing(self, picture: np.ndarray, least: float = 0.6, longest: int = 1280, letters: str = "", known: Optional[Callable[[Box], bool]] = None, soon: bool = False,
+                fine: bool = False) -> list[Written]:
         """``letters``: another reader that is asked as well, for the letters of the country this is in. ``known``: tells of a place
-        that what stands there was read well already, and need not be read again. ``soon``: it goes by and will be gone."""
+        that what stands there was read well already, and need not be read again. ``soon``: it goes by and will be gone. ``fine``: what is not read well is given to the large, slow reader."""
         import cv2
         height, width = picture.shape[:2]
         scale = min(longest / max(height, width), 4.0)
@@ -172,7 +176,7 @@ class Nets:
         given = (cv2.resize(picture[..., :3], (wide, tall), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC).astype(np.float32) / 255 - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
         with quiet.counting(quiet.SOON if soon else quiet.LOWEST):
             chart = self._net("reader", "where.onnx", soon).run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
-        out = []
+        out, doubtful = [], []
         for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
             if len(outline) < 4:
                 continue
@@ -191,10 +195,41 @@ class Nets:
             middle, size = (cx * width / wide, cy * height / tall), ((a + more) * width / wide, (b + more) * height / tall)
             if known is not None and known(Written("", 0.0, middle, size, tilt).box):
                 continue
-            text, score = self.line(_cut(picture, middle, size, tilt), letters=letters, soon=soon)
-            if score >= least and text:
+            strip = _cut(picture, middle, size, tilt)
+            text, score = self.line(strip, letters=letters, soon=soon)
+            if text and (score >= least or fine and score >= least - 0.25):
                 out.append(Written(text, score, middle, size, tilt))
+                if fine and score < SURE:
+                    doubtful.append((size[1], len(out) - 1, strip))
+        for tall, n, strip in sorted(doubtful, key=lambda one: -one[0])[:FINE_LINES]:
+            text, score = self.finer(strip, out[n].score, soon)
+            if text:
+                out[n] = replace(out[n], text=text, score=score)
+        out = [one for one in out if one.score >= least]
         return sorted(out, key=lambda w: (round(w.middle[1] / 12), w.middle[0]))
+
+    def street(self, picture: np.ndarray, turn: int, least: float = 0.6, known: Optional[Callable[[Box], bool]] = None, both: bool = True, **more: Any) -> list[Written]:
+        """One of the looks at a street that goes by: the whole picture, and by turns its left or its right part from nearer. What is
+        small, far away or in the dark is found only there. What the first look read well is not read again in the second.
+        Without ``both`` it is one or the other, for a slow computer."""
+        height, width = picture.shape[:2]
+        found: list[Written] = []
+        if both or turn % 2 == 0:
+            found = self.writing(clearer(picture), least, longest=1600 if max(height, width) >= 1500 else 1280, known=known, **more)
+            if not both:
+                return found
+        x0, x1, y1 = STREET[(turn if both else turn // 2) % len(STREET)]
+        left, right, bottom = round(x0 * width), round(x1 * width), round(y1 * height)
+        there = [one.box for one in found if one.score >= 0.9]
+
+        def seen(box: Box) -> bool:
+            box = (box[0] + left, *box[1:])
+            return any(_shared(box, other) > 0.4 for other in there) or known is not None and known(box)
+        # What the cut through the picture goes through is half a word, and read whole at another turn.
+        near = [replace(one, middle=(one.middle[0] + left, one.middle[1])) for one in self.writing(clearer(picture[:bottom, left:right]), least, longest=1280, known=seen, **more)
+                if (left == 0 or one.box[0] > 6) and (right == width or one.box[0] + one.box[2] < right - left - 6) and one.box[1] + one.box[3] < bottom - 4]
+        better = [one for one in near if all(one.score >= other.score or _shared(one.box, other.box) < 0.3 for other in found)]
+        return [one for one in found if all(_shared(one.box, other.box) < 0.3 for other in better)] + better
 
     def lettering(self, picture: np.ndarray, longest: int = 480) -> list[tuple[int, int, int, int]]:
         """Only where something is written, and not what: quick enough for a car that drives by. Boxes in the picture's own pixels."""
@@ -221,8 +256,16 @@ class Nets:
         if letters and self.abilities.has(f"reader_{letters}"):
             other = self._line(f"reader_{letters}", strip, turned, soon)
             if other[0] and other[1] >= best[1] - 0.06:
-                return other
+                best = other
         return best
+
+    def finer(self, strip: np.ndarray, before: float, soon: bool = False) -> tuple[str, float]:
+        """The large, slow reader's word on a line the quick one was not sure of. ("", 0) when it has nothing better.
+        It is right more often than the quick one, and says so less loudly."""
+        if not self.abilities.has("reader_fine"):
+            return "", 0.0
+        text, score = self._line("reader_fine", strip, False, soon)
+        return (text, score) if text and score >= max(0.6, before - 0.15) else ("", 0.0)
 
     def _line(self, reader: str, strip: np.ndarray, turned: bool, soon: bool) -> tuple[str, float]:
         import cv2
@@ -274,6 +317,23 @@ def _signs(path: Path) -> list[str]:
     return [*out, " "]
 
 
+def clearer(picture: np.ndarray) -> np.ndarray:
+    """A dim picture with its contrasts brought out. One in daylight is given back as it is."""
+    import cv2
+    if float(np.median(picture[::8, ::8, :3])) >= DIM:
+        return picture
+    parts = cv2.cvtColor(np.ascontiguousarray(picture[..., :3]), cv2.COLOR_BGR2LAB)
+    parts[..., 0] = cv2.createCLAHE(2.0, (8, 8)).apply(parts[..., 0])
+    return cv2.cvtColor(parts, cv2.COLOR_LAB2BGR)
+
+
+def _as_wide(picture: np.ndarray, longest: int = 640) -> tuple[int, int]:
+    """The width and height a picture is given to the quick finder in: its own shape, in steps of 32, which that network needs."""
+    height, width = picture.shape[:2]
+    wide, tall = (max(256, 32 * math.ceil(longest * side / max(height, width) / 32)) for side in (width, height))
+    return wide, tall
+
+
 def _cut(picture: np.ndarray, middle: tuple[float, float], size: tuple[float, float], tilt: float) -> np.ndarray:
     import cv2
     wide, tall = max(4, round(size[0])), max(4, round(size[1]))
@@ -296,6 +356,10 @@ def _shared(a: Box, b: Box) -> float:
 
 #: What the finder was taught to look for, in its order.
 #: What the quick finder knows, in its order.
+STREET = ((0.0, 0.56, 0.8), (0.44, 1.0, 0.8))         # from, to and how far down: signs do not lie on the road
+DIM = 95                        # of 255: a street in the shade or in the evening
+FINE_LINES = 4                  # of one sign, the largest: a menu is not a name
+SURE = 0.93                     # lettering read this well is right; below it the large reader is asked
 _COMMON = tuple(" ".join(name.split()).capitalize() for name in """person|bicycle|car|motorcycle|airplane|bus|train|truck|boat|traffic light|fire hydrant|stop sign|
 parking meter|bench|bird|cat|dog|horse|sheep|cow|elephant|bear|zebra|giraffe|backpack|umbrella|handbag|
 tie|suitcase|frisbee|skis|snowboard|sports ball|kite|baseball bat|baseball glove|skateboard|surfboard|

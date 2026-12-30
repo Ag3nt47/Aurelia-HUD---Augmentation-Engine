@@ -8,7 +8,6 @@ stands in one list at the left, each with its snapshot. The signs' windows at th
 from __future__ import annotations
 
 import logging
-import re
 import threading
 import time
 from typing import Any, Iterable, Optional
@@ -16,10 +15,11 @@ from typing import Any, Iterable, Optional
 from PySide6.QtCore import QObject, QPointF, Signal
 from PySide6.QtGui import QImage
 
-from ..mind import premises, signs
+from ..mind import premises, registered, signs, tails, vehicles
 from ..mind import eyes as sight
-from ..mind.eyes import BODIES, PEOPLE, crop, fitting
-from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, flat
+from ..mind.eyes import PEOPLE
+from ..mind.nets import SURE
+from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat
 from ..mind.tongues import READER, SPOKEN, Translator
 from .scan import Row, ScanPanel
 
@@ -27,8 +27,8 @@ log = logging.getLogger("aurelia.hud")
 TITLE = "Seen on the way"
 VEHICLES = {"car", "truck", "bus", "train", "motorcycle", "boat", "airplane", "van", "tram", "helicopter"}
 LEAST_SIDE = 44                 # a vehicle smaller than this in the video's own pixels tells nothing
-#: An aircraft's number as it is painted on: a state's letters, a dash and more, or an American one.
-TAIL = re.compile(r"\b(?:(?:C[FG]?|G|D|F|I|EC|EI|EJ|PH|OO|OY|SE|LN|OH|HB|OE|SP|OK|OM|HA|YR|LZ|SX|TC|4X|A6|A7|A9C|HZ|SU|CN|7T|TS|ET|5Y|ZS|VT|HS|9M|9V|PK|RP|VN|B|JA|HL|VH|ZK|PP|PR|PT|LV|CC|CP|HK|HC|OB|YV|XA|XB|TF|ES|YL|LY|UR|EW|RA|4K|UK|UP|CS|LX|9H|5B|T7|YU|9A|S5|E7|Z3|3A|2|M|P4|VP|VQ)-[A-Z0-9]{2,5}|N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2})\b")
+ALOFT = {"airplane", "helicopter"}
+WIDEST_VIEW, WIDEST_ALOFT = 960, 1600       # a view is kept no larger than this: what is painted on an aircraft is small, and all there is of it is wanted
 
 
 class Sightings(QObject):
@@ -42,7 +42,7 @@ class Sightings(QObject):
         self.translator = Translator(research.abilities, max(1, min(2, research.nets.threads)))
         self.first = ""                 # the one she or the person is on now: it goes before all others
         self.panel = ScanPanel(self.host.manager.tokens, self.host.manager.tidy)
-        self.panel.place = "left"
+        self.panel.place, self.panel.foot = "left", 1
         self.host.manager.guests.append(self.panel)
         self._wake = threading.Condition()
         self._run = 0
@@ -78,19 +78,21 @@ class Sightings(QObject):
     def read(self, written: list[Any], keys: dict[int, str], picture: Any, at: float) -> None:
         """On the reader's thread: all lettering in one picture that is of the street, and what each piece is followed by."""
         height, width = picture.shape[:2]
-        flying = [box for name, box in self._followed() if name.lower() in ("airplane", "helicopter")]
+        flying = [box for name, box in self._followed() if name.lower() in ALOFT]
         for board in signs.whole(written):
             pieces = [one for row in board for one in row]
             lines = [" ".join(one.text for one in row) for row in board]
             left, top = min(p.box[0] for p in pieces), min(p.box[1] for p in pieces)
             right, bottom = max(p.box[0] + p.box[2] for p in pieces), max(p.box[1] + p.box[3] for p in pieces)
             score, tall = sum(p.score for p in pieces) / len(pieces), max(p.size[1] for p in pieces)
-            tail = TAIL.search(" ".join(lines).upper()) if any(x <= (left + right) / 2 <= x + w and y <= (top + bottom) / 2 <= y + h for x, y, w, h in flying) else None
-            if tail is None and not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) for line in lines):
+            if any(x <= (left + right) / 2 <= x + w and y <= (top + bottom) / 2 <= y + h for x, y, w, h in flying):
+                continue                        # painted on an aircraft: that is read from its own views, enlarged, and is no sign
+            if not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) or everyday(line) for line in lines):
                 continue
             room = 0.35 * tall
-            view = picture[max(0, int(top - room)):min(height, int(bottom + room)), max(0, int(left - room)):min(width, int(right + room)), ::-1].copy()
-            self.album.sign([tail[0]] if tail else lines, [keys.get(id(p), "") for p in pieces], view, at, score, tall, CALLSIGN if tail else SIGN)
+            view = picture[max(0, int(top - room)):min(height, int(bottom + room)), max(0, int(left - room)):min(width, int(right + room))].copy()
+            cut = left < 4 or top < 4 or right > width - 4 or bottom > height - 4       # by the edge: not the view to keep
+            self.album.sign(lines, [keys.get(id(p), "") for p in pieces], view, at, score, tall * (0.45 if cut else 1.0))
         with self._wake:
             self._wake.notify_all()
 
@@ -115,6 +117,9 @@ class Sightings(QObject):
         side = 0.04 * max(w, h)
         view = full[max(0, int(y - side)):min(height, int(y + h + side)), max(0, int(x - side)):min(width, int(x + w + side)), ::-1].copy()
         if min(view.shape[:2]) >= 24:
+            import cv2
+            small = (WIDEST_ALOFT if track.name.lower() in ALOFT else WIDEST_VIEW) / max(view.shape[:2])
+            view = cv2.resize(view, None, fx=small, fy=small, interpolation=cv2.INTER_AREA) if small < 1 else view
             self.album.vehicle(track.number, words, track.colour, view, at, w * h, whole)
 
     # -- looking into them
@@ -159,15 +164,12 @@ class Sightings(QObject):
     def _sign(self, one: Sighting) -> bool:
         """Read once more from its best views, larger than it stood in the picture; then translated; then looked for on the map."""
         research, letters = self.research, self.letters()
-        for _, view in list(one.views[:2]):
-            scale = min(4.0, max(1.0, 640 / max(view.shape[:2])))
-            again = research.nets.writing(view[..., ::-1], 0.6, longest=round(scale * max(view.shape[:2])), letters=letters)
-            boards = signs.whole(again)
-            if boards:
-                best = max(boards, key=lambda board: sum(len(p.text) for row in board for p in row))
-                pieces = [p for row in best for p in row]
-                self.album.sign([" ".join(p.text for p in row) for row in best], one.keys, None, one.last, sum(p.score for p in pieces) / len(pieces), 0.0) if self._same(one, best) else None
-        land, wait = self.land(), False
+        doubtful = not one.fixed and max((good for lines, (_, good) in one.said.items() if lines == one.lines), default=0.0) < SURE
+        fine = doubtful and research.abilities.want("reader_fine")
+        board = closely(research.nets, one, letters, fine)
+        if board is not None:
+            self.album.sign(board[0], one.keys, None, one.last, board[1], 0.0, one.kind, one if fine or board[1] >= SURE else None)
+        land, wait = self.land(), doubtful and not fine and "reader_fine" in research.abilities.getting
         if one.text:
             said = self.translator.english(one.text, land)
             if said is None and len(one.lines) > 1:
@@ -177,8 +179,8 @@ class Sightings(QObject):
             if said is not None:
                 one.english, one.language = said.english, said.language
             else:
-                wait = any(key.startswith("translate_") for key in list(research.abilities.getting))
-        if one.found is None and research.scholar.online:
+                wait = wait or any(key.startswith("translate_") for key in list(research.abilities.getting))
+        if one.found is None and research.scholar.online and not everyday(one.text):
             where = research.ambient.where
             near = (where.lat, where.lon) if where is not None else None
             names = [one.text, *one.lines] if len(one.lines) > 1 else [one.text]
@@ -191,45 +193,83 @@ class Sightings(QObject):
                     break
         return wait
 
-    @staticmethod
-    def _same(one: Sighting, board: list) -> bool:
-        from ..mind.sightings import alike
-        lines = [" ".join(p.text for p in row) for row in board]
-        return any(alike(a, b) for a in lines for b in one.lines) or len(flat("".join(lines))) >= len(flat(one.text))
-
     def _callsign(self, one: Sighting) -> bool:
         """What the open networks and lists tell of an aircraft. One that belongs to a person is told by its type alone: that is seen to there."""
+        one.rows = {"Registered in": state} if (state := tails.state(one.text)) else {}
         if self.research.scholar.online:
             found = self.research.scholar.lookup.aircraft(one.text)
-            one.name = found.title if found.title and flat(found.title) != flat(one.text) else ""
-            one.rows = dict(list(found.facts.items())[:6])
+            if found.facts:
+                one.name = found.facts.get("Type", "")
+                one.rows = dict(list(found.facts.items())[:6])
+                self._known_by_number(one, found.facts)
         return False
 
+    def _known_by_number(self, one: Sighting, facts: dict[str, str]) -> None:
+        """The register knows the type better than any eye: the aircraft itself is called by it from now on."""
+        for plane in self.album.known(VEHICLE):
+            if plane.tail == one.text and facts.get("Type"):
+                plane.name, plane.chance = facts["Type"], 98
+                plane.rows = plane.rows | {label: facts[label] for label in ("Owner", "Registered in", "Now") if label in facts}
+                self._told(plane)
+
+    def _told(self, one: Sighting) -> None:
+        """What a vehicle was found to be stands on its tag over the video too."""
+        name = one.name or one.kind_now
+        for key in one.keys if name else ():
+            self.research.follower.settled(int(key[1:]), name, one.chance)
+
     def _vehicle(self, one: Sighting) -> bool:
-        """What it is, from its best views together. Which model only when that clearly leads: rather a true "estate car" than a guess."""
-        import numpy as np
+        """What it is, from its best views together. Which model only when two sharp ones agree: rather a true "estate car" than a guess."""
         if not sight.ready():
             return False
         research = self.research
-        numbers = np.mean([research.eyes.numbers(crop(view, (0, 0, view.shape[1], view.shape[0]), 0.0)) for _, view in list(one.views)], axis=0)
-        kind = one.text.split()[-1] if one.text else "car"
-        seen = fitting(research.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), kind)
-        from .research import _as_found, _leads
-        seen = _as_found(seen, kind)
+        views, kind = [view for _, view in list(one.views)], one.text.split()[-1] if one.text else "car"
+        refused = set().union(*(research.follower.refused.get(int(key[1:]), set()) for key in one.keys))
+        seen, now, there = vehicles.judge(research.eyes, views, kind, refused)
+        from .research import _leads
         best = seen.best
-        one.chance = seen.chance
-        if best is None or best.name.lower() in PEOPLE or seen.sure == "no" or not _leads(seen):
+        one.nothing, one.chance = not there, seen.chance
+        if one.nothing:
+            one.name = one.kind_now = ""
             return False
-        name = best.name
-        if best.sort == "car" and name.lower() not in BODIES and seen.chance < 60:
-            name = next((g.name for g in seen.guesses if g.name.lower() in BODIES), "")
-        one.name = name
-        if name and name.lower() not in BODIES and best.sort in ("car", "vehicle") and research.scholar.online:
-            if name not in self._about:
-                self._about[name] = research.scholar.lookup.about(name, best.sort, news=False)
-            about = self._about[name]
-            one.rows = {**({"What it is": about.line[:110]} if about.line else {}), **dict(list(about.facts.items())[:4])}
+        one.kind_now = now if now != kind else ""
+        one.name = best.name if best is not None and best.name.lower() not in PEOPLE and seen.sure != "no" and _leads(seen) else ""
+        rows: dict[str, str] = {}
+        strip = None
+        if now in ALOFT:
+            strip = self._painted(one, views, rows)
+        elif now in ("car", "truck", "bus", "van") and research.abilities.has("plates") and research.abilities.has("reader"):
+            land = next(filter(None, (registered.country(research.nets, view) for view in views[:2])), "")      # what the plate says stays in there
+            rows |= {"Plate": land} if land else {}
+        if one.name and vehicles.exact(one.name) and research.scholar.online:
+            if one.name not in self._about:
+                self._about[one.name] = research.scholar.lookup.about(one.name, best.sort if best is not None else "vehicle", news=False)
+            about = self._about[one.name]
+            rows |= {**({"What it is": about.line[:110]} if about.line else {}), **dict(list(about.facts.items())[:4])}
+        one.rows = rows
+        self._told(one)
+        if one.tail:                            # last of all: the register's answer may come at once, and goes before what the eye says
+            number = self.album.callsign(one.tail, f"tail{one.tail}", strip if strip is not None else views[0], one.last, one.views[0][0])
+            self._known_by_number(number, number.rows)
+            with self._wake:
+                self._wake.notify_all()
         return False
+
+    def _painted(self, one: Sighting, views: list, rows: dict[str, str]) -> Any:
+        """An airline's name, a flight and the aircraft's own number, read from the aircraft's views. Returns the piece the number stands on."""
+        research = self.research
+        if not research.abilities.has("reader"):
+            return None
+        painted = tails.read(research.nets, views, research.abilities.has("sharpener"))
+        one.airline, one.tail = painted.airline or one.airline, painted.number or one.tail
+        if painted.flight:
+            rows["Flight"] = painted.flight
+            if research.scholar.online:
+                facts = research.scholar.lookup.flight(painted.flight).facts
+                rows |= {label: facts[label] for label in ("From", "To", "Now") if label in facts}
+        if one.tail:
+            rows["Number"] = one.tail
+        return painted.strip
 
     # -- the list at the left
     def list_them(self) -> None:
@@ -238,8 +278,8 @@ class Sightings(QObject):
             return self.panel.clear()
         screen = self.host.manager._screen_for(QPointF(self.host.manager._pointer()))
         room = 4 if screen.height() < 1000 else 6 if screen.height() < 1300 else 8
-        written = [one for one in (*self.album.known(SIGN), *self.album.known(CALLSIGN)) if one.done and (one.told or len(flat(one.text)) >= 4)]
-        driven = self._apart(one for one in self.album.known(VEHICLE) if one.done or one.views)
+        written = [one for one in (*self.album.known(SIGN), *self.album.known(CALLSIGN)) if one.done and one.sure and (one.told or everyday(one.text) or len(flat(one.text)) >= 4)]
+        driven = self._apart(one for one in self.album.known(VEHICLE) if one.views and not one.nothing and (one.done or one.last - one.first > 1.0))
         written.sort(key=lambda one: (one.told, one.first))
         chosen = (written[-max(room - 3, room - len(driven)):] + driven[-max(3, room - len(written)):])[-room:] if driven else written[-room:]
         chosen.sort(key=lambda one: -one.first)
@@ -249,20 +289,22 @@ class Sightings(QObject):
 
     @staticmethod
     def _apart(vehicles: Iterable[Sighting]) -> list[Sighting]:
-        """One of each sort: ten grey cars are one line."""
+        """One of each sort: ten grey cars are one line, with the best picture of them."""
         out: dict[str, Sighting] = {}
         for one in vehicles:
-            out[one.title.lower()] = one
+            name = one.tail or one.title.lower()
+            held = out.pop(name, None)
+            out[name] = held if held is not None and len(held.rows) >= len(one.rows) and held.views[0][0] > one.views[0][0] else one
         return list(out.values())
 
     def _row(self, one: Sighting) -> Row:
         if one.kind == VEHICLE:
-            line = one.rows.get("What it is", "") or ("" if one.done else "looking closer")
+            line = vehicle_line(one)
             title = one.title
         else:
             title = one.title
             found = one.found
-            what = " · ".join(filter(None, (getattr(found, "kind", ""), getattr(found, "serves", "")))) if found is not None else one.name or signs_kind(one.text)
+            what = " · ".join(filter(None, (getattr(found, "kind", ""), getattr(found, "serves", "")))) if found is not None else aircraft_line(one) if one.kind == CALLSIGN else one.name or everyday(one.text) or signs_kind(one.text)
             line = " · ".join(dict.fromkeys(filter(None, (f"“{one.english}”" if one.english else "", what))))
         return Row({VEHICLE: "▣", CALLSIGN: "✈"}.get(one.kind, "≡"), title[:1].upper() + title[1:80], line[:110], self._picture(one), "" if one.kind == VEHICLE else "read")
 
@@ -279,6 +321,39 @@ class Sightings(QObject):
             image = QImage(piece.data, piece.shape[1], piece.shape[0], piece.strides[0], QImage.Format.Format_BGR888).copy()
             held = self._pictures[one.number] = (good, image)
         return held[1]
+
+
+def closely(nets: Any, one: Sighting, letters: str = "", fine: bool = False) -> Optional[tuple[list[str], float]]:
+    """A sign read again from its best views, larger than it stood in the picture: its lines, and how well they were read."""
+    best: Optional[tuple[list[str], float]] = None
+    read_well = max((len(flat("".join(said))) for said, (_, good) in one.said.items() if good >= 0.9), default=0)
+    for _, view in list(one.views[:2]):
+        large = round(min(4.0, max(1.0, 640 / max(view.shape[:2]))) * max(view.shape[:2]))
+        boards = signs.whole(nets.writing(view, 0.6, longest=large, letters=letters, fine=fine))
+        if not boards:
+            continue
+        board = max(boards, key=lambda board: sum(len(p.text) for row in board for p in row))
+        pieces, lines = [p for row in board for p in row], [" ".join(p.text for p in row) for row in board]
+        score = sum(p.score for p in pieces) / len(pieces)
+        if not any(alike(a, b) for a in lines for b in one.lines) and len(flat("".join(lines))) < (0.6 if fine else 1.0) * len(flat(one.text)) or len(flat("".join(lines))) < 0.9 * read_well:
+            continue                    # a corner of it only
+        if best is None or score * len(flat("".join(lines))) > best[1] * len(flat("".join(best[0]))):
+            best = (lines, score)
+        if score >= (0.8 if fine else SURE):
+            break
+    return best
+
+
+def vehicle_line(one: Sighting) -> str:
+    """What stands below a vehicle's name: its number and whose it is, what is known of the make, or the country its plate is from."""
+    known = [one.rows.get("Number", ""), f"Flight {one.rows['Flight']}" if "Flight" in one.rows else "", one.rows.get("Owner", ""),
+             one.rows.get("What it is", ""), f"Plate: {one.rows['Plate']}" if "Plate" in one.rows else ""]
+    return " · ".join(filter(None, known)) or ("" if one.done else "looking closer")
+
+
+def aircraft_line(one: Sighting) -> str:
+    owner, now, state = (one.rows.get(label, "") for label in ("Owner", "Now", "Registered in"))
+    return " · ".join(filter(None, (one.name, owner, "" if now.startswith("not") else now, f"registered in {state}" if state and not owner else ""))) or "aircraft number"
 
 
 def signs_kind(text: str) -> str:

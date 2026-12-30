@@ -204,6 +204,7 @@ def test_with_a_model_up_other_words_are_still_left_alone(app, hud):  # noqa: F8
         claimed = hud.features.understand(words)
         assert claimed is None or not claimed.name.startswith("hologram"), words
     hud.features.all["hologram"].up["model"].touched -= 1000
+    hud._under_pointer = lambda: ""                                     # wherever the pointer of this computer is
     assert hud.features.understand("how big is it") is None             # the talk is on something else by now
 
 

@@ -315,7 +315,7 @@ def test_two_hands_open_the_card_that_is_meant_to_all_it_holds_and_fold_it_again
     assert long.content.reach() > 0                                 # it holds more than it shows
     do(room, "apart", 960, 500, state=State(2))                     # the newest, as nothing points at one
     assert long.height() > before.height() and long.content.reach() == 0 and SCREEN.contains(long.geometry())
-    assert long.geometry().left() > SCREEN.width() * 0.55           # and the middle stays free
+    assert long.geometry().right() < SCREEN.width() * 0.45          # and the middle stays free
     room.manager.tidy()
     assert long.height() > before.height()
     do(room, "together", 960, 500, state=State(2))

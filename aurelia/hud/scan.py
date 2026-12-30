@@ -31,10 +31,12 @@ class Row:
 
 
 class ScanPanel(QWidget):
-    """Stands at the top of a column of windows; ``changed`` is told when it needs more room or less."""
+    """Stands in a column of windows; ``changed`` is told when it needs more room or less. ``foot``: under the windows, as what is in
+    a video changes twice a second, and a button above it must not move with that. It shows as many rows as it is given room for."""
 
     rank = float("inf")                 # it is never rolled up
     place = "left"                      # the column it belongs in: what is known stands there
+    foot = 0                            # 1 and 2: under the windows, 2 below 1
 
     def __init__(self, tokens: dict[str, Any], changed: Callable[[], None]) -> None:
         super().__init__()
@@ -65,7 +67,27 @@ class ScanPanel(QWidget):
     def wanted(self) -> int:
         if not self.rows:
             return 0
-        return HEAD + sum(WITH_PICTURE if row.image is not None else PLAIN for row in self.rows) + (18 if self._more else 0) + 8
+        return HEAD + sum(self._tall(row) for row in self.rows) + (18 if self._more else 0) + 8
+
+    def shorter(self) -> tuple[int, ...]:
+        """How tall it is with fewer of its rows, down to two, and the line that says how many more there are."""
+        return tuple(HEAD + sum(self._tall(row) for row in self.rows[:n]) + 18 + 8 for n in range(len(self.rows) - 1, 1, -1))
+
+    @staticmethod
+    def _tall(row: Row) -> int:
+        return WITH_PICTURE if row.image is not None else PLAIN
+
+    def shown(self) -> list[Row]:
+        """The rows there is room for."""
+        if self.height() >= self.wanted():
+            return self.rows
+        room, out = self.height() - HEAD - 18 - 8, []
+        for row in self.rows:
+            room -= self._tall(row)
+            if room < 0:
+                break
+            out.append(row)
+        return out
 
     def about(self) -> QPointF:
         return self._at
@@ -100,9 +122,9 @@ class ScanPanel(QWidget):
         paint.text(painter, QRectF(14, 4, whole.width() - 90, HEAD - 4), self.title.upper(), left)
         painter.setPen(faint)
         paint.text(painter, QRectF(whole.width() - 70, 4, 58, HEAD - 4), str(len(self.rows) + self._more), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        y = float(HEAD)
-        for row in self.rows:
-            tall, tone = (WITH_PICTURE if row.image is not None else PLAIN), tones.get(row.tone, accent)
+        y, rows = float(HEAD), self.shown()
+        for row in rows:
+            tall, tone = self._tall(row), tones.get(row.tone, accent)
             badge = QRectF(12, y + (tall - 16) / 2, 24, 16)
             painter.fillRect(badge, paint.color(tone.name(), 0.22))
             painter.setFont(paint.font(t, -2, bold=True))
@@ -130,8 +152,8 @@ class ScanPanel(QWidget):
                 painter.setPen(faint)
                 paint.text(painter, QRectF(x + named, y, room - named, tall), row.line, left)
             y += tall
-        if self._more:
+        if more := self._more + len(self.rows) - len(rows):
             painter.setFont(paint.font(t, -2))
             painter.setPen(faint)
-            paint.text(painter, QRectF(44, y, 200, 18), f"and {self._more} more", left)
+            paint.text(painter, QRectF(44, y, 200, 18), f"and {more} more", left)
         painter.end()

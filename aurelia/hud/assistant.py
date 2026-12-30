@@ -1276,7 +1276,7 @@ class Assistant(QObject):
 
     def _columns(self) -> list[QRect]:
         """Her own windows at the edges, for the instruments to make way."""
-        there = [*self.manager.surfaces(), self.research.panel, *([self.visor.card] if self.visor.card.aside else [])]
+        there = [*self.manager.surfaces(), self.research.panel, self.research.sightings.panel, *([self.visor.card] if self.visor.card.aside else [])]
         return [piece.geometry() for piece in there if piece is not self.manager.overlay and piece.isVisible()]
 
     def _reading(self, target) -> bool:

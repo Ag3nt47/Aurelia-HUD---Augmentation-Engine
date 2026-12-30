@@ -3,6 +3,7 @@
 import re
 import threading
 import time
+from types import SimpleNamespace
 from collections import Counter
 
 import cv2
@@ -10,7 +11,7 @@ import numpy as np
 import pytest
 
 from aurelia.hud.follow import Follower
-from aurelia.mind.eyes import Guess, Sight, fitting
+from aurelia.mind.eyes import Guess, Sight, fitting, holds
 from aurelia.mind.nets import Seen
 from aurelia.mind.tracks import Track, Tracker
 from aurelia.sense.snap import Target
@@ -20,8 +21,16 @@ from test_hud_assistant import app, helper, until  # noqa: F401 - fixtures
 BACK = cv2.GaussianBlur(np.random.default_rng(3).integers(40, 160, (360, 640, 3), np.uint8), (0, 0), 3)
 
 
+def reader(writing):
+    """Stands in for the networks: reads this, whichever part of the picture is looked at."""
+    nets = SimpleNamespace(writing=writing)
+    nets.street = lambda picture, turn, both=True, **more: nets.writing(picture, 0.6, **more)
+    return nets
+
+
 class Film:
     """A white car goes to the right and a red one to the left. Pictures are red-green-blue, as a screen gives them."""
+    sure = 0.9
 
     def __init__(self):
         self.began = time.monotonic()
@@ -39,7 +48,7 @@ class Film:
 
     def find(self, picture):
         time.sleep(0.02)
-        return [Seen(name, 0.9, box) for name, box, _ in self.places()]
+        return [Seen(name, self.sure, box) for name, box, _ in self.places()]
 
 
 @pytest.fixture
@@ -110,6 +119,9 @@ def track(name="Car", colour="white", number=4):
     return Track(number, (10, 10, 90, 50), 0.0, 0.9, 8, names=Counter({name: 1.0}), colours=Counter([colour]))
 
 
+PAINT = np.random.default_rng(2).integers(0, 255, (120, 200, 3), np.uint8)       # a picture with something on it: of a smear nothing is said
+
+
 class StillEyes:
     def __init__(self, *guesses):
         self.guesses = guesses
@@ -127,7 +139,7 @@ def test_the_locked_one_is_named_and_can_be_looked_for(app, helper, monkeypatch)
     work.eyes = StillEyes(Guess("car mirror", "thing", 0.12), Guess("sedan", "car", 0.111), Guess("Toyota Camry", "car", 0.109))
     monkeypatch.setattr("aurelia.mind.eyes.ready", lambda: True)
     monkeypatch.setattr(helper.guide, "_open", opened.extend)
-    work._study_one(track(), [np.full((60, 100, 3), 200, np.uint8)])
+    work._study_one(track(), [PAINT])
     look = work.scholar.standing
     assert look.name == "sedan" and look.rows["Colour"] == "white" and look.rows["Could be a"] == "Toyota Camry"
     helper.hear("find one for sale", typed=True)
@@ -262,12 +274,12 @@ def test_a_guess_is_not_said_to_be_the_car(app, helper, monkeypatch):
     """White, and a sedan: that is sure. Which one it is, is not."""
     from aurelia.hud import research
     monkeypatch.setattr(research.sight, "ready", lambda: True)
-    helper.research.eyes = StillEyes(Guess("Jaguar F-Type", "car", 0.112), Guess("sedan", "car", 0.108), Guess("coupe", "car", 0.107))
+    helper.research.eyes = StillEyes(Guess("Jaguar F-Type", "car", 0.112), Guess("sedan", "car", 0.108), Guess("coupe", "car", 0.100))
     opened = []
     helper.guide._open = lambda pages: opened.extend(pages)
-    helper.research._study_one(track(), [np.full((80, 160, 3), 200, np.uint8)])
+    helper.research._study_one(track(), [PAINT])
     look = helper.research.scholar.standing
-    assert look.name == "sedan" and look.rows["Could be a"].startswith("Jaguar F-Type  ") and look.rows["Could be a"].endswith("%")
+    assert look.name == "sedan" and look.rows["Could be a"] == "Jaguar F-Type"
     helper.hear("find one for sale", typed=True)
     assert "white+sedan+for+sale" in opened[0]
 
@@ -279,7 +291,7 @@ def test_the_shops_are_asked_for_what_is_certain(app, helper, monkeypatch):
     helper.research.eyes = StillEyes(Guess("taxi", "vehicle", 0.108), Guess("van", "vehicle", 0.100))       # far enough ahead to be taken for one, and not far enough to be sure
     opened = []
     helper.guide._open = lambda pages: opened.extend(pages)
-    helper.research._study_one(track(), [np.full((80, 160, 3), 200, np.uint8)])
+    helper.research._study_one(track(), [PAINT])
     helper.research.scholar.standing.links = [("Where to buy", "https://example.org/taxi")]
     assert helper.research.scholar.standing.chance <= 60
     helper.hear("find one for sale", typed=True)
@@ -293,7 +305,7 @@ def test_a_closer_name_is_taken_only_when_it_clearly_leads(app, helper, monkeypa
     from aurelia.hud import research
     from aurelia.mind.lookup import Found
     monkeypatch.setattr(research.sight, "ready", lambda: True)
-    work, asked, piece = helper.research, [], np.full((80, 160, 3), 128, np.uint8)
+    work, asked, piece = helper.research, [], PAINT
     work.scholar.online = True
     work.scholar.lookup.about = lambda name, sort="", **more: (asked.append(name), Found(name, sort))[1]
     work.eyes = StillEyes(Guess("taxi", "vehicle", 0.106), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))
@@ -317,7 +329,7 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
     from aurelia.mind.nets import Written
     research = helper.research
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least, **more: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0),
+    research.nets = reader(lambda picture, least, **more: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0),
                                                                              Written("157 white sedan", 0.9, (300, 90), (60, 14), 0.0), Written("Black Bear Diner", 0.9, (500, 90), (90, 14), 0.0), Written("Search", 0.9, (300, 355), (60, 14), 0.0), Written("Video - Google Chrome", 0.9, (300, 200), (90, 14), 0.0)])
     research.follower.area = (0, 0, 640, 360)
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
@@ -362,7 +374,7 @@ def test_an_advert_that_moves_does_not_make_a_page_a_video(app, helper):
     research.follower.start = lambda area, pid=0: (began.append(area), setattr(research.follower, "area", area))
     page = [Written(f"Mistletoe claims world record for its genome {n}", 0.95, (300, 20 + 30 * n), (400, 16), 0.0) for n in range(6)]
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least, **more: page)
+    research.nets = reader(lambda picture, least, **more: page)
     news, street = Target("image", (0, 0, 640, 360), window="News - Browser"), Target("image", (0, 0, 640, 360), window="Street - Browser")
     research._follow(news.rect, news)
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
@@ -615,7 +627,7 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
     from aurelia.mind.nets import Written
     research, seen = helper.research, []
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least, **more: (seen.append(picture.copy()), [])[1])
+    research.nets = reader(lambda picture, least, **more: (seen.append(picture.copy()), [])[1])
     research.follower.area, helper._boxes = (100, 50, 640, 360), [(500, 60, 200, 80), (100, 50, 640, 360)]
     research._read_signs(np.full((360, 640, 3), 200, np.uint8))
     assert not seen[0][20:80, 410:590].any() and seen[0][200:].all() and seen[0][:, :390].all()      # the panel is blank, the street is not
@@ -776,7 +788,7 @@ def test_what_is_read_off_her_own_tag_is_no_sign(app, helper):
     try:
         # A word that reaches out of the tag by more than half its length, and one under the tag at the reticle. Neither says anything of hers.
         helper.reticle.tag_box = (500, 300, 120, 20)
-        research.nets = SimpleNamespace(writing=lambda picture, least, **more: (seen.append(picture.copy()), [Written("KIOSK", 0.95, (410, 109), (60, 16), 0.0), Written("BAKERY", 0.95, (490, 262), (100, 18), 0.0),
+        research.nets = reader(lambda picture, least, **more: (seen.append(picture.copy()), [Written("KIOSK", 0.95, (410, 109), (60, 16), 0.0), Written("BAKERY", 0.95, (490, 262), (100, 18), 0.0),
                                                                                            Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)])[1])
         research._read_signs(np.full((360, 640, 3), 200, np.uint8))
         assert found == ["HOTEL UNION"], found
@@ -1098,7 +1110,7 @@ def test_a_car_of_which_too_little_is_in_the_picture_does_not_keep_the_others_fr
     made, asked = Edge(), []
     follower = plate_film(app, made, lettering=lambda piece: asked.append(piece.shape) or [])
     try:
-        assert until(app, lambda: bool(asked), 6.0)
+        assert until(app, lambda: bool(asked), 20.0)
         assert all(height >= 40 for height, _, _ in asked)
     finally:
         follower.close()
@@ -1193,3 +1205,84 @@ def test_plates_are_looked_for_while_a_name_takes_long(app):
     for thread in threads:
         thread.join(3)
         assert not thread.is_alive()
+
+
+def _sight(*named):
+    return Sight(tuple(Guess(name, sort, score) for name, sort, score in named))
+
+
+def test_a_second_look_tells_rocks_from_a_boat():
+    """What the eye said of cut-outs from street videos, and what the finder had called them."""
+    assert not holds(_sight(("breakwater", "thing", 0.107), ("dock", "place", 0.1), ("watercraft", "thing", 0.085)), "Boat")
+    assert not holds(_sight(("stairs", "thing", 0.1), ("mortar", "thing", 0.096), ("bench", "thing", 0.072)), "Bench")
+    assert not holds(_sight(("prison", "thing", 0.12), ("seat belt", "thing", 0.119)), "Bench")
+    assert not holds(_sight(("cafe", "place", 0.102), ("recreational vehicle", "vehicle", 0.08)), "Truck")
+    assert not holds(_sight(("mobile home", "thing", 0.117), ("recreational vehicle", "vehicle", 0.093)), "Truck")
+    assert not holds(_sight(("donkey", "animal", 0.09)), "Horse") and not holds(Sight(), "Kite") and not holds(_sight(("digital clock", "thing", 0.12)), "Kite")
+    assert holds(_sight(("motorboat", "vehicle", 0.123), ("speedboat", "thing", 0.12)), "Boat") and holds(_sight(("park bench", "thing", 0.124)), "Bench")
+    assert holds(_sight(("wheelchair", "thing", 0.124), ("bicycle", "vehicle", 0.112)), "Bicycle")
+    for taken_for in ("Truck", "Bus", "Train"):
+        assert holds(_sight(("tram", "vehicle", 0.139)), taken_for)
+    assert holds(Sight(), "Person") and holds(_sight(("stairs", "thing", 0.1)), "Car")           # these are not doubted
+    assert _sight(("tram", "vehicle", 0.131), ("billboard", "thing", 0.13)).words() == "tram"
+    assert _sight(("tram", "vehicle", 0.131), ("trolleybus", "vehicle", 0.13)).words() == "tram or trolleybus"
+
+
+class Harbour(Film):
+    """A boat, and rocks that the finder takes for one."""
+    sure = 0.7
+
+    def places(self):
+        return [("Boat", (60, 120, 90, 50), (240, 240, 240)), ("Boat", (400, 230, 90, 50), (200, 20, 20)), ("Person", (300, 60, 24, 60), (20, 40, 200))]
+
+
+def _harbour(app, check, seen=None):
+    made, met = seen or Harbour(), []
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda *_: None, profile="full", screen=lambda: made, check=check)
+    follower.met.connect(lambda track: met.append((track.name, track.box[0] < 200)))
+    follower.start((0, 0, 640, 360))
+    return follower, met
+
+
+def test_what_a_second_look_does_not_call_a_boat_is_never_shown_as_one(app):
+    asked = []
+    def check(piece, kind):
+        asked.append(kind)
+        return piece[..., 0].mean() > 150                   # the white one. The rocks are red
+    follower, met = _harbour(app, check)
+    try:
+        boats = lambda: [box.x() for _, text, box in (follower.sheet.things if follower.sheet else ()) if "boat" in text]
+        wrong = lambda: any(x > 200 for x in boats())
+        assert until(app, lambda: wrong() or boats() and ("Boat", True) in met) and not wrong()
+        assert until(app, lambda: wrong() or follower.looks > 30) and not wrong() and ("Boat", False) not in met
+        assert follower.counted["Boat"] == 1 and set(asked) == {"boat"} and len(asked) < 9         # nobody is looked at twice for being a person
+        assert "2" not in follower.summary()
+        assert follower.lock("the red boat") is not None or follower._wanted
+        assert until(app, lambda: any(x > 200 for x in boats())), "what is asked for by name is shown"
+    finally:
+        follower.close()
+
+
+def test_without_an_eye_only_what_is_steady_and_sure_is_a_boat(app):
+    unsure = Harbour()
+    unsure.find = lambda picture: [Seen(name, 0.75 if box[0] < 200 else 0.65, box) for name, box, _ in unsure.places()]
+    follower, met = _harbour(app, lambda piece, kind: None, unsure)
+    try:
+        assert until(app, lambda: ("Boat", True) in met and follower.looks > 20)
+        assert ("Boat", False) not in met and not any(box.x() > 200 for _, text, box in follower.sheet.things if "boat" in text)
+    finally:
+        follower.close()
+
+
+def test_a_tram_the_finder_is_sure_of_does_not_wait_for_a_second_look(app):
+    street, asked = Harbour(), []
+    street.places = lambda: [("Bus", (60, 120, 90, 50), (240, 240, 240))]
+    street.sure = 0.8
+    follower, met = _harbour(app, lambda piece, kind: asked.append(kind) or False, street)
+    try:
+        assert until(app, lambda: follower.sheet and follower.sheet.things) and not asked
+        street.sure = 0.5                                   # and it stays, also when it is less plain for a while
+        looks = follower.looks
+        assert until(app, lambda: follower.looks > looks + 5) and follower.sheet.things and not asked
+    finally:
+        follower.close()

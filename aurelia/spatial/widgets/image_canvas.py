@@ -15,7 +15,7 @@ from PySide6.QtGui import QImage, QImageReader, QPainter, QPen
 from PySide6.QtCore import QBuffer, QByteArray
 
 from . import paint
-from .base_frame import SceneContent
+from .base_frame import HEADER, PAD, SceneContent
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_SIDE = 4096
@@ -62,6 +62,13 @@ class ImageCanvasView(SceneContent):
         self.data, self.severity = data, severity
         self.layout(self._area())
         self.update()
+
+    def wanted_height(self, wide: int) -> int:
+        """In a column no taller than the picture needs: a strip with a shop's name on it is no reason for a square window."""
+        most = round(min(320, wide * 0.72))
+        if self.image is None:
+            return most
+        return max(110, min(most, HEADER + 17 + FOOT + round((wide - 2 - 2 * PAD) * self.image.height() / self.image.width())))
 
     def layout(self, area: QRectF) -> None:
         canvas = QRectF(area.left(), area.top(), area.width(), area.height() - FOOT)
