@@ -354,6 +354,18 @@ def test_on_a_part_the_question_is_about_the_whole_photo(app, helper, monkeypatc
     assert asked[0].picture.shape == look.picture.shape and asked[0].look is look           # the fjord, not the water under the pointer
 
 
+def test_the_button_in_a_photos_window_is_about_that_photo_wherever_the_pointer_is(app, helper, monkeypatch):  # noqa: F811
+    """To press it the pointer has to leave the photo: she then answered that it should rest on a picture first."""
+    look = looked_at(helper)
+    scholar = helper.research.scholar
+    button = Look(Target("button", (900, 900, 90, 20)), ("b",), 0.0, about="words", name="Where was this taken?", record="z", story="aurelia-found-77")
+    look.story, scholar._dived, scholar.look, scholar.standing, scholar.diver = "aurelia-found-76", [look], button, button, None
+    asked = []
+    monkeypatch.setattr(helper.research.proof, "where_taken", asked.append)
+    assert helper.research.outbound({"type": "USER_ACTION", "storyline_id": "aurelia-found-76", "action_id": "where_taken"})
+    assert until(app, lambda: asked) and asked[0].look is look and asked[0].picture is look.picture
+
+
 def test_two_articles_come_up_side_by_side_with_what_ties_them_to_the_rest(app, helper):  # noqa: F811
     from aurelia.mind import pages
     from test_mind_articles import ONE, TWO

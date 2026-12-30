@@ -149,8 +149,9 @@ class Proof(QObject):
         self._open_file.connect(lambda path: QDesktopServices.openUrl(QUrl.fromLocalFile(path)))
 
     # -- what is meant
-    def subject(self) -> Optional[Subject]:
-        """What the reticle is on, or was a moment ago. In a playing video the one locked on to, else the picture there now."""
+    def subject(self, of: Any = None) -> Optional[Subject]:
+        """What the reticle is on, or was a moment ago. In a playing video the one locked on to, else the picture there now.
+        `of` is the look whose window a button was pressed in: by then the reticle is on the button."""
         research = self.research
         if research.follower.on:
             picture, views, track = research.follower.views()
@@ -160,7 +161,7 @@ class Proof(QObject):
                     return Subject(look.name if look else research.follower.words(track), views[0], look, views[1:], True, track.number)
                 now = research.scholar.look
                 return Subject("this video", picture, now if now and now.moving else None, [], True)
-        look, standing = research.scholar.look or research.scholar.standing, research.scholar.standing
+        look, standing = of or research.scholar.look or research.scholar.standing, research.scholar.standing
         if look is None:
             return None
         if (look.whole or look).picture is None and standing is not None and distance(standing.target.rect, *look.target.centre) == 0:
@@ -226,7 +227,7 @@ class Proof(QObject):
         return out
 
     # -- in words
-    def obey(self, order: Command) -> bool:
+    def obey(self, order: Command, of: Any = None) -> bool:
         name, text = order.name, order.text.strip()
         if name == "sources":
             return self.sources()
@@ -248,7 +249,7 @@ class Proof(QObject):
             return self.case(guilt=bool(re.match(r"who\b", text, re.IGNORECASE)))
         if name == "document":
             return self.document()
-        subject = self.subject()
+        subject = self.subject(of)
         if name == "side_by_side":
             if self._on_article() and re.search(r"\b(?:last|previous|other|first|before|earlier) ?(?:one|article|story|report|page)?[?.!\s]*$", text, re.IGNORECASE):
                 return self.articles()

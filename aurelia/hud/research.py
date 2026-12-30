@@ -718,7 +718,7 @@ class Research(QObject):
             return False
         look = self.scholar.standing
         if message.get("type") == "USER_ACTION" and message.get("action_id") == "where_taken":
-            self.proof.obey(Command("where_taken", "where was this taken"))
+            self.proof.obey(Command("where_taken", "where was this taken"), of=self.scholar.of_window(message["storyline_id"]) or look)
             return True
         if message.get("type") == "USER_ACTION" and look:
             pressed = self.scholar.actions(look).get(message["action_id"])

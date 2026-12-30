@@ -1375,6 +1375,10 @@ class Scholar:
         if (spot := files.spot_of(look.file)) and not (look.found and look.found.spots):
             story.card("where", "map_pin", "Where the file says it was made", {"pins": [{"id": "p0", "label": look.file.get("Where", "")[:60] or "here", "lat": spot[0], "lon": spot[1], "severity": "warning"}], "region": ""}, slot="primary_left")
 
+    def of_window(self, story: str) -> Optional[Look]:
+        """The look a window of hers is about, whatever the reticle is on by now."""
+        return next((l for l in (self.look, self.standing, *self._dived[::-1]) if l is not None and l.story == story and (l.whole or l).picture is not None), None)
+
     @staticmethod
     def actions(look: Look) -> dict[str, tuple[str, str]]:
         """What can be opened: an id, its label and the address."""
