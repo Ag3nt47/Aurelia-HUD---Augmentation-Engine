@@ -20,6 +20,7 @@ def playing(app, helper, monkeypatch):
     research = helper.research
     monkeypatch.setattr(Follower, "on", property(lambda self: True))
     research.follower.area = (0, 0, 640, 360)
+    monkeypatch.setattr(research.ambient, "_pointer", lambda: (5000, 5000))     # wherever the mouse of this computer is: not on the video
     asked = []
 
     def web(url, params=None, **more):
