@@ -30,6 +30,7 @@ from ..reticle.window import glass, keep_out_of_captures
 from ..spatial.widgets import paint
 
 NEAR, DIMMED = 36, 0.14
+FADE_MS = 400                   # the box about what the pointer is on goes out this slowly when nobody is at the pointer: nothing happened that should catch the eye
 PER_MINUTE = 3.0                # pixels of the time tape
 
 
@@ -413,10 +414,11 @@ class LockCard(_Unfolds):
         self.aside = False
         self.told: Callable[[], bool] = lambda: False       # a window there says the same already
         self.moved_aside: Callable[[], None] = lambda: None
+        self.resting = False                    # nobody is at the pointer, and she follows a video by herself: it is out of the picture until the pointer moves
         self.side, self.rank, self._tall_now = "", float("inf"), 0
 
     def says(self, r: Readings) -> Any:
-        if not (r.held or r.locked) or not r.known or self.rect_of is None or self.aside and self.told():
+        if self.resting or not (r.held or r.locked) or not r.known or self.rect_of is None or self.aside and self.told():
             return None
         measure = paint.metrics(self.tokens, -1.5)
         rows = tuple((name, tuple(paint.wrap(measure, value, self.WIDE - 108, self.LINES)), state) for name, value, state in r.known)
@@ -578,6 +580,10 @@ class Visor(QObject):
         self.on = False
         self.taken: Callable[[], list[QRect]] = list        # her windows: an instrument makes way for them
         self.lit = 99                           # how many are awake: at the start they come one after another
+        self.resting = False                    # the box about what the pointer is on is put away: see ``rest``
+        self._fade = QVariantAnimation(self, startValue=1.0, endValue=0.0, duration=FADE_MS)
+        self._fade.valueChanged.connect(lambda value: self.card.setWindowOpacity(float(value)))
+        self._fade.finished.connect(self._rested)
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self.sync)
@@ -648,7 +654,26 @@ class Visor(QObject):
         if any([piece.sync(readings) for number, piece in enumerate(self.pieces) if piece not in under and (number < self.lit or not piece.stays)]) or gone:
             self._changed()
 
+    def rest(self, resting: bool) -> None:
+        """Nobody is at the pointer while she follows a video by herself: the box about what the pointer was left on says nothing
+        anybody reads, and lies in the picture. It fades away, and is back the moment the pointer moves."""
+        if resting == self.resting:
+            return
+        self.resting = resting
+        self._fade.stop()
+        if resting and self.card.motion and self.card.isVisible():
+            self._fade.start()                  # put away at its end
+        else:
+            self._rested()
+
+    def _rested(self) -> None:
+        self.card.resting = self.resting
+        self.sync()                             # gone, or there again
+        self.card.setWindowOpacity(1.0)         # once it is hidden, or when it is wanted again in the middle of going: it comes as it always does
+
     def pointer(self, x: float, y: float) -> None:
+        if self.resting:
+            self.rest(False)
         for piece in self.pieces:
             if piece.stays and piece.isVisible():
                 piece.near(x, y)

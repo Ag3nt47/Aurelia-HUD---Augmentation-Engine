@@ -25,6 +25,8 @@ from ..spatial.storyteller import Story
 SIGN_STORY, PLACE_STORY = "aurelia-video-sign", "aurelia-video-place"
 HOLD_S, LONGEST_S, AGAIN_S = 4.5, 14.0, 90.0    # a sign is held at least so long; no longer when others wait; and not again so soon
 THINGS_AFTER_S, THING_S = 3.0, 9.0       # nobody at the pointer for this long; and how long she stays on one thing
+THING_READ_S = 6.0              # once all she found out about a thing stands in its window, it is read for this long
+THING_LEFT_S = 12.0             # and that window outlives the thing by no more than this, whatever may still be on its way
 #: What is worth a look of its own, and how much. People are followed, and never looked into.
 WORTH = {"airplane": 9, "aeroplane": 9, "helicopter": 9, "boat": 6, "ship": 6, "train": 7, "tram": 7, "bus": 6, "truck": 5, "car": 4, "van": 4, "motorcycle": 5, "bicycle": 3,
          "dog": 8, "cat": 8, "horse": 8, "bird": 6, "cow": 7, "sheep": 7, "elephant": 9, "bear": 9, "zebra": 9, "giraffe": 9}
@@ -103,6 +105,10 @@ class Ambient(QObject):
         self._kept: Any = None                          # the sign she is on, kept for when the camera has walked past it
         self.thing: Optional[int] = None                # with nobody at the pointer: the thing in the video she is on by herself
         self._thing_since = self._thing_next = 0.0
+        self._thing_is: Any = None                      # that thing as the follower has it, and the story of the window about it
+        self._thing_story = ""
+        self._thing_left = 0.0                          # when it left the picture or her time on it was up, while its window is still read
+        self._thing_known = 0.0                         # when all she found out about it stood in that window
         self._things_done: dict[int, float] = {}
         self._kinds_done: dict[str, float] = {}
         self._rested = (0, 0, 0.0)                      # where the pointer is, and since when
@@ -135,6 +141,7 @@ class Ambient(QObject):
         self._timer.stop()
         self._let_go()
         self._drop_thing()
+        self.host.visor.rest(False)
         self.host._back.emit(PLACE_STORY)
 
     def saw(self, key: str, sign: signs.Sign) -> None:
@@ -163,6 +170,8 @@ class Ambient(QObject):
         if not follower.on or self.host.ignoring or self.host._away:
             return self.end() if not follower.on else None
         now = time.monotonic()
+        # Nobody is at the pointer and she follows the video by herself: what the box says about where the pointer was left is in the way.
+        self.host.visor.rest(self._idle(now) >= THINGS_AFTER_S)
         gone = {one.key for one in follower.finds.left()}
         held = follower.finds.all.get(self.on) if self.on else None
         pointed = self._pointed(follower)
@@ -216,13 +225,26 @@ class Ambient(QObject):
     def _things(self, follower: Any, now: float) -> None:
         """Nobody is at the pointer: a car, an animal or an aircraft in the video is locked on to for a while, with what
         she knows of it in a window, and let go again. Signs come first, people are followed and never looked into, and
-        what the person locked themselves is theirs."""
+        what the person locked themselves is theirs.
+
+        The window is there from the moment she takes the thing up, and stays when the camera walks past it before she is done:
+        until what she found out has stood there long enough to be read, and not for long after the thing. Only then is the
+        next one taken, so that two windows never stand for one look. Somebody back at the pointer ends all of it at once."""
         idle, tracker = self._idle(now), follower.tracker
         if self.thing is not None:
+            held = now - self._thing_since
+            if idle < 0.6 and held > 2.0 or self.on is not None and held > 3.0 or tracker.locked != (None if self._thing_left else self.thing):
+                # The person is back, a sign has its turn, or something was locked on to that is not hers: after she let go of it that may be this very thing, and then it is theirs.
+                self._drop_thing(unlock=not self._thing_left)
+                return
             track = tracker.track(self.thing)
-            over = track is None or track.lost or tracker.locked != self.thing
-            if over or now - self._thing_since > THING_S or idle < 0.6 and now - self._thing_since > 2.0 or self.on is not None and now - self._thing_since > 3.0:
-                self._drop_thing(unlock=tracker.locked == self.thing)
+            if not self._thing_left and (track is None or track.lost or held > THING_S):
+                # Out of the picture, or her time on it is up: she lets go of it, and its window stands on to be read.
+                self._thing_left, looked = now, follower.handed_on(self.thing)
+                follower.unlock()
+                self.research.lets_go(self._thing_is, looked)
+            if self._thing_left and (now - self._thing_left >= THING_LEFT_S or self._thing_known and now - self._thing_known >= THING_READ_S):
+                self._drop_thing()
             return
         if idle < THINGS_AFTER_S or self.on is not None or tracker.locked is not None or now < self._thing_next or getattr(getattr(self.host, "asker", None), "card", None):
             return
@@ -239,21 +261,30 @@ class Ambient(QObject):
         if follower.lock(str(one.number)) is None:
             self.research.by_herself = None
             return
-        self.thing, self._thing_since = one.number, now
+        self.thing, self._thing_is, self._thing_since, self._thing_left, self._thing_known = one.number, one, now, 0.0, 0.0
         self._things_done[one.number] = self._kinds_done[f"{one.colour} {one.name}".lower()] = now
         self.host.sounds.play("lock")
+        self._thing_story = self.research.takes_up(one)     # its window at once: what it is called and how it looks. The rest is filled in as it is found
+
+    def answered(self, number: int) -> None:
+        """All she could find out about the thing she took up by herself stands in its window now."""
+        if number == self.thing and not self._thing_known:
+            self._thing_known = time.monotonic()
 
     def _drop_thing(self, unlock: bool = True) -> None:
         if self.thing is None:
             return
         number, self.thing, self._thing_next = self.thing, None, time.monotonic() + 1.5
+        stories, self._thing_story, self._thing_is, self._thing_left, self._thing_known = [self._thing_story], "", None, 0.0, 0.0
         research = self.research
         if unlock and research.follower.tracker.locked == number:
             research.follower.unlock()
         standing = research.scholar.standing
         if standing is not None and getattr(standing, "track", None) == number:
             research.scholar.standing = None
-            self.host._back.emit(standing.story)       # its window goes with it
+            stories.append(standing.story)
+        for story in dict.fromkeys(filter(None, stories)):
+            self.host._back.emit(story)         # its window goes with it
         if research.by_herself == number:
             research.by_herself = None
 

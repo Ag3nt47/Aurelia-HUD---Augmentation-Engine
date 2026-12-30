@@ -50,6 +50,7 @@ READ_EVERY = {"lite": 3.0, "balanced": 1.5, "full": 1.0}       # a street is rea
 #: Seen so often before it counts among those that came by.
 STAYED = 6
 SAME_S = 9.0                    # one that is lost and found again this soon, where it would be by now, is the same one
+LABELS_S = 4.0                  # where her own words stood is known for so long: a picture is read a moment after it was taken, and they have moved on since
 ALIKE = ({"boat", "gondola", "canoe", "ship", "ferry", "barge", "watercraft", "kayak"}, {"car", "van", "taxi", "truck", "bus", "land vehicle", "vehicle"},
          {"bicycle", "motorcycle"}, {"person", "man", "woman", "boy", "girl"})
 
@@ -86,7 +87,8 @@ class _Sheet(QWidget):
         self.mark: Optional[_Mark] = None
         self._shown: tuple = ()
         self._way = QRectF()
-        self.tags: list[tuple[float, float, float, float]] = []       # where her own words stand, on the screen: they are not read as signs
+        self.tags: list[tuple[int, int, int, int]] = []       # where her own words stand under the signs, on the screen in pixels: they are not read as signs
+        self.drawn: tuple[tuple[float, list], ...] = ()       # where all her words stood, over what she follows too, each time they were drawn lately. Replaced whole and never changed: the reader's thread looks at it
 
     def fly(self, ball: Optional[dict[str, Any]]) -> None:
         """Only its way is drawn on this large sheet, and only where that is. The brackets are a small window of their own."""
@@ -141,6 +143,7 @@ class _Sheet(QWidget):
         small = paint.metrics(self.tokens, -2, bold=True)
         painter.setFont(paint.font(self.tokens, -2, bold=True))
         accent, amber = self.tokens["accent"], self.tokens["severity"]["warning"]
+        tags, over, corner = [], [], QPointF(self.geometry().topLeft())
         for number, text, rect in self.things:
             if number == self.held:
                 continue
@@ -155,7 +158,7 @@ class _Sheet(QWidget):
             painter.fillRect(tag, paint.color(self.tokens["backing"], 0.85))
             painter.setPen(tone)
             painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
-        tags, corner = [], self.geometry().topLeft()
+            over.append(tag.translated(corner).adjusted(-2, -2, 2, 2))      # "25 white car  ANALYZING" is hers as much as what stands under a sign
         for key, kind, text, rect, held in self.marks:
             if kind == PLATE:                       # only marked: a light box round it. What it says is nobody's business
                 painter.fillRect(rect, paint.color(amber, 0.22))
@@ -176,8 +179,13 @@ class _Sheet(QWidget):
             painter.fillRect(tag, paint.color(self.tokens["backing"], 0.85))
             painter.setPen(paint.color(amber if held or kind == PLATE else accent, 1.0))
             painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
-            tags.append((corner.x() + tag.left() - 2, corner.y() + tag.top() - 2, tag.width() + 4, tag.height() + 4))
-        self.tags = tags
+            tags.append(tag.translated(corner).adjusted(-2, -2, 2, 2))
+        now, places, drawn = time.monotonic(), space.rects_to_pixels(tags + over), self.drawn       # in the screen's own pixels, as the picture that is read has them
+        self.tags = places[:len(tags)]
+        if not drawn or drawn[-1][1] != places:
+            # The old ones come first. The last of them stays however old it is: there they stood until now.
+            fresh = next((n for n, one in enumerate(drawn) if now - one[0] < LABELS_S), len(drawn))
+            self.drawn = (*drawn[min(fresh, max(0, len(drawn) - 1)):], (now, places))
         if self.ball:
             self._paint_way(painter)
         painter.end()
@@ -324,6 +332,7 @@ class Follower(QObject):
         self._asked_at: Optional[tuple[float, float]] = None
         self._shots_since = 0.0
         self._shots: list[tuple[float, Any]] = []           # the best views of the one asked for
+        self._read_of = 0.0                                 # when the picture was taken that is read for signs now: her tags have moved on since
         self._told_of: Optional[int] = None
         self._moved = 0.0
         self.looks, self.frames, self.began = 0, 0, 0.0
@@ -417,6 +426,10 @@ class Follower(QObject):
         if self.sheet:
             self.sheet.note = ""
 
+    def handed_on(self, number: int) -> bool:
+        """Whether the one locked on to was handed on to be looked at closely. Letting go of it forgets that."""
+        return self._told_of == number
+
     def _take(self, track: Track) -> None:
         self.tracker.locked, self._wanted, self._told_of, self._shots = track.number, "", None, []
         if self.sheet:
@@ -442,12 +455,30 @@ class Follower(QObject):
                 shots = [piece.copy()] if min(piece.shape[:2]) >= 24 else []
         return picture, shots, mine
 
-    def words(self, track: Track) -> str:
-        """What its tag says: the colour of a thing and its name, the closer one where that is known."""
+    def cut(self, track: Track, most: int = 480) -> Any:
+        """How this one looks in the picture that plays now, blue-green-red as her eyes want it and no larger than a window shows it.
+        None while there is no picture of it. Only its piece is taken out of the picture: this is asked on the window's thread."""
+        import cv2
+        import numpy as np
+        with self._lock:
+            held = self._newest
+            x, y, w, h = (v / self._scale for v in track.box)
+        if held is None:
+            return None
+        side = 0.08 * max(w, h)
+        piece = np.ascontiguousarray(held[2][max(0, int(y - side)):max(0, int(y + h + side)), max(0, int(x - side)):max(0, int(x + w + side)), ::-1])
+        if min(piece.shape[:2]) < 24:
+            return None
+        small = most / max(piece.shape[:2])
+        return cv2.resize(piece, None, fx=small, fy=small, interpolation=cv2.INTER_AREA) if small < 1 else piece
+
+    def words(self, track: Track, closer: bool = True) -> str:
+        """What its tag says: the colour of a thing and its name, the closer one where that is known. Without ``closer`` only what
+        the follower saw itself: "grey car"."""
         kind = track.name.lower()
         if kind in PEOPLE:
             return kind
-        name, chance, *_ = self._names.get(track.number, ("", 0))
+        name, chance, *_ = self._names.get(track.number, ("", 0)) if closer else ("", 0)
         if track is self.ball:
             return name if name and chance >= 50 else "ball" if kind == "sports ball" else kind
         coloured = kind in COLOURED and track.colour
@@ -674,7 +705,7 @@ class Follower(QObject):
                 took += self._name_one(full, run)
                 took += self._plate_one(full, run)
                 if self._read is not None and time.monotonic() - self._read_at > READ_EVERY.get(self.profile, READ_S) and not self._watching(began) and began - self._moved < STILL_S:
-                    begun = time.monotonic()
+                    begun, self._read_of = time.monotonic(), seen_at
                     self._read(full[..., ::-1].copy())
                     self._read_at = time.monotonic()
                     took += self._read_at - begun
@@ -849,10 +880,21 @@ class Follower(QObject):
         with self._lock:
             return any(_shared(one.box, scaled) > 0.3 for one in self.finds.laid_over)
 
-    def labels(self) -> list[tuple[float, float, float, float]]:
+    def labels(self) -> list[tuple[int, int, int, int]]:
         """Where her own words stand over the video, on the screen."""
         sheet = self.sheet
         return list(sheet.tags) if sheet is not None else []
+
+    def tags_lately(self) -> list[tuple[int, int, int, int]]:
+        """Where the tags she draws over the video have stood, on the screen in pixels: over each thing she follows and under the signs.
+        They go along with what they name, so the picture that is read now shows them where they stood when it was taken, not where
+        they stand by now: every place they have had since then is given, and the one they had just before."""
+        sheet = self.sheet
+        if sheet is None:
+            return []
+        drawn, since = sheet.drawn, self._read_of - 0.2
+        stood = [tags for at, tags in drawn if at < since][-1:] + [tags for at, tags in drawn if at >= since]
+        return list(dict.fromkeys(tag for tags in stood for tag in tags))
 
     def sign_box(self, key: str) -> Optional[tuple[float, float, float, float]]:
         """Where a sign is now, on the desktop."""

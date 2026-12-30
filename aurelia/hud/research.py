@@ -28,7 +28,7 @@ from ..mind.nets import Nets
 from ..mind.advisers import Advisers
 from ..mind.brain import BrainError
 from ..mind.commands import Command
-from ..mind.eyes import BODIES, KNOWN_KINDS, PEOPLE as PERSONS, Eyes, crop, fitting
+from ..mind.eyes import BODIES, KINDS_ONLY, KNOWN_KINDS, PEOPLE as PERSONS, Eyes, crop, fitting
 from ..mind.finds import SIGN, key_of, reads_alike
 from ..mind.knowledge import Knowledge
 from ..mind.lookup import Lookup, brief
@@ -71,6 +71,8 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 _OWN_TAG = re.compile(rf"analy[sz]ing|\b\w*gle chrome\b|\bchrome$|full ?screen|press (?:and hold )?esc|press and hold|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
 _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
+_OWN_NOTES = ("analyzing", "analysing")         # what she writes beside a thing while she looks into it
+OWN_SHARE = 0.25                # a word of which so much lies in one of her own tags is hers, though the rest of it sticks out
 
 
 def window_at(x: float, y: float) -> tuple[int, int]:
@@ -142,6 +144,37 @@ def another(before: Any, now: Any) -> bool:
     return best < 0.6
 
 
+#: So far ahead of the next guess a closer name for something in a video must be, to be taken for it: the lead a photo's name needs to be sure.
+LEADS_BY = 0.006
+LOOKING, ASKING = "Looking into it…", "Looking it up…"      # what stands under the picture of a thing she took up by herself, until she knows more
+SEEN_AS = "As seen in the video"                            # and after that
+
+
+def _leads(seen: Any) -> bool:
+    """Whether the first guess is clearly ahead of the next that says something else. A cut-out of what moves is small and blurred, and
+    its guesses lie flat: "taxi 0.106, police car 0.104, SUV 0.103" is a car, and no more than that is known. The shape of a car and
+    which car it is are two questions: "sedan" is not in doubt because a Toyota Camry, which is one, comes right behind it."""
+    best = seen.best
+    if best is None:
+        return False
+    shape = lambda guess: guess.name.lower() in BODIES      # noqa: E731
+    other = next((g for g in seen.guesses[1:] if g.name.lower() not in KINDS_ONLY | {best.name.lower()} and not (best.sort == g.sort == "car" and shape(best) != shape(g))), None)
+    return other is None or best.score - other.score >= LEADS_BY
+
+
+def _own_note(text: str) -> bool:
+    """Whether a word of this is what she writes beside a thing herself, or a piece of it: read off her own tag it comes cut short
+    or with a letter wrong, "ANALYZIN" and "ANALYZINI", and no street has a sign that says so. "Analysis" is a word of its own."""
+    return any(len(word) >= 5 and any(word in note or len(word) >= 7 and SequenceMatcher(None, word, note).ratio() >= 0.85 for note in _OWN_NOTES) for word in re.findall(r"[a-z]+", text.lower()))
+
+
+def _within(box: tuple, other: tuple) -> float:
+    """How much of a box lies inside another, from 0 to 1."""
+    x, y, w, h = box
+    a, b, c, d = other
+    return max(0.0, min(x + w, a + c) - max(x, a)) * max(0.0, min(y + h, b + d) - max(y, b)) / max(1.0, w * h)
+
+
 def _as_found(seen: Any, kind: str) -> Any:
     """What moves is blurred and small: that it is a frisbee, which the finder saw, is worth more than what a cut-out of it looks like."""
     known = kind.lower()
@@ -157,6 +190,7 @@ class Research(QObject):
     _named = Signal(str)
     _sign = Signal(object)
     _there_now = Signal(str, object)
+    _thing = Signal(object, str, int, object)       # a look at the thing she took up by herself, the line under its picture, the video it is of, and the windows with what was found
     asked = Signal(str, str)
 
     def __init__(self, host: Any, *, online: bool = True, recording: bool = True, advisers: Optional[Advisers] = None, eyes: Optional[Eyes] = None, lookup: Optional[Lookup] = None,
@@ -189,6 +223,9 @@ class Research(QObject):
         self.hands_off = False                  # a video is followed with nobody at the pointer
         self._video_root = 0                    # the window that video is in, where the system says
         self.by_herself: Optional[int] = None   # the thing in it she locked on to unasked
+        self._taken: tuple[str, bytes] = ("", b"")      # what the follower called that thing when she took it up, and how it looked, as a picture file
+        self._closer: Optional[int] = None      # and whether she got to look at it more closely: its number then
+        self._thing.connect(self._thing_came)
         self._named.connect(self.follower.called)
         self.scholar.followed = lambda: self.follower.on
         self.follower.met.connect(self._came_by)
@@ -945,7 +982,7 @@ class Research(QObject):
             return "", 0
         seen = fitting(self.eyes.judge(self.eyes.numbers(crop(picture, (0, 0, picture.shape[1], picture.shape[0]), 0.0)), 24), kind)
         seen = _as_found(replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but)), kind)
-        return (seen.best.name, seen.chance) if seen.best and seen.sure != "no" and seen.best.name.lower() not in PERSONS else ("", 0)
+        return (seen.best.name, seen.chance) if seen.best and seen.sure != "no" and _leads(seen) and seen.best.name.lower() not in PERSONS else ("", 0)
 
     def _read_signs(self, picture: Any) -> None:
         """Now and then, while a video plays: the signs it goes by. Number plates of what passes are left alone."""
@@ -957,8 +994,13 @@ class Research(QObject):
         its_own, run, area = self.follower.place_check(), self.follower.run, self.follower.area
         now = time.monotonic()
         mine = [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]] + (self.follower.labels() if area else [])
+        # The tags she draws over the video herself, over what she follows and under the signs, wherever they stood since this picture
+        # was taken, and the tag at her reticle. They go along with what they name: where one was a while ago says nothing, so these
+        # are not kept in mind as her windows are.
+        at_reticle = getattr(getattr(self.host, "reticle", None), "tag_box", None)
+        tags = [*self.follower.tags_lately(), *([tuple(at_reticle)] if at_reticle else [])] if area else []
         self._own_lately = [(box, at) for box, at in self._own_lately if now - at < 30 and box not in mine] + [(box, now) for box in mine]
-        for x, y, w, h in mine:                 # her own windows and labels, where they cannot be kept out of the picture
+        for x, y, w, h in (*mine, *tags):       # her own windows and labels, where they cannot be kept out of the picture
             if True:
                 left, top = int(x - area[0]), int(y - area[1])
                 picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
@@ -994,11 +1036,13 @@ class Research(QObject):
                 continue                        # the tag at her reticle, which says what window it is in and moves with the hand: so much of a window's title is on no shop
             if area and any(x - 6 <= area[0] + one.middle[0] <= x + w + 6 and y - 6 <= area[1] + one.middle[1] <= y + h + 6 for x, y, w, h in hers):
                 continue                        # her own card, read back
+            if any(_within(one.box, (x - area[0] - 2, y - area[1] - 2, w + 4, h + 4)) >= OWN_SHARE for x, y, w, h in tags):
+                continue                        # a word that lies partly in one of her tags is hers too: the tag went on with its thing while the picture was read
             if its_own is not None and not its_own(*one.middle):
                 continue                        # a page or the desktop, seen beside the video or over it
             if typed and (said := re.findall(r"[a-z]+", one.text.lower())) and all(word in typed for word in said):
                 continue                        # what the person just typed into her bar, caught in the picture
-            if one.size[1] < 12 or _OWN_TAG.search(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
+            if one.size[1] < 12 or _OWN_TAG.search(one.text) or _own_note(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
                 continue
             if self._own_label(one.text) or self._own_words(one, area):
                 continue                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
@@ -1219,18 +1263,26 @@ class Research(QObject):
         run, mine = self.follower.run, track.number == self.by_herself
         import cv2
         import numpy as np
+        first = self.scholar.standing if mine else None
+        first = first if first is not None and first.track == track.number else None       # she took it up by herself: a window about it stands already, and what is found goes into its story
+        if first is not None:
+            self._closer = track.number
         if track.name.lower() in PEOPLE:        # followed like anything else, but never told who they are
             self._named.emit("")
             return
         if not sight.ready():
             self._named.emit("")
+            if first is not None:               # she cannot look closer: what its window says is all there is, and it says no longer that more is coming
+                first.state = "ready"
+                self._thing.emit(first, "", run, None)
             return
         numbers = np.mean([self.eyes.numbers(crop(p, (0, 0, p.shape[1], p.shape[0]), 0.0)) for p in pictures], axis=0)
         seen = fitting(self.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), track.name)
         but = self.follower.refused.get(track.number, set())
         seen = _as_found(replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but)), track.name)
         best, x, y, w, h = seen.best, *(self.follower.area or (0, 0, 1, 1))
-        name = best.name if best and seen.sure != "no" and best.name.lower() not in PERSONS else track.name.lower()
+        # A closer name is taken only when it clearly leads. Else the follower's own word stays: a car is a car, and no taxi is looked up.
+        name = best.name if best and seen.sure != "no" and _leads(seen) and best.name.lower() not in PERSONS else track.name.lower()
         perhaps = ""
         if best and name == best.name and best.sort == "car" and name.lower() not in BODIES and seen.chance < 50:
             # Rather say that it is a sedan, which is true, than which one, which is a guess.
@@ -1240,10 +1292,11 @@ class Research(QObject):
         step = self.record.add("saw", picture=jpeg, sort="video", asked=f"{track.colour} {track.name}".strip())
         look = Look(Target("image", (x, y, w, h), label=name, window=self._video.window if self._video else "", app=self._video.app if self._video else ""), ("asked", "track", track.number, time.monotonic()),
                     time.monotonic(), about="picture", state="researching", name=name, sort=best.sort if named else "vehicle" if track.name.lower() in ("car", "truck", "bus") else "thing",
-                    sure=seen.sure if named else "likely", sight=seen if named else None, picture=pictures[0], jpeg=jpeg, record=step, story=f"{STORY}-track-{time.monotonic_ns()}", track=track.number)
+                    sure=seen.sure if named else "likely", sight=seen if named else None, picture=pictures[0], jpeg=jpeg, record=step,
+                    story=first.story if first is not None else f"{STORY}-track-{time.monotonic_ns()}", track=track.number, noted=first is not None)     # its window stood before its name: no line of its own is put up for that
         look.target.extra["kind"] = track.name
         self.record.add("named", name=name, sort=look.sort, sure=look.sure, about="track", of=step, guesses=[[g.name, round(g.score, 3)] for g in seen.guesses])
-        if track.number != self.by_herself:
+        if not mine:
             self._named.emit(with_doubt(name, look.chance, " "))      # asked for: it is said. What she took up by herself stands in its window
         look.rows = {"Colour": track.colour} if track.colour else {}
         if name.lower() in BODIES:              # the shape is plain, which one it is not
@@ -1252,8 +1305,13 @@ class Research(QObject):
         if perhaps:
             look.rows["Could be a"] = perhaps
         look.trait = ""
-        if look.sort in ("car", "vehicle") and self.abilities.has("reader") and track.number != self.by_herself:
-            look.rows |= self._written_on(pictures)     # asked for by the person. A car she took up by herself is not read: its plate is nobody's business
+        if look.sort in ("car", "vehicle") and self.abilities.has("reader") and not mine:
+            # Asked for by the person. A car she took up by herself is not read, and not after she has let go of it either: its plate is nobody's business.
+            look.rows |= self._written_on(pictures)
+        if first is not None and self.scholar.online:
+            if self.by_herself != track.number:
+                return                          # let go of for good while she looked: nothing is asked about it
+            self._thing.emit(look, ASKING, run, None)       # what it is stands in its window while the encyclopedia is asked
         if self.scholar.online:
             look.found = self.scholar.lookup.about(re.split(r" or |, ", name)[0], look.sort)
             look.rows |= {**({"In short": look.found.line} if look.found.line else {}), **look.found.facts}
@@ -1268,15 +1326,81 @@ class Research(QObject):
             return
         if mine and self.by_herself != track.number:
             return                              # she took it up by herself and has let it go since: no window comes after it
+        if first is not None:
+            self._thing.emit(look, "", run, self.scholar.scene(look))       # into the story that stands about it since she took it up
+            return
         self.scholar.standing = look
         self.scholar._put(look)
+
+    def takes_up(self, track: Any) -> str:
+        """She took this one up by herself, on the window's thread: a window about it stands at once, with the name the follower has for
+        it and how it looks in the video, and a line that says she is looking into it. What it is more closely and what is known of it
+        come into the same story as they are found (``_study_one``): nothing is opened anew for them. Gives the story's name."""
+        import cv2
+        kind, words = track.name.lower(), self.follower.words(track, closer=False)
+        look = Look(Target("image", tuple(self.follower.area or (0, 0, 1, 1)), label=kind, window=self._video.window if self._video else "", app=self._video.app if self._video else ""),
+                    ("asked", "track", track.number, time.monotonic()), time.monotonic(), about="picture", state="researching", name=kind,
+                    sort="vehicle" if kind in ("car", "truck", "bus") else "thing", sure="likely", story=f"{STORY}-track-{time.monotonic_ns()}", track=track.number, noted=True)
+        look.target.extra["kind"] = track.name
+        look.rows = {"Colour": track.colour} if track.colour else {}
+        self.scholar.standing = look            # before anything that takes time: her closer look, on a thread of its own, goes by it
+        look.picture = self.follower.cut(track)
+        look.jpeg = cv2.imencode(".jpg", look.picture, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes() if look.picture is not None else b""
+        self._taken, self._closer = (words, look.jpeg), None
+        self._show(self._thing_scene(look, LOOKING))
+        self.record.add("thing locked", name=words, track=track.number)
+        return look.story
+
+    def lets_go(self, track: Any, looked: bool) -> None:
+        """What she took up by herself is out of the picture, or her time on it is up, while its window stands on to be read. On the
+        window's thread. ``looked``: the follower had handed it on to be looked at closely. If not, she does that now, from how it
+        looked when she took it up: a walk is past a parked car in two seconds, and that is no reason to leave its window empty."""
+        look = self.scholar.standing
+        if look is None or look.track != track.number or look.state == "ready" or looked or self._closer == track.number:
+            return
+        if look.picture is None:                # nothing to look at: what its window says is all there is
+            look.state = "ready"
+            return self._thing_came(look, "", self.follower.run, None)
+        threading.Thread(target=self._study_one, args=(track, [look.picture]), name="aurelia-study", daemon=True).start()
+
+    def _thing_scene(self, look: Look, line: str, more: Optional[dict] = None) -> dict:
+        """What stands about a thing in a video from the moment she takes it up by herself: its name, how it looked there, and under
+        that what she is doing about it. It is sent again when the name or that line changes, and takes those where it stands: it
+        neither closes nor moves for them. ``more``: the scholar's windows with what was found, which come after it in the same story."""
+        words, picture = self._taken
+        kind = str(look.target.extra.get("kind", "")).lower()
+        if look.name.lower() != kind:           # named more closely since: "grey car" is "grey sedan" now
+            words = f"{words[:-len(kind)] if kind and words.endswith(kind) else ''}{look.name}"
+        words = words[:1].upper() + words[1:]
+        story = Story(look.story, look.name[:100], ttl_seconds=240)
+        if picture:
+            story.image("seen", words[:110], words[:110], picture, kind="jpeg", caption=line or SEEN_AS, slot="secondary_right")
+        elif more:
+            return more
+        else:                                   # no picture of it: its name and that line all the same, in the window that what is found will stand in
+            story.entity("facts", words[:110], "generic", words[:110], {**look.rows, **({"Status": line} if line else {})}, subtitle="in the video", slot="secondary_right", severity="info")
+        scene = story.build()
+        return {**more, "windows": [*scene["windows"], *more["windows"]]} if more else scene
+
+    def _thing_came(self, look: Look, line: str, run: int, more: Optional[dict]) -> None:
+        """More is known about the thing she took up by herself: it goes into the story that stands about it. On the window's thread,
+        where she also lets go of things: so nothing can come up about one after it was let go of for good."""
+        before = self.scholar.standing
+        if run != self.follower.run or self.by_herself != look.track or before is None or before.story != look.story:
+            return
+        self.scholar.standing = look
+        self._show(self._thing_scene(look, line, more))
+        if look.state == "ready":
+            self.ambient.answered(look.track)
+            if self.follower.tracker.locked == look.track:
+                self.follower.called("")        # no longer "ANALYZING": what she found stands at the side
 
     def _written_on(self, pictures: list) -> dict[str, str]:
         """What stands on a car that was asked for, by its best views."""
         best: dict[str, Any] = {}
         for picture in pictures[:3]:
             for one in self.nets.writing(picture, 0.7):
-                if self._own_label(one.text) or _OWN_TAG.search(one.text):
+                if self._own_label(one.text) or _OWN_TAG.search(one.text) or _own_note(one.text):
                     continue                    # her own label, drawn beside the thing
                 if one.text not in best or best[one.text].score < one.score:
                     best[one.text] = one

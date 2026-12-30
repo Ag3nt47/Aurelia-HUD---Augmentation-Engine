@@ -1,16 +1,24 @@
 """What she does with a playing video by herself: one sign at a time is taken, looked up, shown and let go."""
 
+import base64
+import threading
 import time
 
 import cv2
+import numpy as np
 import pytest
 
 from aurelia.hud import ambient as ambient_module
+from aurelia.hud import research as research_module
 from aurelia.hud.ambient import PLACE_STORY, SIGN_STORY, Where, named_in
 from aurelia.hud.follow import Follower
 from aurelia.mind import signs
+from aurelia.mind.eyes import Guess
 from aurelia.mind.finds import SIGN
-from test_hud_assistant import app, helper, until  # noqa: F401 - fixtures
+from aurelia.mind.lookup import Found
+from aurelia.mind.tracks import Track
+from test_hud_assistant import app, helper, seen, until  # noqa: F401 - fixtures
+from test_hud_follow import StillEyes
 from test_mind_finds import CAFE, street
 
 
@@ -37,6 +45,38 @@ def playing(app, helper, monkeypatch):
 
 def open_stories(helper):
     return sorted(name for name, story in helper.manager.stories.items() if story.state == "open" and name.startswith("aurelia-video"))
+
+
+def a_car(number, colour, x=100):
+    """A car the follower has had in sight for five seconds, standing still."""
+    now = time.monotonic()
+    car = Track(number, (x, 100, 120, 80), now, score=0.9, hits=5, since=now - 5)
+    car.names["car"], car.colours[colour] = 3, 3
+    return car
+
+
+@pytest.fixture
+def parked(playing):
+    """A walk along parked cars: a grey one stands in the picture that plays, and nobody has been at the pointer for a while."""
+    research, now = playing, time.monotonic()
+    picture = np.full((360, 640, 3), 60, np.uint8)
+    picture[100:180, 100:220] = (150, 150, 160)                                # the car, red-green-blue as a screen gives it
+    car = a_car(25, "grey")
+    research.follower.tracker.tracks, research.follower._newest = [car], (now, picture[..., ::-1].copy(), picture)
+    research.ambient._rested = (5000, 5000, now - 10)
+    yield car
+    research.ambient.end()
+    research.follower.tracker.tracks, research.follower.tracker.locked, research.follower._newest, research.scholar.standing = [], None, None, None
+
+
+def window_about(helper, research):
+    """The story of the thing she took up by herself, and its windows by their names."""
+    story = helper.manager.stories[research.scholar.standing.story]
+    return story, {window.id: window for window in story.scene.windows}
+
+
+def rows(window):
+    return {field["key"]: field["value"] for field in window.payload["fields"]}
 
 
 def test_the_town_in_a_videos_title():
@@ -190,8 +230,6 @@ def test_a_sign_the_camera_walks_past_before_the_map_answers_still_gets_its_card
 
 
 def test_with_nobody_at_the_pointer_a_video_is_followed_and_things_in_it_are_taken_in_turn(app, helper, monkeypatch):
-    from types import SimpleNamespace
-    from aurelia.mind.tracks import Track
     research, ambient = helper.research, helper.research.ambient
     began, on = [], [False]
     monkeypatch.setattr(Follower, "on", property(lambda self: on[0]))
@@ -224,13 +262,17 @@ def test_with_nobody_at_the_pointer_a_video_is_followed_and_things_in_it_are_tak
         ambient.tick()
         assert locked == ["1"] and ambient.thing == 1 and research.by_herself == 1
         tracker.tracks.remove(near)
-        research.scholar.standing = SimpleNamespace(track=1, story="aurelia-found-track-1")
+        about = research.scholar.standing.story                             # a window about it stands from the moment she took it up
         taken = []
         helper._back.connect(taken.append)
         ambient._thing_since -= 60                                          # its time is up
         ambient.tick()
         app.processEvents()
-        assert ambient.thing is None and tracker.locked is None and research.by_herself is None and "aurelia-found-track-1" in taken
+        assert tracker.locked is None and ambient.thing == 1 and about not in taken     # she lets go of it, and its window stands on to be read
+        ambient._thing_known -= 60                                          # and it was
+        ambient.tick()
+        app.processEvents()
+        assert ambient.thing is None and tracker.locked is None and research.by_herself is None and about in taken
         ambient._thing_next = 0.0
         ambient.tick()
         assert locked == ["1"]                                              # not the same car again so soon, and never the person
@@ -242,3 +284,186 @@ def test_with_nobody_at_the_pointer_a_video_is_followed_and_things_in_it_are_tak
         research.scholar.standing = None
         ambient.end()
         research.follower.area, research._video, research.hands_off = None, None, False
+
+
+def test_a_thing_she_takes_up_shows_a_window_at_once(app, helper, playing, parked):
+    """A walk along a row of parked cars, and nobody at the pointer. She takes up a grey car, and before she knows any more
+    about it a window stands at the side: what the follower calls it, how it looks in the video, and a line that says
+    she is looking into it. In the take that asked for this she took up five things, and not one of them got a window."""
+    research, ambient = playing, playing.ambient
+    began = time.monotonic()
+    ambient.tick()
+    assert ambient.thing == 25 and research.by_herself == 25 and research.follower.tracker.locked == 25
+    story, windows = window_about(helper, research)
+    assert story.state == "open" and story.frames["seen"].isVisible() and time.monotonic() - began < 0.5
+    assert (windows["seen"].component, windows["seen"].title, windows["seen"].payload["caption"]) == ("image_canvas", "Grey car", "Looking into it…")
+    cut = cv2.imdecode(np.frombuffer(base64.b64decode(windows["seen"].payload["image"].split(",", 1)[1]), np.uint8), cv2.IMREAD_COLOR)
+    assert cut.shape[:2] == (99, 139) and abs(int(cut[50, 70, 0]) - 160) < 12 and abs(int(cut[2, 2, 0]) - 60) < 12      # the car with a little around it, blue first
+    screen = helper.manager._screen_for(story.anchor)
+    assert story.frames["seen"].geometry().left() > screen.center().x()        # at the side, not over the middle
+
+
+def test_what_she_finds_out_fills_the_window_in_where_it_stands(app, helper, playing, parked, monkeypatch):
+    """The window about the grey car stands. Then she sees that it is a sedan, and then the encyclopedia answers: both go
+    into what is there. The picture she cut from the video keeps its place and is not opened again, the line under it
+    says what she is doing, and what she found out comes below it."""
+    research, ambient, asked, answer = playing, playing.ambient, [], threading.Event()
+    monkeypatch.setattr(research_module.sight, "ready", lambda: True)
+    research.eyes = StillEyes(Guess("sedan", "car", 0.14))
+    research.scholar.lookup.about = lambda name, sort="", **more: (asked.append(name), answer.wait(5.0), Found(name, sort, line="A sedan is a car with a boot of its own.", text="A sedan is a passenger car in a three-box configuration.", sources=["Wikipedia"]))[2]
+    ambient.tick()
+    story, windows = window_about(helper, research)
+    frame, place = story.frames["seen"], story.frames["seen"].geometry()
+    assert windows["seen"].title == "Grey car" and list(windows) == ["seen"]
+    threading.Thread(target=research._study_one, args=(parked, [np.full((80, 120, 3), 150, np.uint8)]), daemon=True).start()     # as the follower hands it on
+    assert until(app, lambda: window_about(helper, research)[1]["seen"].title == "Grey sedan")
+    story, windows = window_about(helper, research)
+    assert windows["seen"].payload["caption"] == "Looking it up…" and list(windows) == ["seen"] and not ambient._thing_known
+    answer.set()
+    assert until(app, lambda: "facts" in window_about(helper, research)[1])
+    story, windows = window_about(helper, research)
+    assert asked == ["sedan"] and windows["seen"].payload["caption"] == "As seen in the video" and ambient._thing_known
+    assert rows(windows["facts"])["Colour"] == "grey" and rows(windows["facts"])["In short"] == "A sedan is a car with a boot of its own."
+    assert story.frames["seen"] is frame and frame.isVisible() and frame.geometry() == place       # the same window, where it stood
+    assert story.frames["facts"].isVisible() and not story.frames["facts"].geometry().intersects(place)
+    assert len([name for name in helper.manager.stories if name.startswith("aurelia-found-track")]) == 1
+
+
+def test_the_window_of_a_thing_the_camera_walks_past_stays_until_it_was_read(app, helper, playing, parked, monkeypatch):
+    """She takes up the grey car, and two seconds later the walk is past it: before she got to look at it closely. Its window
+    stays. She looks closer from the picture she has, the encyclopedia answers after the car is long gone, and what it says
+    is shown and stands for six seconds more. Only then is the next car taken up: two windows never stand for one look."""
+    research, ambient, tracker, asked, answer = playing, playing.ambient, playing.follower.tracker, [], threading.Event()
+    monkeypatch.setattr(research_module.sight, "ready", lambda: True)
+    research.eyes = StillEyes(Guess("taxi", "vehicle", 0.106), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))
+    research.scholar.lookup.about = lambda name, sort="", **more: (asked.append(name), answer.wait(5.0), Found(name, sort, line="A car is a motor vehicle with wheels.", sources=["Wikipedia"]))[2]
+    ambient.tick()
+    story, windows = window_about(helper, research)
+    tracker.tracks = [a_car(26, "red", x=400)]                                 # the grey one is out of the picture, and a red one is in it
+    ambient.tick()
+    assert tracker.locked is None and ambient.thing == 25 and story.state == "open"       # she lets go of it; its window stays
+    assert until(app, lambda: asked == ["car"])                                # looked at from the picture she cut: a car, and no taxi
+    assert until(app, lambda: window_about(helper, research)[1]["seen"].payload["caption"] == "Looking it up…")
+    ambient._thing_next = 0.0
+    ambient.tick()
+    assert ambient.thing == 25 and tracker.locked is None and story.state == "open"       # the answer is still out: nothing else is taken up
+    answer.set()
+    assert until(app, lambda: bool(ambient._thing_known))
+    story, windows = window_about(helper, research)
+    assert windows["seen"].title == "Grey car" and windows["seen"].payload["caption"] == "As seen in the video"
+    assert rows(windows["facts"])["In short"] == "A car is a motor vehicle with wheels."
+    ambient._thing_known -= ambient_module.THING_READ_S - 1.0
+    ambient.tick()
+    assert ambient.thing == 25 and story.state == "open"                       # five seconds since the answer: still read
+    ambient._thing_known -= 1.1
+    ambient.tick()
+    app.processEvents()
+    assert ambient.thing is None and research.by_herself is None and story.state != "open" and research.scholar.standing is None
+    ambient._thing_next = 0.0
+    ambient.tick()
+    assert ambient.thing == 26 and window_about(helper, research)[1]["seen"].title == "Red car"        # now the next one, with a window of its own
+
+
+def test_a_window_whose_answer_never_comes_goes_twelve_seconds_after_the_thing_left(app, helper, playing, parked, monkeypatch):
+    """The encyclopedia does not answer. The window about a car that is long out of the picture does not wait for it for ever."""
+    research, ambient, answer = playing, playing.ambient, threading.Event()
+    monkeypatch.setattr(research_module.sight, "ready", lambda: True)
+    research.eyes = StillEyes(Guess("sedan", "car", 0.14))
+    research.scholar.lookup.about = lambda name, sort="", **more: (answer.wait(5.0), Found(name, sort))[1]
+    try:
+        ambient.tick()
+        story, _ = window_about(helper, research)
+        research.follower.tracker.tracks = []
+        ambient.tick()
+        assert until(app, lambda: window_about(helper, research)[1]["seen"].payload["caption"] == "Looking it up…")
+        ambient._thing_left -= ambient_module.THING_LEFT_S - 1.0
+        ambient.tick()
+        assert ambient.thing == 25 and story.state == "open" and not ambient._thing_known
+        ambient._thing_left -= 1.1
+        ambient.tick()
+        app.processEvents()
+        assert ambient.thing is None and story.state != "open"
+    finally:
+        answer.set()
+    time.sleep(0.05)
+    app.processEvents()
+    assert story.state != "open" and research.scholar.standing is None          # what comes after she let go of it for good opens nothing
+
+
+def test_somebody_back_at_the_pointer_takes_her_window_about_a_thing_away_at_once(app, helper, playing, parked, monkeypatch):
+    """What she took up by herself was for nobody in particular. When the person is back at the pointer it all goes at once,
+    also while the window stands on after its thing: no six seconds are waited for then."""
+    research, ambient = playing, playing.ambient
+    ambient.tick()
+    story, _ = window_about(helper, research)
+    research.follower.tracker.tracks = []
+    ambient.tick()
+    assert ambient.thing == 25 and story.state == "open" and ambient._thing_left          # the car is gone and its window stays
+    ambient._thing_since -= 3.0
+    monkeypatch.setattr(ambient, "_pointer", lambda: (300, 200))               # a hand on the mouse
+    ambient.tick()
+    app.processEvents()
+    assert ambient.thing is None and research.by_herself is None and research.scholar.standing is None and story.state != "open"
+
+
+def test_a_thing_the_person_asks_for_while_her_window_about_it_stands_is_theirs(app, helper, playing, parked):
+    """Her time on the grey car is up: she lets go of it, and its window stands on to be read. Then the person asks for that
+    very car. From there it is theirs: it stays locked on to, and what she had put up about it by herself makes way."""
+    research, ambient, tracker = playing, playing.ambient, playing.follower.tracker
+    ambient.tick()
+    story, _ = window_about(helper, research)
+    ambient._thing_since -= 60
+    ambient.tick()
+    assert tracker.locked is None and ambient.thing == 25 and story.state == "open"
+    assert research.follower.lock("25") is parked                              # asked for by word, with no hand on the mouse
+    ambient.tick()
+    app.processEvents()
+    assert tracker.locked == 25 and ambient.thing is None and research.by_herself is None and story.state != "open"
+
+
+def test_a_car_she_took_up_by_herself_is_never_read_for_what_stands_on_it(app, helper, playing, parked, monkeypatch):
+    """Its plate is nobody's business. That holds when the person comes back in the middle of her look at the car too: she lets go
+    of it then, and what she has in hand is not read after all as if it had been asked for."""
+    from types import SimpleNamespace
+    research, ambient, read, eyes = playing, playing.ambient, [], StillEyes(Guess("sedan", "car", 0.14))
+    monkeypatch.setattr(research_module.sight, "ready", lambda: True)
+    research.abilities = SimpleNamespace(has=lambda key: True)                 # the reader is there
+    research.nets = SimpleNamespace(writing=lambda picture, least: (read.append(picture.shape), [])[1])
+    research.scholar.lookup.about = lambda name, sort="", **more: Found(name, sort)
+    ambient.tick()
+    story, _ = window_about(helper, research)
+    judge = eyes.judge
+    eyes.judge = lambda *given: (ambient._drop_thing(), judge(*given))[1]      # while she looks, it is let go of for good
+    research.eyes = eyes
+    research._study_one(parked, [np.full((80, 120, 3), 150, np.uint8)])
+    app.processEvents()
+    assert ambient.thing is None and read == [] and story.state != "open" and research.scholar.standing is None
+
+
+def test_the_box_about_the_parked_pointer_goes_while_she_follows_a_video_by_herself(app, helper, playing):
+    """The pointer was left on a button and a video plays. The box that says what the pointer is on tells nobody anything
+    now, and lies in the picture: it fades away once nobody has been at the pointer for a while, and is back the moment
+    the pointer moves."""
+    ambient, card = playing.ambient, helper.visor.card
+    helper.show_visor(True)
+    helper._on_focus(seen((110, 110), pinned=True))
+    assert until(app, card.isVisible, 2.0)
+    ambient.tick()
+    assert card.isVisible()                                                    # the pointer has only just come to rest
+    ambient._rested = (5000, 5000, time.monotonic() - 10)
+    ambient.tick()
+    assert not card.isVisible()                                                # nobody there for a while: gone
+    helper.reticle.moved.emit(300, 200)
+    assert card.isVisible() and not helper.visor.resting                       # the hand is back: so is the box, before her next look
+    # Where things move on her screen it goes out softly and not at one blow, and a hand that comes back in the middle of that has it whole again.
+    helper.visor.set_motion(True)
+    ambient._rested = (5000, 5000, time.monotonic() - 10)
+    ambient.tick()
+    assert card.isVisible() and until(app, lambda: 0.0 < card.windowOpacity() < 1.0, 1.0)
+    helper.reticle.moved.emit(310, 200)
+    assert card.isVisible() and card.windowOpacity() == 1.0
+    ambient._rested = (5000, 5000, time.monotonic() - 10)
+    ambient.tick()
+    assert until(app, lambda: not card.isVisible(), 2.0)
+    ambient.end()                                                              # the video is over: the box is there again for what the pointer is on
+    assert card.isVisible() and card.windowOpacity() == 1.0

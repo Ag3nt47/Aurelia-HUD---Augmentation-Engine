@@ -276,7 +276,7 @@ def test_the_shops_are_asked_for_what_is_certain(app, helper, monkeypatch):
     """A white car that may be a taxi: a white car is looked for, not a taxi."""
     from aurelia.hud import research
     monkeypatch.setattr(research.sight, "ready", lambda: True)
-    helper.research.eyes = StillEyes(Guess("taxi", "vehicle", 0.108), Guess("van", "vehicle", 0.106))
+    helper.research.eyes = StillEyes(Guess("taxi", "vehicle", 0.108), Guess("van", "vehicle", 0.100))       # far enough ahead to be taken for one, and not far enough to be sure
     opened = []
     helper.guide._open = lambda pages: opened.extend(pages)
     helper.research._study_one(track(), [np.full((80, 160, 3), 200, np.uint8)])
@@ -284,6 +284,32 @@ def test_the_shops_are_asked_for_what_is_certain(app, helper, monkeypatch):
     assert helper.research.scholar.standing.chance <= 60
     helper.hear("find one for sale", typed=True)
     assert "white+car+for+sale" in opened[0]
+
+
+def test_a_closer_name_is_taken_only_when_it_clearly_leads(app, helper, monkeypatch):
+    """A grey car in a row of parked ones, cut small out of a walk: taxi 0.106, police car 0.104, SUV 0.103. That says it is a
+    car and nothing more. It stays a car, a car is looked up and not a taxi, and the tag over it says no taxi either. With the
+    taxi clearly ahead of the rest it is one."""
+    from aurelia.hud import research
+    from aurelia.mind.lookup import Found
+    monkeypatch.setattr(research.sight, "ready", lambda: True)
+    work, asked, piece = helper.research, [], np.full((80, 160, 3), 128, np.uint8)
+    work.scholar.online = True
+    work.scholar.lookup.about = lambda name, sort="", **more: (asked.append(name), Found(name, sort))[1]
+    work.eyes = StillEyes(Guess("taxi", "vehicle", 0.106), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))
+    work._study_one(track(colour="grey"), [piece])
+    look = work.scholar.standing
+    assert (look.name, look.sort, look.rows["Colour"]) == ("car", "vehicle", "grey") and asked == ["car"]
+    assert work._name_moving(piece, "Car") == ("", 0)
+    work.eyes = StillEyes(Guess("taxi", "vehicle", 0.104 + research.LEADS_BY), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))
+    work._study_one(track(colour="grey"), [piece])
+    assert work.scholar.standing.name == "taxi" and asked == ["car", "taxi"]
+    assert work._name_moving(piece, "Car")[0] == "taxi"
+    # What kind of body a car has and which car it is are two questions: a sedan is one though a Camry, which is a sedan, comes right behind it.
+    work.eyes = StillEyes(Guess("sedan", "car", 0.111), Guess("Toyota Camry", "car", 0.109), Guess("hatchback", "car", 0.100))
+    assert work._name_moving(piece, "Car")[0] == "sedan"
+    work.eyes = StillEyes(Guess("sedan", "car", 0.111), Guess("hatchback", "car", 0.109))
+    assert work._name_moving(piece, "Car") == ("", 0)                          # a sedan or a hatchback: a car
 
 
 def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
@@ -707,3 +733,81 @@ def test_the_plate_of_a_car_is_marked_and_a_sign_is_carried_along(app):
         assert words[PLATE] == "PLATE" and words[SIGN] == "Harbour Cafe"       # what the plate says is nowhere
     finally:
         follower.close()
+
+
+def test_the_tags_she_draws_over_what_she_follows_are_known_as_her_own(app, film):
+    """She is on the white car and has written its number, what it is and ANALYZING over it. Where that stands on the screen
+    is known, as it was for her words under a sign: and since the car drives on, also where it stood when the picture that
+    is read now was taken."""
+    assert until(app, lambda: film.lock("that white car") is not None)
+    number = film.locked.number
+    assert until(app, lambda: film.sheet.note == "ANALYZING" and film.sheet.locked == number and len(film.tags_lately()) >= 3)
+    box = next(rect for n, _, rect in film.sheet.things if n == number)
+    tag = max(film.sheet.drawn[-1][1], key=lambda place: place[2])             # the long one: the others carry a number only
+    assert tag[2] > 100 and abs(tag[0] - box.left()) <= 4 and box.top() - 30 <= tag[1] < box.top()       # right above the car, wide enough for its words
+    assert film.labels() == []                                                 # no sign is in sight: nothing of hers stands under one
+    film._read_of = time.monotonic()                                           # a picture is taken to be read, and the car drives on
+    assert until(app, lambda: max(film.sheet.drawn[-1][1], key=lambda place: place[2])[0] > tag[0] + 8, 3.0)
+    lately, now = film.tags_lately(), max(film.sheet.drawn[-1][1], key=lambda place: place[2])
+    assert now in lately and any(abs(place[0] - tag[0]) <= 3 and place[2] > 100 for place in lately)     # where it is, and where it was then
+    film._read_of = time.monotonic() + 5.0                                     # a later picture: only where they stand by then
+    assert set(film.tags_lately()) == set(film.sheet.drawn[-1][1])
+
+
+def test_what_is_read_off_her_own_tag_is_no_sign(app, helper):
+    """She had written "25 white car  ANALYZING" over a car, and the picture of the screen showed it. Her reader took the cut
+    off end of that for a sign, "ANALYZIN", locked on to it and opened a card about it. What lies in the rectangle of one of
+    her tags is blanked before it is read, a word that lies only partly in one is hers too, and so is a piece of her own
+    note wherever it was read. The hotel across the street is still a sign."""
+    from types import SimpleNamespace
+    from aurelia.mind.nets import Written
+    research, found, seen = helper.research, [], []
+    research.abilities = SimpleNamespace(has=lambda key: True)
+    research.follower.area, helper._boxes = (100, 50, 640, 360), []
+    research.follower.found = lambda kind, text, box, picture, shot, score: (found.append(text), None)[1]
+    research.follower.laid_over = lambda box: False
+    research.follower.place_check = lambda: None
+    research._video, research._gone_since, research._own_lately = SimpleNamespace(window="A walk - Video", app="chrome"), 0.0, []
+    research.scholar.point = (20, 20, 0.0)
+    # Her tag stood at 300, 150 on the screen when the picture was taken, and has gone 40 to the right with its car since.
+    research.follower.sheet = SimpleNamespace(things=[(25, "white car", None)], note="ANALYZING", tags=[], drawn=((1.0, [(300, 150, 190, 18)]), (2.0, [(340, 150, 190, 18)])))
+    research.follower._read_of = 1.5
+    try:
+        # A word that reaches out of the tag by more than half its length, and one under the tag at the reticle. Neither says anything of hers.
+        helper.reticle.tag_box = (500, 300, 120, 20)
+        research.nets = SimpleNamespace(writing=lambda picture, least: (seen.append(picture.copy()), [Written("KIOSK", 0.95, (410, 109), (60, 16), 0.0), Written("BAKERY", 0.95, (490, 262), (100, 18), 0.0),
+                                                                                           Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)])[1])
+        research._read_signs(np.full((360, 640, 3), 200, np.uint8))
+        assert found == ["HOTEL UNION"], found
+        assert not seen[0][102:116, 202:428].any() and not seen[0][252:268, 402:518].any() and seen[0][130:240].all()      # both places of her tag and the reticle's are blank, the street is not
+        # No rectangle is known for it this time: a piece of her note is hers by what it says.
+        found.clear()
+        research.follower.sheet, helper.reticle.tag_box = None, None
+        research.nets.writing = lambda picture, least: [Written("ANALYZIN", 0.95, (300, 109), (80, 16), 0.0), Written("ANALYZINI", 0.95, (300, 209), (84, 16), 0.0), Written("25 white car ANALYZI", 0.95, (200, 309), (150, 16), 0.0),
+                                                        Written("ANALYSIS LAB", 0.95, (500, 160), (160, 30), 0.0), Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)]
+        research._read_signs(np.full((360, 640, 3), 200, np.uint8))
+        assert found == ["ANALYSIS LAB", "HOTEL UNION"], found
+    finally:
+        research.follower.sheet, research.follower.area, research._video, helper.reticle.tag_box = None, None, None, None
+
+
+def test_the_tag_at_her_reticle_is_told_apart_from_the_rest_of_it(app, helper):
+    """The reticle says where it is drawn, so a picture of the screen can leave it out. Which of that is its tag is said too:
+    words, and so what her reader could take for a sign."""
+    reticle = helper.reticle
+    assert reticle.tag_box is None and reticle.boxes() == [] and reticle.tag_box is None
+    reticle.tag.name("VID", "white car")
+    reticle.tag.move(300, 200)
+    reticle.tag.show()
+    try:
+        boxes = reticle.boxes()
+        assert reticle.tag_box == (300, 200, reticle.tag.width(), reticle.tag.height()) and boxes == [reticle.tag_box]
+        reticle.tag.kept_out = True                                            # where a capture is said to leave it out, it is known all the same
+        assert reticle.boxes() == [] and reticle.tag_box == (300, 200, reticle.tag.width(), reticle.tag.height())
+        reticle.tag.hide()
+        reticle.boxes()
+        assert reticle.tag_box is None
+    finally:
+        reticle.tag.hide()
+        reticle.tag.kept_out = False
+

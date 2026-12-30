@@ -370,6 +370,7 @@ class Reticle(QObject):
         self.ticks = [_Tick(self, right, bottom) for bottom in (False, True) for right in (False, True)]
         self._around: Optional[QRectF] = None       # the box of text that is read as a whole
         self.tag = _Tag(self)
+        self.tag_box: Optional[tuple[int, int, int, int]] = None       # where its tag stood when the boxes were last asked for, in screen pixels: her own words, and no sign of the street
         self._last = self._clock()
         # Rounded down: 60 a second is the least it does, not the most.
         self._fast = max(4, int(1000 / hz))
@@ -469,7 +470,11 @@ class Reticle(QObject):
         for piece in self.pieces():
             if piece.isVisible() and piece.lit and not getattr(piece, "kept_out", False):
                 out += piece.strips() if piece is self.tether else [QRectF(piece.geometry())]
-        return space.rects_to_pixels(out)
+        # Its tag is told apart, and also where a capture is said to leave it out: read as a sign it would be one that follows the hand.
+        words = [QRectF(self.tag.geometry())] if self.tag.isVisible() and self.tag.lit else []
+        boxes = space.rects_to_pixels(out + words)
+        self.tag_box = boxes[-1] if words else None
+        return boxes[:len(out)]
 
     def set_tokens(self, tokens: dict[str, Any]) -> None:
         self.tokens = tokens
