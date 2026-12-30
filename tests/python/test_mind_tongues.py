@@ -76,3 +76,9 @@ def test_a_word_read_with_a_letter_that_looks_like_the_right_one():
     for text, english in (("童魚燒", "Octopus balls"), ("章鱼小电子", "Octopus balls"), ("石板烤香陽", "Stone-slab sausage"), ("蒜香豆平", "Garlic dried tofu"), ("石頭玉米", "Stone-roasted corn")):
         assert tongues.by_table(text) == english, text
     assert tongues.by_table("羊肉面") != "Beef noodles"             # another word, and no misreading
+
+
+def test_a_dish_or_the_way_out_is_nobodys_name():
+    """Two food stalls side by side are on every night market: they do not say which town it is."""
+    assert all(tongues.ordinary(said) for said in ("Donuts", "石板烤肉", "石板烤香腸", "Salida", "章魚燒"))
+    assert not any(tongues.ordinary(said) for said in ("Station Road", "The Crown", "Rua Augusta", "Restaurante Velhinho"))

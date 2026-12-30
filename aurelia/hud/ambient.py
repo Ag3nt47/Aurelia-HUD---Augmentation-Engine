@@ -18,7 +18,7 @@ from typing import Any, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from ..mind import places, premises, signs
+from ..mind import places, premises, signs, tongues
 from ..mind.finds import SIGN, one_board, reads_alike
 from ..mind.places import country_name
 from ..mind.sightings import CALLSIGN, SIGN as SHOT_SIGN
@@ -541,7 +541,7 @@ class Ambient(QObject):
             log.exception("The country of a video was not guessed")
 
     def _work_out_where(self) -> None:
-        names = [sign.text.title() if sign.text.isupper() else sign.text for sign in self.read.values() if sign.kind in (signs.STREET, signs.BUILDING)][:5]
+        names = [sign.text.title() if sign.text.isupper() else sign.text for sign in self.read.values() if sign.kind in (signs.STREET, signs.BUILDING) and not tongues.ordinary(sign.text)][:5]
         if len(names) < 2 or not self.land or not self.research.scholar.online:
             return
         self._placing = True

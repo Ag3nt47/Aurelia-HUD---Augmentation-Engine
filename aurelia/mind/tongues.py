@@ -124,6 +124,14 @@ def _by_looks() -> dict[str, str]:
     return {key.translate(_ALIKE): english for key, english in table().items() if len(key) >= 3 and re.search(r"[\u4e00-\u9fff]", key)}
 
 
+def ordinary(text: str) -> bool:
+    """A word any street has, such as a dish or "Exit", and no name: by it nothing can be found on a map."""
+    said = plain(text)
+    if said in table() or said in {plain(meaning) for meaning in table().values()} or said.rstrip("s") in ("donut", "doughnut"):
+        return True
+    return bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f]", text)) and bool(by_table(text))
+
+
 def by_table(text: str) -> str:
     """What the table says of it, whole or by its first and last words: "Farmácia Central" is a pharmacy called Central. "" when it is not in there."""
     known = table()
