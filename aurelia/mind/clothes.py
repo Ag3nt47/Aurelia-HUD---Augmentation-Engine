@@ -145,6 +145,19 @@ def _cloth(picture: np.ndarray, box: Box) -> Optional[np.ndarray]:
     return lab * (100 / 255, 1, 1)
 
 
+def _light(picture: np.ndarray) -> tuple[np.ndarray, float]:
+    """The tint of the light itself, seen in what has hardly any colour, and how dark the darkest in the picture is. In
+    the shade all is a little blue, and beige shorts look grey there. Only that is put right: a warm light and a green
+    lawn mislead less than undoing them does."""
+    import cv2
+    scale = min(1.0, 160 / max(picture.shape[:2]))
+    small = cv2.resize(picture, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else picture
+    lab = (cv2.cvtColor(np.ascontiguousarray(small), cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32) - (0, 128, 128)) * (100 / 255, 1, 1)
+    plain = lab[np.hypot(lab[:, 1], lab[:, 2]) < 14]
+    tint = np.median(plain[:, 1:], axis=0) if len(plain) > 0.15 * len(lab) else np.zeros(2)
+    return np.array([0.0, 0.0, 0.8 * float(np.clip(tint[1] + 1.5, -9, 0))]), float(np.percentile(lab[:, 0], 4))
+
+
 def _shade(lab: np.ndarray) -> np.ndarray:
     """What each pixel would be called, as a number in ``_SHADES``."""
     light, a, b = lab[:, 0], lab[:, 1], lab[:, 2]
@@ -158,7 +171,8 @@ def _shade(lab: np.ndarray) -> np.ndarray:
     warm = np.where((warm == 7) & (light < 58), 8, warm)                            # a dark yellow is olive
     warm = np.where(np.isin(warm, (6, 7)) & (strong < 30), np.where(light > 55, 12, 11), warm)
     least = np.where(light < 25, 13, np.where((hue > 190) & (hue < 300) & (light > 60), 17, 11))        # white in the shade is lit by the sky
-    return np.where(strong > least, warm, out)
+    pale = (hue >= 40) & (hue < 100) & (light > 48) & (light < 82) & (strong > 7.5)
+    return np.where(strong > least, warm, np.where(pale, 12, out))
 
 
 _SHADES = ("black", "grey", "white", "dark blue", "blue", "red", "orange", "yellow", "green", "pink", "purple", "brown", "beige")
@@ -169,6 +183,8 @@ def colour_of(picture: np.ndarray, box: Box) -> str:
     lab = _cloth(picture, box)
     if lab is None or len(lab) < 12:
         return ""
+    tint, darkest = _light(picture)
+    lab = lab - tint
     count = np.bincount(_shade(lab), minlength=len(_SHADES)) / len(lab)
     # Folds and shade make one cloth look like two: a dark blue is black in the creases, a white one grey.
     for dark, plain in ((0, 3), (3, 4), (1, 2), (1, 0), (11, 12)):
@@ -178,7 +194,8 @@ def colour_of(picture: np.ndarray, box: Box) -> str:
     order = np.argsort(-count)
     first, second = order[0], order[1]
     if count[first] >= 0.55 or count[first] >= 0.4 and count[second] < 0.6 * count[first]:
-        return _SHADES[first]
+        light = float(np.median(lab[:, 0]))
+        return "dark grey" if first in (0, 1) and 18 <= light < 36 and light > darkest + 11 else _SHADES[first]
     if count[first] + count[second] >= 0.72 and count[second] >= 0.27:
         near = {first, second} in ({0, 1}, {1, 2}, {11, 12}, {0, 3}, {3, 4}, {0, 11}, {6, 11}, {5, 6}, {5, 9}, {6, 7}, {5, 11}, {2, 12})       # one cloth in light and shade
         return _SHADES[first] if near else f"{_SHADES[first]} and {_SHADES[second]}"
