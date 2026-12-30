@@ -58,28 +58,24 @@ def told(name, since, until, before):
 
 
 def on_the_card():
-    """The finder through DirectML. A test computer has no graphics card: this tells whether it works, not how quick it is."""
-    where = OUT / "directml"
-    done = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-deps", "--target", str(where), "onnxruntime-directml"], capture_output=True, text=True)
-    code = """import sys,time,numpy as np
-sys.path.insert(0,sys.argv[1])
-import onnxruntime as ort
-print('CARD', ort.__version__, ort.get_available_providers())
+    """The build for the graphics card as she fetches it. A test computer has no such card: this tells whether she works with that
+    build and stays on the processor, not how quick a card is."""
+    code = """import time,numpy as np,logging
+logging.basicConfig(level=10)
+from aurelia.mind import card
 from aurelia.mind.abilities import Abilities
-path=str(Abilities().file('tracker','following.onnx')); x=np.random.default_rng(1).random((1,3,384,640),np.float32); out={}
-for by in ('CPUExecutionProvider','DmlExecutionProvider'):
-    o=ort.SessionOptions(); o.log_severity_level=2
-    if by[0]=='D': o.enable_mem_pattern=False; o.execution_mode=ort.ExecutionMode.ORT_SEQUENTIAL
-    try:
-        t=time.time(); s=ort.InferenceSession(path,o,providers=[by]); made=time.time()-t; took=[]
-        for _ in range(5):
-            t=time.time(); out[by]=s.run(['logits','pred_boxes'],{s.get_inputs()[0].name:x}); took.append(round(time.time()-t,3))
-        print('CARD',by,s.get_providers(),'made in',round(made,1),'a look',took)
-    except Exception as e: print('CARD',by,'fails',repr(e)[:400])
-if len(out)==2: a,b=out.values(); print('CARD the same within',float(np.abs(a[0]-b[0]).max()),float(np.abs(a[1]-b[1]).max()))
+from aurelia.mind.nets import Nets
+a=Abilities(); print('CARD worth it', card.worth_it(), 'fetched', a.want('card', wait=True))
+print('CARD prepared', card.prepare(a.folder('card')))
+import onnxruntime as ort
+print('CARD', ort.__version__, ort.__file__, ort.get_available_providers())
+nets=Nets(a); picture=np.random.default_rng(1).integers(0,255,(720,1280,3),np.uint8)
+for _ in range(4):
+    t=time.time(); nets.moving(picture); print('CARD a look', round(time.time()-t,3))
+print('CARD runs as', type(nets._net('tracker','following.onnx',True)).__name__, 'left', sorted(p.name for p in a.folder('card').iterdir()))
 """
-    print("CARD installed", done.returncode, done.stderr[-300:], flush=True)
-    print(subprocess.run([sys.executable, "-c", code, str(where)], capture_output=True, text=True, timeout=200).stdout, flush=True)
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=200)
+    print(done.stdout, done.stderr[-900:], flush=True)
 
 
 def main():

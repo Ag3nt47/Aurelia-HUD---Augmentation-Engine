@@ -21,7 +21,7 @@ from urllib.parse import quote_plus
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
-from ..mind import eyes as sight, fetch, games, mood, natural, signs, vehicles
+from ..mind import card, eyes as sight, fetch, games, mood, natural, signs, vehicles
 from ..mind.abilities import BY_KEY, Abilities, megabytes
 from ..mind.dive import Diver, View
 from ..mind.nets import Nets
@@ -263,6 +263,7 @@ class Research(QObject):
         self._pages = 0                         # how many readings in a row looked like a page of text
         self._area: tuple = ()                 # where the video was that she followed last
         self.follower._over.connect(self._dropped)
+        self._card_asked = False                # whether it was looked at if the graphics card would help
         self._scenery, self._no_video = False, ("", 0.0)      # whether it was seen to be more than text; and the window that only seemed to play one
         self.hands_off = False                  # a video is followed with nobody at the pointer
         self._video_root = 0                    # the window that video is in, where the system says
@@ -1046,6 +1047,9 @@ class Research(QObject):
             guide.video_began()
         self.host.sounds.play("scan")
         self.record.add("following", area=list(self.follower.area or ()), of=self.scholar.look.record if self.scholar.look else "")
+        if card.FILES and not self._card_asked:
+            self._card_asked = True
+            threading.Thread(target=lambda: card.worth_it() and self.abilities.want("card", "to leave the processor to the video"), name="aurelia-card", daemon=True).start()
 
     def _find_moving(self, picture: Any) -> list:
         """On the finder's thread. The small model for this if she has it, else the thorough one meanwhile."""

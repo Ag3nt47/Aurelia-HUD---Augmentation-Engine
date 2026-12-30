@@ -76,6 +76,7 @@ PLATE_SIZES, PLATE_ALIKE = (0.6, 1.7), 0.4
 #: that someone stood in front of shows again, and most cars in a street show none at all.
 PLATE_REST_S = 5.0
 SAME_S = 9.0                    # one that is lost and found again this soon, where it would be by now, is the same one
+REST = 0.25                     # of the time a picture took, this much is left to the video at least. Six pictures a second keep 200 of 316 people and cars boxed, four 171
 GLIDE_S = 0.35                  # so far ahead a box is moved by its own speed until the next picture tells better
 GLIDE_MS = {"lite": 50, "balanced": 33, "full": 16}      # so often it is moved
 LABELS_S = 4.0                  # where her own words stood is known for so long: a picture is read a moment after it was taken, and they have moved on since
@@ -765,7 +766,7 @@ class Follower(QObject):
                 slow = 3.0 if began - self._moved > STILL_S else 1.0
                 rate = max(self.rate, QUICK[self.profile]) if self._watching(began) else self.rate
                 spent = time.monotonic() - began                # the boxes go on by themselves in between: a slow computer takes fewer pictures, and leaves the time to the video
-                time.sleep(max(0.004, slow / rate - spent, 0.0 if self._watching(began) else spent))
+                time.sleep(max(0.004, slow / rate - spent, 0.0 if self._watching(began) else REST * spent))
         except Exception:
             log.exception("Following stopped")
             self._over.emit(run)

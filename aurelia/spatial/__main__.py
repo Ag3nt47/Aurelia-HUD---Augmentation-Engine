@@ -292,6 +292,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     policy = BriefingPolicy(muted=options.mute or settings.value("muted", False, type=bool))
     if options.quiet:
         policy.quiet_from, policy.quiet_to = options.quiet
+    if options.assistant:
+        from ..mind import card
+        from .paths import store_dir
+        card.prepare(store_dir() / "abilities" / "card")        # before anything loads the library her voice and her networks run in
     # Aurelia's own voice, when it was chosen and is on this computer; chosen anew, it is fetched below.
     wanted_voice = options.voice or settings.value("voice", "natural")
     own_voice = False
