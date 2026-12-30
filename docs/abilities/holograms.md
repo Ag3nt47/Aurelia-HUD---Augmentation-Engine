@@ -28,6 +28,7 @@ With none of these she says so. She makes no figures up, and parts without one s
 
 ## What runs here
 
+- (Say "show me": "open docker" starts the program Docker, and "open" with the name of a node starts that program too.)
 - "Show me my system", "show me my containers": this computer in the middle, round it its services, the programs that wait for connections (with their ports, and whether other computers can reach them), and Docker's containers by project.
   Dashed lines say who talks to whom or waits for whom.
 - "Show my branches", or "show the branches of rocket": the branches of the repository in front, each hanging where it was begun, with how far it is ahead and behind, its last commit, and whether it is merged. The repository is found from the window's title,
@@ -50,13 +51,13 @@ A private window is not looked at.
 ## Limits
 
 80 MB and 500,000 triangles a file. A model is thinned out once to at most 5,500 lines and 7,500 points, and only that is kept and drawn. While it turns, at most 24 pictures a second are drawn, and coarser ones when a picture takes longer than 4 ms. At rest there is no timer; while a failing node pulses, 8 small pictures a second.
-It turns by itself for 15 seconds when it comes up, and up to ten minutes when told to. In front of a full-screen program it stands still. If the system asks for less motion, it does not turn by itself and nothing pulses.
+It turns by itself for 15 seconds when it comes up, and up to ten minutes when told to, by word or with its Turn button. In front of a full-screen program it stands still. If the system asks for less motion, it does not turn by itself and nothing pulses.
 
 A model that asks for files outside its own folder is refused, as is one with compressed (Draco, meshopt) or sparse figures. Colours, textures and animations are not shown.
 
 ## Switching it off
 
-"Turn off holograms", or the switch in the menu.
+"Turn off holograms", or the switch in the menu. What is still being read then does not come up any more.
 
 ## Not tried yet
 

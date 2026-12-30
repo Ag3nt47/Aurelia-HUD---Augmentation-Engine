@@ -130,8 +130,9 @@ class Feature(QObject):
         return f"aurelia-{self.key}" + (f"-{name}" if name else "")
 
     def show(self, story: Any) -> None:
-        """A ``Story`` (or a scene) goes up, or is changed where it stands. From any thread."""
-        self.hud._scene.emit(story.build() if hasattr(story, "build") else story)
+        """A ``Story`` (or a scene) goes up, or is changed where it stands. From any thread; nothing goes up once it is switched off."""
+        scene = story.build() if hasattr(story, "build") else story
+        self._done.emit(lambda _: self.hud._scene.emit(scene), None)
 
     def take_back(self, name: str = "") -> None:
         self.hud._back.emit(self.story_id(name))

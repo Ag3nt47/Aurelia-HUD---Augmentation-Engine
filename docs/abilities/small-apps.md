@@ -12,7 +12,8 @@ Aurelia can put a small calculator on the HUD that you work with: move a slider 
 | "unit converter for weight" | One amount in every unit of its kind |
 | "frequency slider" | A wave from 20 Hz to 20 kHz: its shape, its period, its nearest note |
 
-These five need no model and no network. While one is up: "set people to 3", "pin that", "make it bigger", "close that", "bring it back".
+These five need no model and no network. While one is up: "set people to 3", "pin that", "close that", "bring it back", and with the pointer on it "make it bigger".
+"Open the trip planner" starts a program of that name, as before: say "make me" or "show me" for one of these. An app that is over (four others came after it, or small apps was switched off) is not brought back.
 A double click on the name of a slider puts it back to where it began.
 
 With a model connected you can ask for any other: "make me an app that shows how much paint I need". The model describes it with the tool `make_app`, Aurelia checks the description and draws it.

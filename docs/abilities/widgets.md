@@ -8,11 +8,13 @@ One small window at the edge of the HUD for one thing worth seeing, opened by a 
 | --- | --- |
 | "show me the cpu meter", "watch the memory of blender", "watch the memory as a chart" | A figure or a chart that keeps itself up to date, every three seconds |
 | "pin that", "unpin that" | It stays until you dismiss it, or goes in a while |
-| "make it bigger", "make it smaller", "make it normal again" | Its size |
+| "make it bigger", "make it smaller", "make it normal again" with the pointer on it; "make that card bigger" | Its size |
 | "close that", "close the build card" | It goes |
 | "bring it back" | The window closed last comes back (the last eight are remembered) |
 
-"That" is the window under the pointer, or the one that came up in the last minute. When neither is there, the words mean what they always did: the reticle is pinned, or the program in front is closed.
+"That" is the window under the pointer, or the one that came up in the last minute. When neither is there, the words mean what they always did.
+Words that have a meaning of their own ("close this window", "remove this", "hide that", "make it bigger"), and all with "this", are hers only while the pointer is on her window: otherwise they go to the program in front or to what the reticle is on.
+"Open the network monitor" starts a program, as before. Say "show me" for a widget.
 
 Measured are: processor, memory, graphics card, graphics memory, its heat, battery, disk, network, and the processor or memory one program takes. What your computer does not tell is said plainly.
 
@@ -47,7 +49,8 @@ One of these that has had its time stays as a line in the dock, as every scene f
 
 ## What it keeps
 
-The last eight closed windows, and up to a hundred readings of a live chart, in memory only. All of it is gone when it is switched off or the program ends. Passwords and keys in what a widget is given are blacked out.
+The last eight closed windows, and up to a hundred readings of a live chart, in memory only. All of it is gone when it is switched off or the program ends. 
+Passwords and keys in what a widget is given are blacked out: what looks like one in a text ("password: ...", a known form of key, a card number), and a value whose name says so (`{"password": ...}`, a row or a column "API key") in cards, facts, tables, texts and forms. A secret that is neither named nor of a known form cannot be recognised. Labels in a chart, a list or steps are checked as texts only.
 At most five of these widgets are up at once; a sixth takes the place of the oldest that is not pinned.
 With nothing live on screen, nothing is measured.
 

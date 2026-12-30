@@ -24,17 +24,18 @@ from . import Feature, Offered
 AGAIN_S = 30.0              # a net that is up is read again after so long
 KEPT_S = 600.0              # a closed one can be brought back for so long; then its memory is given back
 ONCE_S = 15.0               # a model that comes up turns once, and rests
-LONG_S = 600.0              # told to turn, it stops by itself after so long
 FRESH_S = 120.0             # so long after it was last spoken of or touched, "how big is it" means the model
 KINDS = {"model": "Model", "system": "This computer", "branches": "Branches"}
 
 _SHOW = r"(?:show|open|load|display|give|bring up|put up|pull up)(?: me)?"
+_SEE = r"(?:show|display|give)(?: me)?"       # without "open" and "load": those start a program, and Docker is one
 _IT = r"(?:it|this|that|them|this one|(?:the|this|that) (?:3d )?(?:model|mesh|hologram|thing))"
 _ENDS = r"\.(?:obj|stl|glb|gltf)"
 _MEASURE = r"(?:temperatures?|temps|heat|pressures?|loads?|stress(?:es)?|strains?|weights?|costs?|prices?|values|figures|numbers)"
 _VALUE = re.compile(r"(?:(?:set|put) )?(?:the |its )?(.+?)(?: is| are)?(?: at| to| on)? (-?\d+(?:[.,]\d+)?) ?(°c|°f|°|degrees(?: celsius| fahrenheit)?|celsius|fahrenheit|kelvin|k|bar|psi|pa|kpa|mpa|n|kn|newtons?|kg|g|percent|%)?", re.IGNORECASE)
 _UNITS = {"degrees": "°", "degrees celsius": "°C", "celsius": "°C", "°c": "°C", "degrees fahrenheit": "°F", "fahrenheit": "°F", "°f": "°F", "kelvin": "K", "k": "K", "percent": "%", "newton": "N", "newtons": "N", "n": "N", "kn": "kN", "pa": "Pa", "kpa": "kPa", "mpa": "MPa"}
 _BARE = {"temperature": "°C", "heat": "°C", "temp": "°C"}
+OFF = "Holograms are switched off."
 NO_SOLVER = "I have no solver, so I cannot test how much it bears. I can show its size, its volume and its parts, and put figures on them that you have."
 
 TOOL = Tool("hologram", " ".join("""
@@ -71,9 +72,9 @@ class Hologram(Feature):
         ("model", rf"{_SHOW} (?:this|that|the|my|a|an) (?:3d )?(?:model|mesh|hologram)(?: here)?(?: in 3d)?|{_SHOW} (?:it|this|that) (?:in 3d|as a hologram)"),
         ("model", rf"{_SHOW} (?:(?:this|that|the|my) )?(?:(?:3d )?(?:model|mesh|file) )?(?:called |named )?(.{{1,200}}{_ENDS})(?: in 3d| as a hologram)?"),
         ("model", rf"{_SHOW} (?:the |my )?(?:3d model|mesh|hologram|model (?:called|named|file)) (?:called |named |of |file )?(.{{2,80}})"),
-        ("system", rf"{_SHOW} (?:my|the|this) (?:whole )?(?:system|computer|machine|digital twin|twin)(?: map| net| as a (?:net|hologram))?|what(?:'s| is) running on (?:my|this) (?:computer|system|machine)"),
-        ("system", rf"{_SHOW} (?:my |the |all )?(?:(?:running )?services|(?:docker )?containers|docker)(?: on (?:my|this) (?:computer|machine))?"),
-        ("branches", rf"{_SHOW} (?:my |the |its |all )?(?:git )?(?:branches|branch tree|git tree)(?: (?:here|(?:of|in|for) (?:the |my )?(.{{2,80}}?)(?: repo(?:sitory)?)?))?"),
+        ("system", rf"{_SEE} (?:my|the|this) (?:whole )?(?:system|computer|machine|digital twin|twin)(?: map| net| as a (?:net|hologram))?|what(?:'s| is) running on (?:my|this) (?:computer|system|machine)"),
+        ("system", rf"{_SEE} (?:my |the |all )?(?:(?:running )?services|(?:docker )?containers|docker)(?: on (?:my|this) (?:computer|machine))?"),
+        ("branches", rf"{_SEE} (?:my |the |its |all )?(?:git )?(?:branches|branch tree|git tree)(?: (?:here|(?:of|in|for) (?:the |my )?(.{{2,80}}?)(?: repo(?:sitory)?)?))?"),
         ("turn", rf"(?:turn|spin|rotate) {_IT}(?: around| round| slowly)?|(?:keep|start) (?:turning|spinning)(?: {_IT})?"),
         ("still", rf"(?:stop|quit) (?:turning|spinning|rotating)(?: {_IT})?|(?:hold|keep) {_IT} still|hold still"),
         ("side", rf"(?:(?:show|turn|view)(?: me)? {_IT}|look at {_IT}) (?:from|to) (?:the )?(front|back|left|right|side|top|above|below|bottom)(?: side)?"),
@@ -85,7 +86,7 @@ class Hologram(Feature):
                    rf"|simulate (?:{_IT}|(?:the )?(?:stress|load|heat|flow|airflow).{{0,40}})|how (?:much|strong)(?: (?:weight|load|force))? (?:can|will|would|is) {_IT}(?: (?:hold|carry|bear|take|support))?|(?:will|would) {_IT} (?:hold|break|bend|snap)(?: .{{1,40}})?"),
         ("what", rf"how (?:big|large|wide|tall|long) is {_IT}|(?:what is|what's|what are) (?:its|the) (?:size|volume|dimensions|measures|measurements)(?: of {_IT})?|is {_IT} (?:closed|watertight)|how many (?:triangles|parts|pieces)(?: (?:does {_IT} have|has {_IT}|are there|are in {_IT}))?"),
         ("failed", r"what(?:'s| is| has| have|'ve)? (?:failed|failing|fails|broken|red|down)(?: (?:here|there|on (?:my|this) (?:computer|system)))?|(?:has|is) anything (?:failed|failing|broken|down)|what is wrong (?:here|there|with my system)"),
-        ("pick", rf"(?:highlight|pick|pick out|select|point (?:at|to|out)|where is|which (?:one )?is|{_SHOW}|tell me about) (?:the |my )?(.{{1,80}})"),
+        ("pick", r"(?:highlight|pick|pick out|select|point (?:at|to|out)|where is|which (?:one )?is|show(?: me)?|tell me about) (?:the |my )?(.{1,80})"),
         ("value", r"((?:(?:set|put) )?(?:the |its )?.{1,60}? (?:is |are )?(?:at |to |on )?-?\d+(?:[.,]\d+)? ?(?:°c|°f|°|degrees(?: celsius| fahrenheit)?|celsius|fahrenheit|kelvin|k|bar|psi|pa|kpa|mpa|n|kn|newtons?|kg|g|percent|%)?)"),
     )
     prompts = ("Holograms are on. Say show me this model, or show me my system.", "Holograms are off.")
@@ -104,9 +105,14 @@ class Hologram(Feature):
         self._reading = False
 
     def _drop(self, kind: str) -> None:
-        self.up.pop(kind, None)
         self.hud._back.emit(self.story_id(kind))
+        self._free(kind)
+
+    def _free(self, kind: str) -> None:
+        self.up.pop(kind, None)
         self.hud.manager.makers.pop(self.story_id(kind), None)
+        if (widgets := self.hud.features.all.get("widgets")) is not None:
+            widgets.forget(self.story_id(kind))         # "bring it back" would find an empty shell
 
     # -- what is up ---------------------------------------------------------------------------------------------
     def _is_open(self, kind: str) -> bool:
@@ -128,14 +134,18 @@ class Hologram(Feature):
         return (ModelView if kind == "model" else NetView)(lambda: self.up[kind].stands, tokens, touched, lambda: self._quiet)
 
     def _put(self, kind: str, stands: Any, title: str, path: Optional[Path]) -> None:
-        """It goes up, or takes the place of the one before. From any thread."""
+        """It goes up, or takes the place of the one before. From any thread. Raises ``TwinError`` when it was switched off
+        while the thing was being read: then nobody would refresh it, or take it down."""
+        from ...sense.twin import TwinError
         story = self.story_id(kind)
         with self._lock:
+            if not self.on:
+                raise TwinError(OFF)
             before = self.up.get(kind)
             stands.pose.motion = bool(getattr(self.hud.sweep, "motion", True))
             self.up[kind] = _Up(stands, title, path, before.version + 1 if before else 1)
-        self.hud.manager.makers[story] = lambda spec, tokens: self._view(kind, tokens)
-        self._show(kind)
+            self.hud.manager.makers[story] = lambda spec, tokens: self._view(kind, tokens)
+            self._show(kind)
 
     def _show(self, kind: str) -> None:
         one = self.up[kind]
@@ -304,8 +314,7 @@ class Hologram(Feature):
             elif not one.closed:
                 one.closed = now
             elif now - one.closed > KEPT_S:
-                self.up.pop(kind, None)
-                self.hud.manager.makers.pop(self.story_id(kind), None)
+                self._free(kind)
         due = next((kind for kind in ("system", "branches") if self._is_open(kind) and now - self.up[kind].read >= AGAIN_S), None)
         if due is None or self._reading:
             return
@@ -415,6 +424,7 @@ class Hologram(Feature):
         stands = self.up[kind].stands
         pose, words = stands.pose, ""
         if name == "turn":
+            from ..holo_view import LONG_S
             pose.turning, pose.until = True, time.monotonic() + LONG_S
         elif name == "still":
             pose.turning, pose.want = False, None
@@ -466,6 +476,14 @@ class Hologram(Feature):
 
     def call(self, given: Any) -> tuple[bool, str]:
         """Runs on the conversation's thread."""
+        try:
+            return self._called(given) if self.on else (False, OFF)
+        except KeyError:
+            if self.on:
+                raise
+            return False, OFF                   # switched off in between: what it was about is gone
+
+    def _called(self, given: Any) -> tuple[bool, str]:
         from ...mind.mesh import MeshError, figure, plain
         from ...sense.twin import TwinError
         given = given if isinstance(given, dict) else {}

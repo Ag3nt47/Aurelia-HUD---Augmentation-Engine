@@ -82,6 +82,8 @@ class SmallApps(Feature):
         self.up.pop(story, None)
         self.hud._back.emit(story)
         self.hud.manager.makers.pop(story, None)
+        if (widgets := self.hud.features.all.get("widgets")) is not None:
+            widgets.forget(story)               # its figures alone could be brought back, and they would follow nothing
 
     def _is_open(self, story: str) -> bool:
         there = self.hud.manager.stories.get(story)
@@ -94,10 +96,12 @@ class SmallApps(Feature):
 
     # -- putting one up -------------------------------------------------------------------------------------
     def put(self, live: Running) -> str:
-        """An app goes up, or takes the place of the one of that title. From any thread."""
+        """An app goes up, or takes the place of the one of that title. From any thread. Nothing, and "", once it is switched off."""
         slug = re.sub(r"[^a-z0-9]+", "-", live.app.title.lower()).strip("-")[:36] or f"n{abs(hash(live.app.title)) % 10 ** 6}"
         story = self.story_id(slug)
         with self._lock:
+            if not self.on:
+                return ""
             before = self.up.get(story)
             made = _Standing(live, before.home if before else (getattr(self.hud.attention, "subject", "") or ""), pinned=bool(before and before.pinned), version=before.version + 1 if before else 1)
             if before and _types(before.live.app) != _types(live.app):
@@ -105,8 +109,8 @@ class SmallApps(Feature):
             self.up[story] = made
             while len(self.up) > MOST:
                 self._drop(min((s for s in self.up if s != story), key=lambda s: (self.up[s].pinned, self.up[s].touched)))
-        self.hud.manager.makers[story] = lambda spec, tokens: self._view(story, tokens)
-        self._show(story)
+            self.hud.manager.makers[story] = lambda spec, tokens: self._view(story, tokens)
+            self._show(story)
         return story
 
     def _view(self, story: str, tokens: dict[str, Any]) -> Any:
@@ -235,7 +239,8 @@ class SmallApps(Feature):
         works = any(one.component == "stats" and any(item["value"] != "—" for item in one.payload["items"]) or one.component != "stats" and one.payload is not None for one in shown)
         if not works and not any(value == "" for value in live.at.values()):        # with a field to fill in first, it has nothing to show yet, and that is right
             return False, f"No app was made: nothing in it can be worked out. {' '.join(troubles[:4])}"
-        self.put(live)
+        if not self.put(live):
+            return False, "Small apps are switched off."
         return True, self._told(live, "is up") + (f" Not worked out yet: {'; '.join(troubles[:4])}" if troubles else "")
 
     def _move(self, title: str, moves: dict) -> tuple[bool, str]:

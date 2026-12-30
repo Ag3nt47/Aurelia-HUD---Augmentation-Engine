@@ -392,7 +392,7 @@ def branches(folder: Path, run: Callable[..., tuple[int, str, str]] = _run) -> N
     git = _Git(folder, run)
     name = _tidy(folder.name, 40) or "Repository"
     split = "%09"
-    rows = [line.split("\t") for line in git("for-each-ref", "--sort=-committerdate", "--format=" + split.join(["%(refname:short)", "%(objectname)", "%(HEAD)", "%(upstream:short)", "%(upstream:track)", "%(committerdate:unix)", "%(contents:subject)"]),
+    rows = [line.split("\t") for line in git("for-each-ref", "--sort=-committerdate", "--format=" + split.join(["%(refname:lstrip=2)", "%(objectname)", "%(HEAD)", "%(upstream:short)", "%(upstream:track)", "%(committerdate:unix)", "%(contents:subject)"]),
                                              "refs/heads").splitlines()]
     rows = [[*row[:6], " ".join(row[6:])] for row in rows if len(row) >= 7]
     if not rows:
@@ -433,7 +433,7 @@ def branches(folder: Path, run: Callable[..., tuple[int, str, str]] = _run) -> N
             continue
         parent = main
         if ahead:                                   # built on another branch that is not merged either: the nearest of them
-            inside = [one for one in git("for-each-ref", f"--merged={commit}", "--format=%(refname:short)", "refs/heads").split("\n") if one in kept and one not in (branch, main) and 0 < apart[one][0] < ahead]
+            inside = [one for one in git("for-each-ref", f"--merged={commit}", "--format=%(refname:lstrip=2)", "refs/heads").split("\n") if one in kept and one not in (branch, main) and 0 < apart[one][0] < ahead]
             parent = max(inside, key=lambda one: apart[one][0], default=main)
         lines.append((f"branch:{parent}", f"branch:{branch}", ""))
     return Net(name, nodes, lines, notes)

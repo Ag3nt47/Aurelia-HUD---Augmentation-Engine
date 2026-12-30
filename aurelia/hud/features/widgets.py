@@ -31,7 +31,10 @@ RECENT_S = 60.0             # so long after it came up, "that" is the window and
 HISTORY = 100               # readings a live chart keeps: five minutes
 WHILE_S = 5.0               # with less time left than this it is not refreshed any more: it is about to go
 _IT = r"(?:it|that|this|that one|this one)"
+_THAT = r"(?:it|that|that one)"
 _THING = r"(?: (?:card|widget|window|panel|app|calculator))?"
+_CARD = r"(?: (?:card|widget|panel|calculator))"       # what only her own small windows are called
+_SIZE = r"(?:a (?:bit|little) )?(bigger|larger|taller|smaller|normal)(?: again)?"
 _SOURCES = r"(?:cpu|processor|memory|ram|gpu(?: temperature| memory)?|graphics card(?: temperature)?|vram|battery|disk(?: space)?|network(?: speed)?)(?: (?:usage|load|use))?"
 
 TOOL = Tool("spawn_widget", " ".join("""
@@ -68,13 +71,19 @@ class Widgets(Feature):
     title = "Widgets by word"
     names = ("widgets", "small windows")
     orders = (
-        ("live", rf"((?:(?:show|give|get|put up|pull up|open|pin)(?: me)? )?(?:a |the |my )?(?:live )?{_SOURCES}(?: of [\w .-]{{2,30}}?)? (?:meter|gauge|monitor|widget|card|live|graph|chart))"),
+        ("live", rf"((?:(?:show|give|get|put up|pull up|pin)(?: me)? )?(?:a |the |my )?(?:live )?{_SOURCES}(?: of [\w .-]{{2,30}}?)? (?:meter|gauge|monitor|widget|card|live|graph|chart))"),
         ("live", rf"((?:watch|monitor|keep an eye on|keep showing(?: me)?) (?:the |my )?{_SOURCES}(?: (?:of|used by|taken by) [\w .-]{{2,30}}?)?(?: (?:as|in|on) (?:a |the )?(?:graph|chart))?)"),
-        ("pin", rf"(?:pin|keep) (?:{_IT}|the (.{{2,60}}?)){_THING}(?: (?:up|there|open|on (?:the )?screen))?"),
-        ("unpin", rf"(?:unpin|let go of) (?:{_IT}|the (.{{2,60}}?)){_THING}"),
-        ("close", rf"(?:close|shut|dismiss|hide|remove|get rid of|put away) (?:{_IT}|(?:the|my) (.{{2,60}}?)){_THING}(?: (?:down|away))?|(?:put|take) {_IT} away|{_IT} can go(?: away)?"),
-        ("again", rf"(?:bring|put|get|call|pull) (?:{_IT}|the (?:last )?(?:card|widget|window|app)|the (.{{2,60}}?)){_THING} back(?: up| again)?|(?:bring|call) back (?:{_IT}|the (.{{2,60}}?)){_THING}|(?:re-?open {_IT}|open {_IT} again)|undo (?:the |that )?clos(?:e|ing)(?: {_IT})?"),
-        ("size", rf"make (?:{_IT}|the (?:card|widget|window)) (?:a (?:bit|little) )?(bigger|larger|taller|smaller|normal)(?: again)?"),
+        # Those with "_here" had a meaning before, of the reticle or of the program in front, or say "this": they are hers only
+        # while the pointer is on her window. The others also mean the one that came up a moment ago.
+        ("pin", rf"(?:pin that(?: one)?|keep {_THAT}|(?:pin|keep) {_THAT}{_CARD}|(?:pin|keep) the (.{{2,60}}?){_THING})(?: (?:up|there|open|on (?:the )?screen))?"),
+        ("pin_here", rf"(?:pin|keep) {_IT}{_THING}(?: (?:up|there|open|on (?:the )?screen))?"),
+        ("unpin", rf"unpin that(?: one)?|let go of {_THAT}|(?:unpin|let go of) (?:{_THAT}{_CARD}|the (.{{2,60}}?){_THING})"),
+        ("unpin_here", rf"(?:unpin|let go of) {_IT}{_THING}"),
+        ("close", rf"(?:close|shut|dismiss|get rid of|put away) {_THAT}(?: (?:down|away))?|(?:close|shut|dismiss|hide|remove|get rid of|put away) (?:{_THAT}{_CARD}|(?:the|my) (.{{2,60}}?){_THING})(?: (?:down|away))?|(?:put|take) {_THAT} away|{_THAT} can go(?: away)?"),
+        ("close_here", rf"(?:close|shut|dismiss|hide|remove|get rid of|put away) {_IT}{_THING}(?: (?:down|away))?|(?:put|take) {_IT} away|{_IT} can go(?: away)?"),
+        ("again", rf"(?:bring|put|get|pull) (?:{_IT}|the (?:last )?(?:card|widget|window|app)|the (.{{2,60}}?)){_THING} back(?: up| again)?|bring back (?:{_IT}|the (.{{2,60}}?)){_THING}|(?:re-?open {_IT}|open {_IT} again)|undo (?:the |that )?clos(?:e|ing)(?: {_IT})?"),
+        ("size", rf"make (?:the|that) (?:card|widget) {_SIZE}"),
+        ("size_here", rf"make (?:{_IT}|(?:the|this|that) (?:card|widget|window)) {_SIZE}"),
     )
     prompts = ("My small windows answer to you again. Say pin that, close that, or bring it back.", "I leave the small windows alone.")
 
@@ -141,13 +150,14 @@ class Widgets(Feature):
         near = exact or [story for story, title in titles if asked and set(asked) <= set(title)]
         return near[-1] if near else ""
 
-    def _meant(self, words: str, pinnable: bool = False) -> str:
-        """The window that "that" is, or that goes by a name: what the pointer is on, else the one that came up a moment ago."""
+    def _meant(self, words: str, pinnable: bool = False, here: bool = False) -> str:
+        """The window that "that" is, or that goes by a name: what the pointer is on, else, unless it must be ``here``, the one
+        that came up a moment ago."""
         if words:
             story = self._named(words)
         else:
             story = self.hud._under_pointer() or ""
-            if not story:
+            if not story and not here:
                 stories = self.hud.manager.stories
                 fresh = [name for name, there in stories.items() if there.state == "open" and self._pinnable(name) and time.time() - there.opened < RECENT_S]
                 story = max(fresh, key=lambda name: stories[name].opened, default="")
@@ -159,9 +169,12 @@ class Widgets(Feature):
             return True
         if order.name == "again":
             return self._closed(order.text) is not None
-        if order.name in ("pin", "unpin"):
-            return bool(self._meant(order.text, pinnable=True))
-        return bool(self._meant("" if order.name == "size" else order.text))
+        return bool(self._ordered(order)[1])
+
+    def _ordered(self, order: Command) -> tuple[str, str]:
+        """What is to be done, and to which window."""
+        name = order.name.removesuffix("_here")
+        return name, self._meant("" if name == "size" else order.text, name in ("pin", "unpin"), here=name != order.name)
 
     def obey(self, order: Command, typed: bool) -> bool:
         if order.name == "live":
@@ -169,21 +182,21 @@ class Widgets(Feature):
         if order.name == "again":
             self._bring_back(self._closed(order.text))
             return True
-        story = self._meant("" if order.name == "size" else order.text, order.name in ("pin", "unpin"))
+        name, story = self._ordered(order)
         if not story:
             return False
-        if order.name == "close":
+        if name == "close":
             self._close(story)
-        elif order.name == "size":
+        elif name == "size":
             self.hud.manager.resize(story, {"smaller": 0.7, "normal": 1.0}.get(order.text.lower(), 1.5))
         else:
-            self._pin(story, order.name == "pin")
-            self.say("It stays." if order.name == "pin" else "It goes in a while.")
+            self._pin(story, name == "pin")
+            self.say("It stays." if name == "pin" else "It goes in a while.")
         return True
 
     def _watch(self, text: str) -> bool:
         chart = re.search(r"\b(?:graph|chart)\b", text, re.IGNORECASE)
-        what = re.sub(r"^(?:(?:show|give|get|put up|pull up|open|pin|watch|monitor|keep an eye on|keep showing)(?: me)? )?(?:a |the |my )?(?:live )?|(?: (?:as|in|on)(?: a| the)?)? (?:meter|gauge|monitor|widget|card|live|graph|chart)$", "", text.strip().rstrip(".!"), flags=re.IGNORECASE)
+        what = re.sub(r"^(?:(?:show|give|get|put up|pull up|pin|watch|monitor|keep an eye on|keep showing)(?: me)? )?(?:a |the |my )?(?:live )?|(?: (?:as|in|on)(?: a| the)?)? (?:meter|gauge|monitor|widget|card|live|graph|chart)$", "", text.strip().rstrip(".!"), flags=re.IGNORECASE)
         source = gauges.source_of(what)
         if not source:
             return False
@@ -222,6 +235,11 @@ class Widgets(Feature):
             return
         self.gone = deque([one for one in self.gone if one[0] != story], maxlen=KEPT)
         self.gone.append((story, to_wire(there.scene), self.up.get(story)))
+
+    def forget(self, story: str) -> None:
+        """What stood behind this window is gone, so it is not brought back. From any thread."""
+        with self._lock:
+            self.gone = deque([one for one in list(self.gone) if one[0] != story], maxlen=KEPT)
 
     def _went(self, told: dict) -> None:
         """What the manager reports of every storyline: one that was closed by hand or whose time is up."""
@@ -287,6 +305,7 @@ class Widgets(Feature):
             past.append((time.strftime("%H:%M:%S"), reading.value))
             call = Call(**{**call.__dict__, "data": _measured(call.type, call.title, reading, past)})
         with self._lock:
+            self._still_on()
             standing = self._standing()
             before = standing.pop(story, None)
             if before is not None and before.scene.windows[0].id != call.type:
@@ -306,6 +325,11 @@ class Widgets(Feature):
             return True, f"“{scene.title}” waits as a line at the edge: there is no room for it on the screen just now."
         return True, f"“{scene.title}” is up on the {'left' if scene.windows[0].slot == 'primary_left' else 'right'}, {'until it is dismissed' if scene.ttl_seconds is None else f'for {scene.ttl_seconds} seconds'}." + (" It keeps itself up to date." if source else "")
 
+    def _still_on(self) -> None:
+        """Under the lock, before anything is put up: it may have been switched off while a figure was being measured."""
+        if not self.on:
+            raise CallError("Widgets by word is switched off.")
+
     def _put(self, story: str, one: _Widget) -> None:
         one.until, one.shown = None if one.scene.ttl_seconds is None else time.monotonic() + one.scene.ttl_seconds, time.monotonic()
         self.up[story] = one
@@ -314,6 +338,7 @@ class Widgets(Feature):
 
     def _change(self, call: Call) -> tuple[bool, str]:
         with self._lock:
+            self._still_on()
             standing = self._standing()
             story = f"{self.story_id()}-{slug(call)}" if call.name or call.title else ""
             if story not in standing:

@@ -26,6 +26,7 @@ APART_S = 0.7
 BUDGET_MS = 4.0                 # a picture that took longer is followed by a coarser one, for as long as it moves
 FINEST = (520, 400)             # the largest picture that is worked out; a larger window shows it a little softer
 TILT = 1.45
+LONG_S = 600.0                  # told to turn, it stops by itself after so long
 GLIDE = 0.18                    # how much of the way to where it should stand it goes with each picture
 LABELS = 12
 #: From cold to hot. No colour of a warning is among them, and each is lighter than the one before, so the order reads without the hues.
@@ -251,7 +252,7 @@ class Turning(SceneContent):
     def press(self, name: str) -> None:
         pose = self.pose
         if name == "turn":
-            pose.turning, pose.until = not pose.turning, 0.0
+            pose.turning, pose.until = not pose.turning, time.monotonic() + LONG_S
         elif name == "apart":
             pose.want_apart = 0.0 if pose.want_apart else 1.0
         self.update()

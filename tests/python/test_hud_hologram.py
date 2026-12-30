@@ -1,5 +1,6 @@
 """Holograms on the HUD: opened, turned, taken apart and coloured by word, and what runs as a net that keeps itself up to date."""
 
+import threading
 import time
 
 import pytest
@@ -9,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from aurelia.hud.features.hologram import AGAIN_S, KEPT_S, NO_SOLVER
 from aurelia.hud.holo_view import ModelView, NetView, heat
+from aurelia.mind import commands, mesh
 from aurelia.sense import files, twin
 from aurelia.sense.snap import Target
 from aurelia.sense.watch import Focus
@@ -320,3 +322,55 @@ def test_a_picture_that_takes_too_long_is_followed_by_a_coarser_one(app, hud):  
     for _ in range(40):
         shown._measured()
     assert shown.detail == 1.0
+
+
+@pytest.mark.parametrize("words, end", [("show me my system", "switch"), ("show me my system", "close"), ("show me the model gear.obj", "switch")])
+def test_switched_off_while_it_reads_nothing_comes_up(app, hud, monkeypatch, words, end):  # noqa: F811
+    holo, asked, go, load = hud.features.all["hologram"], threading.Event(), threading.Event(), mesh.load
+
+    def slow(give):
+        def run(*given, **_):
+            asked.set()
+            go.wait(10)
+            return give(*given)
+        return run
+    monkeypatch.setattr(twin, "system", slow(lambda *_: machine("db")))
+    monkeypatch.setattr(mesh, "load", slow(load))
+    hud.hear(words, typed=True)
+    assert asked.wait(5)
+    hud.features.switch("hologram", False) if end == "switch" else hud.features.close()
+    go.set()
+    assert until(app, lambda: not any(thread.name == "aurelia-hologram" for thread in threading.enumerate()))
+    app.processEvents()
+    assert not holo.up and not hud.manager.makers and not any(name.startswith("aurelia-hologram") for name in hud.manager.stories)
+    assert holo.call({"show": "system"}) == (False, "Holograms are switched off.")
+
+
+def test_open_with_the_name_of_a_node_starts_the_program(app, hud, monkeypatch):  # noqa: F811
+    names = ("chrome", "spotify")
+    monkeypatch.setattr(twin, "system", lambda **_: Net("This computer", [Node(name, name, "program") for name in names]))
+    phrases = ("open chrome", "open the chrome", "bring up chrome", "load spotify", "pull up spotify", "open spotify")
+    before = [commands._understand(words) for words in phrases]
+    tell(app, hud, "show me my system")
+    assert until(app, lambda: is_open(hud, SYSTEM))
+    assert [commands._understand(words) for words in phrases] == before and before[0].name == "start"
+    assert commands._understand("highlight chrome").name == commands._understand("show me the spotify").name == "hologram.pick"
+
+
+def test_the_turn_button_too_comes_to_rest(app, hud):  # noqa: F811
+    opened(app, hud)
+    shown, pose = view(hud), hud.features.all["hologram"].up["model"].stands.pose
+    pose.turning = False
+    shown.press("turn")
+    assert pose.turning and 0 < pose.until - time.monotonic() <= 600
+
+
+def test_one_whose_memory_is_free_is_not_brought_back_empty(app, hud):  # noqa: F811
+    opened(app, hud)
+    holo = hud.features.all["hologram"]
+    hud.hear("close that", typed=True)
+    assert until(app, lambda: not is_open(hud, MODEL)) and hud.features.understand("bring it back") is not None
+    now = time.monotonic()
+    holo.tick(now)
+    holo.tick(now + KEPT_S + 1)
+    assert hud.features.understand("bring it back") is None

@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from aurelia.spatial.schema import SceneError, SceneSpawn, accept
-from aurelia.spatial.widget_call import CallError, from_outside, is_call, message, read, size_of
+from aurelia.spatial.widget_call import PLAIN, TYPES, CallError, _covered, from_outside, is_call, message, read, size_of
 from aurelia.spatial.wire_bus import SceneBus, open_peer
 
 
@@ -141,5 +141,74 @@ def test_over_the_bus_it_is_a_scene_like_any_other(tmp_path, monkeypatch):
         finally:
             for peer in (hud, app, other):
                 await peer.close()
+            await bus.stop()
+    asyncio.run(scenario())
+
+
+ODD = [None, True, 0, 5, -1.5, 10 ** 400, -10 ** 400, 10 ** 5000, float("inf"), float("nan"), "", "x", "9" * 6000, "1e999", [], [5], [None], [[]], [[1, 2, 3], 4], [{}], {}, {"value": 10 ** 400}, {"value": 1, "percent": 10 ** 400}, {"value": 1, "note": 10 ** 400}, {"value": {"a": [1]}},
+       *({name: odd} for name in ("rows", "columns", "items", "steps", "events", "points", "pins", "series", "values", "fields", "changes", "before", "diff", "nodes", "severity", "source", "size", "message", "labels") for odd in (True, 5, 10 ** 400, "x", [5], [[5]], [{"a": 1}], {"a": 1})),
+       {"rows": [1], "columns": 5}, {"values": [1, 2], "categories": 7}, {"series": [{"name": 1, "values": [10 ** 400, 2]}]}]
+
+
+@pytest.mark.parametrize("kind", [*dict.fromkeys(TYPES.values()), *PLAIN])
+def test_whatever_the_data_is_the_answer_is_a_window_or_a_sentence(kind):
+    up = spawned(type="metric_card", title="T", data=1)
+    deep = []
+    for _ in range(5000):
+        deep = [deep]
+    for data in [*ODD, deep]:
+        for call in ({"action": "spawn_widget", "type": kind, "title": "T", "data": data}, {"action": "update", "title": "T", "data": data}, {"action": "resize", "title": "T", "data": data}, {"type": kind, "title": data, "data": 1, "ttl_seconds": data, "id": data}):
+            for do in (lambda: accept(message(read(call), "s", up if call.get("action") == "update" else None)), lambda: size_of(read(call)), lambda: from_outside(call, "app")):
+                try:
+                    do()
+                except (CallError, SceneError) as error:
+                    assert str(error)
+
+
+def test_one_figure_is_a_table_too_and_a_number_too_large_is_said():
+    assert spawned(type="table", title="T", data=5).windows[0].payload["rows"] == [[5]] and spawned(type="table", title="T", data=True).windows[0].payload["rows"] == [["yes"]]
+    assert spawned(type="metric_card", title="T", data={"value": 10 ** 400}).windows[0].payload["items"][0]["value"] == "too large"
+
+
+@pytest.mark.parametrize("kind, data", [
+    ("tree", {"nodes": [{"id": "a", "label": "password: hunter2 sk-abcdefghijklmnop1234"}]}), ("kanban", {"columns": [{"id": "c", "title": "Do", "cards": [{"id": "k", "title": "password: hunter2"}]}]}),
+    ("form", {"fields": [{"id": "a", "label": "Note", "value": "password: hunter2"}]}), ("split_diff", {"left_label": "a", "right_label": "b", "rows": [{"key": "k", "label": "API key", "left": "hunter2", "right": "hunter2"}]}),
+    ("facts", {"password": "hunter2"}), ("facts", {"wifiPassword": "hunter2", "Owner": "Priya"}), ("facts", {"fields": [{"label": "API key", "value": "hunter2"}]}), ("facts", {"db_password": ["hunter2"]}),
+    ("metric_card", {"password": "hunter2"}), ("metric_card", {"items": [{"label": "Access token", "value": "hunter2"}]}), ("text", {"message": "Here.", "wifi_password": "hunter2"}),
+    ("table", {"rows": [["password", "hunter2"]]}), ("table", [["password", "hunter2"]]), ("table", {"password": "hunter2"}), ("table", {"columns": ["Name", "Password"], "rows": [["wifi", "hunter2"]]}), ("table", {"rows": [{"name": "wifi", "password": "hunter2"}]})])
+def test_a_secret_is_blacked_out_by_its_name_and_in_every_type(kind, data):
+    shown = str(spawned(type=kind, title="T", data=data).windows[0].payload)
+    assert "hunter2" not in shown and "[redacted]" in shown
+
+
+def test_a_secret_named_by_the_title_and_one_that_is_none():
+    assert "hunter2" not in str(spawned(type="metric_card", title="Wifi password", data="hunter2").windows[0].payload)
+    assert spawned(type="metric_card", title="T", data={"Cost per token": 3, "Tokens": 512}).windows[0].payload["items"] == [{"label": "Cost per token", "value": 3}, {"label": "Tokens", "value": 512}]
+    assert spawned(type="steps", title="T", data={"Change password": "done"}).windows[0].payload["steps"][0]["state"] == "done"
+    picture = "data:image/png;base64,iVBORw0KGgo/sk" + "a" * 40
+    assert _covered({"image": picture}, texts=True) == {"image": picture}
+
+
+def test_a_change_without_a_heading_gets_one():
+    assert [one["heading"] for one in spawned(type="code_diff", title="D", data={"file": "a.py", "before": "a=1", "after": "a=2"}).windows[0].payload["changes"]] == ["Change 1"]
+
+
+def test_wrong_data_over_the_bus_is_refused_and_the_program_stays_connected(tmp_path, monkeypatch):
+    monkeypatch.setenv("AURELIA_HOME", str(tmp_path))
+
+    async def scenario():
+        bus = await SceneBus(port=0, announce=False).start()
+        app = await open_peer("provider", "build-bot", url=bus.url, token=bus.token)
+        try:
+            for data in ({"columns": 5, "rows": [1]}, {"rows": [[1] * 20]}):
+                await app.send({"action": "spawn_widget", "type": "table", "title": "x", "data": data})
+                refused = await app.receive(2)
+                assert (refused["type"], refused["code"]) == ("ERROR", "invalid_message")
+            await app.send({"action": "spawn_widget", "type": "table", "title": "x", "data": 5})
+            await app.send({"action": "spawn_widget", "type": "metric_card", "title": "y", "data": {"value": 10 ** 400}})
+            await app.send({"action": "dismiss", "title": "nothing"})
+            assert "no widget" in (await app.receive(2))["message"]
+        finally:
+            await app.close()
             await bus.stop()
     asyncio.run(scenario())

@@ -260,3 +260,20 @@ def test_places_are_apart_and_stay():
 def test_a_node_goes_by_its_name():
     net = Net("x", [Node("a", "shop-web", "container"), Node("b", "shop-db", "container")])
     assert net.called("the shop web container").id == "a" and net.called("db").id == "b" and net.called("shop") is None and net.called("") is None
+
+
+def test_a_tag_named_like_a_branch_is_no_trouble(tmp_path):
+    import subprocess
+    def git(*words):
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", *words], cwd=tmp_path, check=True, capture_output=True)
+    git("init", "-b", "main")
+    git("commit", "--allow-empty", "-m", "one")
+    git("checkout", "-b", "v1")
+    git("commit", "--allow-empty", "-m", "two")
+    git("checkout", "-b", "v1-more")
+    git("commit", "--allow-empty", "-m", "three")
+    for name in ("main", "v1"):
+        git("tag", name)
+    net = twin.branches(tmp_path)
+    assert {node.name for node in net.nodes if node.kind in ("branch", "main")} == {"main", "v1", "v1-more"}
+    assert ("branch:v1", "branch:v1-more", "") in net.lines

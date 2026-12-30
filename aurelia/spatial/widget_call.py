@@ -13,12 +13,12 @@ could not. It is forgiving about how things are written, and what it cannot make
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
-import math
 import re
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from ..sense.privacy import redact
 from .schema import MAX_NUMBER, SceneSpawn, SceneError, accept, to_wire
@@ -34,6 +34,8 @@ TYPES = {"metric_card": "metric_card", "metric": "metric_card", "metrics": "metr
          "timeline": "timeline", "events": "timeline", "map": "map", "map_pin": "map"}
 #: Those that go by their contract's own payload, unchanged.
 PLAIN = ("chart_diff", "split_diff", "kanban", "tree", "matrix", "poll", "form", "schedule", "action_deck", "image_canvas")
+#: Those that show a value beside its name.
+NAMED = ("metric_card", "facts", "table", "alert", "text")
 COMPONENT = {"metric_card": "stats", "code_diff": "diff", "chart": "chart", "alert": "table", "text": "table", "table": "table", "list": "table", "steps": "steps", "facts": "entity_card", "timeline": "timeline", "map": "map_pin", **{name: name for name in PLAIN}}
 #: Left: how things stand around the work. Right: what is being looked into.
 LEFT = ("metric_card", "alert", "text", "list", "steps", "schedule")
@@ -74,6 +76,57 @@ def _word(value: Any) -> str:
     return re.sub(r"(?<=[a-z])(?=[A-Z])", "_", line(value, 40)).lower().replace("-", "_").replace(" ", "_")
 
 
+def _in_words(do: Callable) -> Callable:
+    """Whatever the data does to the reading of it, the sender is told in a sentence: nothing else may come out of here."""
+    @functools.wraps(do)
+    def run(*given: Any, **more: Any) -> Any:
+        try:
+            return do(*given, **more)
+        except (CallError, SceneError):
+            raise
+        except (TypeError, ValueError, OverflowError, AttributeError, LookupError, RecursionError) as error:
+            raise CallError("The data does not fit this type of widget.") from error
+    return run
+
+
+# -- what is not to be seen --------------------------------------------------------------------------------------------
+HIDDEN = "[redacted]"
+_SECRET = re.compile(r"(?!(?:reset|change|forgot|forgotten|update|rotate|wrong|weak|last|check|add|remove)\b|.*\bper\b)(?:.{0,60} )?"
+                     r"(?:pass ?(?:word|phrase|code)|passwd|pwd|pin(?: code)?|secret|(?:api|access|private|secret) ?key|token|credentials?|cvv|cvc)(?: (?:for|of|to) .{0,60}| \(.{0,60}\))?", re.IGNORECASE)
+_NAMES = ("label", "name", "title", "key", "field")
+
+
+def _secret(name: Any) -> bool:
+    """Whether what goes by this name is a password or the like: "password", "wifi_password", "API key"."""
+    return isinstance(name, str) and len(name) <= 160 and _SECRET.fullmatch(re.sub(r"[\s_.:-]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)).strip()) is not None
+
+
+def _hide(value: Any) -> Any:
+    return value if value is None or value == "" or isinstance(value, bool) else HIDDEN
+
+
+def _covered(value: Any, texts: bool = False, hidden: frozenset = frozenset()) -> Any:
+    """The data with every value blacked out whose name, label, column or cell before it says that it is a secret. ``texts``: the
+    texts themselves too, where they look like one. ``hidden``: the columns of rows that are."""
+    if isinstance(value, str):
+        return redact(value) if texts and not (value.startswith("data:image/") and " " not in value) else value
+    if isinstance(value, Mapping):
+        named, columns, out = any(_secret(value.get(name)) for name in _NAMES), value.get("columns") or value.get("headers"), {}
+        columns = columns if isinstance(columns, (list, tuple)) else ()
+        for name, one in value.items():
+            if _secret(name) or named and name in ("value", "number", "current", "left", "right"):
+                out[name] = _hide(one)
+            elif name in ("rows", "items", "data"):
+                out[name] = _covered(one, texts, frozenset(n for n, column in enumerate(columns) if _secret(column) or isinstance(column, Mapping) and any(_secret(column.get(called)) for called in _NAMES)))
+            else:
+                out[name] = one if name == "id" else _covered(one, texts)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [[_hide(cell) if n in hidden or n and _secret(row[n - 1]) else _covered(cell, texts) for n, cell in enumerate(row)] if isinstance(row, (list, tuple)) else _covered(row, texts) for row in value]
+    return value
+
+
+@_in_words
 def read(raw: Any) -> Call:
     """The call that was meant. Raises ``CallError``."""
     if isinstance(raw, (str, bytes)):
@@ -144,7 +197,7 @@ def _figure(value: Any) -> Any:
     if isinstance(value, str) and re.fullmatch(r"\s*-?\d+(?:\.\d+)?\s*", value):
         value = float(value) if "." in value else int(value)
     if isinstance(value, (int, float)):
-        return value if math.isfinite(value) and abs(value) <= MAX_NUMBER else "too large"
+        return value if abs(value) <= MAX_NUMBER else "too large"         # compared as it is: a whole number may be larger than any float
     return line(value, 160) or "—"
 
 
@@ -240,7 +293,7 @@ def _diff(data: Any) -> dict:
         raise CallError("Before and after are the same.")
     if not changes:
         raise CallError("A code_diff needs before and after in its data, or a unified diff.")
-    kept = [{"id": f"h{n}", "heading": one["heading"], "before": _block(one["before"]), "after": _block(one["after"])} for n, one in enumerate(changes[:40], 1)]
+    kept = [{"id": f"h{n}", "heading": one["heading"] or f"Change {n}", "before": _block(one["before"]), "after": _block(one["after"])} for n, one in enumerate(changes[:40], 1)]
     return {"subject": subject or (f"The first 40 of {len(changes)} changes" if len(changes) > 40 else ""), "changes": kept}
 
 
@@ -343,6 +396,10 @@ def _table(data: Any) -> dict:
     data = data if isinstance(data, Mapping) else {"rows": data}
     rows = data.get("rows") or data.get("items") or data.get("data")
     columns = data.get("columns") or data.get("headers")
+    if rows is not None and not isinstance(rows, (Mapping, list, tuple)):
+        rows = [[rows]]                 # a single figure or text
+    if columns is not None and not isinstance(columns, (list, tuple)):
+        raise CallError("The columns of a table are a list.")
     if rows is None and not columns:
         rows = [[name, value] for name, value in data.items() if not isinstance(value, (Mapping, list, tuple))]
     rows = list(rows or [])[:300] if not isinstance(rows, Mapping) else [[name, value] for name, value in rows.items()][:300]
@@ -435,6 +492,7 @@ def _changed(before: dict, data: Any, title: str) -> dict:
 
 
 # -- a call as a scene message ------------------------------------------------------------------------------------------------
+@_in_words
 def size_of(call: Call) -> float:
     """So many times as tall as it is by itself."""
     data = call.data if isinstance(call.data, Mapping) else {"size": call.data}
@@ -447,6 +505,7 @@ def size_of(call: Call) -> float:
     return max(0.5, min(2.5, figure / 200 if figure > 10 else figure))       # more than ten is meant as pixels
 
 
+@_in_words
 def message(call: Call, storyline_id: str, standing: Optional[SceneSpawn] = None) -> dict:
     """The scene message that does what the call asks. ``standing`` is its scene as it is up now, if it is.
     Raises ``CallError``, and ``SceneError`` when the contract refuses what the data holds."""
@@ -465,13 +524,15 @@ def message(call: Call, storyline_id: str, standing: Optional[SceneSpawn] = None
         raise CallError("Which type? There are metric_card, code_diff, chart, alert, text, table, list, steps, facts, timeline and map.")
     if window is not None and window.id != kind:
         raise CallError(f"“{window.title}” is a {window.id}. Dismiss it first, or give the {kind} another title.")
-    data = call.data
+    data = _covered(call.data, texts=kind in PLAIN) if kind in (*PLAIN, *NAMED) else call.data
     if data is None and call.action == "update":
         raise CallError("An update needs data.")
     if kind == "metric_card" and window is not None and call.action == "update":
         payload = _changed(window.payload, data, call.title)
     else:
         payload = _payload(kind, data if data is not None else "", call.title)
+    if kind in NAMED:
+        payload = _covered(payload)         # again: a figure takes its name from the title, or from what was up before
     told = _word(data.get("severity") or data.get("level") or "") if isinstance(data, Mapping) else ""
     severity = SEVERITY.get(told) or ("warning" if kind == "alert" and window is None else window.severity if window is not None else "info")
     side = call.side or ({"primary_left": "left", "secondary_right": "right"}.get(window.slot, "") if window is not None else "") or ("left" if kind in LEFT else "right")
@@ -485,6 +546,7 @@ def message(call: Call, storyline_id: str, standing: Optional[SceneSpawn] = None
     return to_wire(accept(made).message)
 
 
+@_in_words
 def from_outside(raw: Any, client: str, standing: Any = lambda storyline_id: None) -> dict:
     """A call that an app sent over the bus, as the scene message it stands for. Its windows are named after the app, so no
     app can touch another's; ``standing`` gives the scene of a storyline that is open."""

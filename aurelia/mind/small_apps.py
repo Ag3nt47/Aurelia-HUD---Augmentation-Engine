@@ -126,7 +126,8 @@ READY = {"trip": trip, "frequency": frequency, "units": units, "loan": loan, "sp
 
 # -- the words that ask for one -------------------------------------------------------------------------------------------
 _TOOL = r"(?:calculator|calc|app|tool|planner|estimator|widget|card)"
-_ASK = r"(?:(?:make|build|open|give|show|get|bring|pull|put|start|create|spin|whip)(?: me| us)?(?: up)? |i (?:need|want) |let me (?:have|see) )?(?:an? |the |my |that |your )?(?:small |little |quick |simple |new )?"
+#: Without "open": that starts the program of that name.
+_ASK = r"(?:(?:make|build|give|show|get|bring|pull|put|start|create|spin|whip)(?: me| us)?(?: up)? |i (?:need|want) |let me (?:have|see) )?(?:an? |the |my |that |your )?(?:small |little |quick |simple |new )?"
 _TRIP = re.compile(rf"{_ASK}(?:road ?trip|trip|travel|journey|travel cost|driving cost|fuel cost)(?: costs?)? {_TOOL}\b(.*)", re.IGNORECASE)
 _WAVE = re.compile(rf"{_ASK}(?:(?:frequency|wave ?form|sound ?wave|sine wave|tone|pitch|oscillator)(?: (?:and|or|/) ?(?:frequency|wave ?form))?|frequency/waveform)(?: (?:slider|visuali[sz]er|{_TOOL}))\b(.*)", re.IGNORECASE)
 _UNIT = re.compile(rf"{_ASK}(?:(unit|units|length|distance|weight|mass|volume|speed|temperature|height) (?:converter|conversion (?:calculator|tool|app|table)|calculator)|converter)\b(.*)", re.IGNORECASE)

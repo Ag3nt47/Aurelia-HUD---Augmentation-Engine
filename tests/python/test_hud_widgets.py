@@ -6,8 +6,9 @@ import time
 import pytest
 
 from aurelia.hud.features.widgets import MOST
+from aurelia.mind import commands
 from aurelia.mind.brain import Call
-from aurelia.sense.gauges import Gauges, called, source_of
+from aurelia.sense.gauges import Gauges, Reading, called, source_of
 from aurelia.spatial.widgets.diff import ReadDiff
 from test_hud_assistant import app, helper, until  # noqa: F401 - fixtures
 from test_hud_small_apps import PAINT, hud, is_open  # noqa: F401 - fixtures
@@ -71,6 +72,7 @@ def test_it_fades_after_its_time_and_leaves_no_line_and_a_pinned_one_stays(app, 
     app.processEvents()
     manager = hud.manager
     assert manager.stories["aurelia-widgets-kept"].scene.ttl_seconds is None and widgets.up["aurelia-widgets-kept"].until is None
+    manager.stories["aurelia-widgets-short"].under_pointer.clear()      # another test may have left the pointer just there
     manager._expire(manager.stories["aurelia-widgets-short"])
     assert until(app, lambda: "aurelia-widgets-short" not in manager.stories)
     assert is_open(hud, "aurelia-widgets-kept") and list(widgets.up) == ["aurelia-widgets-kept"]
@@ -108,6 +110,9 @@ def test_words_that_mean_something_else_are_left_to_the_others(app, hud, widgets
 def test_make_it_bigger(app, hud, widgets):
     spawn(widgets)
     app.processEvents()
+    hud.hear("make that card smaller", typed=True)
+    assert hud.manager.stories["aurelia-widgets-build"].sizes == {"metric_card": 0.7}
+    widgets.pointed = "aurelia-widgets-build"
     hud.hear("make it bigger", typed=True)
     assert hud.manager.stories["aurelia-widgets-build"].sizes == {"metric_card": 1.5}
     hud.hear("make it normal again", typed=True)
@@ -279,3 +284,85 @@ def test_the_words_for_a_live_one(hud, widgets, monkeypatch, words, source, kind
     monkeypatch.setattr(widgets, "work", lambda do, then: then(do()))
     hud.hear(words, typed=True)
     assert [(one["data"]["source"], one["type"]) for one in asked] == [(source, kind)]
+
+
+@pytest.mark.parametrize("words", ["close this window", "close that window", "remove this", "remove that", "hide this", "hide it", "make it bigger", "make this smaller", "pin this", "pin it", "unpin it", "keep this", "close this", "take this away"])
+def test_words_with_another_meaning_are_hers_only_under_the_pointer(app, hud, widgets, words):
+    spawn(widgets)
+    assert until(app, lambda: is_open(hud, "aurelia-widgets-build"))
+    before = commands._understand(words)
+    hud.features.switch("widgets", False)
+    assert commands._understand(words) == before and (before is None or "." not in before.name)     # a window that has just come up changes nothing
+    hud.features.switch("widgets", True)
+    spawn(widgets)
+    assert until(app, lambda: is_open(hud, "aurelia-widgets-build"))
+    widgets.pointed = "aurelia-widgets-build"
+    assert commands._understand(words).name.startswith("widgets.")
+    hud.hear(words, typed=True)
+    assert hud.manager.stories.get("aurelia-widgets-build") is None or widgets.up["aurelia-widgets-build"].until is None or "pin" in words or hud.manager.stories["aurelia-widgets-build"].sizes
+
+
+@pytest.mark.parametrize("words", ["open the network monitor", "open the memory widget", "open the trip planner", "open docker", "open my computer", "open services", "open the services", "open my branches"])
+def test_open_starts_a_program_as_before(hud, words):
+    assert commands._understand(words).name == "open_app"
+
+
+class Slow:
+    """Figures that come when the test lets them."""
+    def __init__(self):
+        self.asked, self.go = threading.Event(), threading.Event()
+
+    def read(self, source):
+        self.asked.set()
+        self.go.wait(10)
+        return Reading(5.0, "%", 5.0)
+
+
+@pytest.mark.parametrize("end", ["switch", "close"])
+def test_switched_off_while_it_measures_nothing_comes_up(app, hud, widgets, end):
+    slow = widgets._gauges = Slow()
+    hud.hear("watch the memory", typed=True)
+    assert slow.asked.wait(5)
+    hud.features.switch("widgets", False) if end == "switch" else hud.features.close()
+    slow.go.set()
+    assert until(app, lambda: not any(thread.name == "aurelia-widgets" for thread in threading.enumerate()))
+    app.processEvents()
+    assert not widgets.up and "aurelia-widgets-memory" not in hud.manager.stories and not hud.manager.makers
+    assert spawn(widgets) == (False, "Widgets by word is switched off.")
+
+
+def test_switched_off_with_one_on_its_way_it_does_not_arrive(app, hud, widgets):
+    worker = threading.Thread(target=lambda: spawn(widgets))
+    worker.start()
+    worker.join()                                       # it is up as far as the thread knows, and waits for the window's thread
+    assert widgets.up
+    hud.features.switch("widgets", False)
+    app.processEvents()
+    assert not widgets.up and "aurelia-widgets-build" not in hud.manager.stories
+
+
+def test_an_app_that_is_over_is_not_brought_back_as_a_dead_card(app, hud, widgets):
+    apps, story = hud.features.all["apps"], "aurelia-apps-paint"
+    apps.make(PAINT)
+    assert until(app, lambda: is_open(hud, story))
+    hud.hear("close the paint", typed=True)
+    assert until(app, lambda: not is_open(hud, story)) and hud.features.understand("bring back the paint").name == "widgets.again"
+    for n in range(4):
+        apps.make({**PAINT, "title": f"Other {n}"})
+    app.processEvents()
+    assert story not in apps.up and hud.features.understand("bring back the paint") is None
+    widgets.pointed = "aurelia-apps-other-3"
+    hud.hear("close that", typed=True)
+    widgets.pointed = None
+    hud.features.switch("apps", False)
+    hud.features.switch("apps", True)
+    assert not [one for one in widgets.gone if one[0].startswith("aurelia-apps")]
+    hud.features.switch("apps", False)
+    assert apps.make(PAINT) == (False, "Small apps are switched off.") and not apps.up
+
+
+def test_data_that_fits_nothing_is_a_sentence_for_a_model(hud, widgets):
+    for data in ({"rows": 10 ** 400, "columns": 3}, {"source": {"a": 1}}, {"source": 10 ** 400}):
+        for kind in ("table", "metric_card", "chart"):
+            good, told = spawn(widgets, "x", data, kind)
+            assert told
