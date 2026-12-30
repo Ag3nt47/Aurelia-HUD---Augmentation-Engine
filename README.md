@@ -11,14 +11,16 @@
 
 ## See it work
 
-[![Aurelia on a Windows desktop: she takes a drawn Moon for the Moon, finds two notes that disagree, plans a trip, names a van and its wheel, locks onto a moving boat, marks the safe squares of a game, and lays out a made-up case](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+[![Aurelia on a Windows desktop, spoken to and never typed to: she works out from a road sign where a photo was taken and shows each step, takes a blind round of random street photos, locks onto a van in a playing video, lays four newsrooms side by side, says what the news means for a made-up convoy, and edits a report by voice](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
 
-**[Watch it with sound](media/aurelia-demo.mp4)** (83 seconds). Point at anything, and Aurelia says what it is, looks up the rest and links
-it to what you read before. The longer you look, the deeper she goes.
+**[Watch it with sound](media/aurelia-demo.mp4)** (99 seconds). Nobody types: she is spoken to, hears it with her own speech recognition,
+answers and acts. Ask where a photo was taken, and she works it out and shows how.
 
-*The real program on a real Windows desktop, a test computer at GitHub, with no AI model connected. A script moves the pointer and
-asks the questions, waits are cut out, the mail, notes and case are made up, and the scenes come from several recordings. That computer has no
-loudspeaker, so her sentences were laid in afterwards, word for word, in the voice she has now. Photos and videos: [credits](media/CREDITS.md).*
+*The real program on a real Windows desktop, a test computer at GitHub, with no AI model connected. The narrator is a computer voice,
+fed into her real speech recognition through a stand-in for the microphone; a script moves the pointer. Waits are cut out, tries she did
+not take are cut, the convoy mail, driver sheet and report are made up, and the scenes come from several recordings. Of random street
+photos she gets the country right about six times in ten at the first guess; what she says she stands by is right about 99 times in 100.
+Photos and videos: [credits](media/CREDITS.md).*
 
 ```
 python -m pip install -e ".[assistant,natural-voice]"
@@ -91,6 +93,18 @@ with your approval.
 | **Games** | She reads a board off the screen. In Mines she marks the squares that are proven safe. A game she was never taught is recognised by how it is built, or she reads its rules off the page |
 | **Moods** | Her voice and her words go with what she reads: grave over bad news, glad over good. She jokes when asked, and not over a grave page |
 | **Updates** | Checks, downloads, installs and restarts by itself, and goes back when the new version does not start |
+
+![Where was this taken: the country, the state, the road and the spot, each step with what gave it away, and the road sign marked on the photo](media/assistant-where.jpg)
+
+![A blind round of random street photos: her answer first, then where it was taken, with both scores at the bottom](media/assistant-blind.jpg)
+
+![The war in Ukraine across four newsrooms: what happened when, where, who says what, what may come, and what it means for a made-up convoy](media/assistant-news.jpg)
+
+![A playing video: the white van locked on by voice](media/assistant-spoken-van.jpg)
+
+![A report in a word processor, edited by voice: a word replaced, a word set in bold, the news written up and a sentence dictated](media/assistant-report.jpg)
+
+From earlier challenges:
 
 ![A Moon drawn on the wallpaper: she says it is the Moon, in a drawing of a night sky, and brings up what is known and new about it](media/assistant-drawn-moon.jpg)
 
