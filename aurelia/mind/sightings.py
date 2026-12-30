@@ -120,6 +120,13 @@ def alike(a: str, b: str) -> bool:
     return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.78
 
 
+def smeared(a: str, b: str) -> bool:
+    """Two hazy readings of one line, a moment apart: a word of it came out the same, and much of the rest."""
+    a, b = a.lower(), b.lower()
+    same = {w for w in re.findall(r"[^\W\d_]{4,}", a)} & set(re.findall(r"[^\W\d_]{4,}", b))
+    return bool(same) and min(len(a), len(b)) >= 10 and SequenceMatcher(None, flat(a), flat(b), autojunk=False).ratio() >= 0.6
+
+
 def sharp(picture: np.ndarray) -> float:
     """How crisp it is: a smear while the camera turns has no edges."""
     import cv2
@@ -178,6 +185,8 @@ class Album:
         with self.lock:
             one = of or next((s for s in reversed(self.all) if s.kind == kind and at - s.last < SAME_S and (keys & s.keys and at - s.last < 4.0 or alike(s.text, text)
                         or any(alike(a, b) and len(flat(a)) >= 5 for a in lines for b in s.lines))), None)
+            if one is None and score < 0.85:
+                one = next((s for s in reversed(self.all) if s.kind == kind and at - s.last < 3.0 and max(good for _, good in s.said.values()) < 0.85 and smeared(s.text, text)), None)
             if one is None:
                 if cut and len(re.findall(r"[^\W\d_]{3,}", text)) < 3:
                     return None                     # but a line of several words says something, though it goes on outside the picture

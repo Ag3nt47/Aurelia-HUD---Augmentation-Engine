@@ -301,7 +301,8 @@ class Eyes:
         if name in QUICK:           # measured: 620 MB held and 1.1 s to read without these, 400 MB and 0.5 s with; a look takes the same
             options.add_session_config_entry("session.disable_prepacking", "1")
             options.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_BASIC
-        return quiet.workers(lambda: onnxruntime.InferenceSession(str(self.folder / name), options, providers=["CPUExecutionProvider"]))
+        # The version that comes with the graphics card (1.24) fails over this one step on half-precision models, and reads them without it.
+        return quiet.workers(lambda: onnxruntime.InferenceSession(str(self.folder / name), options, providers=["CPUExecutionProvider"], disabled_optimizers=["SimplifiedLayerNormFusion"]))
 
     def rest(self) -> None:
         """Gives the memory back after a while without pictures."""

@@ -30,7 +30,7 @@ research = SimpleNamespace(abilities=abilities, nets=Nets(abilities, 4), eyes=Ey
 host = SimpleNamespace(_sounding=SimpleNamespace(emit=lambda name: None))
 shown = []
 marked = lambda marks: print("   MARKS", len(marks), flush=True)  # noqa: E731
-proof = SimpleNamespace(research=research, host=host, _show=lambda story: shown.append(story), _read_of=lambda land: "", _evidence=SimpleNamespace(emit=marked), earth=SimpleNamespace(check=lambda found: ""))
+proof = SimpleNamespace(research=research, host=host, _show=lambda story: shown.append(story), _read_of=lambda land: "", _evidence=SimpleNamespace(emit=marked), earth=SimpleNamespace(check=lambda found: "", warm=lambda: None))
 for name, truth in json.loads((HERE / "truth.json").read_text(encoding="utf-8")).items():
     if [a for a in sys.argv[1:] if not a.startswith("-")] and name not in sys.argv[1:]:
         continue

@@ -109,3 +109,12 @@ def test_a_sign_never_read_plainly_says_what_its_readings_share():
         one = album.sign([text], [], view, 1.0 + n, 0.7, 12.0)
     assert one.text == "CAFE CENTRAL"
     assert album.sign(["CAFE CENTRAL 1905"], [], view, 5.0, 0.97, 30.0).text == "CAFE CENTRAL 1905"      # nearer, and plain
+
+
+def test_smeared_readings_of_one_line_are_one_sign():
+    from aurelia.mind.sightings import Album, smeared
+    album, view = Album(), np.zeros((30, 90, 3), np.uint8)
+    for n, text in enumerate(("GRAND TIINRO TOUR", "GRAND TMIMCA TOON", "GRAND TIIMCAR TOUR")):
+        album.sign([text], [], view, 1.0 + n, 0.7, 12.0)
+    assert len(album.known("sign")) == 1
+    assert not smeared("HOTEL CENTRAL", "HOTEL MIRADOURO") and not smeared("Calle Mayor", "Calle Sol")
