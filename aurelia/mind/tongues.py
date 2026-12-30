@@ -44,7 +44,11 @@ _LETTERS = (("ja", r"[\u3040-\u30ff]"), ("ko", r"[\uac00-\ud7af]"), ("zh", r"[\u
 _WORDS = (("pt", "do da dos das em ao à aos uma não com para os"), ("es", "el los las del al una con para y sin"), ("fr", "le les des du au aux une et sur chez pour avec sans"), ("it", "il gli dei della delle degli di per con e al"),
           ("de", "der die das und im am zum zur für nicht mit von ein eine kein bitte"), ("nl", "het een van voor niet met geen op naar"), ("ca", "els amb"), ("sl", "je za na v ter"), ("pl", "na do nie w z dla i"), ("cs", "na pro není do s"))
 _SMALL = frozenset(word for _, small in _WORDS for word in small.split())
-ENGLISH = frozenset("""the and of for to in on at with is are no not open closed street road shop store sale entrance exit parking please this that your our you we from by all free only new best now here welcome""".split())
+ENGLISH = frozenset("""the and of for to in on at with is are no not open closed street road shop store sale entrance exit parking please this that your our you we from by all free only new best now here welcome
+                       tickets ticket inside outside tour tours tourist sightseeing official bus tramcar car hire rent sale coffee breakfast lunch dinner food drinks drink beer wine burger burgers
+                       house room rooms history historical premium since hills old town city center centre beach gifts gift souvenirs fashion life day""".split())
+#: So well must a sign be read before a whole sentence is made of it: of half a word a translator makes something that was never written.
+READ_WELL = 0.93
 #: So sure must a translator be of each piece of what it says, on average, as a logarithm. Of 50 signs those below were wrong more often than right.
 LEAST = -0.95
 
@@ -143,8 +147,8 @@ class Translator:
         self._lock, self._held, self._used = threading.RLock(), None, 0.0
         self._known: dict[tuple[str, str], Optional[Said]] = {}
 
-    def english(self, text: str, land: str = "", wait: bool = False) -> Optional[Said]:
-        """None when it is English already, a name, or not known well enough. ``wait``: a translator that has to be fetched first is waited for."""
+    def english(self, text: str, land: str = "", wait: bool = False, read: float = 1.0) -> Optional[Said]:
+        """None when it is English already, a name, or not known well enough. ``read``: how well the lettering was read, up to 1. ``wait``: a translator that has to be fetched first is waited for."""
         tongue_ = tongue(text, land)
         if (text, tongue_) in self._known:
             return self._known[text, tongue_]
@@ -156,6 +160,8 @@ class Translator:
             said: Optional[Said] = Said(found, tongue_, True)
         elif not tongue_ or tongue_ not in TRANSLATOR or len(re.sub(r"[\W\d]", "", text)) < 2:
             return None
+        elif read < READ_WELL and script(text) not in ("zh", "ja", "ko", "th", "ar", "he"):
+            return None
         else:
             key = f"translate_{TRANSLATOR[tongue_].lower()}"
             if not self.abilities.want(key, wait=wait):
@@ -166,7 +172,8 @@ class Translator:
                 log.exception("A sign was not translated")
                 return None
             english = english.strip(" .")
-            good = sure >= LEAST and english and bare(english) != bare(text) and not re.search(r"(\b\w+\b)(\W+\1){2}", english)
+            stayed = [word for word in plain(english).split() if len(word) > 2 and word in plain(text).split()]
+            good = sure >= LEAST and english and 2 * len(stayed) < len(plain(english).split()) and bare(english) != bare(text) and not re.search(r"(\b\w+\b)(\W+\1){2}", english)
             said = Said(english[:1].upper() + english[1:], tongue_, False) if good else None
         if len(self._known) > 400:
             self._known.clear()

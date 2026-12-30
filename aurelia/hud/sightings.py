@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import re
 import time
 from typing import Any, Iterable, Optional
 
@@ -87,6 +88,8 @@ class Sightings(QObject):
             score, tall = sum(p.score for p in pieces) / len(pieces), max(p.size[1] for p in pieces)
             if any(x <= (left + right) / 2 <= x + w and y <= (top + bottom) / 2 <= y + h for x, y, w, h in flying):
                 continue                        # painted on an aircraft: that is read from its own views, enlarged, and is no sign
+            if makers_mark(" ".join(lines), (left + right) / 2 / width, (top + bottom) / 2 / height, tall / height):
+                continue
             if not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) or everyday(line) for line in lines):
                 continue
             room = 0.35 * tall
@@ -171,9 +174,10 @@ class Sightings(QObject):
             self.album.sign(board[0], one.keys, None, one.last, board[1], 0.0, one.kind, one if fine or board[1] >= SURE else None)
         land, wait = self.land(), doubtful and not fine and "reader_fine" in research.abilities.getting
         if one.text:
-            said = self.translator.english(one.text, land)
+            read = max((good for lines, (_, good) in one.said.items() if lines == one.lines), default=0.0)
+            said = self.translator.english(one.text, land, read=read)
             if said is None and len(one.lines) > 1:
-                each = [self.translator.english(line, land) for line in one.lines]
+                each = [self.translator.english(line, land, read=read) for line in one.lines]
                 if any(each):
                     said = next(s for s in each if s)._replace(english=" · ".join(s.english if s else line for s, line in zip(each, one.lines)))
             if said is not None:
@@ -342,6 +346,15 @@ def closely(nets: Any, one: Sighting, letters: str = "", fine: bool = False) -> 
         if score >= (0.8 if fine else SURE):
             break
     return best
+
+
+_ADDRESS = re.compile(r"(?:^|[\s@])@?[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|tv|io|co|me|info|[a-z]{2})\b|(?:^|\s)@\w{3,}|©", re.I)
+
+
+def makers_mark(text: str, across: float, down: float, tall: float) -> bool:
+    """Whether this is the mark of whoever made the video: a small address in a corner. It is no sign of the street, and
+    nobody asked who filmed it."""
+    return tall < 0.06 and (across < 0.28 or across > 0.72) and (down < 0.2 or down > 0.8) and bool(_ADDRESS.search(text))
 
 
 def vehicle_line(one: Sighting) -> str:

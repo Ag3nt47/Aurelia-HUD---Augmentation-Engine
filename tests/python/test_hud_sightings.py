@@ -80,3 +80,21 @@ def test_a_part_of_the_street_is_looked_at_from_nearer_and_its_seam_is_no_word()
     assert [one.text for one in slow[1]] == ["CORK"] and slow[3][0].middle[0] > 0.44 * 1280 + 90 and len(slow[0]) == 2
     del seen[:]
     assert sorted(one.text for one in look.street(picture, 0)) == ["CORK", "RESTAU"] and len(seen) == 2      # the same sign in both looks is one
+
+
+def test_the_mark_of_who_made_the_video_is_no_sign_of_the_street():
+    from aurelia.hud.sightings import makers_mark
+    assert makers_mark("Some Body some.body.com", 0.88, 0.83, 0.03) and makers_mark("@somebody", 0.1, 0.9, 0.02)
+    assert not makers_mark("Pizzeria Roma www.roma.it", 0.5, 0.4, 0.03)         # on a wall
+    assert not makers_mark("Cafe Central", 0.9, 0.9, 0.03) and not makers_mark("St. Mary", 0.9, 0.9, 0.03)
+
+
+def test_her_own_lists_are_never_read_as_signs(app, helper, playing):
+    mine = playing.sightings
+    mine.begin("Walk", False)
+    picture, written = street(("GRAND HOTEL", 0.97))
+    mine.read(written, {}, picture, time.monotonic())
+    assert until(app, lambda: mine.panel.isVisible(), 6)
+    helper._measure()
+    assert mine.panel.geometry().getRect() in [tuple(box) for box in helper._boxes]
+    mine.end()

@@ -1271,7 +1271,8 @@ class Assistant(QObject):
             if self.visor.on:
                 QTimer.singleShot(0, self.visor, self.visor.sync)   # an instrument makes way, or has its place back
         self._marked = self.marks.boxes() + self.research.closeups.boxes() + self.sweep.boxes()
-        self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in (*self.visor.visible(), *self.features.pieces()) if not getattr(piece, "kept_out", False)]
+        lists = [panel for panel in (self.research.panel, self.research.sightings.panel) if panel.isVisible()]       # or she reads "Seen on the way" as a sign
+        self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in (*self.visor.visible(), *lists, *self.features.pieces()) if not getattr(piece, "kept_out", False)]
         self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
 
     def _columns(self) -> list[QRect]:
