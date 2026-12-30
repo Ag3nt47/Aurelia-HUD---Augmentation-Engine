@@ -5,7 +5,8 @@ scroll, and when the sign has gone out of the picture she lets go and takes the 
 where the street is, from the page's own title, the names she read and how the place looks, and puts up a map of it, the news
 from there, and what is in the air over it now.
 
-Number plates are marked on the cars and nothing more. People are followed as "person" and never named."""
+Number plates are marked on the cars and nothing more. People are followed as "person" and never named. What
+somebody wears is looked at only when the pointer rests on them (``wardrobe``)."""
 
 from __future__ import annotations
 

@@ -127,8 +127,8 @@ class Nets:
         return out
 
     # -- a thing by its name
-    def seek(self, picture: np.ndarray, names: Iterable[str], least: float = 0.27, each: int = 3) -> list[Seen]:
-        """Takes some seconds, whatever the number of names."""
+    def seek(self, picture: np.ndarray, names: Iterable[str], least: float = 0.27, each: int = 3, soon: bool = False) -> list[Seen]:
+        """Takes some seconds, whatever the number of names. ``soon``: somebody waits for it."""
         import cv2
         from tokenizers import Tokenizer
         names = list(names)
@@ -144,8 +144,8 @@ class Nets:
         for row, name in enumerate(names):
             found = [i for i in words.encode(f"a photo of a {name}").ids if i][:16]
             ids[row, :len(found)], mask[row, :len(found)] = found, 1
-        with quiet.counting():
-            logits, boxes = self._net("seeker", "seeker.onnx").run(["logits", "pred_boxes"], {"input_ids": ids, "attention_mask": mask, "pixel_values": given})
+        with quiet.counting(quiet.SOON if soon else quiet.LOWEST):
+            logits, boxes = self._net("seeker", "seeker.onnx", soon).run(["logits", "pred_boxes"], {"input_ids": ids, "attention_mask": mask, "pixel_values": given})
         scores, out = 1 / (1 + np.exp(-logits[0].astype(np.float32))), []
         for column, name in enumerate(names):
             kept: list[Seen] = []

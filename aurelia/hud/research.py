@@ -51,6 +51,7 @@ from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof, first
 from .radar import STORY as RADAR, Radar
 from .scan import Row, ScanPanel
+from .wardrobe import Wardrobe
 
 VIDEO = "In this video"                     # the list of what is in it
 MOST_THINGS, FIGURE_S = 6, 5.0              # so many moving things are listed; a figure goes when it was not read for so long
@@ -240,6 +241,8 @@ class Research(QObject):
         self.ambient = Ambient(self)            # what she does with a playing video by herself
         self.sightings = Sightings(self)        # a snapshot of all that comes by in it, and what each turned out to be
         self.follower.passing = self.sightings.passes
+        self.follower.covered = lambda x, y: host._covered((x, y))
+        self.wardrobe = Wardrobe(self)          # what somebody wears, once the pointer rests on them
         self.scholar.town = lambda: self.ambient.where.name if self.ambient.where is not None and self.follower.area is not None else ""
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
@@ -306,6 +309,7 @@ class Research(QObject):
         self._patient.stop()
         self.radar.close()
         self.proof.earth.close()
+        self.wardrobe.close()
         self.follower.close()
         self.closeups.clear()
         self.closeups.close()
@@ -695,6 +699,8 @@ class Research(QObject):
         if str(message.get("storyline_id", "")).startswith(PROOFS):
             if message.get("type") == "USER_ACTION":
                 self.proof.pressed(message["action_id"])
+            return True
+        if self.wardrobe.outbound(message):
             return True
         if message.get("storyline_id") == RADAR:
             if message.get("type") == "USER_ACTION":
@@ -1334,8 +1340,9 @@ class Research(QObject):
         first = first if first is not None and first.track == track.number else None       # she took it up by herself, or the pointer rested on it: a window about it stands already, and what is found goes into its story
         if first is not None:
             self._closer = track.number
-        if track.name.lower() in PEOPLE:        # followed like anything else, but never told who they are
-            self._named.emit("")
+        if track.name.lower() in PEOPLE:        # followed like anything else, but never told who they are: what they wear is all that is looked at
+            if not self.wardrobe.sees(track.number, pictures):
+                self._named.emit("")
             return
         if not sight.ready():
             self._named.emit("")
@@ -1403,10 +1410,14 @@ class Research(QObject):
         return number is not None and number in (self.by_herself, self.pointed)
 
     def _rested_on(self, track: Any) -> None:
-        """The pointer came to rest on something in the video: its window stands at once, as for what she takes up by herself. People
-        are followed and not looked into, so nothing opens about them."""
-        if track.name.lower() in PEOPLE or not self.follower.on or self.follower.tracker.locked != track.number:
+        """The pointer came to rest on something in the video: its window stands at once, as for what she takes up by herself. Of
+        somebody only the clothes are looked at (``wardrobe``)."""
+        if not self.follower.on or self.follower.tracker.locked != track.number:
             return
+        if track.name.lower() in PEOPLE:
+            self.wardrobe.rests_on(track)
+            return
+        self.wardrobe.leave()
         self.pointed = track.number
         story = self.takes_up(track)
         run = self.follower.run

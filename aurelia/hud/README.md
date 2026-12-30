@@ -205,10 +205,20 @@ Rest the pointer on a video of a street, and she works through it by herself and
 | A car that is large enough in the picture | Its number plate gets a light amber box that goes along with the car. That is all: what the plate says is not read out, not kept and not looked up |
 | The street itself | A map of where it is, once she knows: from the page's title, or from a name on a sign that stands in one place only. With it the news from that town, and, when aircraft were seen in the video, what flies over that town now (now, and not when it was filmed) |
 
+**What somebody wears.** Rest the pointer on one person, in a video or on a photo, or go along with them for a second as they
+walk. A window comes up at the right with how they look, and in some seconds it fills with every piece she can make out: hat, jacket,
+trousers, shoes, bag, watch or necklace, each cut out, with its colour and its sort, and a button that looks for one like it in the
+shops. Move on to somebody else and theirs takes its place; if they walk out of the picture she finishes from what she saw. She looks
+at the clothes and at what is plain to see beside them, such as a beard or a stroller, only on the one you point at, and never says
+who somebody is. The picture is not saved or sent: a shop is asked for "black leather jacket" and nothing else. It needs the ability
+*Finding by name* (167 MB), which she fetches the first time. Tried on 32 people in photos she had not been tuned on: of 101 pieces named, 70 were right, 23 were there but with a wrong
+colour or sort, 8 were not theirs or no such thing, and 26 were missed, mostly shirts under a jacket and small jewellery. A look takes
+about 8 seconds on four idle cores, and longer while the computer is busy.
+
 **Hands off.** The pointer need not be on the video. Leave the mouse alone for three seconds while a video plays anywhere on the
 screen, and she finds it and follows it (it takes her about six seconds in all). With nobody at the pointer she also takes the
 things in it in turn: a car, a bus, a tram, a boat, an aircraft, a dog, a horse. Each gets the lock brackets and a window of what she
-knows of it for nine seconds, and is then let go, window and all. Signs come first. People are followed and never looked into. A car she
+knows of it for nine seconds, and is then let go, window and all. Signs come first. People are followed and not looked into by herself. A car she
 took up by herself is not read for its plate. What you locked yourself stays yours. Move the mouse, and from there the video is followed
 only while the pointer is on it.
 

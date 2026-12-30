@@ -11,6 +11,9 @@
 | `aspects.npz` | What there is to say about a picture as a whole, such as setting, weather, light and plants, and how each reads to the same recogniser. The words were written for Aurelia |
 | `atlas.npz` | What the near side of the Moon and Mars look like, and the names of what is on them. Names from the [Gazetteer of Planetary Nomenclature](https://planetarynames.wr.usgs.gov) (USGS and IAU); the Moon from the camera of LRO (NASA/GSFC/Arizona State University), Mars from Viking (NASA/USGS). Public domain |
 
+`clothes.npz` (`tools/build_clothes.py`): how some 150 sorts of clothing, from a leather jacket to hoop earrings, read to the same
+recogniser. The names were written for Aurelia.
+
 `tools/build_places.py` makes the first four, `build_things.py`, `build_aspects.py` and `build_atlas.py` in the same folder the others.
 
 `clues.npz` (`tools/build_clues.py`): how each of the clues in `mind/cluebook.py`, such as a birch wood or a kind of kerb,

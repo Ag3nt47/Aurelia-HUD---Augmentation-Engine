@@ -7,47 +7,93 @@ a picture that is looked at here stays on this computer and is not kept.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Optional
+from dataclasses import dataclass, field, replace
+from importlib import resources
+from typing import Any, Callable, Iterable, Optional, Sequence
 from urllib.parse import quote_plus
 
 import numpy as np
 
-#: What is looked for, by the place on the body where it is worn: from the top of the box about the person (0) to its foot (1).
-#: Then how much of the person's height it may take up at most, and how sure the finder has to be.
-WORN: dict[str, tuple[float, float, float, float]] = {
-    "hat": (-0.06, 0.24, 0.22, 0.24), "cap": (-0.06, 0.24, 0.2, 0.24), "helmet": (-0.06, 0.26, 0.26, 0.26), "glasses": (0.0, 0.24, 0.1, 0.2), "sunglasses": (0.0, 0.24, 0.1, 0.2),
-    "headphones": (-0.04, 0.26, 0.2, 0.24), "earring": (0.02, 0.26, 0.08, 0.2), "necklace": (0.08, 0.42, 0.2, 0.2), "scarf": (0.08, 0.6, 0.45, 0.24), "tie": (0.12, 0.55, 0.35, 0.24),
-    "jacket": (0.08, 0.75, 0.65, 0.2), "coat": (0.08, 0.9, 0.85, 0.2), "hoodie": (0.05, 0.7, 0.6, 0.22), "sweater": (0.08, 0.7, 0.55, 0.2), "shirt": (0.08, 0.7, 0.55, 0.2),
-    "T-shirt": (0.08, 0.7, 0.55, 0.2), "vest": (0.08, 0.7, 0.55, 0.24), "dress": (0.08, 0.95, 0.85, 0.22), "skirt": (0.35, 0.95, 0.5, 0.22), "trousers": (0.35, 1.02, 0.62, 0.2),
-    "jeans": (0.35, 1.02, 0.62, 0.2), "shorts": (0.35, 0.8, 0.35, 0.22), "belt": (0.35, 0.65, 0.1, 0.22), "shoe": (0.8, 1.06, 0.18, 0.2), "sneaker": (0.8, 1.06, 0.18, 0.2),
-    "boot": (0.65, 1.06, 0.35, 0.22), "sandal": (0.8, 1.06, 0.16, 0.22), "handbag": (0.15, 0.95, 0.4, 0.22), "backpack": (0.08, 0.75, 0.5, 0.22), "watch": (0.25, 0.75, 0.09, 0.2),
-    "bracelet": (0.25, 0.75, 0.08, 0.2), "ring": (0.25, 0.75, 0.05, 0.2), "umbrella": (-0.4, 1.0, 1.0, 0.3), "glove": (0.3, 0.75, 0.15, 0.24),
+Box = tuple[int, int, int, int]                 # left, top, width, height
+
+
+@dataclass(frozen=True)
+class Kind:
+    """``spot``: where on the body it is worn, for one spot has one piece. ``top`` and ``foot``: between which heights of a person who
+    stands its middle is, from the top of the head (0) to the feet (1). ``most``: how much of their height it takes up at most.
+    ``least``: how sure the finder has to be."""
+
+    spot: str
+    top: float
+    foot: float
+    most: float
+    least: float
+
+
+WORN: dict[str, Kind] = {
+    "hat": Kind("head", -0.05, 0.2, 0.25, 0.28), "helmet": Kind("head", -0.05, 0.25, 0.25, 0.32), "glasses": Kind("eyes", 0.0, 0.2, 0.1, 0.3),
+    "headphones": Kind("ears", -0.02, 0.25, 0.2, 0.4), "earring": Kind("ear", 0.02, 0.24, 0.08, 0.42), "necklace": Kind("neck", 0.08, 0.36, 0.22, 0.4), "scarf": Kind("scarf", 0.08, 0.5, 0.45, 0.4),
+    "tie": Kind("tie", 0.12, 0.45, 0.5, 0.3), "over": Kind("over", 0.12, 0.62, 0.85, 0.25), "top": Kind("top", 0.12, 0.55, 0.6, 0.2), "vest": Kind("vest", 0.12, 0.55, 0.55, 0.25),
+    "dress": Kind("dress", 0.2, 0.7, 0.85, 0.3), "bottom": Kind("legs", 0.4, 0.95, 0.65, 0.22), "belt": Kind("waist", 0.35, 0.62, 0.1, 0.4), "shoes": Kind("feet", 0.8, 1.04, 0.3, 0.22),
+    "bag": Kind("bag", 0.15, 0.95, 0.45, 0.42), "backpack": Kind("back", 0.1, 0.65, 0.5, 0.35), "watch": Kind("wrist", 0.2, 0.7, 0.09, 0.35), "bracelet": Kind("wrist", 0.2, 0.7, 0.08, 0.35),
+    "ring": Kind("hand", 0.2, 0.7, 0.04, 0.45), "glove": Kind("hands", 0.2, 0.75, 0.2, 0.35), "umbrella": Kind("umbrella", -0.4, 1.0, 1.0, 0.35),
 }
-#: One place on the body, one piece: a coat is not a jacket and a sweater as well.
-_SPOTS = (("hat", "cap", "helmet"), ("glasses", "sunglasses"), ("jacket", "coat", "hoodie", "sweater", "shirt", "T-shirt", "vest", "dress"), ("trousers", "jeans", "shorts", "skirt"),
-          ("shoe", "sneaker", "boot", "sandal"), ("handbag",), ("backpack",), ("watch", "bracelet"))
-#: Said of a pair, as anybody would.
+#: What the finder is asked for, and which kind that is.
+NAMES: dict[str, str] = {
+    "hat": "hat", "baseball cap": "hat", "beanie": "hat", "helmet": "helmet", "glasses": "glasses", "sunglasses": "glasses", "headphones": "headphones", "earring": "earring", "necklace": "necklace",
+    "scarf": "scarf", "tie": "tie", "bow tie": "tie", "jacket": "over", "suit jacket": "over", "leather jacket": "over", "denim jacket": "over", "puffer jacket": "over", "raincoat": "over", "coat": "over",
+    "cardigan": "over", "hoodie": "top", "sweater": "top", "shirt": "top", "polo shirt": "top", "T-shirt": "top", "tank top": "top", "blouse": "top", "vest": "vest", "dress": "dress", "overalls": "dress",
+    "swimsuit": "dress", "skirt": "bottom", "trousers": "bottom", "jeans": "bottom", "shorts": "bottom", "leggings": "bottom", "belt": "belt", "shoe": "shoes", "sneaker": "shoes", "boot": "shoes",
+    "sandal": "shoes", "high heels": "shoes", "handbag": "bag", "shoulder bag": "bag", "backpack": "backpack", "watch": "watch", "bracelet": "bracelet", "ring": "ring", "umbrella": "umbrella", "glove": "glove",
+}
+#: What else is plain to see, and is told without a crop: how the finder is asked, how it is said, and how sure it has to be.
+FEATURES: dict[str, tuple[str, float]] = {"beard": ("a beard", 0.35), "long hair": ("long hair", 0.35), "stroller": ("a stroller", 0.4), "suitcase": ("a suitcase", 0.4), "mobile phone": ("a phone", 0.4),
+                                          "camera": ("a camera", 0.4), "bicycle": ("a bicycle", 0.4), "dog": ("a dog", 0.45)}
+#: Asked for so that they are not taken for a glove, a ring or a scarf. Nothing is told of them.
+_NOT = ("hand", "face", "hair", "ear", "number bib", "sock", "apron")
+ASKED = (*NAMES, *FEATURES, *_NOT)
+#: What the quick finder calls such things. It takes half a second and knows few of them; of a hat, a belt and jewellery it is wrong too often.
+_QUICK = {"Glasses": "glasses", "Sneakers": "sneaker", "Leather Shoes": "shoe", "Other Shoes": "shoe", "Boots": "boot", "Sandals": "sandal", "High Heels": "high heels", "Handbag/Satchel": "handbag",
+          "Backpack": "backpack", "Umbrella": "umbrella", "Gloves": "glove"}
+QUICK = 0.55
 _PAIRS = {"shoe": "shoes", "sneaker": "sneakers", "boot": "boots", "sandal": "sandals", "earring": "earrings", "glove": "gloves"}
+#: What is said where the closer look does not bear out the finder's own word: a pair of dark trousers is not called jeans on a hunch.
+_PLAINER = {"jeans": "trousers", "leggings": "trousers", "leather jacket": "jacket", "denim jacket": "jacket", "puffer jacket": "jacket", "suit jacket": "jacket", "raincoat": "coat", "sneaker": "shoe", "boot": "shoe",
+            "high heels": "shoe", "sandal": "shoe", "beanie": "hat", "baseball cap": "hat", "polo shirt": "shirt", "blouse": "shirt", "T-shirt": "shirt", "tank top": "top", "hoodie": "sweater", "swimsuit": "suit", "bow tie": "tie",
+            "shoulder bag": "bag", "handbag": "bag", "sunglasses": "glasses"}
 JEWELLERY = {"earring", "necklace", "watch", "bracelet", "ring"}
-#: What sort of each it is, for the eye that names things: only what can be bought by that name.
+MOST = 8                                        # so many pieces are shown
+
+#: What sort of each it is, for the eye that names pictures (tools/build_clothes.py): only what can be bought by that name.
 SORTS: dict[str, tuple[str, ...]] = {
-    "hat": ("straw hat", "fedora", "beanie", "bucket hat", "sun hat", "cowboy hat"), "cap": ("baseball cap", "flat cap"), "helmet": ("bicycle helmet", "motorcycle helmet", "hard hat"),
-    "jacket": ("denim jacket", "leather jacket", "puffer jacket", "blazer", "bomber jacket", "rain jacket", "suit jacket"), "coat": ("trench coat", "wool overcoat", "puffer coat", "parka", "raincoat"),
-    "shirt": ("dress shirt", "polo shirt", "flannel shirt", "blouse", "striped shirt"), "T-shirt": ("plain t-shirt", "striped t-shirt", "graphic t-shirt", "tank top"),
-    "sweater": ("turtleneck sweater", "knitted cardigan", "crew neck sweater"), "dress": ("summer dress", "evening dress", "maxi dress", "floral dress"),
-    "trousers": ("chinos", "cargo trousers", "suit trousers", "leggings", "sweatpants"), "skirt": ("pleated skirt", "mini skirt", "long skirt"), "shorts": ("denim shorts", "sports shorts"),
-    "shoe": ("leather dress shoes", "loafers", "high heels", "running shoes", "canvas sneakers"), "sneaker": ("running shoes", "canvas sneakers", "high-top sneakers"),
-    "boot": ("ankle boots", "hiking boots", "knee-high boots", "rubber boots"), "sandal": ("flip-flops", "leather sandals"),
-    "handbag": ("shoulder bag", "tote bag", "crossbody bag", "clutch bag", "shopping bag"), "backpack": ("hiking backpack", "laptop backpack"),
-    "watch": ("smartwatch", "wristwatch with a leather strap", "metal wristwatch"),
+    "hat": ("straw hat", "fedora", "beanie", "bucket hat", "sun hat", "cowboy hat", "baseball cap", "flat cap", "peaked cap", "hood"),
+    "helmet": ("bicycle helmet", "motorcycle helmet", "hard hat", "ski helmet", "cricket helmet", "baseball helmet", "ice hockey helmet"),
+    "glasses": ("glasses", "sunglasses", "ski goggles"), "scarf": ("wool scarf", "silk scarf", "bandana"), "tie": ("tie", "bow tie"),
+    "over": ("denim jacket", "leather jacket", "puffer jacket", "bomber jacket", "rain jacket", "suit jacket", "ski jacket", "track jacket", "fleece jacket", "trench coat", "wool overcoat", "puffer coat", "parka",
+             "raincoat", "plastic rain poncho", "cardigan", "hooded jacket"),
+    "top": ("dress shirt", "polo shirt", "flannel shirt", "blouse", "striped shirt", "plaid shirt", "t-shirt", "striped t-shirt", "graphic t-shirt", "tank top", "turtleneck sweater", "knitted sweater", "sweatshirt",
+            "hoodie", "long-sleeved t-shirt", "football jersey", "cycling jersey"),
+    "vest": ("suit vest", "puffer vest", "safety vest", "tank top", "life jacket", "sports bra"),
+    "dress": ("summer dress", "evening dress", "maxi dress", "floral dress", "overalls", "swimsuit", "bikini", "cycling suit", "ski suit",
+              "trench coat", "wool overcoat"),
+    "bottom": ("trousers", "jeans", "ripped jeans", "chinos", "cargo trousers", "suit trousers", "leggings", "sweatpants", "leather trousers", "shorts", "denim shorts", "sports shorts", "cycling shorts", "pleated skirt",
+               "mini skirt", "long skirt", "pencil skirt"),
+    "shoes": ("leather dress shoes", "loafers", "high heels", "running shoes", "canvas sneakers", "high-top sneakers", "ankle boots", "hiking boots", "knee-high boots", "rubber boots", "work boots", "flip-flops",
+              "sandals", "ballet flats", "football boots", "ice skates"),
+    "bag": ("shoulder bag", "tote bag", "crossbody bag", "clutch bag", "shopping bag", "plastic bag", "briefcase"), "watch": ("smartwatch", "wristwatch"),
+    "necklace": ("pearl necklace", "gold chain necklace", "silver necklace", "pendant necklace", "bead necklace"), "earring": ("hoop earrings", "pearl earrings", "drop earrings", "stud earrings"),
+    "bracelet": ("bangle", "bead bracelet", "wristband"), "ring": ("ring",), "belt": ("belt",), "glove": ("leather gloves", "sports gloves", "knitted gloves"), "headphones": ("headphones", "earbuds"),
+    "backpack": ("backpack",), "umbrella": ("umbrella",),
 }
+#: What a cut-out shows when there is no such piece on it.
+OTHER = ("a face", "hair", "an ear", "a bare hand", "a bare arm", "bare legs", "a wall", "a pavement", "grass", "a tree", "a car", "a bicycle", "an animal", "food", "a street", "a sign with letters", "furniture", "a camera")
 
 
 @dataclass
 class Piece:
     kind: str
-    box: tuple[int, int, int, int]              # in the picture of the person
+    called: str                                 # what the finder took it for: "sneaker"
+    box: Box                                    # in the picture of the person
     score: float = 0.0
     colour: str = ""
     sort: str = ""                              # what sort of it, when that is plain
@@ -56,56 +102,237 @@ class Piece:
     @property
     def name(self) -> str:
         """As it is said: "black leather jacket", "white sneakers"."""
-        plain = _PAIRS.get(self.kind, self.kind)
-        return " ".join(filter(None, (self.colour, self.sort or plain)))
+        return " ".join(filter(None, (self.colour, _PAIRS.get(self.sort, self.sort) or _PAIRS.get(self.called, self.called))))
 
     @property
     def shop(self) -> str:
-        """Where one like it is sold: a search among shops, by what it looks like."""
+        """Where one like it is sold: a search among shops, by these words and nothing else."""
         return f"https://www.google.com/search?udm=28&q={quote_plus(self.name)}"
 
 
-def colour_of(picture: np.ndarray) -> str:
-    """The colour of its middle. "" where it has none of its own: a picture blue-green-red."""
-    from .tracks import colour_name
-    height, width = picture.shape[:2]
-    return colour_name(picture[height // 5:max(height // 5 + 1, height - height // 5), width // 5:max(width // 5 + 1, width - width // 5)])
+@dataclass
+class Worn:
+    pieces: list[Piece] = field(default_factory=list)       # from the head down
+    features: list[str] = field(default_factory=list)       # "a beard", "a stroller"
 
 
-def fits(kind: str, box: tuple, tall: int) -> bool:
-    """Whether that piece can be worn there: a "hat" at the knee is a bag."""
-    top, bottom, most, _ = WORN[kind]
-    _, y, _, h = box
-    return top <= (y + h / 2) / tall <= bottom and h <= most * tall * 1.1
+# -- colour ------------------------------------------------------------------------------------------------------------
+def _cloth(picture: np.ndarray, box: Box) -> Optional[np.ndarray]:
+    """The pixels of the piece itself, without the street and the skin around it, as rows of L, a, b."""
+    import cv2
+    x, y, w, h = box
+    a, b = max(0, x - w // 3), max(0, y - h // 3)
+    near = picture[b:y + h + h // 3, a:x + w + w // 3]
+    if min(near.shape[:2]) < 8:
+        return None
+    scale = min(1.0, 110 / max(near.shape[:2]))
+    near = cv2.resize(near, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else near
+    inner = (round((x - a) * scale), round((y - b) * scale), max(3, round(w * scale)), max(3, round(h * scale)))
+    mask = np.full(near.shape[:2], cv2.GC_BGD, np.uint8)
+    mask[inner[1]:inner[1] + inner[3], inner[0]:inner[0] + inner[2]] = cv2.GC_PR_FGD
+    middle = np.zeros_like(mask)
+    middle[inner[1] + inner[3] // 6:inner[1] + inner[3] - inner[3] // 6, inner[0] + inner[2] // 6:inner[0] + inner[2] - inner[2] // 6] = 1
+    if (mask == cv2.GC_BGD).sum() > 40 and (mask == cv2.GC_PR_FGD).sum() > 40:
+        try:
+            cv2.setRNGSeed(1)
+            cv2.grabCut(near, mask, None, np.zeros((1, 65)), np.zeros((1, 65)), 2, cv2.GC_INIT_WITH_MASK)
+        except cv2.error:
+            pass
+    own = (mask == cv2.GC_PR_FGD) & (middle > 0)
+    if own.sum() < 0.2 * middle.sum():
+        own = middle > 0
+    lab = cv2.cvtColor(near, cv2.COLOR_BGR2LAB)[own].astype(np.float32) - (0, 128, 128)
+    return lab * (100 / 255, 1, 1)
 
 
-def choose(seen: Iterable[Any], tall: int) -> list[tuple[str, tuple, float]]:
-    """One piece for each place on the body, the surest; of shoes, gloves and earrings one stands for the pair."""
-    kept: list[tuple[str, tuple, float]] = []
+def _shade(lab: np.ndarray) -> np.ndarray:
+    """What each pixel would be called, as a number in ``_SHADES``."""
+    light, a, b = lab[:, 0], lab[:, 1], lab[:, 2]
+    strong, hue = np.hypot(a, b), np.degrees(np.arctan2(b, a)) % 360
+    out = np.select([light < 22, light < 78], [0, 1], 2)                            # black, grey, white
+    warm = np.select([hue < 5, hue < np.where(light < 50, 50, 42), hue < 72, hue < 103], [9, 5, 6, 7], 8)
+    warm = np.where((hue >= 103) & (hue < 190), 8, np.where((hue >= 190) & (hue < 300), 4, np.where((hue >= 300) & (hue < 340), 10, np.where(hue >= 340, 9, warm))))
+    warm = np.where((warm == 4) & (light < 30), 3, warm)                            # dark blue
+    warm = np.where((warm == 5) & (light > 60) & (strong < 50), 9, warm)                            # a light red is pink
+    warm = np.where(np.isin(warm, (5, 6, 7)) & (hue > 28) & (light < 48) & (strong < 48), 11, warm)
+    warm = np.where((warm == 7) & (light < 58), 8, warm)                            # a dark yellow is olive
+    warm = np.where(np.isin(warm, (6, 7)) & (strong < 30), np.where(light > 55, 12, 11), warm)
+    least = np.where(light < 25, 13, np.where((hue > 190) & (hue < 300) & (light > 60), 17, 11))        # white in the shade is lit by the sky
+    return np.where(strong > least, warm, out)
+
+
+_SHADES = ("black", "grey", "white", "dark blue", "blue", "red", "orange", "yellow", "green", "pink", "purple", "brown", "beige")
+
+
+def colour_of(picture: np.ndarray, box: Box) -> str:
+    """What one would call the colour of a piece: "blue", "black and white". "" where it has none that is plain."""
+    lab = _cloth(picture, box)
+    if lab is None or len(lab) < 12:
+        return ""
+    count = np.bincount(_shade(lab), minlength=len(_SHADES)) / len(lab)
+    # Folds and shade make one cloth look like two: a dark blue is black in the creases, a white one grey.
+    for dark, plain in ((0, 3), (3, 4), (1, 2), (1, 0), (11, 12)):
+        if count[plain] >= count[dark] > 0 and count[plain] > 0.25:
+            count[plain] += count[dark]
+            count[dark] = 0
+    order = np.argsort(-count)
+    first, second = order[0], order[1]
+    if count[first] >= 0.55 or count[first] >= 0.4 and count[second] < 0.6 * count[first]:
+        return _SHADES[first]
+    if count[first] + count[second] >= 0.72 and count[second] >= 0.27:
+        near = {first, second} in ({0, 1}, {1, 2}, {11, 12}, {0, 3}, {3, 4}, {0, 11}, {6, 11}, {5, 6}, {5, 9}, {6, 7}, {5, 11}, {2, 12})       # one cloth in light and shade
+        return _SHADES[first] if near else f"{_SHADES[first]} and {_SHADES[second]}"
+    return ""
+
+
+# -- which of what was found is worn by this one -----------------------------------------------------------------------
+def _part(inner: Sequence[float], outer: Sequence[float]) -> float:
+    """How much of the first box lies in the second, from 0 to 1."""
+    across = min(inner[0] + inner[2], outer[0] + outer[2]) - max(inner[0], outer[0])
+    down = min(inner[1] + inner[3], outer[1] + outer[3]) - max(inner[1], outer[1])
+    return max(0.0, across) * max(0.0, down) / max(1.0, inner[2] * inner[3])
+
+
+def fits(kind: str, box: Sequence[float], body: Sequence[float], whole: bool = True) -> bool:
+    """Whether that piece can be worn there: a "hat" at the knee is a bag. Of somebody who sits, or is not seen as a
+    ``whole``, only the size can be told."""
+    what, tall = WORN[kind], body[3]
+    if not whole or tall < 1.9 * body[2]:
+        return box[3] <= 2.6 * what.most * tall
+    return what.top <= (box[1] + box[3] / 2 - body[1]) / tall <= what.foot and box[3] <= 1.1 * what.most * tall
+
+
+def theirs(kind: str, box: Sequence[float], body: Sequence[float], others: Iterable[Sequence[float]]) -> bool:
+    """Whether it belongs to the one who is looked at, and not to somebody beside or behind them."""
+    if _part(box, body) < (0.35 if kind == "umbrella" else 0.6):
+        return False
+    middle = box[0] + box[2] / 2
+    off = abs(middle - body[0] - body[2] / 2) / body[2]
+    for other in others:
+        if _part(box, other) < 0.85 or _part(other, body) > 0.9 and _part(body, other) > 0.7:
+            continue
+        if fits(kind, box, other) and abs(middle - other[0] - other[2] / 2) / other[2] < off:
+            return False
+    return True
+
+
+def choose(seen: Iterable[Any], body: Sequence[float], others: Sequence[Sequence[float]] = (), whole: bool = True) -> list[tuple[str, Any]]:
+    """What is worn, as (kind, find): one piece for each place on the body, the surest; of shoes, gloves and earrings one stands for
+    the pair. A dress or a suit is not also a shirt and a skirt."""
+    kept: dict[str, tuple[str, Any]] = {}
     for one in sorted(seen, key=lambda s: -s.score):
-        if one.name not in WORN or one.score < WORN[one.name][3] or not fits(one.name, one.box, tall):
+        kind = NAMES.get(one.name)
+        if kind is None or one.score < WORN[kind].least or min(one.box[2:]) < 8 or not fits(kind, one.box, body, whole) or not theirs(kind, one.box, body, others):
             continue
-        spot = next((group for group in _SPOTS if one.name in group), (one.name,))
-        rivals = [k for k in kept if k[0] in spot]
-        # An open jacket over a shirt is two pieces: the one under it is much smaller and lies within the other.
-        if rivals and not (spot is _SPOTS[2] and len(rivals) == 1 and {one.name, rivals[0][0]} & {"jacket", "coat", "vest"} and {one.name, rivals[0][0]} & {"shirt", "T-shirt", "sweater", "hoodie", "dress"}):
-            continue
-        kept.append((one.name, one.box, one.score))
-    return sorted(kept, key=lambda k: (k[0] in ("umbrella",), k[1][1] + k[1][3] / 2))
+        kept.setdefault(WORN[kind].spot, (kind, one))
+
+    def score(spot: str) -> float:
+        return kept[spot][1].score if spot in kept else 0.0
+    if "dress" in kept:
+        rest = [spot for spot in ("over", "top", "vest", "legs") if spot in kept and spot != "over"]
+        long = rest == ["legs"] and kept["legs"][1].name == "skirt" and score("legs") <= score("dress")      # the lower half of a dress or a coat
+        if not long and any(score(spot) > 0.7 * score("dress") for spot in rest):
+            del kept["dress"]
+        else:
+            for spot in rest:
+                del kept[spot]
+    for spot in ("over", "top"):                # half of a shirt, or the front of a jacket
+        if "vest" in kept and spot in kept and _part(kept["vest"][1].box, kept[spot][1].box) > 0.8:
+            del kept["vest" if score("vest") <= score(spot) or _part(kept[spot][1].box, kept["vest"][1].box) < 0.6 else spot]
+    if "over" in kept and kept.get("legs", ("", None))[0] == "bottom" and kept["legs"][1].name == "skirt" and kept["over"][1].name in ("coat", "raincoat"):
+        del kept["legs"]                        # the foot of a long coat
+    if "over" in kept and "top" in kept and _part(kept["over"][1].box, kept["top"][1].box) > 0.75:
+        del kept["over" if score("top") > score("over") else "top"]     # the same thing, called twice: what is under a jacket shows only in part
+    if "tie" in kept and not {"over", "top", "vest"} & set(kept):
+        del kept["tie"]
+    return sorted(kept.values(), key=lambda k: (k[0] == "umbrella", k[1].box[1] + k[1].box[3] / 2))
 
 
-def look(picture: np.ndarray, seek: Callable[..., list], sort: Optional[Callable[[np.ndarray, tuple[str, ...]], str]] = None) -> list[Piece]:
-    """Every piece on the one person this picture is of, from the head down. ``seek``: finds things by their names. ``sort``: tells
-    which of several names fits a picture, "" when none does clearly."""
-    height, width = picture.shape[:2]
-    out = []
-    for kind, (x, y, w, h), score in choose(seek(picture, tuple(WORN), least=0.2, each=2), height):
-        side = round(0.06 * max(w, h))
-        crop = picture[max(0, y - side):min(height, y + h + side), max(0, x - side):min(width, x + w + side)]
-        if min(crop.shape[:2]) < 6:
-            continue
-        piece = Piece(kind, (x, y, w, h), score, "" if kind in ("glasses", "ring") else colour_of(picture[max(0, y):y + h, max(0, x):x + w]), picture=crop.copy())
-        if sort is not None and kind in SORTS and min(crop.shape[:2]) >= 28:
-            piece.sort = sort(crop, SORTS[kind])
-        out.append(piece)
-    return out
+# -- what sort it is ---------------------------------------------------------------------------------------------------
+_table: Optional[tuple[list[tuple[str, str]], np.ndarray]] = None
+
+
+def _names() -> tuple[list[tuple[str, str]], np.ndarray]:
+    global _table
+    if _table is None:
+        with resources.files("aurelia.data").joinpath("clothes.npz").open("rb") as file:
+            held = np.load(file)
+            rows = held["table"].astype(np.float32)
+            _table = [tuple(str(line).split("\t")) for line in held["names"]], rows / np.linalg.norm(rows, axis=1, keepdims=True)    # type: ignore[assignment]
+    return _table       # type: ignore[return-value]
+
+
+SURE, LEAD = 0.07, 0.012
+
+
+def sort_of(kind: str, called: str, numbers: np.ndarray) -> Optional[str]:
+    """What sort of it a cut-out shows, by what the eye made of it. None when it shows no such thing. Where none stands out the finder's own
+    word stays (""), or a plainer one if the eye does not see that at all."""
+    names, table = _names()
+    scores = table @ numbers
+    mine = sorted(((float(s), name) for s, (of, name) in zip(scores, names) if of == kind), reverse=True)
+    other = max(float(s) for s, (of, _) in zip(scores, names) if not of)
+    if not mine:
+        return ""
+    if other > mine[0][0] + 0.02:
+        return None
+    lead = mine[0][0] - (mine[1][0] if len(mine) > 1 else 0.0)
+    if mine[0][0] >= SURE and lead >= LEAD:
+        return mine[0][1]
+    alike = max((s for s, name in mine if called.lower().split()[-1] in name), default=None)
+    return _PLAINER.get(called, "") if alike is not None and alike < mine[0][0] - LEAD or alike is None and called in _PLAINER else ""
+
+
+# -- all of it ---------------------------------------------------------------------------------------------------------
+def cut(picture: np.ndarray, box: Box, room: float = 0.06) -> np.ndarray:
+    x, y, w, h = box
+    side = round(room * max(w, h))
+    return picture[max(0, y - side):y + h + side, max(0, x - side):x + w + side]
+
+
+def look(picture: np.ndarray, body: Sequence[float], seek: Callable[..., list], quick: Sequence[Any] = (), numbers: Optional[Callable[[np.ndarray], np.ndarray]] = None,
+         still: Callable[[], bool] = lambda: True, told: Callable[[Worn], None] = lambda worn: None) -> Worn:
+    """Every piece on the one person whose place in the picture is ``body``. ``quick`` is what the quick finder saw in it: the people beside
+    them, and the shoes and bags it knows, which are ``told`` at once. ``seek`` finds the rest by name, in some seconds. ``numbers`` is
+    the eye that names pictures. ``still``: whether it is wanted yet; it is given up between two steps."""
+    others = [one.box for one in quick if one.name.lower() == "person" and _part(one.box, body) * _part(body, one.box) < 0.6]
+    first = [replace(one, name=_QUICK[one.name]) for one in quick if one.name in _QUICK and one.score >= QUICK]
+    known: dict[tuple[str, Box], Piece] = {}
+    whole = body[1] > 2 and body[1] + body[3] < picture.shape[0] - 2       # else the edge of the picture cuts off the head or the feet
+
+    def made(finds: Sequence[Any]) -> list[Piece]:
+        out = []
+        for kind, one in choose(finds, body, others, whole):
+            if not still():
+                break
+            if (kind, one.box) not in known:
+                known[kind, one.box] = _piece(picture, kind, one, numbers)
+            if known[kind, one.box].kind and known[kind, one.box].name not in [p.name for p in out]:       # the upper and the lower half of one coat
+                out.append(known[kind, one.box])
+        out = sorted(out, key=lambda p: -p.score)[:MOST]
+        return sorted(out, key=lambda p: (p.kind == "umbrella", p.box[1] + p.box[3] / 2))
+    if first and (pieces := made(first)) and still():
+        told(Worn(pieces))
+    if not still():
+        return Worn()
+    seen = seek(picture, ASKED, least=0.18, each=4, soon=True)
+    held = {WORN[kind].spot for kind, _ in choose(seen, body, others, whole)}
+    pieces = made([*seen, *(one for one in first if WORN[NAMES[one.name]].spot not in held)])
+    plain = [said for name, (said, least) in FEATURES.items()
+             if any(one.name == name and one.score >= least and _part(one.box, body) > 0.3 and (name not in ("beard", "long hair") or theirs("hat", one.box, body, others)) for one in seen)]
+    return Worn(pieces, plain)
+
+
+def _piece(picture: np.ndarray, kind: str, one: Any, numbers: Optional[Callable[[np.ndarray], np.ndarray]]) -> Piece:
+    """What was found, with its colour and its sort. Without a kind where the closer look says that it is no such thing."""
+    near = cut(picture, one.box)
+    piece = Piece(kind, one.name, one.box, one.score, picture=near.copy())
+    if numbers is not None and min(near.shape[:2]) >= 16:
+        sort = sort_of(kind, one.name, numbers(near))
+        if sort is None:
+            piece.kind = ""
+            return piece
+        piece.sort = sort
+    if kind not in ("glasses", *JEWELLERY):         # too little of it to tell metal from skin
+        piece.colour = colour_of(picture, one.box)
+    return piece

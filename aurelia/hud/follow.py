@@ -9,6 +9,7 @@ one came to see.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import time
@@ -48,6 +49,10 @@ SCENERY = {"chair", "dining table", "potted plant", "bench", "couch", "bottle", 
            "television", "refrigerator", "fork", "knife", "spoon", "cell phone", "remote", "parking meter", "fire hydrant", "traffic light", "stop sign", "sink", "bed", "toilet", "oven", "microwave"}
 GOES = {"person", "car", "truck", "bus", "motorcycle", "bicycle", "train", "airplane", "boat", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"}
 REST_S = 1.5
+#: Somebody walks on while the pointer goes along with them: it need not lie still, only stay on the same one for so long.
+WITH_S = 0.9
+#: So far the pointer has to go, in pixels, before it takes another one: who walks by under a pointer that lies still is not pointed at.
+ONWARD_PX = 30
 #: So often the signs in it are read, and so long a count is kept once the video is out of sight.
 READ_S, AGAIN_S = 4.0, 180.0
 READ_EVERY = {"lite": 3.0, "balanced": 1.5, "full": 1.0}       # a street is read this often: a sign is gone in a few seconds
@@ -353,6 +358,7 @@ def _on(box: tuple, point: tuple[float, float], more: float) -> bool:
 
 class Follower(QObject):
     """``find(picture)`` is the quick finder. ``study(track, pictures)`` is told of the one that was asked for."""
+    covered: Callable[[float, float], bool] = staticmethod(lambda x, y: False)      # whether a window of hers lies over that point
     passing: Optional[Callable[..., None]] = None       # told of every thing in each picture that is looked at: snapshots are kept of the vehicles
 
     _drawn = Signal(object)
@@ -410,6 +416,9 @@ class Follower(QObject):
         self._shots: list[tuple[float, Any]] = []           # the best views of the one asked for
         self._read_of = 0.0                                 # when the picture was taken that is read for signs now: her tags have moved on since
         self._told_of: Optional[int] = None
+        self._by_pointer: Optional[int] = None              # taken because the pointer came to rest on it: it makes way when the pointer rests on another
+        self._with: tuple[Optional[int], float] = (None, 0.0)       # who the pointer is on, and since when
+        self._taken_at: Optional[tuple[int, float, float]] = None       # what the pointer took last, and where it was when it was last on that
         self._moved = 0.0
         self.looks, self.frames, self.began = 0, 0, 0.0
         self._drawn.connect(self._draw)
@@ -440,6 +449,7 @@ class Follower(QObject):
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
         self._rounds, self._came = Rounds(), []
         self._met, self._names, self.refused, self._left_alone, self._last = set(), {}, {}, None, {}
+        self._taken_at = None
         self.finds, self.plates, self._plate_seen, self._plate_kept, self._plate_by, self._grey = Finds(), {}, {}, {}, {}, None
         if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
             self.counted = before[0]
@@ -509,7 +519,23 @@ class Follower(QObject):
         """Whether the one locked on to was handed on to be looked at closely. Letting go of it forgets that."""
         return self._told_of == number
 
+    def lets_go(self, number: int) -> None:
+        """What the pointer rested on is done with. Resting on it once more takes it again."""
+        with self._lock:
+            if self.tracker.locked == number == self._by_pointer:
+                self.tracker.locked, self._by_pointer, self._told_of, self._shots, self._with = None, None, None, [], (None, 0.0)
+                if self.sheet:
+                    self.sheet.note = ""
+
+    def _makes_way(self, under: Track) -> bool:
+        """Whether the one the pointer rested on before goes for this one: the pointer has left it, or it has left the picture."""
+        if self._by_pointer is None or self.tracker.locked != self._by_pointer or under.number == self._by_pointer:
+            return False
+        held = self.locked
+        return held is None or held.lost or not self._is_on(held)
+
     def _take(self, track: Track) -> None:
+        self._by_pointer = None
         self.tracker.locked, self._wanted, self._told_of, self._shots = track.number, "", None, []
         if self.sheet:
             self.sheet.note = "" if track.name.lower() in PEOPLE else "ANALYZING"
@@ -769,8 +795,11 @@ class Follower(QObject):
                         if caught := next((t for t in self.tracker.shown if t.name.lower() in FLIES), None):
                             self._told_of = caught.number if self._told_of == self.ball.number else self._told_of
                             self.tracker.locked = caught.number
-                    if self.tracker.locked is None and not self._wanted and (under := self._pointed_at()):
+                    under = self._pointed_at()
+                    if under is not None and not self._wanted and (self.tracker.locked is None or self._makes_way(under)):
                         self._take(under)
+                        self._by_pointer = under.number
+                        self._taken_at = (under.number, *self._pointer()[:2])
                         self.rested.emit(under)
                     mine = self.locked
                     if sought and self._looked_for:
@@ -945,15 +974,34 @@ class Follower(QObject):
         return time.monotonic() - began
 
     def _pointed_at(self) -> Optional[Track]:
-        """The one the pointer has rested on, for a second and a half."""
+        """The one the pointer has rested on, for a second and a half. On somebody who walks it goes along with them, and that counts as well."""
         if self._pointer is None or self.area is None:
             return None
         x, y, since = self._pointer()
-        if time.monotonic() - max(since, self.began + 1.0) < REST_S:
+        now = time.monotonic()
+        if self.covered(x, y):
+            self._with = (None, 0.0)            # on a window of hers, on the way to a button: not on what lies under it
             return None
-        x, y = (x - self.area[0]) * self._scale, (y - self.area[1]) * self._scale
-        under = [t for t in self.tracker.shown if t.stays and t.number != self._left_alone and t.box[0] <= x <= t.box[0] + t.box[2] and t.box[1] <= y <= t.box[1] + t.box[3]]
-        return min(under, key=lambda t: t.box[2] * t.box[3], default=None)
+        under = [t for t in self.tracker.shown if t.stays and t.number != self._left_alone and self._is_on(t)]
+        one = min(under, key=lambda t: t.box[2] * t.box[3], default=None)
+        if self._taken_at is not None:
+            if any(t.number == self._taken_at[0] for t in under):
+                self._taken_at = (self._taken_at[0], x, y)
+            elif math.hypot(x - self._taken_at[1], y - self._taken_at[2]) < ONWARD_PX:
+                one = None
+        if one is None or one.number != self._with[0]:
+            self._with = (one.number if one is not None else None, now)
+        if one is None or now - self.began < 1.0:
+            return None
+        rested = now - max(since, self.began + 1.0) >= REST_S
+        return one if rested or one.name.lower() in PEOPLE and now - self._with[1] >= WITH_S else None
+
+    def _is_on(self, track: Track) -> bool:
+        """Whether the pointer is on it."""
+        assert self._pointer is not None and self.area is not None
+        x, y, _ = self._pointer()
+        a, b, w, h = track.box
+        return a <= (x - self.area[0]) * self._scale <= a + w and b <= (y - self.area[1]) * self._scale <= b + h
 
     def _name_one(self, full: Any, run: int) -> float:
         """A closer look at one of them that has no name of its own yet, or was much smaller when it got it. Returns how long it took."""
