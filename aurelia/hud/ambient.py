@@ -1,0 +1,339 @@
+"""What she does with a playing video by herself, and without a word.
+
+A sign comes into the picture: she takes hold of it, finds out what stands behind the name, puts that up at the side, lets it
+scroll, and when the sign has gone out of the picture she lets go and takes the windows down again. Meanwhile she works out
+where the street is, from the page's own title, the names she read and how the place looks, and puts up a map of it, the news
+from there, and what is in the air over it now.
+
+Number plates are marked on the cars and nothing more. People are followed as "person" and never named."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Optional
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from ..mind import places, premises, signs
+from ..mind.finds import SIGN, one_board, reads_alike
+from ..mind.places import country_name
+from ..spatial.storyteller import Story
+
+SIGN_STORY, PLACE_STORY = "aurelia-video-sign", "aurelia-video-place"
+HOLD_S, LONGEST_S, AGAIN_S = 4.5, 14.0, 90.0    # a sign is held at least so long; no longer when others wait; and not again so soon
+UNSURE_S = 2.6          # how long a sign read once, and not well, waits to be read again before it is asked about
+SCROLL_AFTER_S = 2.2
+log = logging.getLogger("aurelia.hud")
+_RANK = {signs.BUILDING: 3, signs.STREET: 2, signs.ROAD: 1}
+
+
+@dataclass
+class Where:
+    name: str
+    lat: float
+    lon: float
+    country: str = ""
+    how: str = ""                   # "the page's title says so", "two names I read meet there"
+
+
+#: Towns that are a word as well: a "nice walk" is not in Nice.
+_ALSO_WORDS = {"nice", "split", "bath", "reading", "mobile", "orange", "tours", "male", "bar", "pau", "best", "street", "city", "center", "centre", "video", "market", "old town", "walking", "driving", "summer", "winter", "spring", "sunny", "along", "central", "union", "victoria", "university"}
+
+
+def named_in(title: str) -> list:
+    """The town a video's own title names: "Walking in Ljubljana", and "Stritarjeva street, Ljubljana - Video" as well."""
+    import re
+    found = [p for p in places.find(title) if p.lat or p.lon]
+    if found:
+        return found
+    words = re.findall(r"[A-ZÀ-Ý][\w'’-]+(?: [A-ZÀ-Ý][\w'’-]+)?", title)
+    for said in [*words, *(part for word in words for part in word.split())]:
+        if said.lower() in _ALSO_WORDS:
+            continue
+        place = places.look_up(said)
+        if place is not None and place.name.lower() == said.lower() and place.people >= 100_000 and (place.lat or place.lon):
+            return [place]
+    return []
+
+
+class Ambient(QObject):
+    _found = Signal(str, object)    # the key of a sign, and what stands behind it
+    _placed = Signal(object)
+    _news = Signal(object)
+
+    def __init__(self, research: Any) -> None:
+        super().__init__(research)
+        self.research, self.host = research, research.host
+        self.read: dict[str, signs.Sign] = {}           # everything read in this video
+        self.behind: dict[str, Optional[premises.Premises]] = {}
+        self.asking: set[str] = set()
+        self.done: dict[str, float] = {}                # when each was let go of
+        self.links: dict[str, str] = {}                 # what the buttons under a sign open
+        self._ask_at = 0.0                              # when the map is asked about the sign she is on
+        self.asked: dict[str, str] = {}                 # what each sign said when the map was asked about it
+        self.on: Optional[str] = None
+        self.since = self.shown_at = 0.0
+        self.where: Optional[Where] = None
+        self.land = ""                                  # the country it looks like, two letters, when she is sure enough to search by it
+        self.title = ""
+        self.headlines: list[tuple[str, str, str]] = []
+        self.flying: list[str] = []
+        self._placing = False
+        self._sky_at = self._hunch_at = 0.0
+        self._hunches = 0
+        self._timer = QTimer(self, interval=300)
+        self._timer.timeout.connect(self.tick)
+        self._found.connect(self._came)
+        self._placed.connect(self._place_known)
+        self._news.connect(self._news_came)
+
+    # -- from the follower's side
+    def begin(self, title: str) -> None:
+        if title != self.title:
+            self.read, self.behind, self.done, self.where, self.land, self.headlines, self.flying = {}, {}, {}, None, "", [], []
+            self.asked, self.links, self._hunches = {}, {}, 0
+        self.title, self.on = title, None
+        self._timer.start()
+        named = named_in(title or "")
+        if named and self.where is None:                # the page says where it is: a person would read that first too
+            self._placed.emit(Where(named[0].name, named[0].lat, named[0].lon, named[0].country, "the page's title says so"))
+
+    def end(self) -> None:
+        self._timer.stop()
+        self._let_go()
+        self.host._back.emit(PLACE_STORY)
+
+    def saw(self, key: str, sign: signs.Sign) -> None:
+        """On the reader's thread: one more sign, or the same one read again."""
+        self.read.setdefault(key, sign)
+
+    def looks_like(self, land: str) -> None:
+        self.land = land
+
+    def subject(self) -> Optional[tuple[int, int, int, int]]:
+        """Where the sign she is on stands on the screen: her windows about it go to the other side."""
+        return self.research.follower.sign_box(self.on) if self.on else None
+
+    # -- one sign at a time
+    def tick(self) -> None:
+        follower = self.research.follower
+        if not follower.on or self.host.ignoring or self.host._away:
+            return self.end() if not follower.on else None
+        now = time.monotonic()
+        gone = {one.key for one in follower.finds.left()}
+        held = follower.finds.all.get(self.on) if self.on else None
+        if self.on and (self.on in gone or held is None):
+            self._let_go()
+        elif held is not None:
+            if self._ask_at and (now >= self._ask_at or held.settled) and self.research.scholar.online:
+                self._ask(held)
+            waiting = self._next(follower, but=self.on)
+            asked = self.asked.get(self.on, "")
+            if asked and self.on in self.behind and self.behind[self.on] is None and held.settled and held.text != asked and self.research.scholar.online:
+                del self.behind[self.on]            # read better since: the map is asked once more, by what it says after all
+                self._ask(held)
+            if now - self.since > 2 * LONGEST_S or waiting is not None and (now - self.since > LONGEST_S or self.shown_at and now - self.shown_at > HOLD_S):
+                self._let_go()
+            elif self.shown_at and now - self.shown_at > SCROLL_AFTER_S:
+                self._scroll((now - self.shown_at - SCROLL_AFTER_S) * 26.0)
+        if self.on is None and (one := self._next(follower)) is not None:
+            self._take(one)
+        if self.where is None and not self.land and self.read and self._hunches < 3 and now - self._hunch_at > 8.0:
+            self._hunch_at, self._hunches = now, self._hunches + 1
+            threading.Thread(target=self._hunch, name="aurelia-video-land", daemon=True).start()
+        if self.where is None and not self._placing and len(self.read) >= 2:
+            self._work_out_where()
+        if self.where is not None and now - self._sky_at > 45.0 and any("plane" in str(kind).lower() or "aircraft" in str(kind).lower() for kind in follower.counted):
+            self._sky_at = now
+            threading.Thread(target=self._sky, name="aurelia-video-sky", daemon=True).start()
+
+    def _next(self, follower: Any, but: str = "") -> Any:
+        now = time.monotonic()
+        shown = [one for one in follower.finds.shown if one.kind == SIGN]
+        lately = [key for key, at in self.done.items() if now - at <= AGAIN_S]
+        done = [one for one in shown if one.key == but or any(reads_alike(one.key, key) for key in lately)]       # "Mobil", read as "Mobll" the last time
+        ready = [one for one in shown if one.key != but and one.key in self.read and one not in done and now - one.since > 0.25 and one.box[2] * one.box[3] > 500
+                 and not any(one_board(one.box, other.box) for other in done)]       # the second line of a board she has been on already
+        return max(ready, key=lambda one: (_RANK.get(self.read[one.key].kind, 0), one.box[2] * one.box[3]), default=None)
+
+    def _take(self, one: Any) -> None:
+        self.on, self.since, self.shown_at = one.key, time.monotonic(), 0.0
+        one.held, one.note = True, "ANALYSING"
+        self.host.sounds.play("lock")
+        self.research.record.add("sign locked", text=one.text, sort=self.read[one.key].kind)
+        if one.key in self.behind:
+            return self._came(one.key, self.behind[one.key])
+        self._ask_at = time.monotonic() + (0.0 if one.settled else UNSURE_S)       # read once and not well: the next reading is waited for
+        if not self.research.scholar.online:
+            self._show(one.key, None)
+
+    def _ask(self, one: Any) -> None:
+        """Asks the map what stands behind the sign she is on, by what it was read as most often."""
+        self._ask_at = 0.0
+        if one.key in self.asking or one.key in self.behind:
+            return
+        sign = signs.read(one.text) or self.read[one.key]
+        self.read[one.key] = sign
+        self.asking.add(one.key)
+        self.asked[one.key] = one.text
+        threading.Thread(target=self._look_up, args=(one.key, sign, self.where, self.land), name="aurelia-video-sign", daemon=True).start()
+
+    def _look_up(self, key: str, sign: signs.Sign, where: Optional[Where], land: str) -> None:
+        found = None
+        try:
+            if sign.kind in (signs.BUILDING, signs.STREET):
+                found = premises.find(sign.text.title() if sign.text.isupper() else sign.text, (where.lat, where.lon) if where else None, land or (where.country if where else ""),
+                                      ask=self.research.scholar.lookup._web)
+        except Exception:
+            log.exception("Looking up a sign failed")
+        self._found.emit(key, found)
+
+    def _came(self, key: str, found: Optional[premises.Premises]) -> None:
+        self.asking.discard(key)
+        self.behind[key] = found
+        if found is not None and self.where is None and (found.lat or found.lon) and not found.others:
+            self._placed.emit(Where(found.town or found.name, found.lat, found.lon, found.country, f"{found.name} is there, and nowhere else by that name"))
+        if key == self.on:
+            self._show(key, found)
+
+    def _show(self, key: str, found: Optional[premises.Premises]) -> None:
+        sign = self.read.get(key)
+        one = self.research.follower.finds.all.get(key)
+        if sign is None or one is None:
+            return
+        rows = {"It says": sign.text[:80], **{label: value for label, value in sign.rows.items() if label not in ("Street",)}}
+        beside = [other.text for other in self.research.follower.finds.shown if other is not one and other.kind == SIGN and one_board(one.box, other.box)]
+        kind = sign.rows.get("It is a", "") or {signs.STREET: "street name", signs.ROAD: "road sign"}.get(sign.kind, "lettering")
+        if found is not None:
+            rows = {"It says": sign.text[:80], **found.rows()}
+            kind = found.kind or kind
+        elif sign.kind == signs.BUILDING and self.research.scholar.online:
+            rows["On the map"] = "nothing by this name near here" if self.where else "not looked for: I do not know yet where this is"
+        if beside:
+            rows = {"It says": rows.pop("It says"), "Under it": " · ".join(beside)[:80], **rows}
+        one.note = kind.upper()[:22]
+        story = Story(SIGN_STORY, sign.text[:60], ttl_seconds=45)
+        story.entity("sign", "SIGN", "generic", (found.name if found else sign.text)[:60], rows, subtitle=kind,
+                     tags=["© OpenStreetMap contributors"] if found else [], slot="secondary_right")
+        if found is not None and (found.lat or found.lon) and self.where is not None:
+            self._put_place()                       # on the map of the street that is up already
+        elif found is not None and (found.lat or found.lon):
+            story.map("spot", "WHERE IT IS", [{"id": "p0", "lat": found.lat, "lon": found.lon, "label": found.name[:40], "severity": "info"}], region=", ".join(filter(None, (found.town, country_name(found.country) if found.country else ""))), slot="secondary_right")
+        links = [(label, address) for label, address in [*([("Its site", found.site)] if found and found.site else []), *sign.links][:3]]
+        self.links = {f"link{n}": address for n, (_, address) in enumerate(links)}
+        if links:
+            story.actions("do", "GO FURTHER", {f"link{n}": label[:40] for n, (label, _) in enumerate(links)}, slot="secondary_right")
+        self.host._on_scene(story.build())
+        self.host.manager.open_all(SIGN_STORY)
+        self.shown_at = time.monotonic()
+        self.host.sounds.play("found")
+        self.research.record.add("sign shown", text=sign.text, rows=rows)
+
+    def _scroll(self, by: float) -> None:
+        story = self.host.manager.stories.get(SIGN_STORY)
+        for frame in (story.frames.values() if story is not None else ()):
+            content = getattr(frame, "content", None)
+            if content is not None and hasattr(content, "scroll_to") and content.reach() > 0:
+                content.scroll_to(min(by, content.reach()))
+
+    def _let_go(self) -> None:
+        if self.on is None:
+            return
+        one = self.research.follower.finds.all.get(self.on)
+        if one is not None:
+            one.held, one.note, one.beside = False, "", one.note
+        self.done[self.on] = time.monotonic()
+        if one is not None:                         # the other lines of the same board are done with it
+            for other in self.research.follower.finds.shown:
+                if other.kind == SIGN and other is not one and one_board(one.box, other.box):
+                    self.done[other.key] = time.monotonic()
+        self.on, self.shown_at = None, 0.0
+        if (there := self.host.manager.stories.get(SIGN_STORY)) is not None and there.state == "open":
+            self.host._back.emit(SIGN_STORY)        # what was up about it comes down with it
+
+    # -- where the street is
+    def _hunch(self) -> None:
+        """The country the street looks like, when she has the eye for it: by that the names on its signs are searched."""
+        try:
+            held = self.research.follower._newest
+            if held is None:
+                return
+            name, chance = self.research.proof.whereabouts.in_passing(held[1])
+            code = next((code for code, said in places._countries().items() if said == name), "")
+            if code and chance >= 60 and not self.land:
+                self.land = code
+                self.research.record.add("video looks like", country=name, chance=chance)
+        except Exception:
+            log.exception("The country of a video was not guessed")
+
+    def _work_out_where(self) -> None:
+        names = [sign.text.title() if sign.text.isupper() else sign.text for sign in self.read.values() if sign.kind in (signs.STREET, signs.BUILDING)][:5]
+        if len(names) < 2 or not self.land or not self.research.scholar.online:
+            return
+        self._placing = True
+
+        def work() -> None:
+            from ..mind import spot
+            try:
+                met = spot.meet(spot.candidates(names, self.land, self.research.scholar.lookup._web))
+                if met is not None and len(met.names) >= 2 and not met.others:
+                    near = places.nearest(met.lat, met.lon)
+                    self._placed.emit(Where(near.name if near else " and ".join(met.names[:2]), met.lat, met.lon, self.land, f"{' and '.join(met.names[:2])} stand side by side there"))
+            except Exception:
+                log.exception("Working out where a video is failed")
+            finally:
+                self._placing = False
+        threading.Thread(target=work, name="aurelia-video-where", daemon=True).start()
+
+    def _place_known(self, where: Where) -> None:
+        if self.where is not None:
+            return
+        self.where = where
+        self.research.record.add("video placed", place=where.name, how=where.how, lat=round(where.lat, 4), lon=round(where.lon, 4))
+        self._put_place()
+        if self.research.scholar.online:
+            threading.Thread(target=self._fetch_news, args=(where.name,), name="aurelia-video-news", daemon=True).start()
+
+    def _fetch_news(self, town: str) -> None:
+        try:
+            room = self.research.proof.desk.room
+            reports = room.about([town], town, most=4)
+            self._news.emit([(r.article.title[:110], r.outlet, r.article.at) for r in reports if town.lower() in r.article.whole.lower()][:4])
+        except Exception:
+            log.exception("The news of a place was not had")
+
+    def _news_came(self, headlines: list) -> None:
+        self.headlines = headlines
+        if self.where is not None and headlines:
+            self._put_place()
+
+    def _sky(self) -> None:
+        try:
+            where = self.where
+            flying = self.research.scholar.lookup.skies.near(where.lat, where.lon, 60) if where else []
+            from ..mind.skies import called
+            self.flying = [f"{one.call or one.number or 'an aircraft'}{f', {called(one.kind)}' if one.kind else ''}{f', {round(one.feet / 100) * 100:,} ft' if one.feet else ''}" for one in flying if one.public][:4]
+            self._news.emit(self.headlines)
+        except Exception:
+            log.exception("The sky over a place was not had")
+
+    def _put_place(self) -> None:
+        where = self.where
+        if where is None or not self.research.follower.on:
+            return
+        land = country_name(where.country) if where.country else ""
+        story = Story(PLACE_STORY, where.name[:60], ttl_seconds=600)
+        spots = [(where.lat, where.lon, where.name[:40]), *((f.lat, f.lon, f.name[:30]) for f in self.behind.values() if f is not None and (f.lat or f.lon))][:8]
+        story.map("map", "WHERE THIS IS", [{"id": f"p{n}", "lat": lat, "lon": lon, "label": label, "severity": "info" if n == 0 else "neutral"} for n, (lat, lon, label) in enumerate(spots)],
+                  region=", ".join(filter(None, (where.name, land))), slot="primary_left")
+        story.entity("place", "THIS STREET", "generic", where.name[:60], {"Country": land, "How I know": where.how, "At": f"{where.lat:.4f}, {where.lon:.4f}"}, slot="primary_left")
+        if self.headlines:
+            story.timeline("news", f"NEWS FROM {where.name.upper()[:30]}", [{"label": title, "at": at, "detail": outlet} for title, outlet, at in self.headlines], slot="primary_left")
+        if self.flying:
+            story.entity("sky", "IN THE AIR THERE NOW", "generic", f"{len(self.flying)} over {where.name}"[:60], {str(n + 1): line for n, line in enumerate(self.flying)},
+                         subtitle="now, and not when this was filmed", slot="primary_left")
+        self.host._on_scene(story.build())
+        self.host.manager.open_all(PLACE_STORY)

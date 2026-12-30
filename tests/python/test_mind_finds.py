@@ -1,0 +1,144 @@
+"""Signs and plates in a video: carried from picture to picture, called by what they were read as most often."""
+
+import cv2
+import numpy as np
+
+from aurelia.mind import premises
+from aurelia.mind.finds import PLATE, SIGN, Finds, describe, is_vehicle, key_of, one_board, plate_on, reads_alike
+
+
+def street(shift: int = 0) -> np.ndarray:
+    """A grey street with one board on it, moved to the right by ``shift``."""
+    grey = cv2.GaussianBlur(np.random.default_rng(5).integers(60, 150, (360, 640), np.uint8), (0, 0), 4)
+    board = np.full((40, 120), 235, np.uint8)
+    cv2.putText(board, "CAFE", (8, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 20, 3)
+    grey[100:140, 200 + shift:320 + shift] = board
+    return grey
+
+
+def test_a_sign_is_carried_along_as_the_camera_goes_by_it():
+    finds = Finds()
+    one = finds.add(street(), SIGN, "CAFE", (200, 100, 120, 40), 0.0, score=0.9)
+    assert one is not None and one.key == "cafe"
+    for step in range(1, 9):
+        finds.next(street(12 * step), 0.1 * step)
+    assert abs(one.box[0] - (200 + 96)) <= 3 and abs(one.box[1] - 100) <= 3 and one.carried
+    assert [f.key for f in finds.shown] == ["cafe"] and one.speed[0] > 60        # some 120 pixels a second
+
+
+def test_reading_took_a_moment_and_the_sign_is_found_further_on():
+    finds = Finds()
+    one = finds.add(street(), SIGN, "CAFE", (200, 100, 120, 40), 0.0, score=0.9)
+    finds.next(street(70), 0.5)                     # half a second later, and 70 pixels on: further than from one picture to the next
+    assert abs(one.box[0] - 270) <= 3
+
+
+def test_what_left_the_picture_is_gone_and_told_once():
+    finds = Finds()
+    finds.add(street(), SIGN, "CAFE", (200, 100, 120, 40), 0.0)
+    plain = cv2.GaussianBlur(np.random.default_rng(9).integers(60, 150, (360, 640), np.uint8), (0, 0), 4)
+    for step in range(1, 30):
+        finds.next(plain, 0.1 * step)
+    assert not finds.shown and [f.key for f in finds.left()] == ["cafe"] and not finds.left()
+
+
+def test_the_same_board_read_twice_is_one_and_is_called_what_it_said_most_often():
+    finds = Finds()
+    one = finds.add(street(), SIGN, "Mobll", (200, 100, 120, 40), 0.0, score=0.91)
+    assert not one.settled                          # read once, and not well
+    assert finds.add(street(), SIGN, "Mobil", (204, 101, 120, 40), 0.1, score=0.87) is one
+    assert finds.add(street(), SIGN, "Mobil", (203, 100, 120, 40), 0.2, score=0.88) is one
+    assert one.text == "Mobil" and one.settled and len(finds.all) == 1 and one.reads == 3
+    other = finds.add(street(260), SIGN, "Bakery", (460, 100, 120, 40), 0.2, score=0.97)
+    assert other is not one and other.settled       # read once, but well
+
+
+def test_nothing_to_know_it_by_is_not_kept():
+    finds = Finds()
+    assert finds.add(np.full((360, 640), 128, np.uint8), SIGN, "CAFE", (200, 100, 120, 40), 0.0) is None
+    assert finds.add(street(), SIGN, "!!", (200, 100, 120, 40), 0.0) is None
+
+
+def test_names_that_are_one_and_lines_of_one_board():
+    assert reads_alike("Mobll", "Mobil") and reads_alike("TONYS", "Tony") and not reads_alike("Bakery", "Mobil")
+    assert key_of("Tony's Fine Foods") == "tonysfinefoods"
+    assert one_board((100, 100, 200, 50), (120, 156, 150, 24)) and not one_board((100, 100, 200, 50), (420, 100, 150, 50))
+    assert not one_board((100, 100, 200, 50), (120, 300, 150, 24))
+
+
+def test_what_stands_beside_a_find():
+    finds = Finds()
+    sign = finds.add(street(), SIGN, "CAFE", (200, 100, 120, 40), 0.0)
+    assert describe(sign) == "CAFE"
+    sign.note = "RESTAURANT"
+    assert describe(sign) == "CAFE  ·  RESTAURANT"
+    plate = finds.add(street(), PLATE, "plate 3", (200, 100, 120, 40), 0.0, key="plate3")
+    assert describe(plate) == "PLATE"               # what it says is nobody's business
+
+
+def car(plate: bool) -> np.ndarray:
+    picture = np.full((200, 320, 3), (60, 60, 70), np.uint8)
+    cv2.rectangle(picture, (40, 30), (280, 90), (25, 25, 30), -1)             # the rear window
+    if plate:
+        cv2.rectangle(picture, (120, 130), (200, 152), (235, 235, 235), -1)
+        cv2.putText(picture, "AB12 CDE", (123, 147), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (15, 15, 15), 1)
+    return picture
+
+
+def test_a_plate_is_found_where_lettering_stands_low_on_a_car():
+    found = plate_on(car(True), written=[(120, 130, 80, 22)])
+    assert found is not None and abs(found[0] * 320 - 120) <= 6 and abs(found[1] * 200 - 130) <= 6        # as shares of the car
+    assert plate_on(car(True), written=[(60, 20, 200, 30)]) is None            # lettering at the top of it is a roof sign or a banner
+    assert plate_on(car(False), written=[]) is None
+    assert plate_on(car(False), written=[(120, 130, 80, 22)]) is None          # no row of letters there after all
+
+
+def test_what_counts_as_a_vehicle():
+    assert is_vehicle("White car") and is_vehicle("SUV") and is_vehicle("delivery van") and not is_vehicle("Person") and not is_vehicle("dog")
+
+
+def answer(*found):
+    asked = []
+
+    def ask(url, params=None, **more):
+        asked.append(dict(params or {}))
+        return list(found)
+    ask.asked = asked
+    return ask
+
+
+CAFE = {"name": "Kavarna Zvezda", "category": "amenity", "type": "cafe", "lat": "46.0503", "lon": "14.5068",
+        "address": {"pedestrian": "Wolfova ulica", "house_number": "14", "city": "Ljubljana", "country_code": "si"},
+        "extratags": {"opening_hours": "Mo-Sa 07:00-23:00; Su 10:00-20:00", "cuisine": "coffee_shop;cake", "website": "https://www.example.org/", "phone": "+386 1 000 00 00"}}
+
+
+def test_a_name_on_a_sign_is_looked_up_near_where_the_video_is():
+    ask = answer(CAFE)
+    found = premises.find("Kavarna Zvezda", near=(46.05, 14.51), ask=ask)
+    assert found.name == "Kavarna Zvezda" and found.kind == "café" or found.kind == "cafe"
+    assert found.rows()["Where"] == "Wolfova ulica 14, Ljubljana" and found.rows()["Open"].startswith("Monday to Saturday 07:00 to 23:00")
+    assert found.rows()["Its site"] == "example.org" and found.serves == "Coffee shop, Cake"
+    assert "viewbox" in ask.asked[0] and ask.asked[0]["bounded"] == 1          # only near there
+
+
+def test_the_map_answering_with_another_name_is_no_answer():
+    assert premises.find("Zvezda Bar", near=(46.05, 14.51), ask=answer({**CAFE, "name": "Hotel Union"})) is None
+    assert premises.find("ab", near=(46.05, 14.51), ask=answer(CAFE)) is None                  # two letters name nothing
+
+
+def test_the_same_name_in_several_towns_is_nobodys_without_a_place():
+    far = {**CAFE, "lat": "45.5", "lon": "13.7"}
+    assert premises.find("Kavarna Zvezda", country="SI", ask=answer(CAFE, far)) is None
+    one = premises.find("Kavarna Zvezda", near=(46.05, 14.51), ask=answer(CAFE, far))
+    assert one is not None and one.others == 1
+
+
+def test_the_map_not_reached_is_nothing_found():
+    def down(url, params=None, **more):
+        raise OSError("no network")
+    assert premises.find("Kavarna Zvezda", near=(46.05, 14.51), ask=down) is None
+
+
+def test_opening_hours_the_way_a_person_reads_them():
+    assert premises.hours_said("Mo-Fr 08:00-18:00; Sa 09:00-13:00") == "Monday to Friday 08:00 to 18:00, Saturday 09:00 to 13:00"
+    assert premises.hours_said("24/7") == "always" and premises.hours_said("") == ""

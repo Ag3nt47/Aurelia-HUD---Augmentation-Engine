@@ -1233,6 +1233,13 @@ class Assistant(QObject):
         return tuple(shown.rect) if shown is not None else None
 
     def _room(self) -> tuple[list, list]:
+        keep, subject = self._room_of()
+        if (sign := self.research.ambient.subject()) is not None:      # the sign she took hold of in a video: nothing of hers goes over it
+            x, y, w, h = sign
+            keep, subject = [*keep, (x - 8, y - 8, w + 16, h + 40)], [*subject, ((x - 120, y - 90, w + 240, h + 180), 6.0)]
+        return keep, subject
+
+    def _room_of(self) -> tuple[list, list]:
         """For her columns at the edges: what stays free there, and what is looked at, with how much each part of it matters."""
         flat = lambda rect: space.from_pixels(rect).toAlignedRect().getRect()
         keep = [piece.geometry().getRect() for piece in (self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]

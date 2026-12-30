@@ -194,6 +194,27 @@ With 2,367 names to choose from, one word of its first guess fitted the label of
 The positions come from volunteers' receivers: [adsb.lol](https://adsb.lol), [adsb.fi](https://adsb.fi), [airplanes.live](https://airplanes.live) and
 [OpenSky](https://opensky-network.org), asked one after the other. They know nothing where no receiver is near, such as over an ocean.
 
+### A street that goes by in a video
+
+Rest the pointer on a video of a street, and she works through it by herself and without a word:
+
+| What goes by | What she does |
+|---|---|
+| A sign on a shop, a café, a hotel; a street name | Takes hold of it with amber brackets that go along with it, writes what it is beside it, and puts a card at the edge away from it: what the place is, its address, when it is open, its site. After a few seconds the card scrolls; when the sign leaves the picture, or the next one waits, she lets go and the card goes |
+| People, cars, animals | Each gets brackets and a number, and stands in the list at the edge. People are "person", and nothing more |
+| A car that is large enough in the picture | Its number plate gets a light amber box that goes along with the car. That is all: what the plate says is not read out, not kept and not looked up |
+| The street itself | A map of where it is, once she knows: from the page's title, or from a name on a sign that stands in one place only. With it the news from that town, and, when aircraft were seen in the video, what flies over that town now (now, and not when it was filmed) |
+
+A sign is taken one at a time, the largest first, and not again for a minute and a half. A name she read only once, and not well, is not asked
+about until she has read it a second time: the map is asked for what the sign says most often. Two lines of one board are one sign.
+The names are looked up on the map of [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, near where the video is and nowhere else;
+a name that is in several towns, with nothing to say which, is left alone.
+
+**How good it is.** Reading needs the *reader* ability (she fetches it when a video first shows lettering). Signs are read every second or
+two, so one that is gone sooner is missed, and small or slanted lettering is misread. The plate finder was measured on 189 photos of cars:
+it marked 39 of 111 plates that could be seen, put 5 boxes in the wrong place, and marked 5 of 78 cars that showed no plate. In a video a
+plate is marked only when two looks agree on where it is.
+
 **What she does not do:** look up whose car a plate belongs to, follow an aircraft that a person or a holding company owns, or show one whose owner asked not to be shown.
 On a map of all that flies, those are dots without a name. Who flies an aircraft is not in any open source, and is not guessed.
 

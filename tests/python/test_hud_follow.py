@@ -638,3 +638,41 @@ def test_one_that_is_lost_and_found_again_is_not_counted_twice():
     assert not same_one("Boat", (1500, 300, 300, 90), 12.0, past)       # another one, elsewhere
     assert not same_one("Boat", (520, 505, 280, 84), 40.0, past)        # long after: the next one
     assert not same_one("Boat", (520, 505, 900, 300), 12.0, past)       # far larger
+
+
+class Plated(Film):
+    """One large car that stands, with a plate low on it."""
+
+    def places(self):
+        return [("Car", (200, 120, 240, 160), (200, 200, 205))]
+
+    def grab(self, box):
+        picture = BACK.copy()
+        picture[120:280, 200:440] = np.clip(picture[120:280, 200:440] * 0.5 + 120, 0, 255).astype(np.uint8)      # its paint, with something on it to follow
+        cv2.rectangle(picture, (230, 135), (410, 185), (30, 30, 35), -1)           # its rear window
+        cv2.rectangle(picture, (285, 235), (355, 255), (240, 240, 240), -1)        # and its plate
+        cv2.putText(picture, "KA 271 B", (288, 250), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (15, 15, 15), 1)
+        return picture, (box[0], box[1])
+
+
+def test_the_plate_of_a_car_is_marked_and_a_sign_is_carried_along(app):
+    from aurelia.mind.finds import PLATE, SIGN
+    made, looked = Plated(), []
+
+    def lettering(piece):                               # the detector, asked about the car alone: where writing stands on it
+        looked.append(piece.shape)
+        return [(85, 115, 70, 20)]
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda track, pictures: None, profile="full", screen=lambda: made, lettering=lettering)
+    follower.start((0, 0, 640, 360))
+    try:
+        assert until(app, lambda: bool(follower.plates), 8.0)                   # two looks agreed on where it is
+        number, (x, y, w, h) = next(iter(follower.plates.items()))
+        assert abs(x * 240 - 85) <= 8 and abs(y * 160 - 115) <= 8 and looked    # as a share of the car, so it goes along with it
+        picture, _ = made.grab((0, 0, 640, 360))
+        key = follower.found(SIGN, "Harbour Cafe", (180, 100, 120, 40), picture, time.monotonic(), 0.96)   # where there is something to know it by
+        assert key == "harbourcafe" and follower.sign_box(key) is not None
+        assert until(app, lambda: follower.sheet is not None and {kind for _, kind, _, _, _ in follower.sheet.marks} == {PLATE, SIGN}, 4.0)
+        words = {kind: text for _, kind, text, _, _ in follower.sheet.marks}
+        assert words[PLATE] == "PLATE" and words[SIGN] == "Harbour Cafe"       # what the plate says is nowhere
+    finally:
+        follower.close()

@@ -1,0 +1,121 @@
+"""What she does with a playing video by herself: one sign at a time is taken, looked up, shown and let go."""
+
+import time
+
+import pytest
+
+from aurelia.hud import ambient as ambient_module
+from aurelia.hud.ambient import PLACE_STORY, SIGN_STORY, Where, named_in
+from aurelia.hud.follow import Follower
+from aurelia.mind import signs
+from aurelia.mind.finds import SIGN
+from test_hud_assistant import app, helper, until  # noqa: F401 - fixtures
+from test_mind_finds import CAFE, street
+
+
+@pytest.fixture
+def playing(app, helper, monkeypatch):
+    """A video is followed, as far as she knows, and the map answers with one café."""
+    research = helper.research
+    monkeypatch.setattr(Follower, "on", property(lambda self: True))
+    research.follower.area = (0, 0, 640, 360)
+    asked = []
+
+    def web(url, params=None, **more):
+        asked.append((url, dict(params or {})))
+        if "nominatim" in url and str((params or {}).get("q", "")).lower().startswith("kavarna"):
+            return [CAFE]
+        raise OSError("not in this test")
+    research.scholar.lookup._web = web
+    research.asked = asked
+    yield research
+    research.ambient.end()
+    research.follower.area = None
+
+
+def open_stories(helper):
+    return sorted(name for name, story in helper.manager.stories.items() if story.state == "open" and name.startswith("aurelia-video"))
+
+
+def test_the_town_in_a_videos_title():
+    assert [p.name for p in named_in("Road traffic on Stritarjeva street, Ljubljana - Video")] == ["Ljubljana"]
+    assert [p.name for p in named_in("Old Town Square Prague walking tour")] == ["Prague"]
+    assert not named_in("Nice walk in the park") and not named_in("My Video - VLC") and not named_in("")
+
+
+def test_a_sign_is_taken_looked_up_shown_beside_it_and_let_go(app, helper, playing, monkeypatch):
+    research, ambient, finds = playing, playing.ambient, playing.follower.finds
+    said = len(helper.said)
+    ambient.begin("Walking in Ljubljana - Video")
+    assert ambient.where is not None and ambient.where.name == "Ljubljana" and "title" in ambient.where.how
+    assert until(app, lambda: PLACE_STORY in open_stories(helper))             # the map of where it is, from the title alone
+    one = finds.add(street(), SIGN, "KAVARNA ZVEZDA", (200, 100, 120, 40), time.monotonic(), score=0.97)
+    ambient.saw(one.key, signs.read("KAVARNA ZVEZDA"))
+    time.sleep(0.3)
+    ambient.tick()
+    assert ambient.on == one.key and one.held and one.note == "ANALYSING"
+    ambient.tick()                                                             # read well: the map is asked at once
+    assert until(app, lambda: SIGN_STORY in open_stories(helper))
+    assert research.asked and "viewbox" in research.asked[0][1]                # near where the video is, and nowhere else
+    card = helper.manager.stories[SIGN_STORY].scene.windows[0].payload
+    fields = {f["label"]: f["value"] for f in card["fields"]}
+    assert fields["Where"] == "Wolfova ulica 14, Ljubljana" and "Monday to Saturday" in fields["Open"] and "On the map" not in fields
+    assert one.note in ("CAFÉ", "CAFE") and ambient.subject() is not None
+    assert len(helper.said) == said                                            # and not a word was said
+    keep, subject = helper._room()
+    x, y, w, h = ambient.subject()
+    assert any(k[0] <= x and k[1] <= y and k[0] + k[2] >= x + w for k in keep)  # none of her windows goes over the sign itself
+    # It leaves the picture: what was up about it comes down, the map of the street stays.
+    finds.gone.append(finds.all.pop(one.key))
+    ambient.tick()
+    assert ambient.on is None and until(app, lambda: open_stories(helper) == [PLACE_STORY])
+    again = finds.add(street(), SIGN, "KAVARNA ZVEZDA", (200, 100, 120, 40), time.monotonic(), score=0.97)
+    time.sleep(0.3)
+    ambient.tick()
+    assert ambient.on is None and not again.held                               # she has been on it: not again so soon
+
+
+def test_a_sign_read_once_and_badly_waits_for_a_second_reading(app, helper, playing, monkeypatch):
+    research, ambient, finds = playing, playing.ambient, playing.follower.finds
+    monkeypatch.setattr(ambient_module, "UNSURE_S", 30.0)
+    ambient.begin("Walking in Ljubljana - Video")
+    one = finds.add(street(), SIGN, "KAVARNA ZVEZOA", (200, 100, 120, 40), time.monotonic(), score=0.86)
+    ambient.saw(one.key, signs.read("KAVARNA ZVEZOA"))
+    time.sleep(0.3)
+    ambient.tick()
+    ambient.tick()
+    assert ambient.on == one.key and not research.asked                        # taken hold of, but the map is not asked by a name she may have misread
+    for n in range(2):
+        finds.add(street(), SIGN, "KAVARNA ZVEZDA", (201, 100, 120, 40), time.monotonic(), score=0.9)
+    assert one.text == "KAVARNA ZVEZDA" and one.settled
+    ambient.tick()
+    assert until(app, lambda: bool(research.asked)) and research.asked[0][1]["q"] == "Kavarna Zvezda"
+
+
+def test_the_second_line_of_a_board_is_not_a_sign_of_its_own(app, helper, playing):
+    ambient, finds = playing.ambient, playing.follower.finds
+    ambient.begin("A street - Video")
+    top = finds.add(street(), SIGN, "KAVARNA ZVEZDA", (200, 100, 120, 24), time.monotonic(), score=0.97)
+    under = finds.add(street(), SIGN, "Fine Cakes", (205, 126, 110, 14), time.monotonic(), score=0.97)
+    for one, text in ((top, "KAVARNA ZVEZDA"), (under, "Fine Cakes")):
+        ambient.saw(one.key, signs.read(text))
+    time.sleep(0.3)
+    ambient.tick()
+    assert ambient.on == top.key                                               # the larger line is what the board is called
+    ambient.since -= 60                                                        # she has been on it long enough
+    ambient.tick()
+    assert ambient.on is None
+    ambient.tick()
+    assert ambient.on is None and not under.held                               # the line under it went with it
+
+
+def test_where_the_street_is_once_a_sign_says_so(app, helper, playing):
+    ambient, finds = playing.ambient, playing.follower.finds
+    ambient.begin("IMG_2041.mp4 - Player")                                     # the title names no town
+    assert ambient.where is None and PLACE_STORY not in open_stories(helper)
+    ambient._place_known(Where("Ljubljana", 46.0503, 14.5068, "SI", "Kavarna Zvezda is there, and nowhere else by that name"))
+    assert until(app, lambda: PLACE_STORY in open_stories(helper))
+    windows = {w.id: w for w in helper.manager.stories[PLACE_STORY].scene.windows}
+    assert {f["label"]: f["value"] for f in windows["place"].payload["fields"]}["How I know"].startswith("Kavarna Zvezda is there")
+    ambient.end()
+    assert until(app, lambda: not open_stories(helper))                        # the video is over: all of it goes

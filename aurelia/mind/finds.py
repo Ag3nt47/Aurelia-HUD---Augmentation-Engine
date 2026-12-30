@@ -1,0 +1,283 @@
+"""What stands still in a street while the camera walks by: a sign, a shop's name, the number plate on a car.
+
+Reading a picture takes a second or more, so lettering is read now and then, and between two readings each piece is carried
+along from picture to picture by how it looks. When it cannot be found any more, or has gone out of the picture, it is gone,
+and whoever showed something about it takes that down.
+
+A number plate is only ever marked. What it says is not kept here, and nothing looks up whose car it is."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+import numpy as np
+
+SIGN, PLATE = "sign", "plate"
+GONE_S = 1.4            # not found for so long: it is gone
+KEPT, FRESH = 0.5, 0.8  # how alike it must look to be the same; and to be taken as its new look
+REACH = 30              # pixels it may move from one picture to the next
+MOST = 14
+
+
+@dataclass
+class Find:
+    key: str
+    kind: str
+    text: str
+    box: tuple[float, float, float, float]
+    since: float
+    seen: float
+    patch: Optional[np.ndarray] = field(default=None, repr=False)
+    alike: float = 1.0
+    reads: int = 1                                  # how often the reader saw it
+    score: float = 0.0                              # how well its text was read, the best time
+    note: str = ""                                  # what is written beside it: "restaurant", "analysing"
+    beside: str = ""                                # what was written beside it until a moment ago
+    held: bool = False                              # she is on this one now
+    speed: tuple[float, float] = (0.0, 0.0)         # pixels a second, as the camera goes by it
+    carried: bool = False                           # found again at least once since it was read
+    said: dict = field(default_factory=dict, repr=False)      # each reading of it: how often, and how well at best
+
+    @property
+    def middle(self) -> tuple[float, float]:
+        x, y, w, h = self.box
+        return x + w / 2, y + h / 2
+
+    def heard(self, text: str, score: float) -> None:
+        """One more reading. It is called what it was read as most often, and of those as what was read best."""
+        times, best = self.said.get(text, (0, 0.0))
+        self.said[text] = (times + 1, max(best, score))
+        self.text, (_, self.score) = max(self.said.items(), key=lambda item: item[1])
+
+    @property
+    def settled(self) -> bool:
+        """Read the same way twice, or once and well: sure enough to ask about."""
+        return self.score >= 0.95 or self.said.get(self.text, (0, 0.0))[0] >= 2
+
+
+def key_of(text: str) -> str:
+    return re.sub(r"\W", "", text.lower())
+
+
+def _cut(grey: np.ndarray, box: tuple[float, float, float, float], room: int = 0) -> tuple[np.ndarray, int, int]:
+    height, width = grey.shape[:2]
+    x, y, w, h = box
+    left, top = max(0, int(x) - room), max(0, int(y) - room)
+    right, bottom = min(width, int(x + w) + room), min(height, int(y + h) + room)
+    return grey[top:bottom, left:right], left, top
+
+
+class Finds:
+    """``add`` what the reader found, in the picture it read. ``next`` with every picture after that."""
+
+    def __init__(self) -> None:
+        self.all: dict[str, Find] = {}
+        self.gone: list[Find] = []                  # left since anyone last asked
+
+    def clear(self) -> None:
+        self.gone += list(self.all.values())
+        self.all = {}
+
+    def add(self, grey: np.ndarray, kind: str, text: str, box: tuple[float, float, float, float], at: float, key: str = "", score: float = 0.0) -> Optional[Find]:
+        key = key or key_of(text)
+        x, y, w, h = box
+        if not key or w < 6 or h < 5:
+            return None
+        patch, _, _ = _cut(grey, box)
+        if patch.size == 0 or float(patch.std()) < 4.0:
+            return None                             # nothing to know it by
+        same = self.all.get(key) or next((one for one in self.all.values() if one.kind == kind and (_shared(one.box, box) > 0.3 or _near(one.box, box) and reads_alike(one.text, text))), None)
+        if same is not None:
+            # Read again. Where it is now is known better from carrying it than from a picture that is a second old.
+            same.reads += 1
+            same.heard(text, score)
+            if not same.carried or same.seen < at - 0.2:
+                same.box, same.patch, same.seen, same.carried = box, patch.copy(), at, False       # lost on the way: taken up again from where it was read
+            return same
+        if len(self.all) >= MOST:
+            oldest = min((one for one in self.all.values() if not one.held), key=lambda one: one.seen, default=None)
+            if oldest is None:
+                return None
+            self.gone.append(self.all.pop(oldest.key))
+        made = Find(key, kind, text, box, at, at, patch.copy(), score=score)
+        made.heard(text, score)
+        self.all[key] = made
+        return made
+
+    def next(self, grey: np.ndarray, at: float) -> None:
+        """Carries each one on to where it is in this picture."""
+        import cv2
+        height, width = grey.shape[:2]
+        for one in list(self.all.values()):
+            if one.patch is None or at <= one.seen:
+                continue
+            gap = at - one.seen
+            # Reading took a moment, and the camera went on meanwhile: the first time it is looked for further afield, after that where it was heading.
+            reach = REACH if one.carried else int(min(260, REACH + 200 * gap))
+            expected = (one.box[0] + one.speed[0] * gap, one.box[1] + one.speed[1] * gap, one.box[2], one.box[3]) if one.carried else one.box
+            around, left, top = _cut(grey, expected, reach)
+            patch = one.patch
+            shrink = max(1.0, max(patch.shape) / 96.0)
+            if shrink > 1:
+                size = lambda picture: cv2.resize(picture, (max(4, round(picture.shape[1] / shrink)), max(4, round(picture.shape[0] / shrink))), interpolation=cv2.INTER_AREA)
+                around, patch = size(around), size(patch)
+            alike = 0.0
+            if around.shape[0] >= patch.shape[0] and around.shape[1] >= patch.shape[1]:
+                fit = cv2.matchTemplate(around, patch, cv2.TM_CCOEFF_NORMED)
+                _, alike, _, (fx, fy) = cv2.minMaxLoc(fit)
+                if alike >= KEPT:
+                    x, y = left + fx * shrink, top + fy * shrink
+                    if gap > 0.02:
+                        now = ((x - one.box[0]) / gap, (y - one.box[1]) / gap)
+                        one.speed = now if not one.carried else (0.6 * one.speed[0] + 0.4 * now[0], 0.6 * one.speed[1] + 0.4 * now[1])
+                    one.carried = True
+                    one.box = (x, y, one.box[2], one.box[3])
+                    one.alike, one.seen = float(alike), at
+                    if alike >= FRESH:              # as it looks now: it grows as the camera comes closer
+                        fresh, _, _ = _cut(grey, one.box)
+                        if fresh.shape == one.patch.shape:
+                            one.patch = cv2.addWeighted(one.patch, 0.7, fresh, 0.3, 0)
+            x, y, w, h = one.box
+            out = x + w / 2 < 2 or y + h / 2 < 2 or x + w / 2 > width - 2 or y + h / 2 > height - 2
+            if out or at - one.seen > GONE_S:
+                self.gone.append(self.all.pop(one.key))
+
+    def left(self) -> list[Find]:
+        gone, self.gone = self.gone, []
+        return gone
+
+    @property
+    def shown(self) -> list[Find]:
+        return list(self.all.values())
+
+
+def _shared(a: tuple, b: tuple) -> float:
+    w = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    h = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return max(0.0, w) * max(0.0, h) / max(1.0, min(a[2] * a[3], b[2] * b[3]))
+
+
+# -- the number plate on a car ---------------------------------------------------------------------------------------
+def plate_on(car: np.ndarray, written: Optional[list] = None) -> Optional[tuple[float, float, float, float]]:
+    """Where on a picture of one car its number plate is, as shares of the picture's width and height. Or nothing.
+
+    ``written``: where lettering was found on it, by the reader's eye for that. Without it she looks for the strip herself, which
+    finds far fewer. A plate is two to six times as wide as it is tall, low on the car, light with dark strokes or the other
+    way round, and no wider than half the car: the name of a firm along the side of a van is not one."""
+    import cv2
+    height, width = car.shape[:2]
+    if width < 70 or height < 45:
+        return None
+    grey = cv2.cvtColor(car, cv2.COLOR_BGR2GRAY)
+    if written is None:
+        return _plate_by_eye(car)
+    best, best_score = None, 0.0
+    for x, y, w, h in written:
+        x, y = max(0, x), max(0, y)
+        w, h = min(w, width - x), min(h, height - y)
+        if w < 14 or h < 6 or not (0.06 * width <= w <= 0.5 * width and 1.7 <= w / h <= 6.5):
+            continue
+        if y + h / 2 < 0.28 * height:               # a plate is not on the roof, and not in the windscreen
+            continue
+        piece = grey[y:y + h, x:x + w]
+        spread = float(piece.std())
+        if spread < 22:
+            continue
+        marks = _letters(piece)
+        if not 3 <= marks <= 11:                    # a row of strokes of one height: lettering on a plate, and not a badge or a slogan
+            continue
+        middle = 1.0 - abs(x + w / 2 - width / 2) / (width / 2)         # most are seen from the front or the back
+        low = min(1.0, (y + h / 2) / (0.55 * height))
+        score = min(1.0, spread / 55) * (0.55 + 0.45 * middle) * (0.6 + 0.4 * low) * (1.0 if 2.3 <= w / h <= 5.5 else 0.8)
+        if score > best_score:
+            best, best_score = (x / width, y / height, w / width, h / height), score
+    return best if best_score >= 0.42 else None
+
+
+def _plate_by_eye(car: np.ndarray) -> Optional[tuple[float, float, float, float]]:
+    """Without the reader: a light strip with a row of dark strokes. It finds one plate in four, and next to never a wrong one."""
+    import cv2
+    height, width = car.shape[:2]
+    wide = 360
+    scale = wide / width
+    small = cv2.resize(car, (wide, max(8, round(height * scale))), interpolation=cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA)
+    grey = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+    tall = grey.shape[0]
+    box = lambda w, h: cv2.getStructuringElement(cv2.MORPH_RECT, (w, h))
+    otsu = lambda picture: cv2.threshold(picture, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+    masks = []
+    strokes = cv2.GaussianBlur(cv2.convertScaleAbs(cv2.Sobel(grey, cv2.CV_32F, 1, 0, ksize=3)), (5, 5), 0)
+    for reach in (19, 11):                          # letters side by side, joined into one strip
+        masks.append(cv2.morphologyEx(cv2.morphologyEx(otsu(strokes), cv2.MORPH_CLOSE, box(reach, 3)), cv2.MORPH_OPEN, box(5, 3)))
+    for size in ((61, 19), (37, 13)):               # a light strip on something darker
+        light = cv2.morphologyEx(grey, cv2.MORPH_TOPHAT, box(*size))
+        masks.append(cv2.morphologyEx(cv2.morphologyEx(otsu(light), cv2.MORPH_CLOSE, box(7, 3)), cv2.MORPH_OPEN, box(5, 3)))
+    best, best_score = None, 0.0
+    for mask in masks:
+        for outline in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+            x, y, w, h = cv2.boundingRect(outline)
+            if not (0.07 * wide <= w <= 0.5 * wide and h >= 7 and 1.8 <= w / h <= 6.5) or y + h / 2 < 0.3 * tall:
+                continue
+            filled = cv2.contourArea(outline) / (w * h)
+            piece = grey[y:y + h, x:x + w]
+            light_there = float(np.percentile(piece, 85))
+            if filled < 0.45 or light_there < 95 or float(piece.std()) < 26 or not 4 <= _letters(piece) <= 11:
+                continue
+            score = filled * min(1.0, piece.std() / 60) * (1.0 - 0.5 * abs(x + w / 2 - wide / 2) / (wide / 2)) * (0.7 + 0.3 * min(1.0, light_there / 200))
+            if score > best_score:
+                best, best_score = (x / wide, y / tall, w / wide, h / tall), score
+    return best if best_score >= 0.3 else None
+
+
+def _letters(piece: np.ndarray) -> int:
+    """How many strokes of a letter's height stand side by side on a strip, dark on light or light on dark."""
+    import cv2
+    grow = max(2, round(44 / max(1, piece.shape[0])))
+    piece = cv2.resize(piece, (piece.shape[1] * grow, piece.shape[0] * grow), interpolation=cv2.INTER_CUBIC)
+    tall, most = piece.shape[0], 0
+    for how in (cv2.THRESH_BINARY_INV, cv2.THRESH_BINARY):
+        _, marks = cv2.threshold(piece, 0, 255, how + cv2.THRESH_OTSU)
+        count, _, stats, _ = cv2.connectedComponentsWithStats(marks, 8)
+        found = [(left, h) for left, top, w, h, area in stats[1:count] if 0.35 * tall <= h <= 0.98 * tall and w <= 0.3 * piece.shape[1] and w < 1.3 * h and area > 0.12 * w * h]
+        if found:
+            middle = sorted(h for _, h in found)[len(found) // 2]
+            most = max(most, sum(1 for _, h in found if 0.7 * middle <= h <= 1.4 * middle))      # of one height, as letters in a row are
+    return most
+
+
+_VEHICLES = re.compile(r"\b(?:car|truck|bus|van|taxi|cab|motorcycle|moped|scooter|pickup|minivan|minibus|suv|sedan|hatchback|coupe|convertible|jeep|limousine|wagon|"
+                       r"lorry|ambulance|sport utility vehicle|camper|trailer)\b", re.IGNORECASE)
+
+
+def is_vehicle(name: str) -> bool:
+    """Whether what is followed there bears a number plate: "White car", "Police car", "SUV"."""
+    return bool(_VEHICLES.search(name)) and not re.search(r"\b(?:toy|cable car|tram|street ?car|train|car (?:seat|door|wheel|mirror))\b", name, re.IGNORECASE)
+
+
+def _near(a: tuple, b: tuple) -> bool:
+    """Within a sign's own width and height of each other: the same one, carried a little off."""
+    return abs((a[0] + a[2] / 2) - (b[0] + b[2] / 2)) < 1.2 * max(a[2], b[2]) and abs((a[1] + a[3] / 2) - (b[1] + b[3] / 2)) < 1.5 * max(a[3], b[3])
+
+
+def reads_alike(a: str, b: str) -> bool:
+    """"Mobll" and "Mobil": one sign, read twice."""
+    from difflib import SequenceMatcher
+    a, b = key_of(a), key_of(b)
+    return bool(a and b) and (a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.7)
+
+
+def one_board(a: tuple, b: tuple) -> bool:
+    """Two lines of one board: one under the other, close, and over the same stretch."""
+    over = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    gap = max(a[1], b[1]) - min(a[1] + a[3], b[1] + b[3])
+    return over > 0.4 * min(a[2], b[2]) and gap < 1.2 * max(a[3], b[3])
+
+
+def describe(one: Any) -> str:
+    """What is written beside a find over the video."""
+    if one.kind == PLATE:
+        return "PLATE"
+    text = one.text if len(one.text) <= 26 else one.text[:25] + "…"
+    return f"{text}  ·  {one.note}" if one.note else text

@@ -27,6 +27,7 @@ from ..mind.advisers import Advisers
 from ..mind.brain import BrainError
 from ..mind.commands import Command
 from ..mind.eyes import BODIES, KNOWN_KINDS, PEOPLE as PERSONS, Eyes, crop, fitting
+from ..mind.finds import SIGN, key_of, reads_alike
 from ..mind.knowledge import Knowledge
 from ..mind.lookup import Lookup, brief
 from ..mind.record import Record
@@ -41,6 +42,7 @@ from ..sense.watch import Focus
 from ..spatial.paths import set_store
 from ..spatial.storyteller import Story
 
+from .ambient import SIGN_STORY, Ambient
 from .closeup import Closeups
 from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof, first
@@ -140,7 +142,9 @@ class Research(QObject):
         self._listing = QTimer(self, interval=500)
         self._listing.timeout.connect(self._list_video)
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
-                                 name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point)
+                                 name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
+                                 lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None)
+        self.ambient = Ambient(self)            # what she does with a playing video by herself
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
         self._scenery, self._no_video = False, ("", 0.0)      # whether it was seen to be more than text; and the window that only seemed to play one
@@ -506,7 +510,7 @@ class Research(QObject):
             self._speak(*data)
         elif what == "note":                   # quiet: what it is, in one line and without a sound
             look, sentence = data
-            if self.scholar.look is look or self.scholar.standing is look:
+            if (self.scholar.look is look or self.scholar.standing is look) and not (look.moving and self.follower.on):     # what is in a video stands beside it already
                 host.manager.caption.say(sentence, tag="AURELIA", controls=False, linger_ms=4200)
                 self.record.add("noted", text=sentence)
         elif what == "squares":
@@ -567,6 +571,11 @@ class Research(QObject):
         if message.get("storyline_id") == "aurelia-skin":
             if message.get("type") == "USER_ACTION" and message["action_id"] in self.SKIN_PAGES:
                 self.host.guide._open([self.SKIN_PAGES[message["action_id"]]])
+            return True
+        if message.get("storyline_id") == SIGN_STORY:
+            if message.get("type") == "USER_ACTION" and (address := self.ambient.links.get(message["action_id"])):
+                self.record.add("opened", what="a sign's link", address=address)
+                self.host.guide._open([address])
             return True
         if not str(message.get("storyline_id", "")).startswith(STORY):
             return False
@@ -819,14 +828,19 @@ class Research(QObject):
             return
         if re.search(r"\bgoogle (?:maps|earth)\b|openstreetmap|\bbing maps\b|\bapple maps\b", target.window or "", re.IGNORECASE):
             return                              # a map that is being moved is no video: it is read as a map
-        if self._no_video[0] == target.window and time.monotonic() - self._no_video[1] < 120.0:
+        if self._no_video[0] and self._no_video[0] == target.window and time.monotonic() - self._no_video[1] < 120.0:
             return                              # an advert that moves on a page to read
+        held = self.follower.area
+        if (self.follower.on and held is not None and self._video is not None and target.window in ("", self._video.window) and area[2] * area[3] < 0.9 * held[2] * held[3]
+                and held[0] <= area[0] + 4 and held[1] <= area[1] + 4 and area[0] + area[2] <= held[0] + held[2] + 4 and area[1] + area[3] <= held[1] + held[3] + 4):
+            return                              # a part of the video she follows already: the whole of it stays
         if self._video is None or self._video.window != target.window:
             self._passed, self._scenery = {}, False
         self._video, self._gone_since, self._pointed_out = target, 0.0, set()
         self.follower.start(tuple(round(v) for v in area), target.pid)
         self._figures = {}
         self._listing.start()
+        self.ambient.begin(target.window or "")
         self.host.sounds.play("scan")
         self.record.add("following", area=list(self.follower.area or ()), of=self.scholar.look.record if self.scholar.look else "")
 
@@ -857,12 +871,13 @@ class Research(QObject):
             return
         its_own, run, area = self.follower.place_check(), self.follower.run, self.follower.area
         now = time.monotonic()
-        mine = [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
+        mine = [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]] + (self.follower.labels() if area else [])
         self._own_lately = [(box, at) for box, at in self._own_lately if now - at < 30 and box not in mine] + [(box, now) for box in mine]
         for x, y, w, h in mine:                 # her own windows and labels, where they cannot be kept out of the picture
             if True:
                 left, top = int(x - area[0]), int(y - area[1])
                 picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
+        shot = time.monotonic()
         written = self.nets.writing(picture, 0.85)
         if run != self.follower.run:
             return                              # that video is gone
@@ -876,19 +891,23 @@ class Research(QObject):
         for key, (sign, (sx, sy)) in self._read_just_now.items():
             if any(x - 4 <= sx <= x + w + 4 and y - 4 <= sy <= y + h + 4 for (x, y, w, h), _ in self._own_lately):
                 continue                        # one of her own windows had just opened there: its place was not known yet when the picture was read
-            if key not in self._passed and len(self._passed) < 40:
+            if key not in self._passed and len(self._passed) < 40 and not any(reads_alike(key, seen) for seen in self._passed):       # "Mobll" is "Mobil", read badly
                 self._passed[key] = sign
                 self._sign.emit(sign)
         self._read_just_now = {}
         typed = {word for text, at in getattr(self.host, "heard", ()) if time.monotonic() - at < 90 for word in re.findall(r"[a-z]+", text.lower())}
+        # A window of hers that opened while the picture was taken is known by now.
+        hers = [box for box, _ in self._own_lately] + [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
         for one in written:
+            if area and any(x - 6 <= area[0] + one.middle[0] <= x + w + 6 and y - 6 <= area[1] + one.middle[1] <= y + h + 6 for x, y, w, h in hers):
+                continue                        # her own card, read back
             if its_own is not None and not its_own(*one.middle):
                 continue                        # a page or the desktop, seen beside the video or over it
             if typed and (said := re.findall(r"[a-z]+", one.text.lower())) and all(word in typed for word in said):
                 continue                        # what the person just typed into her bar, caught in the picture
             if one.size[1] < 12 or _OWN_TAG.search(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
                 continue
-            if self._own_label(one.text):
+            if self._own_label(one.text) or self._own_words(one, area):
                 continue                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
             if figure := signs.figure(one.text):
                 if one.score >= 0.9 and one.text.strip() not in {str(number) for number, _, _ in list(getattr(self.follower.sheet, "things", ()))}:     # her own small numbers
@@ -896,6 +915,25 @@ class Research(QObject):
                 continue
             if sign := signs.read(one.text):
                 self._read_just_now[re.sub(r"\W", "", sign.text.lower())] = sign, ((area[0] if area else 0) + one.middle[0], (area[1] if area else 0) + one.middle[1])
+                key = self.follower.found(SIGN, sign.text, one.box, picture, shot, one.score)       # carried along from now on, and taken hold of when its turn comes
+                if key:
+                    self.ambient.saw(key, sign)
+
+    def _own_words(self, one: Any, area: Any) -> bool:
+        """Whether this is a piece of what she wrote under a sign herself. Her words go along with the sign, so they are not quite where they were
+        when the picture was taken: what is read near them and is a part of them is hers."""
+        from difflib import SequenceMatcher
+        said = re.sub(r"\W", "", one.text.lower())
+        if len(said) < 3:
+            return False
+        for find in self.follower.finds.shown:
+            note = re.sub(r"\W", "", (find.note or find.beside).lower())
+            if not note:
+                continue
+            rest = said.replace(key_of(find.text), "") or said       # "TONYS · RESTAURANT", read in one piece
+            if len(rest) >= 3 and (rest in note or SequenceMatcher(None, rest, note).ratio() >= 0.75):
+                return True
+        return said in ("plate", "analysing", "lysing")
 
     def _own_label(self, text: str) -> bool:
         """Whether this is one of the labels she draws over a video: a number, a colour and what she takes the thing for."""
@@ -944,7 +982,7 @@ class Research(QObject):
     def _still_there(self) -> bool:
         """Whether the video is still what is seen there. On the follower's thread."""
         host, area = self.host, self.follower.area
-        if area is None or host.ignoring or host._away or host.aside or self._video is not None and self._no_video[0] == self._video.window and not self._scenery:
+        if area is None or host.ignoring or host._away or host.aside or self._video is not None and self._no_video[0] and self._no_video[0] == self._video.window and not self._scenery:
             return False
         x, y, _ = self.scholar.point
         inside = area[0] <= x <= area[0] + area[2] and area[1] <= y <= area[1] + area[3]

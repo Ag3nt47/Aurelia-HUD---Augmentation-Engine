@@ -1,0 +1,118 @@
+"""What stands behind a name on a wall: a restaurant, a pharmacy, a street. From OpenStreetMap, which people keep by hand.
+
+A name alone is found in a thousand towns. So it is looked for near where the picture is known to be, or in the country it
+is known to be in, and when neither is known and several places bear the name, nothing is claimed."""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+from .fetch import get_json
+
+SEARCH = "https://nominatim.openstreetmap.org/search"
+log = logging.getLogger("aurelia.mind")
+
+#: What OpenStreetMap files a place under, and what a person calls it.
+_CALLED = {"fast_food": "fast food", "cafe": "café", "pub": "pub", "bar": "bar", "biergarten": "beer garden", "ice_cream": "ice cream parlour", "pharmacy": "pharmacy",
+           "bank": "bank", "atm": "cash machine", "fuel": "petrol station", "place_of_worship": "place of worship", "townhall": "town hall", "post_office": "post office",
+           "supermarket": "supermarket", "convenience": "corner shop", "clothes": "clothes shop", "bakery": "bakery", "butcher": "butcher", "books": "bookshop", "hairdresser": "hairdresser",
+           "jewelry": "jeweller", "optician": "optician", "shoes": "shoe shop", "kiosk": "kiosk", "florist": "florist", "hotel": "hotel", "hostel": "hostel", "guest_house": "guest house",
+           "museum": "museum", "gallery": "gallery", "attraction": "sight", "artwork": "work of art", "theatre": "theatre", "cinema": "cinema", "nightclub": "night club",
+           "station": "station", "tram_stop": "tram stop", "bus_stop": "bus stop", "residential": "street", "pedestrian": "street for walking", "living_street": "street"}
+_STREETS = {"residential", "pedestrian", "living_street", "tertiary", "secondary", "primary", "unclassified", "service", "footway", "path", "trunk", "cycleway", "square"}
+_DAYS = {"Mo": "Monday", "Tu": "Tuesday", "We": "Wednesday", "Th": "Thursday", "Fr": "Friday", "Sa": "Saturday", "Su": "Sunday", "PH": "holidays"}
+
+
+@dataclass
+class Premises:
+    name: str
+    kind: str = ""                  # "restaurant", "street"
+    serves: str = ""                # "Italian"
+    address: str = ""
+    town: str = ""
+    country: str = ""               # two letters
+    hours: str = ""
+    site: str = ""
+    phone: str = ""
+    lat: float = 0.0
+    lon: float = 0.0
+    others: int = 0                 # how many other places bear the name as well
+    more: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def street(self) -> bool:
+        return self.kind == "street"
+
+    def rows(self) -> dict[str, str]:
+        """For a card: only what is known."""
+        out = {"It is": " · ".join(filter(None, (self.kind, self.serves)))} if self.kind else {}
+        for label, value in (("Where", ", ".join(filter(None, (self.address, self.town)))), ("Open", self.hours), ("Phone", self.phone), ("Its site", re.sub(r"^https?://(www\.)?", "", self.site).rstrip("/")), *self.more.items()):
+            if value:
+                out[label] = value
+        return out
+
+
+def hours_said(text: str) -> str:
+    """"Mo-Fr 08:00-18:00; Sa 09:00-13:00" the way a person reads it."""
+    if not text or len(text) > 90:
+        return ""
+    if text.strip() == "24/7":
+        return "always"
+    said = re.sub(r"\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b", lambda m: _DAYS[m[1]], text)
+    said = re.sub(r"(?<=[a-z])-(?=[A-Z])", " to ", said)
+    said = re.sub(r"(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})", r"\1 to \2", said)
+    return said.replace(";", ",").replace(" off", " closed").strip(" ,")
+
+
+def _alike(name: str, theirs: str) -> bool:
+    plain = lambda text: re.sub(r"[\W_]+", "", text.lower())
+    a, b = plain(name), plain(theirs)
+    return bool(a) and bool(b) and (a == b or len(a) >= 5 and (a in b or b in a))
+
+
+def _read(found: dict, name: str) -> Optional[Premises]:
+    theirs = str(found.get("name") or str(found.get("display_name", "")).split(",")[0])
+    if not _alike(name, theirs):
+        return None                                 # the map answered with something else of a like name
+    sort, tags, address = str(found.get("type", "")), found.get("extratags") or {}, found.get("address") or {}
+    kind = "street" if found.get("category") == "highway" and sort in _STREETS or found.get("category") == "place" and sort == "square" else _CALLED.get(sort, sort.replace("_", " "))
+    if kind in ("yes", "house", "building", "unclassified", ""):
+        kind = _CALLED.get(str(tags.get("building", "")), "")
+    road = " ".join(filter(None, (str(address.get("road") or address.get("pedestrian") or ""), str(address.get("house_number", "")))))
+    town = str(address.get("city") or address.get("town") or address.get("village") or address.get("municipality") or "")
+    serves = ", ".join(part.replace("_", " ").strip().capitalize() for part in str(tags.get("cuisine", "")).split(";")[:3] if part.strip())
+    more = {label: str(tags[key]) for key, label in (("wikipedia", "Wikipedia"), ("start_date", "Since"), ("heritage", "Listed"), ("architect", "Architect"), ("brand", "Brand")) if tags.get(key)}
+    return Premises(theirs, kind, serves, "" if kind == "street" else road, town, str(address.get("country_code", "")).upper(), hours_said(str(tags.get("opening_hours", ""))),
+                    str(tags.get("website") or tags.get("contact:website") or ""), str(tags.get("phone") or tags.get("contact:phone") or ""), float(found["lat"]), float(found["lon"]), 0, more)
+
+
+def find(name: str, near: Optional[tuple[float, float]] = None, country: str = "", town: str = "", ask: Callable[..., Any] = get_json, within_km: float = 12.0) -> Optional[Premises]:
+    """The place of this name near there, or in that country when only one bears it. Nothing when it cannot be told which."""
+    name = " ".join(name.split())
+    if len(re.sub(r"\W", "", name)) < 3:
+        return None
+    asked = {"q": f"{name}, {town}" if town and not near else name, "format": "jsonv2", "limit": 8, "addressdetails": 1, "extratags": 1, "dedupe": 1}
+    if near is not None:
+        span = within_km / 111.0
+        wide = span / max(0.2, abs(math.cos(math.radians(near[0]))))
+        asked |= {"viewbox": f"{near[1] - wide},{near[0] + span},{near[1] + wide},{near[0] - span}", "bounded": 1}
+    elif country:
+        asked["countrycodes"] = country.lower()
+    try:
+        found = ask(SEARCH, asked, pause=1.1)
+    except (OSError, ValueError) as error:
+        log.info("The map was not reached: %s", error)
+        return None
+    read = [one for f in (found if isinstance(found, list) else []) if isinstance(f, dict) and "lat" in f and (one := _read(f, name)) is not None]
+    if not read:
+        return None
+    best = read[0]
+    apart = [one for one in read[1:] if abs(one.lat - best.lat) > 0.02 or abs(one.lon - best.lon) > 0.03]
+    if near is None and not town and apart:
+        return None                                 # the same name in several towns, and nothing says which
+    best.others = len(apart)
+    return best
