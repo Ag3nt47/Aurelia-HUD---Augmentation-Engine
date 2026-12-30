@@ -152,12 +152,13 @@ class FakeEyes(Eyes):
         return len(things)
 
 
-def scholar(tmp_path, eyes, monkeypatch, online=True, lookup=None):
+def scholar(tmp_path, eyes, monkeypatch, online=True, lookup=None, quiet=False):
     monkeypatch.setattr("aurelia.mind.scholar.ready", lambda: True)
     told, shown = [], []
     braid = Braid()
     made = Scholar(eyes=eyes, lookup=lookup or Lookup(web, raw), knowledge=Knowledge(), braid=braid, record=Record(), see=lambda rect: (STRIPES, b"\xff\xd8jpeg"),
-                   tell=lambda what, data: told.append((what, data if what == "notice" else data[1] if what == "speak" else data.state if hasattr(data, "state") else data)), show=shown.append, online=online, rest=(0.05, 0.1))
+                   tell=lambda what, data: told.append((what, data if what == "notice" else data[1] if what in ("speak", "note") else data.state if hasattr(data, "state") else data)), show=shown.append, online=online, rest=(0.05, 0.1))
+    made.quiet = quiet                          # most tests here are about what she says when she does talk
     return made, told, shown
 
 
@@ -1174,3 +1175,33 @@ def test_what_a_car_is_stands_in_its_window_and_is_not_read_out(tmp_path, monkey
     assert "This is a car" in said and "motor vehicle" not in said and "The car of tomorrow" not in said
     assert "motor vehicle" in str(shown) and "The car of tomorrow" in str(shown)      # shown, all the same
     made.close()
+
+
+def test_quiet_she_shows_what_she_finds_and_notes_its_name_in_one_line(tmp_path, monkeypatch):
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("lion", "animal", 0.15), ("tiger", "animal", 0.11)]), monkeypatch, quiet=True)
+    made.on(PICTURE)
+    until(lambda: len(shown) >= 2 and {"news", "parts"} <= {w["id"] for w in shown[-1]["windows"]})
+    assert not any(what == "speak" for what, _ in told)                 # nobody asked: not a word aloud
+    assert [said for what, said in told if what == "note"] == ["This is a lion, perhaps a grown female."]
+    assert all(not (scene.get("briefing") or {}).get("beats") for scene in shown)
+    assert {"picture", "facts", "where"} <= {w["id"] for w in shown[-1]["windows"]}     # and everything stands in its window all the same
+    made.close()
+
+
+def test_quiet_she_speaks_of_what_she_was_asked_about(tmp_path, monkeypatch):
+    made, told, shown = scholar(tmp_path, FakeEyes(tmp_path, [("lion", "animal", 0.15), ("tiger", "animal", 0.11)]), monkeypatch, quiet=True)
+    made.rest_s = 0.4
+    made.on(PICTURE)
+    until(lambda: ("state", "named") in told)
+    made.asked_about()                                                  # "tell me about this"
+    until(lambda: len(shown) >= 1 and any((scene.get("briefing") or {}).get("beats") for scene in shown) or any(what == "speak" for what, _ in told))
+    said = " ".join([*(b["say"] for scene in shown for b in (scene.get("briefing") or {}).get("beats", ())), *(s for what, s in told if what == "speak")])
+    assert "lion" in said
+    assert not made.aloud(None)                                         # and of nothing else
+    made.close()
+
+
+def test_a_guess_is_said_as_one_and_without_a_figure():
+    look = SimpleNamespace(name="van", sort="vehicle", sure="likely", trait="", chance=56, detail=None)
+    assert Scholar._called(look) == "This looks like a van."            # "looks like" says it: the figure stands in the box
+    assert Scholar._called(SimpleNamespace(name="van", sort="vehicle", sure="sure", trait="", chance=97, detail=None)) == "This is a van."

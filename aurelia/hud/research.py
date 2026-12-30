@@ -423,13 +423,13 @@ class Research(QObject):
         if look is self._asked_to_clear:                # asked for: the answer is given, whatever else is looked at by now
             self._asked_to_clear = None
             self._cleared_last = done.text if not detail.vain else self._cleared_last
-            self.host.say(f"It reads {' '.join(done.text)}" + (f", and I am {detail.chance} percent sure." if doubt(detail.chance) else f". {done.agree.capitalize()}.") if not detail.vain
+            self.host.say(f"It reads {' '.join(done.text)}" + (", but I am not sure of it." if doubt(detail.chance) else f". {done.agree.capitalize()}.") if not detail.vain
                           else f"I cannot read it for certain. {('My best guess is ' + ' '.join(done.text) + '. ') if done.text else ''}The ways of clearing it do not agree.")
         elif not detail.vain and done.text == self._cleared_last:
             pass                                            # the same number again, seen from beside it
         elif not detail.vain:
             self._cleared_last = done.text
-            self._speak(look, f"It was hazy, so I cleared it up. It reads {' '.join(done.text)}" + (f", and I am {detail.chance} percent sure." if doubt(detail.chance) else "."))
+            self._speak(look, f"It was hazy, so I cleared it up. It reads {' '.join(done.text)}" + (", but I am not sure of it." if doubt(detail.chance) else "."))
         # A number she could not read, and nobody asked for: the close-up shows it, and she does not talk over the picture about it.
         QTimer.singleShot(3000 if detail.vain else 15000, self.closeups, lambda: self.host._back.emit("aurelia-clearing"))
 
@@ -504,6 +504,11 @@ class Research(QObject):
             self._sharper(*data)
         elif what == "speak":
             self._speak(*data)
+        elif what == "note":                   # quiet: what it is, in one line and without a sound
+            look, sentence = data
+            if self.scholar.look is look or self.scholar.standing is look:
+                host.manager.caption.say(sentence, tag="AURELIA", controls=False, linger_ms=4200)
+                self.record.add("noted", text=sentence)
         elif what == "squares":
             look, squares = data
             for mark in self._squares:
@@ -577,6 +582,7 @@ class Research(QObject):
     # -- in words
     def obey(self, order: Command) -> bool:
         name, text = order.name, order.text.strip()
+        self.scholar.asked_about()              # the person spoke: what she finds on it now may be said
         if name in ORDERS:
             return self.proof.obey(order)
         if name == "look_up":
@@ -761,7 +767,7 @@ class Research(QObject):
         if look.sort == "own":
             return f"That is {name}: you told me so."
         if look.chance and look.chance <= 60:
-            return f"It looks like {_an(name, look.sort)}{where}, but I am only {look.chance} percent sure."
+            return f"It looks like {_an(name, look.sort)}{where}, but I am not sure."
         return f"That is {_an(name, look.sort)}{where}."
 
     def _how_sure(self) -> bool:
@@ -803,7 +809,7 @@ class Research(QObject):
 
         def work() -> None:
             found = self.scholar.diver.find_named(whole, name)
-            self._say.emit(f"I see {len(found)} of them." if len(found) > 1 else f"Here is the {name}." + (f" I am {found[0].chance} percent sure." if doubt(found[0].chance) else "") if found else f"I see no {name} in it." if self.abilities.has("seeker") else "I cannot look for things by name yet.")
+            self._say.emit(f"I see {len(found)} of them." if len(found) > 1 else f"Here is the {name}." + (" I think." if doubt(found[0].chance) else "") if found else f"I see no {name} in it." if self.abilities.has("seeker") else "I cannot look for things by name yet.")
         self._on_scholar(work)
         return True
 
@@ -933,7 +939,7 @@ class Research(QObject):
         for town in sign.rows.get("Leads to", "").split(", "):
             held = next((s for all_ in list(self.host.guide.foresight.atlas.seen.values()) for s in all_ if town and s.place.name == town), None)
             if held is not None:
-                self.host.say(f"That sign points to {town}. {brief(held.subject)} speaks of it.")
+                self.host.remark(f"That sign points to {town}. {brief(held.subject)} speaks of it.")
 
     def _still_there(self) -> bool:
         """Whether the video is still what is seen there. On the follower's thread."""
@@ -988,7 +994,7 @@ class Research(QObject):
             return
         self.record.add("noticed", text=f"{track.colour} {kind} in the video, {said} in {thread.name}")
         self.host.sounds.play("found")
-        self.host.say(f"There is a {track.colour + ' ' if kind in ('car', 'truck', 'bus', 'motorcycle', 'bicycle') else ''}{kind} in this video. {brief(thread.name)} speaks of one, so I am locking on to it.")
+        self.host.remark(f"There is a {track.colour + ' ' if kind in ('car', 'truck', 'bus', 'motorcycle', 'bicycle') else ''}{kind} in this video. {brief(thread.name)} speaks of one, so I am locking on to it.")
 
     def follow_one(self, words: str) -> bool:
         """"Lock on to the white car". """
@@ -1071,7 +1077,7 @@ class Research(QObject):
             address = links.get("Where to buy") or f"https://www.bing.com/search?q={quote_plus(wanted + ' for sale')}"
             self.record.add("opened", what="For sale", address=address, of=about.record)
             self._searched.append(wanted.lower())
-            self.host.say(f"Looking for {_an(wanted, about.sort)} for sale." + (f" I am only {about.chance} percent sure that is what it is." if unsure else ""))
+            self.host.say(f"Looking for {_an(wanted, about.sort)} for sale." + (" I am not sure that is what it is." if unsure else ""))
             self.host.guide._open([address])
         return True
 

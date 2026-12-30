@@ -121,6 +121,7 @@ class Look:
     whole: Optional["Look"] = None                              # what this is a detail of
     detail: Any = None
     better: int = 0                                             # how sure she is since a closer look, in percent
+    noted: bool = False                                         # quiet: its name was put up in one line already
     slow: bool = False                                          # only a word: it takes a long rest to mean it
     refused: list[tuple] = field(default_factory=list)          # what it was called before the person said that this is wrong
     track: Optional[int] = None                                 # its number in a playing video
@@ -197,6 +198,8 @@ class Scholar:
         self._lately: dict[tuple[str, str], float] = {} # what was said of which window, so as not to say it twice
         self._said: dict[str, float] = {}               # each sentence of hers and when, so that a second look does not repeat the first
         self.hold_until = 0.0                           # while she works on a question that was asked, what nobody asked for is shown and not said
+        self.quiet = True                               # she speaks when spoken to: what she finds by herself is shown, and noted in one line
+        self._asked: tuple[Optional[Look], float] = (None, 0.0)     # what the person asked about, and until when she may speak of it
 
     def close(self) -> None:
         with self._wake:
@@ -204,6 +207,25 @@ class Scholar:
             self._wake.notify_all()
 
     # -- asked from outside
+    def asked_about(self, look: Optional[Look] = None, seconds: float = 40.0) -> None:
+        """The person spoke of what is looked at: what she finds on it now is said aloud, also where she is quiet."""
+        self._asked = (look or self.standing or self.look, time.monotonic() + seconds)
+
+    def aloud(self, look: Optional[Look]) -> bool:
+        """Whether a sentence nobody asked for is spoken. Quiet: only about what was asked about, for a while."""
+        if not self.quiet:
+            return True
+        about, until = self._asked
+        return about is not None and time.monotonic() < until and (look is about or look is not None and (look.whole is about or about.whole is look))
+
+    def _voice(self, look: Look, sentence: str) -> None:
+        """Said, or where she is quiet put up as one line without a sound."""
+        if self.aloud(look):
+            self._tell("speak", (look, sentence))
+        elif not look.noted:                    # one line for each thing, and no more: the rest stands in its windows
+            look.noted = True
+            self._tell("note", (look, sentence))
+
     def on(self, target: Optional[Target], address: str = "", frame: Optional[tuple] = None) -> None:
         """The reticle locked on to this, or left."""
         with self._wake:
@@ -824,13 +846,13 @@ class Scholar:
                 new = set(safe) - told                   # the marks say the rest: she speaks when there is something new to open
                 if new:
                     first = sorted(new)[0]
-                    self._tell("speak", (look, f"{games.square(first).capitalize()} is safe" + (f", and {len(safe) - 1} more. I have marked them." if len(safe) > 1 else ". I have marked it.")))
+                    self._voice(look, (f"{games.square(first).capitalize()} is safe" + (f", and {len(safe) - 1} more. I have marked them." if len(safe) > 1 else ". I have marked it.")))
                 elif mines and not safe and ("mine", sorted(mines)[0]) not in told:
                     told.add(("mine", sorted(mines)[0]))
-                    self._tell("speak", (look, f"There is a mine at {games.square(sorted(mines)[0])}. Nothing else is certain yet."))
+                    self._voice(look, (f"There is a mine at {games.square(sorted(mines)[0])}. Nothing else is certain yet."))
                 elif not safe and not mines and any(v >= 0 for row in last for v in row) and "Nothing is certain" in look.rows and "nothing" not in told:
                     told.add("nothing")
-                    self._tell("speak", (look, look.rows["Nothing is certain"]))
+                    self._voice(look, (look.rows["Nothing is certain"]))
                 told |= set(safe)
             with self._wake:
                 self._wake.wait(0.7)
@@ -984,7 +1006,7 @@ class Scholar:
         if not (look.found and not look.found.empty or look.rows):
             if look.about == "picture" and look.name and not look.told:      # nothing to show for it: she still says what she takes it for
                 look.told.append(said := self._called(look))
-                self._tell("speak", (look, said))
+                self._voice(look, (said))
             return
         self.standing = look
         self._put(look)
@@ -995,9 +1017,7 @@ class Scholar:
         name = look.name
         many = look.sort == "thing" and _PLURAL.search(name) is not None and name[1:].islower()
         said = f"{('These are' if many else 'This is') if look.sure != 'likely' else 'These look like' if many else 'This looks like'} {name.lower() if many else _an(name, look.sort)}" + (f", {look.trait}" if look.trait else "") + "."
-        if doubt(look.chance) and look.detail is None:
-            said += f" I am {look.chance} percent sure."
-        return said
+        return said                             # "looks like" says that she is not sure. The figure stands in the box, and is said when asked for
 
     # -- 3: digging
     def _dig(self, look: Look) -> None:
@@ -1111,7 +1131,7 @@ class Scholar:
         """Puts up what is known. The first time it is told window by window; what comes later is said when she is free."""
         self._show(self.scene(look))
         for sentence in look.unsaid:
-            self._tell("speak", (look, sentence))
+            self._voice(look, (sentence))
         look.unsaid = []
 
     def scene(self, look: Look) -> dict:
@@ -1130,6 +1150,10 @@ class Scholar:
                 return
             if again:
                 look.unsaid.append(sentence)
+            elif not self.aloud(look):
+                if first and not look.noted:
+                    look.noted = True
+                    self._tell("note", (look, sentence))     # quiet: what it is, in one line and without a sound. The rest stands in its window
             elif at < self.hold_until and not first or everyday and window in ("facts", "news") and not first:
                 pass                                    # a question is being answered, or it is a car: what a car is, nobody needs to be told. It stands in the window
             else:

@@ -120,7 +120,7 @@ class Assistant(QObject):
                  autonomy: str = "assistant", pace: str = "normal", listen: str = "hold", private: tuple[str, ...] = (), replace_cursor: bool = True, touch: str = "auto",
                  step_aside: bool = True, keep_story: bool = True, voice=None, make_brain=None, hotkeys: bool = True, fullscreen=None,
                  visor: bool = True, foresight: str = "auto", street_maps: bool = False, calendars: tuple[str, ...] = (), first: bool = True,
-                 updates: str = "off", natural_voice: bool = False, research: bool = True, record: bool = True, sounds: bool = True, wakes: bool = False, quit=lambda: None) -> None:
+                 updates: str = "off", natural_voice: bool = False, research: bool = True, record: bool = True, sounds: bool = True, wakes: bool = False, quiet: bool = True, quit=lambda: None) -> None:
         super().__init__(manager)
         self.manager, self.profile = manager, pick(profile) if not isinstance(profile, Profile) else profile
         self.privacy = Privacy(private)
@@ -156,9 +156,11 @@ class Assistant(QObject):
         self.hands = Hands(self.operator, self.braid, self.memory, mark=self._mark.emit, show=self.cards.show, consult=self._consult,
                            sees=lambda: bool(self.talk.brain and self.talk.brain.sees), guide=self.guide)
         self.sounds = Sounds(home / "sounds", sounds, speaking=lambda: self.speaker.current is not None)
+        self.quiet = quiet                              # she speaks when spoken to; what she finds by herself is shown
         self._sounding.connect(self.sounds.play)
         self._speak.connect(self.say)
         self.research = Research(self, online=research, recording=record)
+        self.research.scholar.quiet = quiet
         self.noca = Noca(self)
         self.hands.research = self.research
         self.talk = Conversation(None, self.hands, context=self._context, tell=self._tell.emit)
@@ -727,6 +729,9 @@ class Assistant(QObject):
             self.ignore_screen(name == "ignore")
         elif name in ("sounds_on", "sounds_off"):
             self.set_sounds(name == "sounds_on")
+        elif name in ("talk_on", "talk_off"):
+            self.set_quiet(name == "talk_off")
+            self.say("I speak when you speak to me. What I find, I show." if self.quiet else "I will say what I see as I go.")
         elif name == "away":
             self.look_away(True)
         elif name == "back":
@@ -1066,6 +1071,28 @@ class Assistant(QObject):
             return f"The graphics card is at {now['heat']:.0f} degrees and {now['gpu']:.0f} percent busy." if "heat" in now else "I cannot read the temperature on this computer."
         busy = f"The processor is {now.get('cpu', 0):.0f} percent busy and memory {now.get('memory', 0):.0f} percent full"
         return f"{busy}{f'; the battery is at {battery}' if battery else ''}. {'It is working hard.' if max(now.get('cpu', 0), now.get('memory', 0)) > 85 else 'All is well.'}"
+
+    def set_quiet(self, on: bool) -> None:
+        """Quiet: she speaks when spoken to. What she finds by herself is shown, and noted in one line without a sound."""
+        self.quiet = self.research.scholar.quiet = on
+        self.guide.keep("quiet", on)
+        self.changed.emit()
+
+    def spoken_to(self, within: float = 60.0) -> bool:
+        """Whether the person said or typed something to her a moment ago."""
+        return bool(self.heard) and time.monotonic() - self.heard[-1][1] < within
+
+    def remark(self, sentence: str, tag: str = "NOTICED") -> None:
+        """Something she noticed by herself. Quiet: one line and no voice, kept for "what did I miss". Else it is said."""
+        if not self.quiet or self.spoken_to(20.0):
+            return self.say(sentence)
+        if self.ignoring or self.prompted:
+            return self.say(sentence)               # kept there for later, as everything is then
+        if sentence not in self._missed:
+            self._missed = [*self._missed, sentence][-40:]
+        self.research.record.add("noted", text=sentence)
+        self.sounds.play("notice")
+        self.manager.caption.say(sentence, tag=tag, controls=False, linger_ms=6000)
 
     def set_sounds(self, on: bool) -> None:
         self.sounds.on = on
@@ -1755,7 +1782,7 @@ class Assistant(QObject):
                 return
             self._told.add(crossing.slot())
             self._last_insight = now
-            self.say(self.braid.say(crossing))
+            self.remark(self.braid.say(crossing))
             if not self.board.isVisible():
                 self.board.show_board()
                 self._board_came.start()

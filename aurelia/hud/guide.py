@@ -141,7 +141,7 @@ class Guide(QObject):
         brain = self.host.talk.brain
         if attention.subject and attention.subject not in self._subjects[-3:]:
             self._subjects = [*self._subjects, attention.subject][-3:]
-        if brain is None or len(self._subjects) < 2 or time.monotonic() - self._thought < THINK_EVERY_S or not self.quiet_enough():
+        if brain is None or getattr(self.host, "quiet", False) or len(self._subjects) < 2 or time.monotonic() - self._thought < THINK_EVERY_S or not self.quiet_enough():
             return
         self._thought = time.monotonic()
         self._subjects = self._subjects[-1:]
@@ -153,6 +153,8 @@ class Guide(QObject):
 
     def _put_up(self, given: tuple[Showing, bool]) -> None:
         showing, quiet = given
+        hushed = not quiet and showing.story != ASKED and getattr(self.host, "quiet", False) and not self.host.spoken_to()
+        quiet = quiet or hushed
         self.foresight.was_shown(showing)
         # One at a time: what was brought up before makes room.
         for story in [s for s in self.standing if s != ASKED or showing.story == ASKED]:
@@ -162,8 +164,11 @@ class Guide(QObject):
         self.standing[showing.story] = showing
         self._of = (self.host.attention.subject if self.host.attention else "", time.monotonic()) if showing.story != ASKED and not quiet else ("", 0.0)
         scene = dict(showing.scene)
+        first_said = next((beat.get("say", "") for beat in (scene.get("briefing") or {}).get("beats", ())), "")
         if quiet:
             scene.pop("briefing", None)
+        if hushed and first_said:
+            self.host.remark(first_said, "AURELIA")      # one line, and no voice: she was not asked
         self.host._on_scene(scene)
         self.host.manager.open_all(showing.story)
         first = showing.places[0] if showing.places else None

@@ -1272,3 +1272,19 @@ def test_another_voice_that_is_not_here_yet_is_fetched_and_said_so(app, helper, 
     helper._fetching = False
     helper.set_style(natural.ANGERONA)              # her own needs nothing more
     assert said[-1] == "This is how I sound now."
+
+
+def test_quiet_what_she_notices_is_one_line_and_kept_and_said_when_spoken_to(app, helper):
+    noted = []
+    helper.manager.caption.say = lambda text, **more: noted.append((text, more.get("tag")))
+    assert helper.quiet and helper.research.scholar.quiet               # as she comes: she speaks when spoken to
+    helper.remark("Two notes disagree on the budget.")
+    assert noted == [("Two notes disagree on the budget.", "NOTICED")] and "Two notes disagree on the budget." not in helper.said
+    assert "Two notes disagree on the budget." in helper._missed       # "what did I miss" has it
+    helper.heard = (("what is this", time.monotonic()),)                # in the middle of a talk it is simply said
+    helper.remark("The flight lands after dinner starts.")
+    assert "The flight lands after dinner starts." in helper.said
+    helper.hear("narrate what you see", typed=True)
+    assert not helper.quiet and not helper.research.scholar.quiet and "I will say what I see as I go." in helper.said
+    helper.hear("only speak when spoken to", typed=True)
+    assert helper.quiet and helper.research.scholar.quiet

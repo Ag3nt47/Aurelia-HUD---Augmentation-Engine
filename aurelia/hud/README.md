@@ -397,6 +397,13 @@ loading does not count. Maps and games change while they stay what they are, and
 
 ## Her voice
 
+**She speaks when spoken to.** What she finds by herself, she shows: its windows open at the sides, and its name stands in one
+line at the bottom, without a sound. Ask about it, and she answers aloud, and goes on speaking of that one thing for a while.
+What she notices unasked (two notes that disagree, a sign that points to a town from your mail) is one line too, and
+*what did I miss* reads those back. A guess is said as one, "this looks like a van", and without a figure: the figure stands in
+the box, and *how sure are you* says it. *Narrate what you see* makes her say everything as she goes; *only speak when spoken
+to* ends that. Also in the tray menu, and `--chatty` at the start.
+
 She has a voice of her own, **Angerona**: warm, bright, conversational and quick. A short sentence is heard about half a second after she
 decides to say it, on two cores of a test computer; a long one is cut where one would breathe, so that its first part is heard while the
 rest is being made. About 94 MB are fetched for it from Hugging Face, once; until then the computer's voice speaks. The tray menu under *Voice*, or `--voice system`, goes back to that one. On Linux it needs

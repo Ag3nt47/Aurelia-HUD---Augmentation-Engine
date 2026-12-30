@@ -148,7 +148,8 @@ def test_what_was_spoken_of_is_locked_on_to_by_herself(app, helper, monkeypatch)
     work._came_by(track("Person"))
     assert not locked
     work._came_by(track())
-    assert locked == ["4"] and any(re.search("Mail from Dana speaks of one", line) for line in helper.said)
+    assert locked == ["4"] and any(re.search("Mail from Dana speaks of one", line) for line in helper._missed)       # noted in one line: she was not asked
+    assert not any(re.search("Mail from Dana", line) for line in helper.said)
     work._came_by(track(number=5))
     assert locked == ["4"]                      # once is enough
 
