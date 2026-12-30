@@ -34,6 +34,7 @@ BLIND_AGAIN_MS = 700     # the same where the screen cannot be captured, so no c
 STARE_S = 4.0           # not more often than this
 KEYS_MS = 160            # how often the keyboard's place is asked for while keys are being used
 AWAY_S = 60.0            # nobody has touched anything for this long
+GONE_FOR_S = 0.5                # so long another picture is seen in its place before the one that was looked at counts as gone
 HANDS_OFF_S = 3.0        # nobody has moved the pointer for this long: a video that plays anywhere on the screen is found too
 SMALL_KINDS = {"word", "link", "control", "image", "shape", "line"}
 NOTHING_GIVEN: tuple = ((0, 0, 0, 0), [])
@@ -111,6 +112,7 @@ class Watch:
         self._pictured: tuple = (None, None)    # the picture the reticle is on, and how it looked when it came there
         self._turn, self._turned = 0, []        # how often another picture took the place of one, and when it last did
         self._stale, self._ask_anew, self._gone = True, False, 0
+        self._over_since = 0.0
         self._motion = Motion()
         self._found: tuple = (None, 0.0, [])    # where it last looked, when, and what was there
         self._stared = 0.0                      # when it last looked several times in a row
@@ -150,7 +152,7 @@ class Watch:
         if turn is not None and turn != self._turn:
             return
         if tuple(inside) != self._given[0]:
-            self._given_as = None
+            self._given_as, self._over_since = None, 0.0
         self._given, self._ask_anew = (tuple(inside), list(targets)), True
         self._wake.set()
 
@@ -547,12 +549,18 @@ class Watch:
         return held if both is not None and both.mean() >= 0.25 and not self._another(self._pictured[1], now) else None
 
     def _given_is_over(self, eyes) -> bool:
-        if eyes is None or not self._stale and self._given_as is not None:
+        if eyes is None or not self._stale and self._given_as is not None and not self._over_since:
             return False
         now = self._looks_like(eyes, self._given[0])
         if self._given_as is None:              # they were found a moment ago, in what was there when the reticle came
             self._given_as = self._pictured[1] if self._pictured[0] and self._pictured[1] and overlap(self._pictured[0], self._given[0]) > 0.85 else now
-        return self._another(self._given_as, now)
+        if not self._another(self._given_as, now):
+            self._over_since = 0.0
+            return False
+        # Seen twice, some moments apart: her own brackets fading from the picture are not another picture.
+        at = time.monotonic()
+        self._over_since = self._over_since or at
+        return at - self._over_since >= GONE_FOR_S
 
     def _with_turn(self, eyes, target: Optional[Target]) -> Optional[Target]:
         """A picture with a number that changes when another one is shown in its place. A video changes all the time, and

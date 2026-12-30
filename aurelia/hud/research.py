@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from dataclasses import replace
+from difflib import SequenceMatcher
 from typing import Any, Optional
 from urllib.parse import quote_plus
 
@@ -73,44 +74,39 @@ _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}    
 
 
 def window_at(x: float, y: float) -> tuple[int, int]:
-    """The top window at a point of the screen, and whose it is: its handle and its process. (0, 0) where that cannot be
-    told, which is everywhere but on Windows. Her own click-through drawings are not in the way of this."""
+    """The topmost window of another program at a point of the screen: its handle and its process. (0, 0) where that
+    cannot be told, which is everywhere but on Windows. Her own windows and drawings are passed over, and so is what
+    lets the mouse through."""
     if sys.platform != "win32":
         return 0, 0
     try:
         import ctypes
         from ctypes import wintypes
-        user = ctypes.windll.user32
-        user.WindowFromPoint.restype, user.WindowFromPoint.argtypes = wintypes.HWND, [wintypes.POINT]
-        user.GetAncestor.restype, user.GetAncestor.argtypes = wintypes.HWND, [wintypes.HWND, wintypes.UINT]
-        root = user.GetAncestor(user.WindowFromPoint(wintypes.POINT(int(x), int(y))), 2)
-        process = wintypes.DWORD(0)
-        user.GetWindowThreadProcessId(root, ctypes.byref(process))
-        return int(root or 0), int(process.value)
+        user, own, found = ctypes.windll.user32, os.getpid(), [0, 0]
+        user.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(handle, _):
+            if not user.IsWindowVisible(handle) or user.IsIconic(handle) or user.GetWindowLongW(handle, -20) & 0x20:
+                return True
+            process, cloaked, box = wintypes.DWORD(0), wintypes.DWORD(0), wintypes.RECT()
+            user.GetWindowThreadProcessId(handle, ctypes.byref(process))
+            if process.value == own:
+                return True
+            try:
+                ctypes.windll.dwmapi.DwmGetWindowAttribute(handle, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+            except Exception:
+                pass
+            user.GetWindowRect(handle, ctypes.byref(box))
+            if cloaked.value or box.right - box.left < 2 or not (box.left <= x < box.right and box.top <= y < box.bottom):
+                return True
+            found[:] = [int(handle or 0), int(process.value)]
+            return False                        # from the front backwards: the first one there is the one that is seen
+
+        user.EnumWindows(each, 0)
+        return found[0], found[1]
     except Exception:       # no such call here, or no window there
         return 0, 0
-
-
-def front_window() -> tuple[str, tuple, int]:
-    """The window in front: its title, where it is, and whose it is. Empty where that cannot be told, which is
-    everywhere but on Windows."""
-    if sys.platform != "win32":
-        return "", (), 0
-    try:
-        import ctypes
-        from ctypes import wintypes
-        user = ctypes.windll.user32
-        user.GetForegroundWindow.restype = wintypes.HWND
-        front = user.GetForegroundWindow()
-        if not front:
-            return "", (), 0
-        title, box, process = ctypes.create_unicode_buffer(300), wintypes.RECT(), wintypes.DWORD(0)
-        user.GetWindowTextW(wintypes.HWND(front), title, 300)
-        user.GetWindowRect(wintypes.HWND(front), ctypes.byref(box))
-        user.GetWindowThreadProcessId(wintypes.HWND(front), ctypes.byref(process))
-        return title.value, (box.left, box.top, box.right - box.left, box.bottom - box.top), int(process.value)
-    except Exception:
-        return "", (), 0
 
 
 def glimpse(jpeg: bytes) -> Any:
@@ -366,6 +362,7 @@ class Research(QObject):
         self._left = self._left or time.monotonic()
         if time.monotonic() - self._left >= LEAVE_S:
             self._leaving.stop()
+            self.record.add("left", story=self._up, why="the pointer went elsewhere")
             self.host._back.emit(self._up)
 
     def _elsewhere(self, here: QPoint) -> bool:
@@ -536,8 +533,15 @@ class Research(QObject):
             story = self.host.manager.stories.get(self._up)
             if story is not None and story.state == "open" and not any(f.by_hand for f in story.frames.values()) and self.host.manager._focus.get("lock", ("",))[0] != self._up:
                 self._leaving.stop()
+                self.record.add("left", story=self._up, why="another picture is where it was")
                 self.host._back.emit(self._up)
         if focus is None or focus.target is None or not (focus.locked or focus.pinned):
+            self.scholar.on(None)
+            return
+        up = self.host.manager.stories.get(self._up)
+        if up is not None and up.state == "open" and up.under_pointer:
+            # The pointer is on a window of hers. What lies under that window is not what the person looks at: the page
+            # behind a button of hers is not gone into, and what is up does not make way for it.
             self.scholar.on(None)
             return
         address = next((r.extra.get("address", "") for r in (focus.target, *focus.rungs) if r.extra.get("address")), "")
@@ -599,6 +603,7 @@ class Research(QObject):
                 old = host.manager.stories.get(self._up)        # on to the next thing: what is up about the last one goes
                 if old is not None and old.state == "open" and not any(f.by_hand for f in old.frames.values()) and host.manager._focus.get("lock", ("",))[0] != self._up:
                     self._leaving.stop()
+                    self.record.add("left", story=self._up, why=f"on to the next thing: {data.name}"[:80])
                     host._back.emit(self._up)
         elif what == "notice":
             host.sounds.play("fetch" if "Getting" in data else "notice")
@@ -909,8 +914,8 @@ class Research(QObject):
             self._passed, self._scenery = {}, False
         self._video, self._gone_since, self._pointed_out = target, 0.0, set()
         # The window the video is in, to tell later what another window lays over a part of it.
-        root, process = window_at(area[0] + area[2] / 2, area[1] + area[3] / 2)
-        self._video_root = root if root and (not target.pid or process == target.pid) else 0
+        root, _ = window_at(area[0] + area[2] / 2, area[1] + area[3] / 2)
+        self._video_root = root         # whatever process the browser gives for the page: the window that is seen at the video's middle is the video's
         self.follower.start(tuple(round(v) for v in area), target.pid)
         self._figures = {}
         self._listing.start()
@@ -977,18 +982,13 @@ class Research(QObject):
         hers = [box for box, _ in self._own_lately] + [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
         title, pointer = re.sub(r"\W", "", (self._video.window if self._video else "").lower()), self.scholar.point
         own_process = os.getpid()
-        # A window that was put in front of the video, a map or the globe beside it: what stands in that is no sign.
-        front, over_it, whose = front_window()
-        if not front or whose == own_process or not title or re.sub(r"\W", "", front.lower()).startswith(title[:24]) or title.startswith(re.sub(r"\W", "", front.lower())[:24]):
-            over_it = ()
         for one in written:
             flat = re.sub(r"\W", "", one.text.lower())
-            if area and over_it and over_it[0] <= area[0] + one.middle[0] <= over_it[0] + over_it[2] and over_it[1] <= area[1] + one.middle[1] <= over_it[1] + over_it[3]:
-                continue
             if area and self._video_root and (over := window_at(area[0] + one.middle[0], area[1] + one.middle[1]))[0] not in (0, self._video_root) and over[1] != own_process:
                 continue                        # another program's window lies over that part of the video: what it says is no sign of the street
-            if area and len(flat) >= 5 and flat in title and abs(area[0] + one.middle[0] - pointer[0]) < 460 and abs(area[1] + one.middle[1] - pointer[1]) < 60:
-                continue                        # the tag at her reticle, which says what window it is in and moves with the hand
+            shared = SequenceMatcher(None, flat, title, autojunk=False).find_longest_match().size if area and title else 0
+            if shared >= 12 or len(flat) >= 5 and flat in title and abs(area[0] + one.middle[0] - pointer[0]) < 460 and abs(area[1] + one.middle[1] - pointer[1]) < 60:
+                continue                        # the tag at her reticle, which says what window it is in and moves with the hand: so much of a window's title is on no shop
             if area and any(x - 6 <= area[0] + one.middle[0] <= x + w + 6 and y - 6 <= area[1] + one.middle[1] <= y + h + 6 for x, y, w, h in hers):
                 continue                        # her own card, read back
             if its_own is not None and not its_own(*one.middle):

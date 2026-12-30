@@ -70,6 +70,23 @@ class _Story:
         return min((window.severity for window in self.scene.windows), key=order.index, default="info")
 
 
+#: The room the box about what the pointer is on keeps at the head of a column that has windows in it.
+GUEST_ROOM = 232
+
+
+class _Away:
+    """Holds the place of a guest of a column that is not shown this moment."""
+
+    def __init__(self, key: int, sides: dict) -> None:
+        self.key, self.side, self._sides = key, sides.get(key, ""), sides
+
+    def wanted(self) -> int:
+        return 0
+
+    def put(self, rect) -> None:
+        pass
+
+
 class SceneManager(QObject):
     outbound = Signal(dict)
     changed = Signal()
@@ -110,6 +127,9 @@ class SceneManager(QObject):
         self._remote_timer.setSingleShot(True)
         self._remote_timer.timeout.connect(lambda: self._set_focus("remote", None))
         self._widths: dict[tuple, int] = {}                 # how wide the columns of each screen are now
+        self._room: dict[int, tuple] = {}       # the room a guest of a column keeps while windows stand under it, and on which screen
+        self._room_side: dict[int, str] = {}
+        self._pointer_was: Optional[tuple] = None       # where the pointer was when the windows were last put in order
         self._settling = QTimer(self)
         self._settling.setSingleShot(True)
         self._settling.setInterval(260)         # when one has folded away, the others close the gap
@@ -256,12 +276,28 @@ class SceneManager(QObject):
                 piece = rails.Piece((story.scene.storyline_id, window.id), self._height(window, across(screen)), story.sides.get(window.id, ""), wish,
                                     (story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer)
                 columns.setdefault(screen, []).append((piece, (story, window.id, frame)))
+        shown = [guest for guest in self.guests if guest.wanted()]
+        here = self._pointer()
+        moving, self._pointer_was = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3, (here.x(), here.y())
+        for guest in shown:
+            tall, screen = guest.wanted(), self._screen_for(guest.about()).getRect()
+            # The box that says what the pointer is on changes with every thing it passes. The windows under it do not go
+            # up and down with that: the head of the column keeps a fixed room while they stand there, and gets more only
+            # for something the pointer rests on. So a button of theirs is still where it was when the hand gets to it.
+            first = guest is shown[0]
+            room = max(GUEST_ROOM if first else tall, self._room.get(id(guest), (0,))[0] if first else 0, 0 if moving and first else tall) if columns.get(screen) else tall
+            columns.setdefault(screen, []).insert(0, (rails.Piece(id(guest), room, guest.side, "right", (guest.rank,), True), guest))
+            if first:
+                self._room, self._room_of = {id(guest): (room, screen)}, id(guest)
         for guest in self.guests:
-            if tall := guest.wanted():
-                screen = self._screen_for(guest.about()).getRect()
-                columns.setdefault(screen, []).insert(0, (rails.Piece(id(guest), tall, guest.side, "right", (guest.rank,), True), guest))
-            else:
-                guest.side = ""
+            if guest in shown:
+                continue
+            guest.side = ""
+            room, screen = self._room.get(id(guest), (0, None))
+            if room and not shown and columns.get(screen):     # it is away for a moment, as when the pointer is on one of the windows: its room is kept
+                columns[screen].insert(0, (rails.Piece(id(guest), room, self._room_side.get(id(guest), ""), "right", (guest.rank,), True), _Away(id(guest), self._room_side)))
+            elif not shown:
+                self._room.pop(id(guest), None)
         if self.dock.isVisible():
             keep = [*keep, self.dock.geometry().getRect()]
         if self.caption.isVisible() or self.director.active:
@@ -274,7 +310,9 @@ class SceneManager(QObject):
                 spot = spots.get(piece.key)
                 if not isinstance(owner, tuple):
                     owner.side = spot.side if spot else ""
-                    owner.put(QRect(*spot.rect) if spot else None)
+                    if spot:
+                        self._room_side[piece.key] = spot.side
+                    owner.put(QRect(spot.rect[0], spot.rect[1], spot.rect[2], owner.wanted() or spot.rect[3]) if spot else None)   # all of it, also when for a moment that is more than its room
                     continue
                 story, window_id, frame = owner
                 if spot is None:

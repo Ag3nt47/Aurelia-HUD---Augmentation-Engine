@@ -605,6 +605,11 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
     research.nets.writing = lambda picture, least: [Written("tel Union, Ljub", 0.95, (330, 196), (120, 16), 0.0), Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)]
     research._read_signs(np.full((360, 640, 3), 200, np.uint8))
     assert found == ["HOTEL UNION"], found
+    # All of the tag, read where the hand was a moment ago and with its bracket for a word: so much of a window's title is on no shop.
+    found.clear()
+    research.nets.writing = lambda picture, least: [Written("IMG Hotel Union, Ljubljana - Vid", 0.95, (150, 320), (260, 16), 0.0)]
+    research._read_signs(np.full((360, 640, 3), 200, np.uint8))
+    assert found == [], found
     # Another program's window lies over the left of the video: what it says there is no sign either.
     from aurelia.hud import research as research_module
     found.clear()
@@ -616,16 +621,6 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
         assert found == ["HOTEL UNION"], found
     finally:
         research_module.window_at, research._video_root = kept, 0
-    # So with a window that was put in front of it, the globe beside the video: but not when the video's own window is in front.
-    kept = research_module.front_window
-    try:
-        for front, expected in ((("God's Eye View - Microsoft Edge", (100, 100, 300, 300), 5), ["HOTEL UNION"]), (("Hotel Union, Ljubljana - Video - Google Chrome", (100, 100, 300, 300), 5), ["GRAND CAFE", "HOTEL UNION"])):
-            found.clear()
-            research_module.front_window = lambda front=front: front
-            research._read_signs(np.full((360, 640, 3), 200, np.uint8))
-            assert found == expected, (front, found)
-    finally:
-        research_module.front_window = kept
     research.follower.area, research._video = None, None
 
 

@@ -498,3 +498,33 @@ def test_a_window_taken_away_while_it_glides_ends_its_move_quietly(hud, capfd):
     settle(500)
     assert not hud.animator.busy("gone")
     assert "already deleted" not in capfd.readouterr().err      # and no error for every step that was left
+
+
+def test_windows_under_the_box_about_the_pointer_stay_put_while_the_pointer_travels(hud):
+    """The box changes with everything the pointer passes, and goes when the pointer is on a window of hers. A button in
+    a window under it is still where it was when the hand gets there."""
+    from PySide6.QtCore import QPoint, QPointF
+
+    class Box:
+        side, rank, tall, shown = "", float("inf"), 120, None
+        def wanted(self): return self.tall
+        def about(self): return QPointF(800, 400)
+        def put(self, rect): self.shown = rect
+
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); hud.open_all("story_9042"); settle()
+    box, here = Box(), [600, 400]
+    hud._pointer = lambda: QPoint(*here)
+    hud.guests.append(box); hud.tidy(); settle()
+    opened = story(hud)
+    column = [f for w, f in opened.frames.items() if f.isVisible() and opened.sides.get(w) == box.side]
+    assert column and box.shown is not None, (box.side, opened.sides)
+    places = lambda: [f.geometry().getRect() for f in column]
+    was = places()
+    for tall in (60, 210, 0, 150):                      # over one thing and the next, then on a window of hers, then off it
+        here[0] += 90
+        box.tall = tall
+        hud.tidy(); settle()
+        assert places() == was, tall
+    box.tall = 330                                      # it rests on something there is a great deal to say about
+    hud.tidy(); settle()
+    assert places() != was and min(y for _, y, _, _ in places()) > min(y for _, y, _, _ in was)

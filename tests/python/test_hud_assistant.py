@@ -459,6 +459,36 @@ def test_her_windows_about_a_photo_stay_while_the_pointer_is_on_another_part_of_
     assert until(app, lambda: not up(), 5)
 
 
+def test_what_lies_under_a_window_of_hers_is_not_looked_at_while_the_pointer_is_on_it(app, helper, monkeypatch):
+    """The hand goes to a button of hers. The page behind that button is not what the person looks at: nothing is gone
+    into, and what is up stays for the press."""
+    from aurelia.hud import research as module
+    from aurelia.mind.lookup import Found
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    assistant = helper[0] if isinstance(helper, tuple) else helper
+    monkeypatch.setattr(module.QCursor, "pos", staticmethod(lambda: module.QPoint(150, 150)))
+    work, asked = assistant.research, []
+    photo = Look(Target("image", (100, 100, 600, 400)), ("image", "", 1), 0.0, about="picture", name="tram", sort="vehicle", sure="sure", found=Found("tram", "vehicle", title="Tram", text="A tram."))
+    photo.state = "ready"
+    work.scholar.standing = photo
+    work._show(work.scholar.scene(photo))
+    up = lambda: (story := assistant.manager.stories.get(photo.story)) is not None and story.state == "open"
+    assert until(app, up)
+    assistant.manager.director.stop()
+    monkeypatch.setattr(work.scholar, "on", lambda *given: asked.append(given[0] if given else None))
+    field = Target("text", (0, 87, 1920, 945), "Photo. To get missing image descriptions, open the context menu.", app="msedge", window="Photo - Edge", pid=7)
+    page = Focus(field, locked=True, rungs=(field, Target("window", (0, 0, 1920, 1040), "Photo - Edge", app="msedge", window="Photo - Edge", pid=7)), point=(1400, 500))
+    story = assistant.manager.stories[photo.story]
+    story.under_pointer.add(next(iter(story.frames)))       # the pointer is on her window
+    work.on_focus(page)
+    assert asked == [None] and up()
+    story.under_pointer.clear()                             # and off it, on the page itself: now that is looked at
+    work.on_focus(page)
+    assert asked[-1] is field
+
+
 def test_what_is_up_about_a_page_goes_when_the_page_changes(app, helper, monkeypatch):
     """Also when the pointer rests on one of her windows: a new page must not carry the last one's."""
     from aurelia.hud import research as module

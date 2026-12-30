@@ -521,3 +521,21 @@ def test_a_click_of_the_real_mouse_on_one_of_her_buttons_arrives(how):
     told = [line for line in done.stdout.splitlines() if line.startswith(("BUTTON", "POINTER", "PRESSED", "FAILED", "FRAME", "STACK", "TITLE", "      "))]
     print(f"pressing ({how}):", *told, sep="\n   ")
     assert any(line.startswith("PRESSED True") for line in told), (told, done.stderr[-600:])
+
+
+def test_the_window_over_a_point_is_found_from_the_front_and_is_not_hers():
+    """What lies over a part of a video she follows is told by this: the globe's window beside it is not the street."""
+    import ctypes
+    import os
+    from ctypes import wintypes
+    from aurelia.hud.research import window_at
+    user = ctypes.windll.user32
+    user.GetForegroundWindow.restype = wintypes.HWND
+    front, box, title = user.GetForegroundWindow(), wintypes.RECT(), ctypes.create_unicode_buffer(200)
+    user.GetWindowRect(wintypes.HWND(front), ctypes.byref(box))
+    user.GetWindowTextW(wintypes.HWND(front), title, 200)
+    middle = ((box.left + box.right) // 2, (box.top + box.bottom) // 2)
+    handle, process = window_at(*middle)
+    print("beneath: in front", int(front or 0), repr(title.value[:40]), "at its middle", middle, "->", handle, process, flush=True)
+    assert handle and process and process != os.getpid()
+    assert window_at(-30000, -30000) == (0, 0)          # nothing is there
