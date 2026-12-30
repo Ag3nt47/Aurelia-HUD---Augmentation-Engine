@@ -1109,7 +1109,7 @@ def test_a_timer_is_set_asked_after_rings_and_is_taken_away(helper):
     helper.ignoring = True                                  # it was asked for: it rings also while she leaves the screen alone
     helper._timers = [(clock.monotonic() - 0.1, "the pasta")]
     helper._tick()
-    assert said[-1] == "Time is up: the pasta." and played == ["warning"] and helper._timers == [] and helper.ignoring
+    assert said[-1] == "Time is up: the pasta." and played == ["timer"] and helper._timers == [] and helper.ignoring
     helper.ignoring = False
     helper.hear("cancel the timer", typed=True)
     assert said[-1] == "No timer was running."

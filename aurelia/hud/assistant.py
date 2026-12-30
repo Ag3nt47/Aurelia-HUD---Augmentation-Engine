@@ -162,6 +162,7 @@ class Assistant(QObject):
                            sees=lambda: bool(self.talk.brain and self.talk.brain.sees), guide=self.guide)
         self.sounds = Sounds(home / "sounds", sounds, speaking=lambda: self.speaker.current is not None)
         self.quiet = quiet                              # she speaks when spoken to; what she finds by herself is shown
+        self.sounds.where = lambda name: QCursor.pos().x() if name in ("lock", "detail", "found", "deeper", "clear", "click", "type", "snap") else None
         self._sounding.connect(self.sounds.play)
         self._speak.connect(self.say)
         self.research = Research(self, online=research, recording=record)
@@ -1718,7 +1719,7 @@ class Assistant(QObject):
             return
         self._timers = [timer for timer in self._timers if timer[0] > now]
         hushed, self.sounds.quiet = self.sounds.quiet, False
-        self.sounds.play("warning")
+        self.sounds.play("timer")
         self.sounds.quiet = hushed
         for _, label in due:
             sentence = f"Time is up{f': {label}' if label else ''}."
@@ -2168,7 +2169,7 @@ class Assistant(QObject):
         if not self.manager.handle(message, narrate=scripted):
             log.warning("A card of its own was refused.")
         elif fresh:
-            self.sounds.play("open")
+            self.sounds.play("open", self._stands(message["storyline_id"]))
         self._redraw()
 
     def clear_windows(self) -> None:
@@ -2186,8 +2187,13 @@ class Assistant(QObject):
     def _take_back(self, story: str) -> None:
         there = self.manager.stories.get(story)
         if there is not None and there.state == "open":
-            self.sounds.play("close")
+            self.sounds.play("close", self._stands(story))
         self.manager.take_back(story)
+
+    def _stands(self, story: str) -> Optional[float]:
+        """How far to the right the first window of this storyline stands, for its sound."""
+        there = self.manager.stories.get(story)
+        return next((float(frame.geometry().center().x()) for frame in there.frames.values()), None) if there is not None else None
 
     def _on_outbound(self, message: dict) -> None:
         """An answer on one of Aurelia's own cards becomes the person's next words."""
@@ -2205,6 +2211,7 @@ class Assistant(QObject):
 
     def _on_answer(self, answer: Answer) -> None:
         self._cards += 1
+        self.sounds.play("finished")
         story = Story(f"{OWN}consilium-{self._cards}", f"Consilium: {answer.question[:80]}", ttl_seconds=1800)
         rows = {"Asked": answer.question[:200], "Answer": answer.summary[:400]}
         rows |= {card["title"][:60]: ", ".join(f"{key}: {value}" for key, value in list(card["data"].items())[:4])[:300] for card in answer.cards[:5]}

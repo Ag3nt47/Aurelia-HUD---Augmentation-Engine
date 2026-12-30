@@ -106,18 +106,19 @@ class Carry:
         frame.moved.emit(frame.window_id)
         return True
 
-    def let_go(self) -> None:
-        """At the edge it takes its place in the column there. Anywhere else it stays where it was put, as with the mouse."""
+    def let_go(self) -> str:
+        """At the edge it takes its place in the column there, and says which. Anywhere else it stays where it was put, as with the mouse."""
         key, self.held = self.held, None
         frame = self.frame(key)
         if frame is None or not self._moved:
-            return
+            return ""
         screen = self.screen(key)
         wide, middle = rails.width(screen.getRect()) + rails.EDGE, frame.geometry().center().x()
         side = "left" if middle < screen.left() + wide else "right" if middle > screen.right() - wide else ""
         if side:
             self._into(key, side)
         self.manager.tidy()
+        return side
 
     def _into(self, key: Key, side: str) -> None:
         story = self.manager.stories[key[0]]

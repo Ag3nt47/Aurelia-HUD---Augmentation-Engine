@@ -274,10 +274,11 @@ class HandGestures(Feature):
                 return
             if event.kind == "throw":
                 if carry.throw(key, event.way):
-                    self.sound("open")
+                    self._snaps(key)
             else:
                 carry.move(at)
-                carry.let_go()
+                if carry.let_go():
+                    self._snaps(key)
             self._light(None)
         elif event.kind == "held":
             self._stay(not manager.frozen)
@@ -289,6 +290,11 @@ class HandGestures(Feature):
             key = carry.near(at, 0) or carry.meant()
             if (carry.widen if event.kind == "apart" else carry.fold)(key):
                 self.sound("open" if event.kind == "apart" else "close")
+
+    def _snaps(self, key: tuple[str, str]) -> None:
+        """A window took its place: heard from there."""
+        frame = self.carry.frame(key)
+        self.hud.sounds.play("snap", float(frame.geometry().center().x()) if frame is not None else None)
 
     def _stay(self, on: bool, told: bool = True) -> None:
         """A raised palm also means: say no more. It is silent, and says in a line what it did."""
