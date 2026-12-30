@@ -14,6 +14,7 @@ import logging
 import re
 import ssl
 import time
+import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 from urllib.parse import urlsplit
@@ -26,8 +27,13 @@ NO_ANSWER = ("unavailable", "unknown")
 
 #: What she can operate. Everything else in a home can be looked at, and no more.
 OPERATED = ("light", "switch", "input_boolean", "fan", "scene", "media_player", "climate", "cover", "lock", "alarm_control_panel", "water_heater")
-_HEATS = re.compile(r"\b(?:heat(?:er|ers|ing|s)?|boiler|oven|stove|hob|cooker|cooktop|iron|kettle|sauna|furnace|radiator|fireplace|grill|toaster|fryer|electric blanket|heizung|ofen|herd)\b", re.IGNORECASE)
-_GUARDS = re.compile(r"\b(?:garage|gate|door|lock|alarm|siren|valve|gas|water main|pump|safe)\b", re.IGNORECASE)
+#: Looked for in names and ids without their accents (``_said``): some as whole words, those that nothing harmless holds inside
+#: words too, since German and Dutch write them in one. A word in a language that is not here is asked about by ``unsure``.
+_HEATS = re.compile(r"(?<![a-z])(?:oven|stove|hob|cooker|cooktop|iron|grill|ofen|herd|kamin|horno|forno|stufa|plancha|koker|geyser|jacuzzi|hot ?tub|hot ?plate|hot ?water|electric blanket|heating blanket|incubator|soldering)s?(?![a-z])"
+                    r"|(?<![tcw])heat|boiler|kettle|sauna|furnace|radiator|fireplace|toaster|fryer|immersion|heiz|kocher|backofen|bugeleisen|warmwasser|chauff|bouilloire|chaudiere|cheminee|friteuse|calefac|calenta|radiador|riscald|caldaia|bollitore|termosifon|verwarm")
+_GUARDS = re.compile(r"(?<![a-z])(?:gates?|doors?|locks?|gas|water mains?|mains? water|safes?|latch(?:es)?|dead ?bolts?|openers?|buzzers?|strikes?|barriers?|tore?|turen|tur|porte|portail|portillon|puertas?|porton|porta|cancello|deur|poort|serrures?|serratura|cerradura|verrou|valvula|vanne)(?![a-z])"
+                     r"|garage|(?:front|back|side|cellar|house|patio|car)door|door ?(?:open|lock|strike|relay)|(?:door|dead|un)lock|alarm|siren|valve|pump(?!kin)|(?:garagen|hof|einfahrts?|garten|roll|schiebe|eingangs)tor|(?:haus|wohnungs|eingangs|garten|keller|balkon|terrassen|garagen)tur|turoffner|schloss|tresor|ventil(?!at)")
+_LAMP = re.compile(r"light|lamp|bulb|licht|leucht|lumiere|(?<![a-z])(?:luz|luces|luce|luci)(?![a-z])")
 _HANGINGS = ("blind", "curtain", "shade", "shutter", "awning")
 _HANGS = re.compile(r"\b(?:blinds?|curtains?|shades?|shutters?|awnings?|drapes?|roller)\b", re.IGNORECASE)
 #: Scenes of these come from makers of lamps, and hold lamps only. Any other that does not say what it changes may well turn a lock.
@@ -89,6 +95,16 @@ class Thing:
         return self.kind == "scene" and self.state != "unavailable" or self.state not in NO_ANSWER
 
 
+def _said(text: str) -> str:
+    """In small letters and without accents: "Heizlüfter" as "heizlufter"."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
+
+
+def _speaks_of(thing: Thing, what: re.Pattern, but: Optional[re.Pattern] = None) -> bool:
+    """Whether its name or its id says so. Each for itself: "Porch lamp" does not clear a ``switch.front_door``."""
+    return any(what.search(said) and not (but and but.search(said)) for said in (_said(thing.name), thing.id.partition(".")[2].replace("_", " ")))
+
+
 def careful(thing: Thing, deep: int = 3) -> str:
     """Why a person has to say yes to anything done with it, each time; empty for what is routine. By what the thing is, not by
     what anybody calls the order."""
@@ -96,20 +112,31 @@ def careful(thing: Thing, deep: int = 3) -> str:
         return "it is a lock"
     if thing.kind == "alarm_control_panel":
         return "it is the alarm"
-    if thing.kind == "water_heater" or thing.kind != "scene" and _HEATS.search(thing.name) and not (thing.kind == "light" and re.search(r"lamp|light", thing.name, re.IGNORECASE) and not re.search(r"heat lamp", thing.name, re.IGNORECASE)):
+    if thing.kind == "water_heater" or thing.kind not in ("scene", "media_player") and _speaks_of(thing, _HEATS, _LAMP if thing.kind == "light" and not re.search(r"heat(?:ing)? ?lamp", _said(thing.name)) else None):
         return "it heats"
     if thing.kind == "climate":
         ways = [str(way) for way in thing.more.get("hvac_modes") or []]
         return "it heats" if not ways or any("heat" in way or way == "auto" for way in ways) else ""
-    if thing.kind == "cover" and not (thing.sort in _HANGINGS or not thing.sort and _HANGS.search(thing.name) and not _GUARDS.search(thing.name)):
+    if thing.kind == "cover" and not (thing.sort in _HANGINGS or not thing.sort and _HANGS.search(thing.name) and not _speaks_of(thing, _GUARDS)):
         return "it opens or shuts a way into the house"
-    if thing.kind in ("switch", "input_boolean", "fan") and _GUARDS.search(thing.name) and not re.search(r"\b(?:light|lamp)s?\b", thing.name, re.IGNORECASE):
+    if thing.kind in ("switch", "input_boolean", "fan") and _speaks_of(thing, _GUARDS, _LAMP):
         return "by its name it is part of a door, a lock, an alarm or a main"
     if thing.kind == "scene" and not thing.holds and not (thing.maker in _LAMP_MAKERS):
         return "the home does not say what this scene changes"
     if deep and (inner := next((f"{one.name}: {why}" for one in thing.holds if (why := careful(one, deep - 1))), "")):
         return inner
     return "" if thing.kind in OPERATED else "it is not a kind of thing I know"
+
+
+def unsure(things: tuple[Thing, ...], deep: int = 3) -> list[Thing]:
+    """The switches among them, and inside them, whose name does not say what hangs on them: a relay may be a lamp or a gate."""
+    out = {}
+    for thing in things:
+        if thing.kind in ("switch", "input_boolean") and not _LAMP.search(_said(thing.name)):
+            out[thing.id] = thing
+        elif deep and thing.holds:
+            out |= {one.id: one for one in unsure(thing.holds, deep - 1)}
+    return list(out.values())
 
 
 class House:
@@ -121,21 +148,26 @@ class House:
         self.rooms: list[str] = sorted({name for name in areas.values() if name})
         self.at = time.time()
         plain: dict[str, Thing] = {}
+        hidden = set()
         for one in states:
             if not isinstance(one, dict) or not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", str(one.get("entity_id"))):
                 continue
             entry = entries.get(one["entity_id"], {})
             if entry.get("hidden_by") or entry.get("entity_category"):
-                continue                        # what the person hid, and the settings of a device
+                hidden.add(one["entity_id"])    # what the person hid, and the settings of a device
             more = one.get("attributes") if isinstance(one.get("attributes"), dict) else {}
             name = clean(more.get("friendly_name")) or one["entity_id"].split(".", 1)[1].replace("_", " ")
             room = clean(areas.get(entry.get("area_id") or devices.get(entry.get("device_id")), ""))
             plain[one["entity_id"]] = Thing(one["entity_id"], name, room, clean(one.get("state")), more, clean(entry.get("platform")))
-        self.things: dict[str, Thing] = {}
-        for key, thing in plain.items():
-            inside = thing.more.get("entity_id")
-            held = [str(i) for i in inside][:200] if isinstance(inside, list) else []
-            self.things[key] = replace(thing, holds=tuple(plain.get(i) or Thing(i, i) for i in held if i != key)) if held else thing
+        self.every = plain                      # with what is hidden: a scene moves that too, and is judged by it
+        for _ in range(2):                      # a scene holds a group, and the group its things
+            filled = {}
+            for key, thing in plain.items():
+                inside = thing.more.get("entity_id")
+                held = [str(i) for i in inside][:200] if isinstance(inside, list) else []
+                filled[key] = replace(thing, holds=tuple(self.every.get(i) or Thing(i, i.partition(".")[2].replace("_", " ") or i) for i in held if i != key)) if held else thing
+            self.every = filled
+        self.things: dict[str, Thing] = {key: thing for key, thing in self.every.items() if key not in hidden}
 
     def operated(self) -> list[Thing]:
         return [thing for thing in self.things.values() if thing.kind in OPERATED]

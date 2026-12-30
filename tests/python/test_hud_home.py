@@ -193,3 +193,173 @@ def test_stop_ends_a_mode_in_the_middle(app, hud, fake):
     assert until(app, lambda: hud.said[-1].startswith("Stopped. Goodbye mode is on in part"), 5)
     assert [state for _, state, _ in hud.features["modes"].now.steps] == ["skipped", "skipped"]
     assert fake.state("light.desk") == "on"
+
+
+# -- what a review found
+@pytest.mark.parametrize("said", ["stop everything", "stop everything now", "Aurelia, stop everything.", "please stop everything", "stop", "stop it", "stop now", "enough", "be quiet"])
+def test_her_stop_is_hers_whatever_plays_at_home(app, hud, fake, said):
+    stopped, hud.stop_everything = [], lambda quiet=False: stopped.append(said)
+    assert commands.understand(said).name == "stop"
+    hud.hear(said, typed=True)
+    until(app, lambda: False, 0.1)
+    assert stopped == [said] and fake.calls == []
+    assert commands.understand("stop everything in the kitchen").name == commands.understand("stop the music").name == "home.do"
+
+
+def test_a_switch_nobody_knows_is_asked_about_once_and_never_again(app, hud, fake, tmp_path):
+    hud.hear("turn on the coffee machine", typed=False)
+    assert until(app, lambda: hud.asker.card is not None) and fake.calls == [] and hud.asker.card.ask.risk == "medium" and "Coffee machine" in str(hud.asker.card.ask)
+    hud.hear("no", typed=False)
+    assert until(app, lambda: hud.said[-1] == "Then I leave it as it is.") and hud.features["home"].known == {}
+    hud.hear("turn on the coffee machine", typed=False)
+    assert until(app, lambda: hud.asker.card is not None)
+    hud.hear("yes", typed=False)
+    assert until(app, lambda: fake.state("switch.coffee") == "on") and until(app, lambda: hud.said[-1] == "Coffee machine is on.")
+    assert json.loads((tmp_path / "home.json").read_text())["known"] == {"switch.coffee": "Coffee machine"}
+    hud.hear("turn off the coffee machine", typed=False)
+    assert until(app, lambda: hud.said[-1] == "Coffee machine is off.") and hud.asker.card is None
+    fake.things["switch.coffee"]["attributes"]["friendly_name"] = "Relay"            # it hangs on something else now
+    hud.features["home"]._fresh()
+    hud.hear("turn on the relay", typed=False)
+    assert until(app, lambda: hud.asker.card is not None) and fake.state("switch.coffee") == "off"
+    hud.asker.dismiss()
+
+
+@pytest.mark.parametrize("off", [False, True])
+def test_forgotten_or_switched_off_while_it_connects_nothing_is_kept(app, lone, fake, tmp_path, monkeypatch, off):
+    kept, mine = [], lone.features["home"]
+    monkeypatch.setattr(feature_home, "keep_key", lambda where, key: bool(kept.append(where)) or True)
+    fake.goes.clear()
+    lone.hear(f"connect my home at {fake.where}", typed=True)
+    mine.card.key.setText(TOKEN)
+    mine.card.give()
+    assert until(app, lambda: fake.asked)
+    if off:
+        lone.features.switch("home", False)
+        lone.features.switch("home", True)
+    else:
+        lone.hear("forget my home", typed=True)
+        assert lone.said[-1] == "All right, I leave it. Nothing of it is kept."
+    said = len(lone.said)
+    fake.goes.set()
+    until(app, lambda: False, 0.6)
+    assert kept == [] and mine.home is None and mine.where == "" and not (tmp_path / "home.json").exists() and lone.said[said:] == []
+
+
+def test_forgotten_while_the_keyring_takes_the_key_it_is_taken_out_again(app, lone, fake, tmp_path, monkeypatch):
+    import threading
+    ring, inside, goes, mine = set(), threading.Event(), threading.Event(), lone.features["home"]
+    monkeypatch.setattr(feature_home, "keep_key", lambda where, key: (inside.set(), goes.wait(5), ring.add(where)) and True)
+    monkeypatch.setattr(feature_home, "drop_key", ring.discard)
+    lone.hear(f"connect my home at {fake.where}", typed=True)
+    mine.card.key.setText(TOKEN)
+    mine.card.give()
+    assert until(app, inside.is_set)
+    lone.hear("forget my home", typed=True)
+    goes.set()
+    until(app, lambda: False, 0.4)
+    assert ring == set() and mine.home is None and not (tmp_path / "home.json").exists() and not any("connected" in s for s in lone.said)
+
+
+def evening(app, hud, steps="turn on the bench light"):
+    hud.hear(f"make an evening mode: {steps}", typed=True)
+    hud.hear("evening mode", typed=False)
+
+
+@pytest.mark.parametrize("then", ["back to normal", "party mode"])
+def test_a_mode_that_is_ended_in_the_middle_of_a_step_puts_that_step_back(app, hud, fake, then):
+    hud.hear("make a party mode: hide the instruments", typed=True)
+    fake.goes.clear()
+    evening(app, hud)
+    assert until(app, lambda: hud.features["modes"].now.steps[0][1] == "doing")
+    said = len(hud.said)
+    hud.hear(then, typed=False)
+    until(app, lambda: False, 0.3)
+    assert hud.said[said:] == []                                             # not said before it is so
+    fake.goes.set()
+    assert until(app, lambda: len(hud.said) > said, 6)
+    assert hud.said[-1] == ("Evening mode is off." if then == "back to normal" else "Party mode is on.") and fake.state("light.bench") == "off"
+
+
+def test_a_step_that_was_made_when_the_mode_ends_is_put_back(app, hud, fake):
+    """The call itself is on its way, and cannot be called back."""
+    act = fake.act
+
+    def slow(service, given):
+        fake.goes.clear()
+        return act(service, given)
+    fake.act = slow
+    evening(app, hud)
+    assert until(app, lambda: fake.state("light.bench") == "on")
+    fake.act = act
+    hud.hear("back to normal", typed=False)
+    until(app, lambda: False, 0.2)
+    assert fake.state("light.bench") == "on"
+    fake.goes.set()
+    assert until(app, lambda: hud.said[-1] == "Evening mode is off.", 6) and fake.state("light.bench") == "off"
+
+
+@pytest.mark.parametrize("then", ["back to normal", "party mode"])
+def test_the_question_of_a_mode_goes_with_it(app, hud, fake, then):
+    hud.hear("make a party mode: hide the instruments", typed=True)
+    evening(app, hud, "set the living room to 25 degrees")
+    assert until(app, lambda: hud.asker.card is not None)
+    card = hud.asker.card
+    hud.hear(then, typed=False)
+    assert hud.asker.card is None
+    card.answer("once")                                                      # a click that was on its way
+    assert until(app, lambda: hud.said[-1] in ("Evening mode is off.", "Party mode is on."), 6) and fake.calls == []
+    hud.hear("yes", typed=True)
+    assert "asked you nothing" in hud.said[-1] or hud.talk.brain is not None
+    until(app, lambda: False, 0.2)
+    assert fake.calls == []
+
+
+def test_the_question_of_a_mode_that_is_switched_off_goes_too_and_no_other(app, hud, fake):
+    evening(app, hud, "set the living room to 25 degrees")
+    assert until(app, lambda: hud.asker.card is not None)
+    hud.features.switch("modes", False)
+    assert hud.asker.card is None
+    hud.features.switch("modes", True)
+    hud.hear("workshop mode", typed=False)
+    hud.hear("unlock the front door", typed=True)
+    assert until(app, lambda: hud.asker.card is not None)
+    hud.hear("back to normal", typed=False)
+    until(app, lambda: False, 0.4)
+    assert hud.asker.card is not None                                        # this one the person asked for by itself
+    hud.asker.dismiss()
+
+
+def test_a_home_that_does_not_answer_at_the_end_is_named_and_can_be_tried_again(app, hud, fake):
+    evening(app, hud)
+    assert until(app, lambda: hud.said[-1] == "Evening mode is on.", 6)
+    fake.breaks = True
+    hud.hear("back to normal", typed=False)
+    assert until(app, lambda: hud.said[-1].startswith("Evening mode is off. Not as before: your home answered with an error, 500."), 6) and "try again" in hud.said[-1]
+    hud.hear("back to normal", typed=False)
+    assert until(app, lambda: hud.said[-1].startswith("Not as before"), 6)
+    fake.breaks = False
+    hud.hear("back to normal", typed=False)
+    assert until(app, lambda: hud.said[-1] == "All is as before.", 6) and fake.state("light.bench") == "off"
+    assert not hud.features["modes"].minds(commands.Command("back"))         # and that is that
+
+
+def test_a_thing_that_is_silent_at_the_end_is_named_and_not_taken_for_changed(app, hud, fake):
+    evening(app, hud)
+    assert until(app, lambda: hud.said[-1] == "Evening mode is on.", 6)
+    fake.things["light.bench"]["state"] = "unavailable"
+    hud.hear("back to normal", typed=False)
+    assert until(app, lambda: "Bench light does not answer" in hud.said[-1], 6)
+    fake.things["light.bench"]["state"] = "on"
+    hud.hear("end evening mode", typed=False)
+    assert until(app, lambda: hud.said[-1] == "All is as before.", 6) and fake.state("light.bench") == "off"
+
+
+def test_stop_takes_the_question_away_even_while_she_asks_it(app, hud, fake):
+    hud.hear("unlock the front door", typed=True)
+    assert until(app, lambda: hud.asker.card is not None)
+    hud.speaker.current = hud.speaker.current or "May I? Unlock Front door."
+    hud.hear("stop", typed=True)
+    assert until(app, lambda: hud.asker.card is None and not hud._answers) and hud.operator.stopped
+    until(app, lambda: False, 0.2)
+    assert fake.calls == [] and fake.state("lock.front") == "locked"

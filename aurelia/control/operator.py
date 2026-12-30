@@ -104,6 +104,7 @@ class Ask:
     digest: str
     allow_session: bool
     rect: Optional[tuple[float, float, float, float]] = None
+    wanted: Optional[Callable[[], bool]] = field(default=None, compare=False)       # False once what it is about was called off: see ``only_while``
 
 
 @dataclass(frozen=True)
@@ -184,6 +185,21 @@ class Operator:
         finally:
             self._worded.on = False
 
+    @contextmanager
+    def only_while(self, wanted: Callable[[], bool]):
+        """What this thread does in here is as good as stopped once ``wanted`` says no, and everything else goes on. A yes that
+        comes later carries nothing out."""
+        self._worded.wanted = wanted
+        try:
+            yield
+        finally:
+            self._worded.wanted = None
+
+    @property
+    def busy(self) -> bool:
+        """Something is being done, or waits for the person's yes."""
+        return self._turn.locked()
+
     @property
     def stopped(self) -> bool:
         return self._stop.is_set()
@@ -194,7 +210,7 @@ class Operator:
             self._person_moved = time.monotonic()
 
     def _check(self) -> None:
-        if self._stop.is_set():
+        if self._stop.is_set() or (wanted := getattr(self._worded, "wanted", None)) is not None and not wanted():
             raise Stopped()
 
     def _wait_for_hands_off(self, limit: float = 20.0) -> bool:
@@ -441,7 +457,7 @@ class Operator:
         worded = bool(ask) and getattr(self._worded, "on", False) and verdict.risk != "high" and self.autonomy != "advisor"
         if ask and not worded and not (verdict.risk == "medium" and grant in self._granted):
             question = Ask(next(self._asks), title, verdict.risk, verdict.reason, _command(action), _details(action, verdict), UNDO.get(action.kind, "") or str(action.args.get("undo", "")), digest,
-                           allow_session=verdict.risk == "medium", rect=element.rect if element else ((point[0] - 20, point[1] - 14, 40, 28) if point else None))
+                           allow_session=verdict.risk == "medium", rect=element.rect if element else ((point[0] - 20, point[1] - 14, 40, 28) if point else None), wanted=getattr(self._worded, "wanted", None))
             self._tell("asking", {"text": title, "rect": question.rect})
             answer = self._ask(question)
             self._check()

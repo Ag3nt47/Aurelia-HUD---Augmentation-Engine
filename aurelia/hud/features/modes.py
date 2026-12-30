@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import sys
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -17,7 +18,7 @@ from PySide6.QtCore import Signal
 
 from pydantic import BaseModel, Field
 
-from ...control.home import HomeError, Thing
+from ...control.home import NO_ANSWER, HomeError, Thing
 from ...control.operator import Stopped
 from ...mind.commands import Command, understand
 from ...mind.home import Unclear, read
@@ -68,14 +69,18 @@ class ModesByWord(Feature):
 
     _went = Signal(object, int, str, str)       # the run, which step, its state, a note
     _ordered = Signal(str, str)
+    _waits = Signal()
 
     def setup(self) -> None:
         self.book = Modes(data_dir() / "modes.json", themes.THEMES)
         self.now: Optional[Run] = None
-        self._ending = False
+        self._owed: list[Run] = []              # ended, with something at home that could not be put back yet; the newest first
+        self._last = threading.Event()          # set once the last work that was begun is over: a mode ends after its own steps, and the next one begins after that
+        self._last.set()
         self._whole = ""                        # all that was said just now
         self._went.connect(self._step_went)
         self._ordered.connect(self._from_model)
+        self._waits.connect(self._withdraw)
 
     def start(self) -> None:
         self.book.path = data_dir() / "modes.json"
@@ -86,6 +91,30 @@ class ModesByWord(Feature):
             run, self.now = self.now, None
             run.over = True
             self._own_back(run)
+        self._owed = []
+        self._withdraw()
+
+    # -- one after the other
+    def _in_turn(self, do: Callable[[], Any], then: Callable[[Any], None]) -> None:
+        """On a thread, once what was begun before is over. A question of a mode that has ended is taken away meanwhile."""
+        self.hud.operator.begin()               # now and not later: a "stop" from here on holds for this too
+        before, mine = self._last, threading.Event()
+        self._last = mine
+
+        def work() -> Any:
+            try:
+                while not before.wait(0.15):
+                    self._waits.emit()
+                return do()
+            finally:
+                mine.set()
+        self._withdraw()
+        self.work(work, then)
+
+    def _withdraw(self) -> None:
+        asked = self.hud._asked
+        if asked is not None and asked.wanted is not None and not asked.wanted():
+            self.hud.asker.dismiss()
 
     def tag(self) -> str:
         return f"{self.now.name.upper()[:11]}{' PARTLY' if self.now.wrong else ''}" if self.now is not None else ""
@@ -101,7 +130,7 @@ class ModesByWord(Feature):
         if order.name in ("make", "add", "all"):
             return True
         if order.name == "back":
-            return self.now is not None
+            return self.now is not None or bool(self._owed)
         return self._called(order.text) in self.book.names()
 
     @staticmethod
@@ -124,6 +153,8 @@ class ModesByWord(Feature):
                 self.say(f"{name.capitalize()} mode is gone." if name not in BUILT_IN else f"{name.capitalize()} mode is as I had it at first.")
             else:
                 self.say(self.book.wrong or "That one is mine from the start. Make one of the same name and yours counts.")
+        elif self.now is None and self._owed and (order.name == "back" or order.name == "off" and name in [run.name for run in self._owed]):
+            self._in_turn(self._home_back, lambda left: self.say("All is as before." if left == [] else self._not_back(left).strip()))
         elif order.name == "back" or order.name == "off":
             if self.now is None or order.name == "off" and self.now.name != name:
                 self.say(f"{name.capitalize()} mode is not on.")
@@ -217,18 +248,17 @@ class ModesByWord(Feature):
                 wanted.append((number, step))
         self._show(run)
         self.hud.changed.emit()
-        going_back = before is not None and bool(before.before)
+        going_back = before is not None and (bool(before.before) or not self._last.is_set()) or bool(self._owed)
 
-        def work() -> Any:
-            self.hud.operator.begin()
-            if going_back:
-                self._home_back(before)
+        def work() -> list[str]:
+            behind = self._home_back(before) if going_back else []
             for number, step in wanted:
                 if run.over:
-                    return True
+                    break
                 self._went.emit(run, number, "doing", "")
                 try:
-                    good, note = self._do(run, step)
+                    with self.hud.operator.only_while(lambda: not run.over):
+                        good, note = self._do(run, step)
                 except Stopped:
                     for late, _ in wanted[[n for n, _ in wanted].index(number):]:
                         self._went.emit(run, late, "skipped", "you stopped me")
@@ -239,19 +269,24 @@ class ModesByWord(Feature):
                     good, note = False, str(error)[:200] if isinstance(error, (ValueError, HomeError, Unclear)) else "my hands are not working on this computer"
                 self._went.emit(run, number, "done" if good else "failed", "" if good else note)
             if run.before:
-                run.after = self._home_now()
-            return True
+                try:
+                    run.after = self._home_now()
+                except HomeError:               # then nobody can tell who changed what, and all of it is put back
+                    log.info("How the mode left the home could not be seen")
+            return behind
 
-        def then(_: Any) -> None:
+        def then(behind: Any) -> None:
             if run is not self.now:
                 return
             self._show(run)
             self.sound("done" if not run.wrong else "fail")
             self.say(outcome(name, run.wrong) if not run.stopped else f"Stopped. {name.capitalize()} mode is on in part; “back to normal” ends it.")
+            if behind:
+                self.say(self._not_back(behind).strip())
         if wanted or going_back:
-            self.work(work, then)
+            self._in_turn(work, then)
         else:
-            then(None)
+            then([])
 
     def _step_went(self, run: Run, number: int, state: str, note: str) -> None:
         run.steps[number][1:] = [state, note]
@@ -329,21 +364,39 @@ class ModesByWord(Feature):
         run.undo.clear()
 
     def _home_now(self) -> dict[str, str]:
-        """How each thing at home is, by its id; a blind on its way counts as there."""
-        try:
-            return {thing.id: thing.state.replace("opening", "open").replace("closing", "closed") for thing in self.hud.features["home"]._fresh().things.values()}
-        except (HomeError, KeyError):
-            return {}
+        """How each thing at home is, by its id; a blind on its way counts as there. Raises HomeError when nobody answers: that is
+        not the same as things that were changed."""
+        return {thing.id: thing.state.replace("opening", "open").replace("closing", "closed") for thing in self.hud.features["home"]._fresh().every.values()}
 
-    def _home_back(self, run: Run) -> list[str]:
+    def _home_back(self, run: Optional[Run] = None) -> list[str]:
+        """The home as it was before this mode, and before those whose turn it could not be yet. What cannot be had now is kept for the
+        next "back to normal"."""
+        runs, self._owed = [*([run] if run is not None and run.before else []), *self._owed], []
+        if not runs:
+            return []
         home = self.hud.features.all.get("home")
-        if home is None or not home.on or home.home is None:
+        if home is None or not home.on or not home.where:
             return ["your home is not connected"]
-        try:
-            now = self._home_now()
-            return home.put_back([thing for thing in run.before if run.after.get(thing.id) is None or now.get(thing.id) == run.after[thing.id]])
-        except (HomeError, Unclear) as error:
-            return [str(error)]
+        left = []
+        for one in runs:
+            try:
+                now = self._home_now()
+            except HomeError as error:
+                left.append(f"{str(error)[:1].lower()}{str(error)[1:].rstrip('.')}")
+                self._owed.append(one)
+                continue
+            silent = [thing for thing in one.before if now.get(thing.id, NO_ANSWER[0]) in NO_ANSWER and thing.answers]
+            said, again = home.put_back([thing for thing in one.before if thing not in silent and (one.after.get(thing.id) is None or now.get(thing.id) == one.after[thing.id])])
+            left += [*(f"{thing.name} does not answer" for thing in silent), *said]
+            if silent or again:
+                one.before = [*silent, *again]
+                self._owed.append(one)
+        return list(dict.fromkeys(left))
+
+    def _not_back(self, left: Any) -> str:
+        """What is said of the home when it is not as before."""
+        left = left if isinstance(left, list) else ["your home: that went wrong"]
+        return (f" Not as before: {'; '.join(left[:2])}{f'; and {len(left) - 2} more' if len(left) > 2 else ''}." if left else "") + (" Say “back to normal” and I try again." if left and self._owed else "")
 
     def _end(self) -> None:
         run, self.now = self.now, None
@@ -351,18 +404,16 @@ class ModesByWord(Feature):
         self._own_back(run)
         self.take_back()
         self.hud.changed.emit()
-        opened = any(state == "done" and self._opens(line) for line, state, _ in run.steps)
+        opened = any(state in ("done", "doing") and self._opens(line) for line, state, _ in run.steps)
+        if not self._last.is_set() and any(state == "doing" for _, state, _ in run.steps):
+            self.hud.manager.caption.say("Back to normal, once the step I am at is over.", tag=f"{run.name.upper()[:11]} ENDS", controls=False, linger_ms=4000)
         end = f"{run.name.capitalize()} mode is off."
 
         def then(left: Any) -> None:
             self.sound("done")
-            left = left if isinstance(left, list) else ["your home: that went wrong"]
-            self.say(end + (f" Not as before: {'; '.join(left[:2])}." if left else "") + (" What it opened stays open." if opened else ""))
-        if run.before:
-            def work() -> list[str]:
-                self.hud.operator.begin()
-                return self._home_back(run)
-            self.work(work, then)
+            self.say(end + self._not_back(left) + (" What it opened stays open." if opened else ""))
+        if run.before or self._owed or not self._last.is_set():
+            self._in_turn(lambda: self._home_back(run), then)
         else:
             then([])
 

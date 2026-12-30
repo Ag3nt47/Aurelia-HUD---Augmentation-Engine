@@ -7,7 +7,7 @@ back what it changed.
 
 | Say | What happens |
 |---|---|
-| "workshop mode", "start focus mode" | on; a window shows each step as it is done |
+| "workshop mode", "start calm mode" | on; a window shows each step as it is done |
 | "end workshop mode", "back to normal" | off |
 | "make an evening mode: dim the lights, do not disturb and open Spotify" | a new one, or a new version of one |
 | "add hide the instruments to evening mode" | one more step |
@@ -15,7 +15,8 @@ back what it changed.
 | "delete evening mode" | gone |
 
 Two are there from the start and touch only her own display: **workshop** (do not disturb, instruments shown, another colour theme)
-and **focus** (do not disturb, instruments hidden). One of yours by the same name takes their place.
+and **calm** (do not disturb, instruments hidden). One of yours by the same name takes their place. "Focus mode", "film mode", "quiet
+mode" and the like are no modes of this kind: they tell her to ignore the screen, as they always did.
 
 ## The steps
 
@@ -42,7 +43,8 @@ If a step fails the others are still done; the name beside the time then says PA
 ## Ending
 
 Her display goes back to how it was, and so do lights, music, blinds and warmth at home, except what somebody has changed in the
-meantime. Doors, locks and the alarm stay as they are; for warmth she asks. Programs and servers it opened stay open. One mode is on
+meantime. If a step is still under way it is finished first and then put back, and a question that belongs to the mode is taken away. If your
+home does not answer then, she says what is not as before, and "back to normal" tries it again. Doors, locks and the alarm stay as they are; for warmth she asks. Programs and servers it opened stay open. One mode is on
 at a time. When she is closed, her display is as before and the home stays as it is.
 
 Switch it off in the menu: *Modes: a few steps by one name*.

@@ -42,6 +42,8 @@ class Looking:
         self._told: Any = None
 
     def on(self) -> bool:
+        self._send(("camera", "trying"))        # each time, so that the mark stands before the camera is on
+        self._sleep(0.15)                       # and has the time to be drawn
         self.camera = self._opened()
         self._send(("camera", "on" if self.camera is not None else "none"))
         self._blind = 0
@@ -111,7 +113,7 @@ def open_camera(which: str) -> Any:
 
 class Watching:
     """The HUD's end of it: while this is there, the camera is looked for or on. ``told`` is called on a thread of its own
-    with ("camera", "on", "none", "unready", "lost" or, once all is over, "gone") and ("hands", how it looks, what was done)."""
+    with ("camera", "trying", "on", "none", "unready", "lost" or, once all is over, "gone") and ("hands", how it looks, what was done)."""
 
     def __init__(self, folder: Path, told: Callable[[tuple], None], which: str = "0") -> None:
         self._told = told

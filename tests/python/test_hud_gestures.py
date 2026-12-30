@@ -158,6 +158,10 @@ def test_without_a_camera_she_says_so_once_in_a_line_and_shows_no_mark(room):
     for _ in range(3):
         Camera.made[-1].told(("camera", "none"))
     assert len(notes) == 1 and "no picture from a camera" in notes[0] and not one._mark.isVisible()
+    Camera.made[-1].told(("camera", "trying"))
+    assert one._mark.isVisible()                                    # it may be on from here
+    Camera.made[-1].told(("camera", "none"))
+    assert len(notes) == 1 and not one._mark.isVisible()
     Camera.made[-1].told(("camera", "unready"))
     assert len(notes) == 2 and Camera.made[-1].stopped
     one.tick(0.0)

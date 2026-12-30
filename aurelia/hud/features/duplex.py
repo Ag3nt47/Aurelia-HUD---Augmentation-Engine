@@ -102,6 +102,8 @@ class Talk(Feature):
     def heard(self, text: str) -> None:
         if text != self._said:
             self._whispered = False             # who types is not whispering any more
+            if self._held or self._waiting:     # nor does it wait behind a sentence whose place was kept
+                self._cut(False, typed=True)
         self._said = ""
 
     # -- who has the floor --------------------------------------------------------------------------------------------
@@ -174,6 +176,7 @@ class Talk(Feature):
     def taken(self, text: str, addressed: bool) -> Optional[tuple[str, bool]]:
         """What to make of what was heard: the words to act on and whether they are for her, or None when there is nothing to do."""
         hud = self.hud
+        self._said = ""
         named, words = called(text)
         if hud.on_call and not named and not hud.bar.isVisible():       # the other end of the line is meant, not she
             self._goes_on()
@@ -212,7 +215,7 @@ class Talk(Feature):
         """Whether a yes would answer something."""
         return self.hud.asker.card is not None or self.hud.chat.offer is not None
 
-    def _cut(self, stop: bool) -> None:
+    def _cut(self, stop: bool, typed: bool = False) -> None:
         """Somebody takes the floor. The model hears how far she got, and what was still to be said is not said."""
         hud = self.hud
         heard = hud._real_voice.so_far() if hasattr(hud._real_voice, "so_far") else ""
@@ -221,7 +224,8 @@ class Talk(Feature):
         if said is not None:
             hud.talk.cut_off(f"{heard} …" if heard and heard != said else said)
         hud.hearing.hers(False)
-        hud.hearing.exchange()
+        if not typed:
+            hud.hearing.exchange()
         if stop:
             hud.manager.director.stop()
             if hud.talk.busy:

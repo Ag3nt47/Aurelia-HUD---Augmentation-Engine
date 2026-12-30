@@ -18,9 +18,11 @@ from . import home
 
 MOST_STEPS, MOST_MODES = 12, 30
 #: Hers from the start. They arrange her own display and nothing else.
-BUILT_IN = {"workshop": ["do not disturb", "show the instruments", "theme netrunner"], "focus": ["do not disturb", "hide the instruments"]}
+BUILT_IN = {"workshop": ["do not disturb", "show the instruments", "theme netrunner"], "calm": ["do not disturb", "hide the instruments"]}
 #: No name for a mode: these words mean something else when said with "mode".
 TAKEN = {"observer", "advisor", "assistant", "operator", "whisper", "dictation", "offline", "full screen", "fullscreen", "airplane", "this", "that", "the", "a", "new", "which", "what", "no", "every", "my"}
+#: And these are how somebody tells her to look away from the screen: nobody who relies on that may get less by it.
+HERS = {"focus", "quiet", "movie", "film", "game", "homework", "ignore", "privacy"}
 
 _QUIET = re.compile(r"(?:do not|don't) disturb(?: me)?|(?:be |keep |stay )?(?:quiet|silent)|captions only|no interruptions", re.IGNORECASE)
 _VISOR = re.compile(r"(show|hide)(?: me)? (?:the |your )?instruments", re.IGNORECASE)
@@ -96,6 +98,8 @@ def named(name: str) -> str:
     name = " ".join(name.lower().split()).removeprefix("the ").removesuffix(" mode")
     if not re.fullmatch(r"[^\W_][\w' -]{1,29}", name) or name in TAKEN:
         raise Refused("that is no name for a mode")
+    if name in HERS:
+        raise Refused(f"“{name} mode” means something else to me already")
     return name
 
 

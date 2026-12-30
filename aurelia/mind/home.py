@@ -23,6 +23,7 @@ _KIND = tuple((kind, re.compile(rf"\b(?:{words})\b", re.IGNORECASE)) for kind, w
 _PLAIN = re.compile(r"\b(?:lights?|lamps?|blinds?|curtains?|shutters?|thermostats?|heating|air ?con(?:ditioning)?|garage door|front door|back door|house alarm|ceiling fan)\b", re.IGNORECASE)
 _SMALL = {"the", "my", "our", "a", "an", "all", "of", "in", "on", "at", "to", "every", "both", "please", "s", "here", "room's", "up", "down"}
 _THE = r"(?:(?:the|my|our) )?"
+_HERS = re.compile(r"(?:pause|stop|freeze|halt|cancel)(?: (?:it|that|all|it all|everything|now))*", re.IGNORECASE)        # said of herself, whatever plays at home
 _WHOLE = re.compile(r"\b(?:everything|everywhere|at home|in the (?:whole )?house)\b", re.IGNORECASE)
 
 
@@ -77,7 +78,7 @@ def read(text: str) -> Optional[Wish]:
     """The wish in these words, or None. Whether there is such a thing at home is not known here."""
     text = " ".join(re.sub(r"[’]", "'", text).split()).rstrip(".!? ")
     text = re.sub(r"^(?:(?:please|now|then|and|can you|could you|would you)\s+)+|(?:,? (?:please|for me|again|now))+$", "", text, flags=re.IGNORECASE)
-    if not 4 <= len(text) <= 120:
+    if not 4 <= len(text) <= 120 or _HERS.fullmatch(text):
         return None
     for do, pattern in _READ:
         if found := pattern.fullmatch(text):

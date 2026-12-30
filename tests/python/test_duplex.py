@@ -352,3 +352,10 @@ def test_her_voice_is_held_and_tells_how_far_it_got(stream):
     assert voice.hold(False) and not stream.paused
     voice.stop()
     assert voice._duck == 1.0 and voice.so_far() == "" and done == []
+
+
+@pytest.mark.parametrize("text, kind, rest", [("leave it open", "words", "leave it open"), ("Forget it is raining.", "words", "Forget it is raining."), ("ignore that is what he said", "words", "ignore that is what he said"), ("Leave it, open the map", "stop", "open the map"),
+                                              ("forget about it and open the map", "stop", "open the map"), ("leave it now", "stop", ""), ("drop it.", "stop", ""), ("skip that show me the graph", "stop", "show me the graph"), ("stop everything", "stop", ""),
+                                              ("Stop everything now.", "stop", ""), ("stop everything in the kitchen", "words", "stop everything in the kitchen")])
+def test_a_whole_sentence_is_not_cut_into_a_stop_and_a_rest(text, kind, rest):
+    assert (meant(text).kind, meant(text).rest) == (kind, rest)

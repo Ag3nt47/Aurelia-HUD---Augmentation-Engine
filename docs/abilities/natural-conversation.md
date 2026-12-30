@@ -11,7 +11,7 @@ Aurelia can be cut into in the middle of a sentence, lets a "mm-hm" pass, answer
 | go on speaking for about half a second | is silent, and keeps her place in case it was only a noise |
 | say "yeah, skip that, just show the graph" | drops the rest of what she had to say and shows the graph |
 | say "stop", "that's enough", "never mind" | stops; "Stopped." stands on the screen |
-| say "hold on" or "wait" | holds her place for a minute and a half; "go on" goes on from the same word |
+| say "hold on" or "wait" | holds her place for a minute and a half; "go on" goes on from the same word; anything else you ask, spoken or typed, is answered at once |
 | say anything else | stops and answers it; your words need not hold her name |
 
 Her own voice coming back from the loudspeakers does not interrupt her. She knows what she is playing, finds it in the microphone

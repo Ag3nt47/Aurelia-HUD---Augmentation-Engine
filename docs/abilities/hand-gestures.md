@@ -34,8 +34,8 @@ the OpenCV Zoo, Apache-2.0. "Remove the hand tool" takes them away.
 
 ## The camera, and what is kept
 
-- **CAMERA ON** stands at the top left of the main screen from before the camera opens until it has been let go. The camera's own
-  light is up to the camera.
+- **CAMERA ON** stands at the top left of the main screen from before the camera opens until it has been let go. While she
+  finds no camera, it shows for a moment at each new try. The camera's own light is up to the camera.
 - The pictures stay in a small process of their own, one at a time, and are gone once they were looked at. They are not written
   down, not sent, and not handed to her other parts or to a model. What leaves that process is "took hold", "moved to here".
 - Nobody is recognised: the networks know the joints of a hand, and nothing about whose it is.

@@ -231,7 +231,7 @@ class HandGestures(Feature):
             self.seen = message[1]
             if message[1] != "on":
                 self._leave()
-            self._mark_up(message[1] == "on")
+            self._mark_up(message[1] in ("trying", "on"))
             if not self.on:
                 return
             if message[1] == "on":

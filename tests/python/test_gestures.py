@@ -211,7 +211,7 @@ def test_it_looks_twice_a_second_and_fifteen_times_while_a_hand_is_there():
     clock, sent = [0.0], []
     film = Film(clock)
     looking = camera.Looking(lambda: film, Finder(lambda: [hands.Hand(hand(fist=True))] if 10 <= clock[0] < 20 else []), sent.append, lambda: clock[0], lambda s: None)
-    assert looking.on() and sent == [("camera", "on")]
+    assert looking.on() and sent == [("camera", "trying"), ("camera", "on")]
     counted = {}
     for name, until in (("before", 10), ("there", 20), ("just gone", 22), ("after", 32)):
         was = film.read
@@ -227,10 +227,11 @@ def test_it_looks_twice_a_second_and_fifteen_times_while_a_hand_is_there():
 
 def test_a_camera_that_is_missing_or_pulled_out_is_said_and_tried_again():
     import threading
-    clock, sent, tries, over = [0.0], [], [], threading.Event()
+    clock, sent, tries, told, over = [0.0], [], [], [], threading.Event()
 
     def opened():
         tries.append(1)
+        told.append(sent[-1])
         if len(tries) == 2:
             return Film(clock, lasts=0.0)
         if len(tries) == 4:
@@ -241,7 +242,8 @@ def test_a_camera_that_is_missing_or_pulled_out_is_said_and_tried_again():
         camera.look(opened, Finder(list), sent.append, over, waits=(0.0,))
     finally:
         camera.BLIND = was
-    assert sent == [("camera", "none"), ("camera", "on"), ("camera", "none"), ("camera", "none"), ("camera", "none")]
+    assert [m for m in sent if m[1] != "trying"] == [("camera", "none"), ("camera", "on"), ("camera", "none"), ("camera", "none"), ("camera", "none")]
+    assert told == [("camera", "trying")] * 4                                # said before each try, not after
 
 
 def test_the_process_says_that_its_networks_are_missing_and_ends_when_told_to(tmp_path):

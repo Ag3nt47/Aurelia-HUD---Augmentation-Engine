@@ -40,6 +40,9 @@ class FakeHome:
         self.calls, self.agents, self.asked = [], set(), []
         self.stuck: set[str] = set()            # these take a call and do nothing
         self.redirects = self.breaks = False
+        self.goes = threading.Event()           # cleared, whatever is asked waits
+        self.goes.set()
+        self.hidden: set[str] = set()
         home = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -59,6 +62,7 @@ class FakeHome:
             def _let_in(self):
                 home.agents.add(self.headers.get("User-Agent"))
                 home.asked.append(self.path)
+                home.goes.wait(10)
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 if home.redirects:
                     self._say(302, {}, Location="http://127.0.0.1:9/elsewhere")
@@ -129,7 +133,7 @@ class FakeHome:
         if what == "device_registry":
             return [{"id": "d1", "area_id": "living"}]
         return [{"entity_id": key, "area_id": None if key == "climate.living" else room, "device_id": "d1" if key == "climate.living" else None, "platform": "hue"} for key, room in WHERE.items()] \
-            + [{"entity_id": "switch.child_lock", "entity_category": "config"}]
+            + [{"entity_id": "switch.child_lock", "entity_category": "config"}] + [{"entity_id": key, "hidden_by": "user"} for key in self.hidden]
 
     def act(self, service, given):
         for name in given["entity_id"]:
@@ -152,5 +156,6 @@ class FakeHome:
         return self.things[name]["state"]
 
     def close(self):
+        self.goes.set()
         self.server.shutdown()
         self.server.server_close()

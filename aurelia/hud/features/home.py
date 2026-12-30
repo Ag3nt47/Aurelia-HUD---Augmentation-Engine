@@ -3,7 +3,8 @@
 It is nowhere until the person gives an address and a key made in their Home Assistant. The key goes into the system's keyring
 where there is one, and else lives until she quits; the address and the room this computer stands in are in ``home.json``. Every
 change goes through the operator like all she does: a lock, a door, the alarm and what heats are asked about each time, by card,
-whoever wanted it. The home is asked when somebody asks her, never by itself.
+whoever wanted it; a switch whose name does not say what hangs on it, the first time. The home is asked when somebody asks her,
+never by itself.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBox
 
 from pydantic import BaseModel, Field
 
-from ...control.home import Call, Home, HomeError, House, Thing, address, back_to, careful, drop_key, joined, keep_key, kept_key
+from ...control.home import Call, Home, HomeError, House, Thing, address, back_to, careful, drop_key, joined, keep_key, kept_key, unsure
 from ...control.operator import Stopped
 from ...mind import home as words
 from ...mind.commands import Command
@@ -174,6 +175,7 @@ class HomeControl(Feature):
     prompts = ("I can reach your home again.", "I leave your home alone.")
 
     _asks = Signal(object)
+    _learned = Signal()
 
     def setup(self) -> None:
         self.home: Optional[Home] = None
@@ -182,24 +184,35 @@ class HomeControl(Feature):
         self.card: Optional[KeyCard] = None
         self._open: Optional[tuple[Wish, float]] = None     # a wish that waits for the name of a room
         self._after: Optional[Wish] = None                  # and one that waits for the key
+        self.known: dict[str, str] = {}                     # switches the person has said yes to once, and what they were called then
+        self._try, self._trying = 0, ""                     # which attempt to connect counts, and where it goes: an earlier one comes to nothing
         self._asks.connect(self._ask_key)
+        self._learned.connect(self._keep)
 
     def start(self) -> None:
         try:
             kept = json.loads((data_dir() / "home.json").read_text(encoding="utf-8"))
             self.where, self.here = address(str(kept["address"])), str(kept.get("room") or "")[:60]
+            known = kept.get("known")
+            self.known = {str(key): str(name) for key, name in list(known.items())[:500]} if isinstance(known, dict) else {}
         except (OSError, ValueError, KeyError, TypeError, HomeError):
-            self.where, self.here = "", ""
+            self.where, self.here, self.known = "", "", {}
         if self.where:
-            where = self.where
-            self.work(lambda: self._reach(where, kept_key(where)), self._reached)
+            where, this = self.where, self._begun(self.where)
+            self.work(lambda: self._reach(where, kept_key(where)), lambda found: self._reached(found) if this == self._try else None)
 
     def stop(self) -> None:
+        self._begun("")
         self.home = self.house = self._open = self._after = None
         if self.card is not None:
             self.card.drop()
 
     # -- the way there
+    def _begun(self, where: str) -> int:
+        """An attempt to connect begins, or with no address: none counts any more."""
+        self._try, self._trying = self._try + 1, where
+        return self._try
+
     @staticmethod
     def _reach(where: str, key: str) -> Optional[tuple[Home, Optional[House]]]:
         """Quietly, when she starts: a home that does not answer now is asked again when it is wanted."""
@@ -213,14 +226,17 @@ class HomeControl(Feature):
             return home, None
 
     def _reached(self, found: Optional[tuple]) -> None:
+        self._trying = ""
         if found is not None and self.home is None:
             self.home, self.house = found
 
     def _keep(self) -> None:
+        if not self.where:                      # forgotten meanwhile
+            return
         path = data_dir() / "home.json"
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"address": self.where, "room": self.here}, ensure_ascii=False, indent=2), encoding="utf-8")
+            path.write_text(json.dumps({"address": self.where, "room": self.here, "known": self.known}, ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError as error:
             log.info("The address of the home was not kept: %s", error)
 
@@ -238,24 +254,40 @@ class HomeControl(Feature):
 
     def _given(self, where: str, key: str) -> None:
         self.card = None
+        this = self._begun(where)
 
         def connect() -> tuple:
             try:
                 home = Home(where, key)
-                house = home.look()
+                return home, home.look(), ""
             except HomeError as error:
-                return None, None, str(error), False
-            return home, house, "", keep_key(where, key)
+                return None, None, str(error)
 
         def then(found: Optional[tuple]) -> None:
-            home, house, wrong, kept = found or (None, None, "That did not work.", False)
+            if this != self._try:               # told to forget it, or switched off, while it was on its way: nothing of it is kept
+                return
+            self._trying = ""
+            home, house, wrong = found or (None, None, "That did not work.")
             wish, self._after = self._after, None
             if home is None:
                 self.sound("fail")
                 self.say(wrong)
                 return
             before, self.home, self.house, self.where = self.where, home, house, where
+            if before != where:
+                self.known = {}
             self._keep()
+
+            def store() -> bool:                # a keyring may take its time, and ask for its own password
+                kept = keep_key(where, key)
+                if before and before != where:
+                    drop_key(before)
+                if self.where != where:         # forgotten in the meantime
+                    drop_key(where)
+                return kept
+            self.work(store, lambda kept: ready(house, before, wish, bool(kept)) if self.where == where else None)
+
+        def ready(house: House, before: str, wish: Optional[Wish], kept: bool) -> None:
             self.sound("done")
             rooms = f" in {len(house.rooms)} rooms" if len(house.rooms) > 1 else ""
             self.say(f"Your home is connected: {len(house.operated())} things{rooms}." + ("" if kept else " I keep the key until I quit; there is no keyring here to put it in."))
@@ -284,15 +316,16 @@ class HomeControl(Feature):
             except HomeError as error:
                 self.say(str(error))
         elif order.name == "forget":
-            where, self.where, self.here = self.where, "", ""
-            self.home = self.house = None
+            where, going, self.where, self.here, self.known = self.where, self._trying, "", "", {}
+            self._begun("")
+            self.home = self.house = self._after = None
             try:
                 (data_dir() / "home.json").unlink(missing_ok=True)
             except OSError:
                 pass
             if where:
                 self.work(lambda: drop_key(where))
-            self.say("I have forgotten the way into your home. Its key still works until you delete it in Home Assistant." if where else "I knew no way into a home.")
+            self.say("I have forgotten the way into your home. Its key still works until you delete it in Home Assistant." if where else "All right, I leave it. Nothing of it is kept." if going else "I knew no way into a home.")
         elif order.name == "room":
             room = self._room(order.text)
             if not room:
@@ -387,34 +420,39 @@ class HomeControl(Feature):
                 return home.do(call)
             except HomeError as error:
                 return False, str(error)
-        why = call.why
-        unsure = call.things[0].kind in ("switch", "input_boolean")         # what hangs on it is not known
-        given = dict(risk="high" if why else "medium" if unsure else "low", reason=why or ("what hangs on that switch is not known to me" if unsure else "it is a routine thing at home"),
+        why, switches = call.why, unsure(call.things)       # what hangs on such a switch is not known
+        new = [] if why else [thing for thing in switches if self.known.get(thing.id) != thing.name]
+        given = dict(risk="high" if why else "medium" if switches else "low",
+                     reason=why or (f"what hangs on {joined([thing.name for thing in new])} is not known to me; after one yes your word is enough" if new else "what hangs on that switch is not known to me" if switches else "it is a routine thing at home"),
                      args={"service": call.service, "things": [thing.id for thing in call.things], "data": call.data}, undo="Tell me the opposite, or do it by hand.")
         try:
-            if word:
+            if word and not new:
                 with operator.at_a_word():
                     outcome = operator.elsewhere("home", call.title, call.words(), do, **given)
             else:
                 outcome = operator.elsewhere("home", call.title, call.words(), do, **given)
         except Stopped:
             return False, "Stopped.", False
+        if new and outcome.result != "refused" and operator.autonomy != "operator":      # who lets her act freely was not asked, and has said yes to nothing
+            self.known |= {thing.id: thing.name for thing in new}
+            self._learned.emit()
         said_no = outcome.result == "refused" and outcome.text.startswith("The person said no")
         return outcome.ok, "Then I leave it as it is." if said_no and word else outcome.text, said_no
 
-    def put_back(self, before: list[Thing]) -> list[str]:
-        """Things as they were. Gives what could not be put back, and why."""
-        left = []
+    def put_back(self, before: list[Thing]) -> tuple[list[str], list[Thing]]:
+        """Things as they were. Gives what could not be put back, and why; and those of them that are worth another try."""
+        left, again = [], []
         for thing in {thing.id: thing for thing in reversed(before)}.values():
             calls = back_to(thing)
             if not calls and careful(thing):
                 left.append(f"{thing.name} stays as it is now")
             for call in calls:
-                good, text, _ = self.make(call, True)
+                good, text, said_no = self.make(call, True)
                 if not good:
                     left.append(f"{thing.name}: {text[:1].lower()}{text[1:].rstrip('.')}")
+                    again += [] if said_no else [thing]
                     break
-        return left
+        return left, again
 
     # -- for a model
     def tools(self) -> list[Offered]:

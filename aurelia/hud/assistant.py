@@ -737,7 +737,7 @@ class Assistant(QObject):
                 return True
             self.asker.card.answer("once" if name == "yes" else "no")
         elif name == "stop":
-            self.stop_everything(quiet=self.speaker.current is not None and not self.talk.busy)
+            self.stop_everything(quiet=self.speaker.current is not None and not (self.talk.busy or self._answers or self.operator.busy))       # "May I?" is being said: the question goes too
         elif name == "help":
             self.help()
         elif name == "brief":

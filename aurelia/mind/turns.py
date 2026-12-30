@@ -18,7 +18,8 @@ _LEAD = re.compile(rf"{_END}(?:(?:{_AGREE}|no(?:pe)?|actually|well|so|and|but|pl
 #: What tells that a new request begins, where the listener wrote no comma.
 _NEXT = (r"(?:just|and|then|instead|but|please|now|only|rather|let|let's|show|tell|open|close|give|find|read|search|play|make|put|take|bring|write|type|scan|explain|compare|go|do|is|are|was|did|does|can|could|"
          r"would|what|where|who|when|how|why|which|i)\b")
-_STOP = re.compile(r"(?:(?:skip|drop|leave|forget|ignore)(?: about)?(?: (?:that|it|this|the rest|all that|all of that))(?: (?:part|bit|one|out))?|skip|stop(?: (?:it|that|talking|there|speaking|reading))?|never ?mind(?: (?:that|it))?|"
+_STOP = re.compile(r"(?:(?:drop|leave|forget|ignore)(?: about)?(?: (?:that|it|this|the rest|all that|all of that))(?: (?:part|bit|one|out))?(?=\s*[,.!?…;:-]|\s*$|\s+(?:and|but|just|then|instead|please|now)\b)|"      # "leave it open" and "forget it is raining" are whole sentences
+                   r"skip(?: about)?(?: (?:that|it|this|the rest|all that|all of that))(?: (?:part|bit|one|out))?|skip|stop(?: (?:it|that|everything|talking|there|speaking|reading))?|never ?mind(?: (?:that|it))?|"
                    r"(?:that(?:'s| is) )?enough(?: (?:of that|now))?|(?:be )?quiet|shut up|sh+|hush|cancel(?: (?:that|it))?|not (?:that|now)|"
                    r"i (?:don'?t|do not) (?:need|want|care about) (?:that|this|it|all that))"
                    rf"(?=\s*[,.!?…;:-]|\s*$|\s+{_NEXT})", re.IGNORECASE)

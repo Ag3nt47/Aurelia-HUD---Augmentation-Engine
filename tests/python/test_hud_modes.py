@@ -92,9 +92,9 @@ def test_what_the_person_changed_meanwhile_stays(app, hud):
 def test_one_mode_at_a_time(app, hud):
     before = hud.manager.tokens["name"]
     hud.hear("workshop mode", typed=False)
-    hud.hear("focus mode", typed=False)
-    assert until(app, lambda: hud.said[-1] == "Focus mode is on.") and hud.manager.tokens["name"] == before and hud.features.tag() == "FOCUS"
-    hud.hear("leave focus mode", typed=False)
+    hud.hear("calm mode", typed=False)
+    assert until(app, lambda: hud.said[-1] == "Calm mode is on.") and hud.manager.tokens["name"] == before and hud.features.tag() == "CALM"
+    hud.hear("leave calm mode", typed=False)
     assert hud.sounds.on and not hud.manager.policy.muted
 
 
@@ -146,12 +146,24 @@ def test_other_modes_stay_what_they_were(hud):
 
 
 def test_a_model_may_start_one_only_when_asked(app, hud):
-    assert hud.hands.run(Call("1", "mode", {"name": "nonsense"})).failed and hud.hands.run(Call("2", "mode", {"name": "focus"}), asked=False).failed
-    assert not hud.hands.run(Call("3", "mode", {"name": "Focus mode"})).failed
-    assert until(app, lambda: hud.features.tag() == "FOCUS")
+    assert hud.hands.run(Call("1", "mode", {"name": "nonsense"})).failed and hud.hands.run(Call("2", "mode", {"name": "calm"}), asked=False).failed
+    assert not hud.hands.run(Call("3", "mode", {"name": "Calm mode"})).failed
+    assert until(app, lambda: hud.features.tag() == "CALM")
 
 
 def test_closing_her_gives_her_display_back(hud):
-    hud.hear("focus mode", typed=False)
+    hud.hear("calm mode", typed=False)
     hud.features.close()
     assert hud.sounds.on and not hud.manager.policy.muted
+
+
+def test_words_that_mean_look_away_stay_that_and_name_no_mode(hud, monkeypatch, tmp_path):
+    for name in ("focus", "quiet", "movie", "film", "game", "homework"):
+        assert commands.understand(f"{name} mode").name == "ignore" and commands.understand(f"{name} mode off").name == "unignore"
+        (tmp_path / "modes.json").write_text(json.dumps({name: ["do not disturb"]}))
+        assert name not in hud.features["modes"].book.names() and commands.understand(f"{name} mode").name == "ignore"      # by hand in the file it is none either
+    (tmp_path / "modes.json").unlink()
+    hud.hear("focus mode", typed=False)
+    assert hud.ignoring and hud.features["modes"].now is None
+    monkeypatch.setattr(commands, "also", None)
+    assert all(commands.understand(f"{name} mode") is None for name in BUILT_IN)

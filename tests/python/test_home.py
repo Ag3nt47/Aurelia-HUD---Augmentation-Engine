@@ -82,7 +82,7 @@ def test_what_is_meant(house, said, things):
 
 
 @pytest.mark.parametrize("said", ["lock the computer", "open notepad", "close this window", "turn off the sound effects", "turn on hand gestures", "turn off everything", "how warm is it in Paris", "turn this up",
-                                  "pause the video", "what is the temperature in Tokyo", "set a timer for 10 minutes", "change this to red", "turn up the volume", "make the text bold", "open the window", "stop"])
+                                  "pause the video", "what is the temperature in Tokyo", "set a timer for 10 minutes", "change this to red", "turn up the volume", "make the text bold", "open the window", "stop", "stop everything", "stop everything now", "pause everything", "please stop it all", "stop that"])
 def test_what_is_not_about_the_home_stays_hers(house, said):
     wish = read(said)
     assert wish is None or not names_it(wish, house)
@@ -183,3 +183,48 @@ def test_the_key_goes_into_a_real_keyring_only(monkeypatch):
 def test_rubbish_from_the_home_makes_no_house_fall():
     house = House([None, {"entity_id": "../x"}, {"entity_id": "light.a"}, {"entity_id": "light.b", "attributes": [], "state": None}, {"entity_id": "scene.c", "state": "x", "attributes": {"entity_id": ["scene.c", "light.zz"]}}])
     assert set(house.things) == {"light.a", "light.b", "scene.c"} and words.listing(house) and overview(house)
+
+
+@pytest.mark.parametrize("thing", ["switch.space_heater|Socket Three", "switch.front_door_opener|Entry relay", "switch.a|Heizlüfter", "switch.a|Chauffage salon", "switch.a|Wasserkocher", "switch.a|Immersion", "switch.a|Water valves", "switch.a|Garagentor",
+                                   "switch.a|Gates", "switch.a|Doors", "switch.garage_relay|Relay 2", "input_boolean.a|Haustür", "switch.front_door|Porch lamp", "switch.a|Kettle2", "light.a|Heat lamp", "fan.a|Heater fan", "cover.garage_shutter|Shutter", "switch.a|Puerta principal"])
+def test_what_heats_or_opens_is_known_by_its_name_or_its_id(thing):
+    assert careful(control.Thing(*thing.split("|")))
+
+
+@pytest.mark.parametrize("thing", ["switch.a|Home Theater", "switch.a|Outdoor plug", "switch.a|Clock", "switch.a|Motor", "switch.a|Monitor", "switch.a|Ventilator", "switch.a|Front door light", "light.oven_light|Oven light", "switch.a|Garagenlicht",
+                                   "media_player.fireplace|Fireplace speaker", "switch.a|Block lamp", "switch.a|Navigate"])
+def test_what_only_sounds_a_little_like_it_is_not(thing):
+    assert not careful(control.Thing(*thing.split("|")))
+
+
+def test_a_scene_is_judged_by_what_is_hidden_and_what_is_in_a_group_too():
+    states = [{"entity_id": "switch.garage_relay", "state": "off", "attributes": {"friendly_name": "R2"}}, {"entity_id": "switch.k", "state": "off", "attributes": {"friendly_name": "Fryer"}}, {"entity_id": "light.a", "state": "off", "attributes": {}},
+              {"entity_id": "switch.all", "state": "off", "attributes": {"friendly_name": "All plugs", "entity_id": ["switch.k"]}},
+              *({"entity_id": f"scene.{name}", "state": "x", "attributes": {"entity_id": held}} for name, held in (("one", ["switch.garage_relay"]), ("two", ["switch.all"]), ("three", ["light.a"]), ("four", ["lock.gone"]), ("five", ["switch.garage_opener"])))]
+    house = House(states, {"entities": {"switch.garage_relay": {"hidden_by": "user"}}})
+    assert "switch.garage_relay" not in house.things and "switch.garage_relay" in house.every
+    assert [bool(careful(house.things[f"scene.{name}"])) for name in ("one", "two", "three", "four", "five")] == [True, True, False, True, True]
+
+
+def test_a_switch_that_says_nothing_of_what_hangs_on_it_is_not_known():
+    switch, lamp = control.Thing("switch.r3", "Relay 3"), control.Thing("switch.r4", "Hall lamp")
+    scene = control.Thing("scene.a", "Evening", holds=(control.Thing("light.a", "A"), switch, lamp))
+    assert control.unsure((switch, lamp)) == [switch] and control.unsure((scene,)) == [switch] and control.unsure((control.Thing("light.x", "X"),)) == []
+
+
+def test_work_that_is_not_wanted_any_more_is_not_done_even_with_a_yes(tmp_path):
+    from aurelia.control.operator import Stopped
+    wanted, did, seen = [True], [], []
+
+    def ask(question):
+        seen.append(question.wanted())
+        wanted.clear()
+        return "once"
+    operator = Operator(ledger=Ledger(tmp_path / "l.jsonl"), ask=ask)
+    go = lambda: operator.elsewhere("home", "A", "A", lambda: (did.append(operator.busy), (True, "Done."))[1], risk="high", reason="r", args={})        # noqa: E731
+    with operator.only_while(lambda: bool(wanted)), pytest.raises(Stopped):
+        go()
+    assert did == [] and seen == [True] and not operator.busy
+    operator._ask = lambda question: "once" if question.wanted is None else "no"
+    assert go().ok and did == [True]                                         # nothing else is held up by it
+    operator.close()

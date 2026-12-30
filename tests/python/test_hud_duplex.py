@@ -281,3 +281,22 @@ def test_all_of_it_from_the_sound_in_the_room_to_what_she_does(app, talking, sai
         assert did == ["show the graph."] and states[2] == "held" and seen[2][0] <= 5.8 and talking.voice.now is None
     else:
         assert did == [] and states == ["speaks", "ducked", "speaks"] and reader.read_so_far == 1
+
+
+@pytest.mark.parametrize("typed", ["what time is it", "whisper mode off"])
+def test_what_is_typed_after_hold_on_is_answered_at_once(app, talking, typed):
+    talking._on_began()
+    talking._on_heard("Hold on.", False)
+    assert talking.voice.held
+    until = talking.hearing.talking_until
+    talking.hear(typed, typed=True)
+    assert not talking.voice.held and len(talking.voice.said) == 2 and talking.voice.now == talking.voice.said[-1] and "The second" not in talking.voice.now
+    assert talking.cuts == ["The report …"] and not talking.turn._lost.isActive() and talking.hearing.talking_until == until      # and typing opens no ear
+
+
+def test_leave_it_open_is_not_open(app, talking):
+    did = []
+    talking.hear = lambda text, typed: did.append(text)
+    talking._on_began()
+    talking._on_heard("Leave it open.", False)
+    assert did == ["Leave it open."]
