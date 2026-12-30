@@ -11,10 +11,21 @@
 
 from __future__ import annotations
 
+import itertools
+import time
 import base64
 from typing import Any, Mapping, Optional, Sequence
 
 from .schema import SceneError, accept, to_wire
+
+
+_count = itertools.count(1)
+
+
+def fresh() -> str:
+    """The end of a story's id that no other story has. The clock alone will not do: on Windows it moves in steps of some 16 ms, and
+    two windows opened within one step would be one."""
+    return f"{time.monotonic_ns()}n{next(_count)}"
 
 
 class Story:

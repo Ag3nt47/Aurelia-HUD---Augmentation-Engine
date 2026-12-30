@@ -31,7 +31,7 @@ from ..mind.scholar import Look, _an
 from ..mind.sureness import doubt, with_doubt
 from ..sense.snap import distance
 from ..spatial.paths import data_dir
-from ..spatial.storyteller import Story
+from ..spatial.storyteller import Story, fresh
 from .newsdesk import ORDERS as NEWS
 from .newsdesk import NewsDesk
 from .whereabouts import Whereabouts
@@ -767,7 +767,7 @@ class Proof(QObject):
             return False
         if look.track is not None:
             self.research.follower.right(look.track, first(look.name), look.chance)
-        look.story = f"{look.story.split('_')[0]}_r{time.monotonic_ns() % 10000}"
+        look.story = f"{look.story.split('_')[0]}_r{fresh()}"
         self.host.say(f"Good: {_an(first(look.name), look.sort)} it is.")
         self.research.scholar.again(look)
         return True

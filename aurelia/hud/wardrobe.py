@@ -18,7 +18,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ..mind import clothes, eyes as sight
 from ..mind.abilities import BY_KEY, megabytes
 from ..mind.tracks import Track
-from ..spatial.storyteller import Story
+from ..spatial.storyteller import Story, fresh
 
 log = logging.getLogger("aurelia.hud")
 STORY = "aurelia-video-person"
@@ -41,7 +41,7 @@ class _Person:
     number: Optional[int] = None                    # in a video
     spot: Optional[tuple[float, float, float, float]] = None        # on the screen, in a photo
     turn: int = 0                                   # which picture was on the screen: another one, and this is over
-    story: str = field(default_factory=lambda: f"{STORY}-{time.monotonic_ns()}")
+    story: str = field(default_factory=lambda: f"{STORY}-{fresh()}")
     began: float = field(default_factory=time.monotonic)
     left: float = 0.0                               # when the pointer left them, or they left the picture
     known: float = 0.0                              # when all that was found stood in the window

@@ -292,3 +292,9 @@ def test_who_walks_by_under_a_pointer_that_lies_still_is_not_taken(follower):
     follower.at[0] = 190                                                   # the pointer goes to them
     follower._with = (8, time.monotonic() - 1.0)
     assert follower._pointed_at().number == 8
+
+
+def test_two_people_within_one_step_of_the_clock_have_a_window_each(monkeypatch):
+    from aurelia.spatial import storyteller
+    monkeypatch.setattr(storyteller.time, "monotonic_ns", lambda: 1045875000000)       # Windows moves it every 16 ms
+    assert storyteller.fresh() != storyteller.fresh()

@@ -42,7 +42,7 @@ from ..sense.profile import burst_threads
 from ..sense.snap import Target, distance
 from ..sense.watch import Focus
 from ..spatial.paths import set_store
-from ..spatial.storyteller import Story
+from ..spatial.storyteller import Story, fresh
 
 from .ambient import PLACE_STORY, SIGN_STORY, Ambient
 from .sightings import Sightings
@@ -836,7 +836,7 @@ class Research(QObject):
         def work() -> None:
             from ..mind.scholar import TAIL
             number = TAIL.fullmatch(name.upper().replace(" ", ""))
-            look = Look(story=f"{STORY}-asked-{time.monotonic_ns()}", target=Target("word", (0, 0, 1, 1), label=name, window=host.attention.subject if host.attention else ""), key=("asked", name), began=time.monotonic(), about="aircraft" if number else "words", name=number.group() if number else name, sure="sure")
+            look = Look(story=f"{STORY}-asked-{fresh()}", target=Target("word", (0, 0, 1, 1), label=name, window=host.attention.subject if host.attention else ""), key=("asked", name), began=time.monotonic(), about="aircraft" if number else "words", name=number.group() if number else name, sure="sure")
             look.found = self.scholar.lookup.aircraft(look.name) if number else self.scholar.lookup.about(name)
             if fetch.unreached(look.began):         # nobody could be asked: what she has kept, and from when it is
                 look.found = look.found if not look.found.empty else (None if number else self.scholar.lookup.shelf(name)) or look.found
@@ -1471,7 +1471,7 @@ class Research(QObject):
         look = Look(Target("image", (x, y, w, h), label=name, window=self._video.window if self._video else "", app=self._video.app if self._video else ""), ("asked", "track", track.number, time.monotonic()),
                     time.monotonic(), about="picture", state="researching", name=name, sort=best.sort if named else "vehicle" if track.name.lower() in ("car", "truck", "bus") else "thing",
                     sure=seen.sure if named else "likely", sight=seen if named else None, picture=pictures[0], jpeg=jpeg, record=step,
-                    story=first.story if first is not None else f"{STORY}-track-{time.monotonic_ns()}", track=track.number, noted=first is not None)     # its window stood before its name: no line of its own is put up for that
+                    story=first.story if first is not None else f"{STORY}-track-{fresh()}", track=track.number, noted=first is not None)     # its window stood before its name: no line of its own is put up for that
         look.target.extra["kind"] = track.name
         self.record.add("named", name=name, sort=look.sort, sure=look.sure, about="track", of=step, guesses=[[g.name, round(g.score, 3)] for g in seen.guesses])
         if not mine:
@@ -1543,7 +1543,7 @@ class Research(QObject):
         kind, words = track.name.lower(), self.follower.words(track, closer=False)
         look = Look(Target("image", tuple(self.follower.area or (0, 0, 1, 1)), label=kind, window=self._video.window if self._video else "", app=self._video.app if self._video else ""),
                     ("asked", "track", track.number, time.monotonic()), time.monotonic(), about="picture", state="researching", name=kind,
-                    sort="vehicle" if kind in ("car", "truck", "bus") else "thing", sure="likely", story=f"{STORY}-track-{time.monotonic_ns()}", track=track.number, noted=True)
+                    sort="vehicle" if kind in ("car", "truck", "bus") else "thing", sure="likely", story=f"{STORY}-track-{fresh()}", track=track.number, noted=True)
         look.target.extra["kind"] = track.name
         look.rows = {"Colour": track.colour} if track.colour else {}
         self.scholar.standing = look            # before anything that takes time: her closer look, on a thread of its own, goes by it
