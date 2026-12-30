@@ -40,6 +40,7 @@ class Noted(ScriptedBrain):
 def hud(app, helper, tmp_path):
     helper.features.start()
     helper.feature = helper.features["servers"]
+    assert until(app, lambda: not helper.feature.hub._first)       # she reads her file once as she starts, on a thread: before a test writes it
     helper.noted = Noted([])
     helper.talk.brain = helper.noted
     helper.asked = []
