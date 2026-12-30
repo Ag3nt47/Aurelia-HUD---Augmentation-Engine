@@ -1288,7 +1288,7 @@ class Assistant(QObject):
         self._hidden = None
         if self._covered(focus.point) and not focus.pinned:
             self._hidden = focus if focus.target else None
-            focus = Focus(None, point=focus.point)  # over one of Aurelia's own windows
+            focus = Focus(None, point=focus.point, gone=focus.gone)     # over one of Aurelia's own windows
         before = self._on
         self._finish_look(before)
         same = before and focus.target and before.target and before.target.key() == focus.target.key()

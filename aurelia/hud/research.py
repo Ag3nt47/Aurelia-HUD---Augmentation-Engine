@@ -526,7 +526,10 @@ class Research(QObject):
 
     def on_focus(self, focus: Optional[Focus]) -> None:
         self._gone.start()
-        if focus is not None and focus.gone != self._turns:
+        # Only the senses count the pictures. A focus the HUD makes up itself (the pointer on one of her own windows,
+        # nothing at all) knows no count: taken for a count of none, it once passed for another picture every time the
+        # hand went to one of her buttons.
+        if focus is not None and focus.gone >= 0 and focus.gone != self._turns:
             self._turns = focus.gone
             self.proof.leave()
             self.closeups.clear()               # another picture is there now, and what is up is about the last one

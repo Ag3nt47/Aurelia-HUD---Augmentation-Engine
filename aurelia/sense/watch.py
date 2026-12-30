@@ -54,7 +54,7 @@ class Focus:
     point: tuple[int, int] = (0, 0)
     at: float = 0.0
     keyboard: bool = False      # the keyboard led here, and the pointer is somewhere else
-    gone: int = 0               # how often what was found in a picture went with it: another one is there now
+    gone: int = -1              # how often what was found in a picture went with it: another one is there now. Below zero: not known
     playing: Optional[tuple] = None     # a video that plays while nobody is at the pointer: its frame, window, app and process
 
 
@@ -248,7 +248,7 @@ class Watch:
                     focus = self._look(finder, eyes, reader, x, y, rested, lead)
                 except Exception as error:
                     _tell("A look at the screen failed", error)
-                    focus = Focus(None, point=(x, y))
+                    focus = Focus(None, point=(x, y), gone=self._gone, playing=self._playing)
                 self.pass_ms = (time.perf_counter() - began) * 1000
                 last_seen, seen_point = time.monotonic(), (x, y)
                 told = (focus.target.key() if focus.target else None, focus.target and focus.target.rect, focus.target and focus.target.extra.get("turn"), focus.gone, focus.locked, focus.pinned, focus.keyboard, focus.playing)

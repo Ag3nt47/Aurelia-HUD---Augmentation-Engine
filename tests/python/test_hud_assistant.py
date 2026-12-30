@@ -489,6 +489,36 @@ def test_what_lies_under_a_window_of_hers_is_not_looked_at_while_the_pointer_is_
     assert asked[-1] is field
 
 
+def test_a_focus_she_makes_up_herself_is_not_another_picture(app, helper, monkeypatch):
+    """Another picture came once this session, so the count of that stands at one. Then the hand goes to her button:
+    the focus the HUD makes up for "on one of her own windows" knows no count, and what is up must stay for the press."""
+    from aurelia.hud import research as module
+    from aurelia.mind.lookup import Found
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    from aurelia.sense.watch import Focus
+    assistant = helper[0] if isinstance(helper, tuple) else helper
+    monkeypatch.setattr(module.QCursor, "pos", staticmethod(lambda: module.QPoint(150, 150)))
+    work = assistant.research
+    picture = Target("image", (100, 100, 600, 400))
+    work.on_focus(Focus(picture, locked=True, rungs=(picture,), point=(150, 150), gone=1))      # the senses: another picture once
+    photo = Look(picture, ("image", "", 1), 0.0, about="picture", name="harbour", sort="place", sure="sure", found=Found("harbour", "place", title="Harbour", text="A harbour."))
+    photo.state = "ready"
+    work.scholar.standing = photo
+    work._show(work.scholar.scene(photo))
+    up = lambda: (story := assistant.manager.stories.get(photo.story)) is not None and story.state == "open"
+    assert until(app, up)
+    assistant.manager.director.stop()
+    left = []
+    monkeypatch.setattr(work.record, "add", lambda kind, **facts: left.append((kind, facts.get("why"))))
+    assert Focus(None).gone < 0
+    work.on_focus(Focus(None, point=(1400, 500)))           # made up by the HUD: the pointer is on a window of hers
+    work.on_focus(Focus(picture, locked=True, rungs=(picture,), point=(150, 150), gone=1))      # and back on the picture
+    assert up() and not [w for k, w in left if k == "left"], left
+    work.on_focus(Focus(picture, locked=True, rungs=(picture,), point=(150, 150), gone=2))      # now another one really is there
+    assert ("left", "another picture is where it was") in left
+
+
 def test_what_is_up_about_a_page_goes_when_the_page_changes(app, helper, monkeypatch):
     """Also when the pointer rests on one of her windows: a new page must not carry the last one's."""
     from aurelia.hud import research as module
