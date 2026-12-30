@@ -80,6 +80,7 @@ def test_what_a_model_describes_wrongly_is_told_and_not_shown(app, hud):
 
 def test_it_folds_away_with_its_task_and_comes_back_as_it_was(app, hud):
     apps, story = hud.features.all["apps"], "aurelia-apps-paint"
+    hud.manager._pointer_on = lambda *_: None                # wherever the pointer of this computer is
     apps._at = "budget.xlsx"
     apps.make({**PAINT, "set": {"area": 70}})
     assert until(app, lambda: is_open(hud, story))

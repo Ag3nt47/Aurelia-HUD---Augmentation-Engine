@@ -10,7 +10,7 @@ import math
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
@@ -173,7 +173,7 @@ class Nets:
         given = (cv2.resize(picture[..., :3], (wide, tall), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC).astype(np.float32) / 255 - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
         with quiet.counting(quiet.SOON if soon else quiet.LOWEST):
             chart = self._net("reader", "where.onnx", soon).run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
-        out = []
+        out, doubtful = [], []
         for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
             if len(outline) < 4:
                 continue
@@ -192,9 +192,17 @@ class Nets:
             middle, size = (cx * width / wide, cy * height / tall), ((a + more) * width / wide, (b + more) * height / tall)
             if known is not None and known(Written("", 0.0, middle, size, tilt).box):
                 continue
-            text, score = self.line(_cut(picture, middle, size, tilt), letters=letters, soon=soon, fine=fine)
-            if score >= least and text:
+            strip = _cut(picture, middle, size, tilt)
+            text, score = self.line(strip, letters=letters, soon=soon)
+            if text and (score >= least or fine and score >= least - 0.25):
                 out.append(Written(text, score, middle, size, tilt))
+                if fine and score < SURE:
+                    doubtful.append((size[1], len(out) - 1, strip))
+        for tall, n, strip in sorted(doubtful, key=lambda one: -one[0])[:FINE_LINES]:
+            text, score = self.finer(strip, out[n].score, soon)
+            if text:
+                out[n] = replace(out[n], text=text, score=score)
+        out = [one for one in out if one.score >= least]
         return sorted(out, key=lambda w: (round(w.middle[1] / 12), w.middle[0]))
 
     def lettering(self, picture: np.ndarray, longest: int = 480) -> list[tuple[int, int, int, int]]:
@@ -215,7 +223,7 @@ class Nets:
             out.append((round((x - grow) * width / wide), round((y - grow) * height / tall), round((w + 2 * grow) * width / wide), round((h + 2 * grow) * height / tall)))
         return out
 
-    def line(self, strip: np.ndarray, turned: bool = True, letters: str = "", soon: bool = False, fine: bool = False) -> tuple[str, float]:
+    def line(self, strip: np.ndarray, turned: bool = True, letters: str = "", soon: bool = False) -> tuple[str, float]:
         """One line of lettering, already cut out and level. Either way up. With ``letters`` the reader of a country reads it too, and is
         believed where it is about as sure: it knows the accents, or a script the other has never seen."""
         best = self._line("reader", strip, turned, soon)
@@ -223,11 +231,15 @@ class Nets:
             other = self._line(f"reader_{letters}", strip, turned, soon)
             if other[0] and other[1] >= best[1] - 0.06:
                 best = other
-        if fine and best[1] < SURE and self.abilities.has("reader_fine"):
-            other = self._line("reader_fine", strip, turned, soon)
-            if other[0] and other[1] >= max(0.6, best[1] - 0.15):       # it is right more often, and says so less loudly
-                return other
         return best
+
+    def finer(self, strip: np.ndarray, before: float, soon: bool = False) -> tuple[str, float]:
+        """The large, slow reader's word on a line the quick one was not sure of. ("", 0) when it has nothing better.
+        It is right more often than the quick one, and says so less loudly."""
+        if not self.abilities.has("reader_fine"):
+            return "", 0.0
+        text, score = self._line("reader_fine", strip, False, soon)
+        return (text, score) if text and score >= max(0.6, before - 0.15) else ("", 0.0)
 
     def _line(self, reader: str, strip: np.ndarray, turned: bool, soon: bool) -> tuple[str, float]:
         import cv2
@@ -301,6 +313,7 @@ def _shared(a: Box, b: Box) -> float:
 
 #: What the finder was taught to look for, in its order.
 #: What the quick finder knows, in its order.
+FINE_LINES = 4                  # of one sign, the largest: a menu is not a name
 SURE = 0.93                     # lettering read this well is right; below it the large reader is asked
 _COMMON = tuple(" ".join(name.split()).capitalize() for name in """person|bicycle|car|motorcycle|airplane|bus|train|truck|boat|traffic light|fire hydrant|stop sign|
 parking meter|bench|bird|cat|dog|horse|sheep|cow|elephant|bear|zebra|giraffe|backpack|umbrella|handbag|

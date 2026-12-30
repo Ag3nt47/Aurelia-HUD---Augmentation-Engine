@@ -71,7 +71,11 @@ class Sighting:
     @property
     def sure(self) -> bool:
         """Whether it says what is written here. One hazy reading, never confirmed, is not a sign that was read."""
-        return self.kind != SIGN or bool(self.fixed) or self.told or sum(times for times, _ in self.said.values()) >= 2 or max((good for _, good in self.said.values()), default=0.0) >= 0.88
+        if self.kind != SIGN or self.told:
+            return True
+        if self.fixed:
+            return self.said.get(self.fixed, (0, 0.0))[1] >= 0.75
+        return sum(times for times, _ in self.said.values()) >= 2 or max((good for _, good in self.said.values()), default=0.0) >= 0.88
 
 
 def flat(text: str) -> str:

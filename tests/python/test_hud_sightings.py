@@ -59,19 +59,19 @@ def test_a_number_on_an_aircraft_is_one_and_the_same_on_a_wall_is_none(playing):
     assert [one.text for one in mine.album.known(CALLSIGN)] == ["D-ABYT"]
 
 
-def test_only_a_doubtful_sign_is_given_to_the_large_reader():
+def test_the_large_reader_has_the_last_word_only_where_it_is_about_as_sure():
     from aurelia.mind.nets import Nets
-    asked = []
 
-    class Two(Nets):
-        def __init__(self):
-            self.abilities = type("Has", (), {"has": staticmethod(lambda key: key == "reader_fine")})()
+    class Large(Nets):
+        def __init__(self, has):
+            self.abilities = type("Has", (), {"has": staticmethod(lambda key: has)})()
 
         def _line(self, reader, strip, turned, soon):
-            asked.append(reader)
-            return {"reader": self.quick, "reader_fine": ("Velhinho", 0.8)}[reader]
-    nets = Two()
-    nets.quick = ("Delhinho", 0.85)
-    assert nets.line(None, fine=True) == ("Velhinho", 0.8) and nets.line(None) == ("Delhinho", 0.85)
-    nets.quick, asked[:] = ("Bank Sepah", 0.99), []
-    assert nets.line(None, fine=True) == ("Bank Sepah", 0.99) and asked == ["reader"]
+            assert reader == "reader_fine" and not turned
+            return self.says
+    nets = Large(True)
+    nets.says = ("Velhinho", 0.8)
+    assert nets.finer(None, 0.93) == ("Velhinho", 0.8) and nets.finer(None, 0.99) == ("", 0.0)
+    nets.says = ("Vslh", 0.5)
+    assert nets.finer(None, 0.4) == ("", 0.0)
+    assert Large(False).finer(None, 0.7) == ("", 0.0)

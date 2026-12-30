@@ -91,7 +91,8 @@ class Sightings(QObject):
                 continue
             room = 0.35 * tall
             view = picture[max(0, int(top - room)):min(height, int(bottom + room)), max(0, int(left - room)):min(width, int(right + room)), ::-1].copy()
-            self.album.sign([tail[0]] if tail else lines, [keys.get(id(p), "") for p in pieces], view, at, score, tall, CALLSIGN if tail else SIGN)
+            self.album.sign([tail[0]] if tail else lines, [keys.get(id(p), "") for p in pieces], view, at, score,
+                            tall * (0.45 if left < 4 or top < 4 or right > width - 4 or bottom > height - 4 else 1.0), CALLSIGN if tail else SIGN)     # cut off by the edge: not the view to keep
         with self._wake:
             self._wake.notify_all()
 
@@ -276,6 +277,7 @@ class Sightings(QObject):
 def closely(nets: Any, one: Sighting, letters: str = "", fine: bool = False) -> Optional[tuple[list[str], float]]:
     """A sign read again from its best views, larger than it stood in the picture: its lines, and how well they were read."""
     best: Optional[tuple[list[str], float]] = None
+    read_well = max((len(flat("".join(said))) for said, (_, good) in one.said.items() if good >= 0.9), default=0)
     for _, view in list(one.views[:2]):
         large = round(min(4.0, max(1.0, 640 / max(view.shape[:2]))) * max(view.shape[:2]))
         boards = signs.whole(nets.writing(view[..., ::-1], 0.6, longest=large, letters=letters, fine=fine))
@@ -284,11 +286,11 @@ def closely(nets: Any, one: Sighting, letters: str = "", fine: bool = False) -> 
         board = max(boards, key=lambda board: sum(len(p.text) for row in board for p in row))
         pieces, lines = [p for row in board for p in row], [" ".join(p.text for p in row) for row in board]
         score = sum(p.score for p in pieces) / len(pieces)
-        if not any(alike(a, b) for a in lines for b in one.lines) and len(flat("".join(lines))) < (0.6 if fine else 1.0) * len(flat(one.text)):
+        if not any(alike(a, b) for a in lines for b in one.lines) and len(flat("".join(lines))) < (0.6 if fine else 1.0) * len(flat(one.text)) or len(flat("".join(lines))) < 0.9 * read_well:
             continue                    # a corner of it only
         if best is None or score * len(flat("".join(lines))) > best[1] * len(flat("".join(best[0]))):
             best = (lines, score)
-        if score >= SURE:
+        if score >= (0.8 if fine else SURE):
             break
     return best
 
