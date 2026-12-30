@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from ..mind import fetch
 from ..mind.agenda import Agenda, local_now
 from ..mind.commands import Command
 from ..mind.foresight import ASKED, DAY, MAP, PLAN, Foresight, Showing, moved
@@ -425,14 +426,14 @@ class Guide(QObject):
         return True
 
     def _weather(self, place) -> None:
-        research = self.host.research
+        research, began = self.host.research, time.monotonic()
         try:
             got = research.scholar.lookup.weather_now(place.lat, place.lon) if research.scholar.online else {}
         except Exception as error:
             log.info("No weather: %s", error)
             got = {}
         if not got:
-            research._say.emit(f"I cannot get the weather for {place.name} just now.")
+            research._say.emit(fetch.cannot(f"get the weather for {place.name}") if fetch.unreached(began) else f"I cannot get the weather for {place.name} just now.")
             return
         research._say.emit(f"In {place.name} it is {got['Now'].replace(', ', ' and ', 1)}. Tomorrow: {got['Tomorrow']}.")
         from ..spatial.storyteller import Story

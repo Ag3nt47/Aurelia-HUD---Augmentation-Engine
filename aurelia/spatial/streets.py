@@ -21,6 +21,7 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
 from .. import __version__
+from ..mind import fetch
 from .paths import data_dir
 
 TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -76,7 +77,7 @@ class Streets(QObject):
             fresh = False
         image = QImage(str(path)) if fresh else QImage()
         if image.isNull():
-            if (z, x, y) not in self._asked and time.monotonic() - self._failed.get((z, x, y), -1e9) > 60:
+            if (z, x, y) not in self._asked and not fetch.held and time.monotonic() - self._failed.get((z, x, y), -1e9) > 60:
                 self._wanted[(z, x, y)] = None
                 while len(self._wanted) > 40:   # the view moved on
                     self._wanted.popitem(last=False)
@@ -88,7 +89,7 @@ class Streets(QObject):
         return self._have[key]
 
     def _pump(self) -> None:
-        while self.on and self._wanted and len(self._asked) < AT_ONCE:
+        while self.on and not fetch.held and self._wanted and len(self._asked) < AT_ONCE:
             spot, _ = self._wanted.popitem(last=True)
             self._asked.add(spot)
             reply = self._get(self._tiles.format(z=spot[0], x=spot[1], y=spot[2]))
@@ -152,7 +153,7 @@ class Streets(QObject):
         QTimer.singleShot(max(0, int(wait * 1000)), self, lambda: self._ask(address, done))
 
     def _ask(self, address: str, done: Callable[[Optional[tuple[float, float]]], None]) -> None:
-        if not self.on:
+        if not self.on or fetch.held:
             return done(None)
         reply = self._get(f"{self._search}?{urlencode({'q': address, 'format': 'jsonv2', 'limit': 1})}")
 

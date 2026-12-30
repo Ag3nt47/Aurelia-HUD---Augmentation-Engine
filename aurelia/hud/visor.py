@@ -66,6 +66,7 @@ class Readings:
     vitals: dict[str, float] = field(default_factory=dict)
     locked: bool = False            # rested on long enough to be told about
     title: str = ""                 # what kind of thing it is
+    tag: str = ""                   # a state of hers that lasts, in a word or two
 
 
 class Piece(QWidget):
@@ -151,10 +152,10 @@ class TimeTape(Piece):
     def says(self, r: Readings) -> Any:
         around = [m for m in r.marks if abs((m.at - r.now).total_seconds()) < 5400]
         ahead = next((m for m in r.marks if m.at >= r.now), None)
-        return r.now.replace(second=0, microsecond=0), tuple(around), ahead if ahead and ahead.at - r.now < timedelta(hours=18) else None
+        return r.now.replace(second=0, microsecond=0), tuple(around), ahead if ahead and ahead.at - r.now < timedelta(hours=18) else None, r.tag
 
     def draw(self, painter, tone, soft, words) -> None:
-        now, around, ahead = self._shown
+        now, around, ahead, tag = self._shown
         w, middle = self.width(), self.width() / 2
         self.plate(painter, QRectF(0.5, 0.5, w - 1, 29))
         painter.save()
@@ -165,7 +166,7 @@ class TimeTape(Piece):
             long = minute.minute % 30 == 0
             painter.setPen(QPen(tone if long else soft, 1))
             painter.drawLine(QPointF(x, 29), QPointF(x, 20 if long else 24))
-            if long and abs(x - middle) > 34:
+            if long and abs(x - middle) > 34 and not (tag and x < 144):
                 self.write(painter, QRectF(x - 24, 4, 48, 14), f"{minute:%H:%M}", words, -3, flags=CENTRE)
             minute += timedelta(minutes=5)
         for mark in around:
@@ -178,6 +179,9 @@ class TimeTape(Piece):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawPolygon([QPointF(middle - 5, 30), QPointF(middle + 5, 30), QPointF(middle, 23)])
         self.write(painter, QRectF(middle - 34, 3, 68, 16), f"{now:%H:%M}", words, 0, True, CENTRE)
+        if tag:
+            painter.fillRect(QRectF(8, 3, 112, 15), paint.color(self.tokens["panel"], 0.9))
+            self.write(painter, QRectF(12, 3, 106, 15), tag, paint.color(self.tokens["severity"]["warning"]), -3, True)
         if ahead:
             left = round((ahead.at - now).total_seconds() / 60)
             painter.fillRect(QRectF(20, 31, w - 40, 16), paint.color(self.tokens["panel"], 0.78))

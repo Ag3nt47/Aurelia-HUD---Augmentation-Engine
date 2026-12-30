@@ -88,6 +88,7 @@ def make() -> dict[str, np.ndarray]:
         "ask": line((0, 0.5, glass(e, 0.11, 28)), (0.085, 0.3, tick()), (0.085, 0.7, glass(b, 0.22, 18))),
         "done": line((0, 0.4, glass(c, 0.14, 24)), (0.045, 0.4, glass(e, 0.16, 22)), (0.09, 0.35, tick()), (0.09, 0.65, glass(g, 0.28, 15))),
         "fail": line((0, 0.5, tick(2200)), (0, 0.7, glass(622, 0.1, 28)), (0.1, 0.8, glass(466, 0.18, 20))),
+        "fallback": line((0, 0.45, glass(g, 0.16, 20)), (0.09, 0.4, glass(c, 0.18, 18)), (0.18, 0.35, glass(c * 0.75, 0.3, 12))),     # one power gives way to another: soft, and falling
         "click": tick(3000, 0.014),
         "type": line(*((at, loud, tick(pitch, 0.01)) for at, loud, pitch in ((0, 0.6, 2900), (0.055, 0.45, 3300), (0.1, 0.6, 2700), (0.17, 0.5, 3100)))),
         "fetch": line(*((0.05 * n, 0.5, glass(p, 0.09, 42)) for n, p in enumerate((high, g, e)))),
@@ -100,7 +101,7 @@ def make() -> dict[str, np.ndarray]:
 
 
 #: What each one is for, for the settings and the guide.
-NAMES = ("lock", "detail", "scan", "found", "deeper", "open", "close", "notice", "warning", "ask", "done", "fail", "click", "type", "fetch", "fetched", "clear", "start", "ignore", "back")
+NAMES = ("lock", "detail", "scan", "found", "deeper", "open", "close", "notice", "warning", "ask", "done", "fail", "fallback", "click", "type", "fetch", "fetched", "clear", "start", "ignore", "back")
 
 
 def write(folder: Path) -> dict[str, Path]:

@@ -14,7 +14,7 @@ import time
 from typing import TYPE_CHECKING, Optional
 from urllib.parse import quote
 
-from ..mind import articles, newsroom
+from ..mind import articles, fetch, newsroom
 from ..mind.articles import Article
 from ..mind.scholar import BROWSERS, OWN_DEEDS
 from ..mind.commands import Command
@@ -98,7 +98,7 @@ class NewsDesk:
 
     # -- the headlines
     def headlines(self, topic: str = "", opens: bool = False) -> None:
-        turn = self._turn
+        turn, began = self._turn, time.monotonic()
         if opens:
             self.host.guide._open([SEARCH.format(quote(topic)) if topic else FRONT])
         if topic:
@@ -118,6 +118,9 @@ class NewsDesk:
         if turn != self._turn:
             return
         reports = reports[:8]
+        if not reports and fetch.unreached(began):
+            self.research._say.emit(fetch.cannot("fetch the news"))
+            return
         if not reports:
             self.research._say.emit(f"I find no report on {topic} in the latest news." if topic else "The news did not answer.")
             return
@@ -190,6 +193,9 @@ class NewsDesk:
                 found, alone = wider, f"Only {report.outlet} has that story so far. On {self.topic}, as a whole:"
         found.ties = self._ties(found, article, windows)
         if turn != self._turn:
+            return
+        if not found.reports and fetch.unreached(began):
+            self.research._say.emit(fetch.cannot("read what others write about it"))
             return
         self.last, self.last_at = found, time.monotonic()
         self.research.record.add("story", topic=found.topic, names=found.names, outlets=found.outlets, read=sum(r.whole for r in found.reports), happenings=len(found.happenings), differ=[what for what, _ in found.differ],

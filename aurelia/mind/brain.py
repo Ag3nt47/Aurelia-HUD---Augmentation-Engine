@@ -22,12 +22,15 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from ..sense.profile import Profile
+from . import fetch
 
 log = logging.getLogger("aurelia.mind")
 CLAUDE_MODEL = "claude-opus-5-6"
 OLLAMA = "http://127.0.0.1:11434/v1"
 KEEP = "10m"       # how long Ollama keeps the model in memory after it was used
 WARM_S = 300.0     # used this recently, it is still there
+SILENT_S = 90.0    # a service elsewhere that sends nothing for this long is taken for dead
+SEES = r"vl|vision|llava|moondream|gemma3|minicpm"     # the names of models that take pictures
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,25 @@ class Reply:
 
 
 class BrainError(Exception):
-    """In words for the person: what went wrong and what they can do."""
+    """In words for the person: what went wrong and what they can do. ``why`` says what may pass by itself: ``line`` (not
+    reached), ``busy`` (asked too often; ``wait`` is what the service asks for, in seconds), ``down`` (its own fault), ``held``
+    (the person works offline). Empty is what only the person can put right."""
+
+    def __init__(self, words: str, why: str = "", wait: float = 0.0) -> None:
+        super().__init__(words)
+        self.why, self.wait = why, wait
+
+
+def _wait(headers: Any) -> float:
+    """How long a service asks to be left alone. It may name a date instead, which is as good as nothing said."""
+    said = str((headers or {}).get("retry-after") or "")
+    return min(float(said), 3600.0) if re.fullmatch(r"\d+(?:\.\d+)?", said) else 0.0
+
+
+def _held(name: str) -> None:
+    """While the person works offline nothing goes to a model elsewhere, whoever asks."""
+    if fetch.held:
+        raise BrainError(f"I am working offline, so I do not ask {name}. Say go back online first.", "held")
 
 
 class Brain:
@@ -77,6 +98,7 @@ class Brain:
     name = "none"
     local = True
     sees = False
+    address = ""        # where it is asked; empty for one that needs no line
     on_input: Optional[Callable[[str, str, str], None]] = None
 
     def reset(self) -> None:
@@ -97,6 +119,9 @@ class Brain:
     def release(self) -> None:
         """Gives back what it holds of this computer, such as the graphics card's memory."""
 
+    def hurry(self, on: bool) -> None:
+        """Another stands ready, so a failure is told at once instead of being tried again in silence."""
+
 
 class ClaudeBrain(Brain):
     """Claude through the Messages API. The history is only ever added to, which keeps the prompt
@@ -112,13 +137,19 @@ class ClaudeBrain(Brain):
             except ImportError:
                 raise BrainError("Thinking with Claude needs one more package: pip install \"aurelia-hud[assistant]\".") from None
             client = anthropic.Anthropic()
-        self._client, self.model, self.effort = client, model, effort
+        self._client = self._calm = client
+        self.model, self.effort = model, effort
+        self.address = str(getattr(client, "base_url", "") or "")
         self._system = system
         self._tools = [{"name": t.name, "description": t.description, "input_schema": t.schema, "eager_input_streaming": True} for t in tools]
         self.messages: list[dict] = []
 
     def reset(self) -> None:
         self.messages = []
+
+    def hurry(self, on: bool) -> None:
+        import anthropic
+        self._client = self._calm.with_options(max_retries=0, timeout=anthropic.Timeout(SILENT_S, connect=5)) if on else self._calm
 
     @staticmethod
     def _image(jpeg: bytes) -> dict:
@@ -136,6 +167,7 @@ class ClaudeBrain(Brain):
 
     def think(self, on_text: Callable[[str, str], None], stop: threading.Event) -> Reply:
         import anthropic
+        _held(self.name)
         call: Optional[tuple[str, str]] = None
         try:
             with self._client.beta.messages.stream(
@@ -164,15 +196,19 @@ class ClaudeBrain(Brain):
             return Reply(why="again")
         except anthropic.AuthenticationError:
             raise BrainError("Claude did not accept the sign-in. Set ANTHROPIC_API_KEY, or sign in with the ant tool, and try again.") from None
-        except anthropic.RateLimitError:
-            raise BrainError("Claude is answering too many requests for this account right now. Try again in a minute.") from None
+        except anthropic.RateLimitError as error:
+            raise BrainError("Claude is answering too many requests for this account right now. Try again in a minute.", "busy", _wait(error.response.headers)) from None
         except anthropic.APIConnectionError:
-            raise BrainError("Claude cannot be reached. Check the internet connection.") from None
+            raise BrainError("Claude cannot be reached. Check the internet connection.", "line") from None
         except anthropic.APIStatusError as error:
-            raise BrainError(f"Claude could not answer ({error.status_code}): {_reason(error)}") from None
+            raise BrainError(f"Claude could not answer ({error.status_code}): {_reason(error)}", _passing(error), _wait(error.response.headers)) from None
         except TypeError as error:
             if "auth" in str(error).lower():
                 raise BrainError("No sign-in for Claude was found. Set ANTHROPIC_API_KEY, or sign in with the ant tool.") from None
+            raise
+        except Exception as error:      # the line went in the middle of a reply: the package lets that through as its own library says it
+            if isinstance(error, OSError) or type(error).__module__.partition(".")[0] in ("httpx", "httpx2", "httpcore"):
+                raise BrainError("Claude stopped answering in the middle. Check the internet connection.", "line") from None
             raise
         text = "".join(block.text for block in message.content if block.type == "text")
         if message.stop_reason in ("refusal", "schema_enforcement_failed"):
@@ -185,6 +221,16 @@ class ClaudeBrain(Brain):
         if calls:  # cut off in the middle of asking for one: each is answered, none is run
             return Reply(text, [Call(c.id, c.name, c.args, "It was cut off before it was complete. Send it again, shorter.") for c in calls], "tools")
         return Reply(text, why={"max_tokens": "cut", "pause_turn": "again"}.get(message.stop_reason, "end"))
+
+
+def _passing(error: Any) -> str:
+    """Whether a refusal is the service's own trouble. One that breaks off a reply comes with the number 200, and says so in its text."""
+    body = getattr(error, "body", None)
+    inner = body.get("error") if isinstance(body, dict) else None
+    kind = str(inner.get("type", "")) if isinstance(inner, dict) else ""
+    if kind == "rate_limit_error":
+        return "busy"
+    return "down" if error.status_code >= 500 or error.status_code == 408 or kind in ("overloaded_error", "api_error", "timeout_error") else ""
 
 
 def _reason(error: Any) -> str:
@@ -204,6 +250,7 @@ class OpenBrain(Brain):
         if not self.local and not base_url.startswith("https://"):
             raise BrainError("A model on another computer is only reached over https.")
         self.name, self.model, self.sees, self.context_tokens = f"{model} on this computer" if self.local else f"{model} at {host}", model, sees, context_tokens
+        self.address = base_url
         self._ollama = base_url.rstrip("/").endswith(":11434/v1")
         # A server on this computer is never reached through a proxy meant for the internet.
         self._client = client or httpx.Client(timeout=httpx.Timeout(300, connect=5), trust_env=not self.local, headers={"Authorization": f"Bearer {key}"} if key else {})
@@ -217,6 +264,15 @@ class OpenBrain(Brain):
 
     def reset(self) -> None:
         self.messages = []
+
+    def hurry(self, on: bool) -> None:
+        import httpx
+        if not self.local:              # one on this computer may take minutes to load, and is no less alive
+            self._client.timeout = httpx.Timeout(SILENT_S if on else 300, connect=5)
+
+    def said(self, text: str) -> None:
+        """What was answered before this model took over."""
+        self.messages.append({"role": "assistant", "content": text})
 
     def _ollama_body(self, messages: list[dict], most: int) -> dict[str, Any]:
         # The size of the conversation is the same each time: another one makes Ollama load the model anew.
@@ -284,6 +340,8 @@ class OpenBrain(Brain):
 
     def think(self, on_text: Callable[[str, str], None], stop: threading.Event) -> Reply:
         import httpx
+        if not self.local:
+            _held(self.name)
         body: dict[str, Any] = {"model": self.model, "messages": self._fitting()}
         if self._tools:
             body["tools"] = self._tools
@@ -299,7 +357,8 @@ class OpenBrain(Brain):
             with self._client.stream("POST", self._url, json=body) as response:
                 if response.status_code >= 400:
                     response.read()
-                    raise BrainError(self._trouble(response.status_code, response.text))
+                    raise BrainError(self._trouble(response.status_code, response.text), "busy" if response.status_code == 429 else
+                                     "down" if response.status_code >= 500 or response.status_code == 408 else "", _wait(response.headers))
                 for line in response.iter_lines():
                     if stop.is_set():
                         return Reply(why="stopped")
@@ -307,13 +366,16 @@ class OpenBrain(Brain):
                         if self._ollama:
                             found = json.loads(line) if line.strip() else {}
                             if found.get("error"):
-                                raise BrainError(self._trouble(500, str(found["error"])))
+                                raise BrainError(self._trouble(500, str(found["error"])), "down")
                             delta = found.get("message") or {}
                             ended = found.get("done_reason")
                         else:
                             if not line.startswith("data:") or line.strip() == "data: [DONE]":
                                 continue
-                            choice = (json.loads(line[5:]).get("choices") or [{}])[0]
+                            found = json.loads(line[5:])
+                            if found.get("error"):      # it broke off a reply it had begun
+                                raise BrainError(self._trouble(500, str(found["error"])), "down")
+                            choice = (found.get("choices") or [{}])[0]
                             delta, ended = choice.get("delta") or {}, choice.get("finish_reason")
                     except ValueError:
                         continue
@@ -334,9 +396,9 @@ class OpenBrain(Brain):
                     if ended == "length":
                         why = "cut"
         except httpx.ConnectError:
-            raise BrainError("The model on this computer is not running. Start Ollama, then try again." if self.local else f"{self.name} cannot be reached.") from None
+            raise BrainError("The model on this computer is not running. Start Ollama, then try again." if self.local else f"{self.name} cannot be reached.", "line") from None
         except httpx.HTTPError as error:
-            raise BrainError(f"{self.name} stopped answering: {type(error).__name__}.") from None
+            raise BrainError(f"{self.name} stopped answering: {type(error).__name__}.", "line") from None
         on_text("", "end")
         calls = []
         for index, slot in sorted(parts.items()):
@@ -459,7 +521,7 @@ def choose_brain(name: str, system: str, tools: list[Tool], profile: Profile, *,
     there = ollama_models()
     if name == "ollama" or (name == "auto" and there):
         chosen = model or _best(there or [], profile)
-        sees = bool(re.search(r"vl|vision|llava|moondream|gemma3|minicpm", chosen))
+        sees = bool(re.search(SEES, chosen))
         return OpenBrain(system, tools, model=chosen, base_url=base_url or OLLAMA, sees=sees, context_tokens=profile.context_tokens)
     if name == "auto":
         return None

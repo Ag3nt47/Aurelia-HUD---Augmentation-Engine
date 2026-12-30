@@ -170,6 +170,20 @@ class Lookup:
             return None
         return found if time.time() - found.at < days * DAY else None
 
+    def shelf(self, name: str) -> Optional[Found]:
+        """What was kept about this very name, however old it is and whatever sort it was taken for: for when nobody can be asked."""
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40]
+        best = None
+        for path in ((self._folder or store_dir() / "knowledge") / "found").glob(f"about-*{slug}*.json") if slug else ():
+            try:
+                found = Found(**json.loads(path.read_text(encoding="utf-8")))
+                found.links = [tuple(link) for link in found.links]
+            except (OSError, ValueError, TypeError):
+                continue
+            if name.casefold() in (found.name.casefold(), found.title.casefold()) and not found.empty and (best is None or found.at > best.at):
+                best = found
+        return None if best is None or _NOT_SHOWN.search(f"{best.line} {best.text[:300]}") else best
+
     def keep(self, key: str, found: Found) -> None:
         found.at = found.at or time.time()
         path = self._path(key)

@@ -14,9 +14,12 @@ import re
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import Callable, Optional
 
 import numpy as np
+
+from . import fetch
 
 log = logging.getLogger("aurelia.voice")
 RATE = 16000
@@ -86,7 +89,14 @@ class WhisperEar:
 
     def __init__(self, model: str, threads: int = 2) -> None:
         from faster_whisper import WhisperModel
-        self._model = WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=threads)
+        how = {"device": "cpu", "compute_type": "int8", "cpu_threads": threads}
+        try:                            # what is here already needs nobody's leave: the package would ask the internet about it first
+            self._model = WhisperModel(model, local_files_only=True, **how)
+        except Exception as error:
+            if fetch.held:
+                raise fetch.Offline("the hearing model is not here, and she works offline") from error
+            log.info("The hearing model is fetched, once: %s", type(error).__name__)
+            self._model = WhisperModel(model, **how)
         self._english = model.endswith(".en")
 
     def read(self, sound: np.ndarray, names: str = "") -> str:
@@ -141,6 +151,21 @@ class SphinxEar:
         return order if " " in order or alike >= 0.5 else free
 
 
+def ears_here(model: str = "base.en") -> str:
+    """How she would hear with no internet: ``good`` (the model is on this computer), ``rough`` (only the small spare), ``fetch``
+    (the package is here, its model is not), or nothing."""
+    from importlib.util import find_spec
+    rough = "rough" if find_spec("pocketsphinx") else ""
+    if not find_spec("faster_whisper"):
+        return rough
+    try:
+        from huggingface_hub import try_to_load_from_cache
+        there = Path(model).is_dir() or isinstance(try_to_load_from_cache(f"Systran/faster-whisper-{model}", "model.bin"), str)
+    except Exception:
+        there = False
+    return "good" if there else rough or "fetch"
+
+
 def open_ear(model: str = "base.en", threads: int = 2):
     """The best listener installed, or None. Loading takes a moment, so do it off the drawing thread."""
     for make in (lambda: WhisperEar(model, threads), SphinxEar):
@@ -187,6 +212,7 @@ class Hearing:
 
     def start(self) -> None:
         if self._thread is None:
+            self.problem = ""
             self._thread = threading.Thread(target=self._run, name="aurelia-ear", daemon=True)
             self._thread.start()
 
@@ -231,7 +257,10 @@ class Hearing:
     def _run(self) -> None:
         self.ear = self._make()
         if self.ear is None:
-            self.problem = "Nothing here can turn speech into words. Install it with: pip install \"aurelia[voice]\""
+            self.problem = "Nothing here can turn speech into words. Install Aurelia with the assistant extra, or, if it is there, let me fetch my hearing once while the line is up."
+            while not self._speech.empty():     # what was said meanwhile is not answered minutes later
+                self._speech.get_nowait()
+            self._thread = None                 # tried again the next time she is to listen: the line may be back by then
             return
         from .commands import called
         while (item := self._speech.get()) is not None:

@@ -166,6 +166,7 @@ def _get_node(home: Path, told: Callable[[str], None]) -> Path:
 
 def _get_source(home: Path, told: Callable[[str], None]) -> None:
     told("the program itself")
+    fetch.may_ask()
     part, got, seen = home / "source.zip", 0, None
     home.mkdir(parents=True, exist_ok=True)
     try:

@@ -7,6 +7,7 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
+from ..mind import fetch
 from ..mind.lookup import COMPANY, PRIVATE, Found
 from ..mind.places import Place, distance_km, heading, look_up
 from ..mind.scholar import Look
@@ -84,7 +85,7 @@ class Radar:
                 return
             if found is None or found.empty:
                 if first:
-                    self.research._say.emit("The trackers do not answer just now. Ask me again in a minute." if not self.lookup.skies.answered else f"No tracker knows {name}.")
+                    self.research._say.emit(fetch.cannot("ask the trackers") if fetch.unreached(began) else "The trackers do not answer just now. Ask me again in a minute." if not self.lookup.skies.answered else f"No tracker knows {name}.")
                     self._calm()
                     return
             elif not first and not self._moving(found) and "on the ground" not in found.facts.get("Now", "") and missed < 5:

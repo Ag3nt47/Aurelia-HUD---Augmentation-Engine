@@ -84,6 +84,14 @@ class Feature(QObject):
     def tools(self) -> list[Offered]:
         return []
 
+    def brain(self, brain: Any, choice: str) -> Any:
+        """The model that was just chosen, or None: gives back the one she is to think with, which is this one or something around it."""
+        return brain
+
+    def tag(self) -> str:
+        """A state of hers that lasts, in a word or two in capitals: it stands beside the time for as long as it holds. Asked often, so it is known already."""
+        return ""
+
     def context(self) -> str:
         """A short fact for the head of every prompt, already measured. Runs on the conversation's thread."""
         return ""
@@ -260,6 +268,14 @@ class Features:
     # -- for a model ------------------------------------------------------------------------------------------------
     def offers(self) -> dict[str, Offered]:
         return {one.tool.name: one for feature in self._each() for one in self._ask(feature, "tools", otherwise=[]) or []}
+
+    def brain(self, brain: Any, choice: str) -> Any:
+        for feature in self._each():
+            brain = self._ask(feature, "brain", brain, choice, otherwise=brain)
+        return brain
+
+    def tag(self) -> str:
+        return next((words for feature in self._each() if (words := self._ask(feature, "tag", otherwise=""))), "")
 
     def context(self) -> list[str]:
         return [words for feature in self._each() if (words := self._ask(feature, "context", otherwise=""))]

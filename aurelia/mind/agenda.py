@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from ..sense.privacy import redact
+from .fetch import may_ask
 
 log = logging.getLogger("aurelia.mind")
 SOON = timedelta(minutes=15)
@@ -441,6 +442,7 @@ def _alike(a: Event, b: Event) -> bool:
 def _fetch(source: str) -> bytes:
     if re.match(r"(?:https|webcal)://", source, re.IGNORECASE):
         import httpx
+        may_ask()
         with httpx.stream("GET", re.sub(r"^webcal", "https", source, flags=re.IGNORECASE), timeout=20, follow_redirects=True) as reply:
             reply.raise_for_status()
             whole = b""

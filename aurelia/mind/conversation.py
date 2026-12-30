@@ -104,6 +104,7 @@ class Conversation:
         self._thread = threading.Thread(target=self._run, name="aurelia-mind", daemon=True)
         self.busy = False
         self._cut: Optional[str] = None
+        self.without = ""           # what to say when there is no model just now, where the usual words would be wrong
 
     def start(self) -> None:
         self._thread.start()
@@ -168,7 +169,7 @@ class Conversation:
 
     def _turn(self, text: str) -> None:
         if self.brain is None:
-            self._tell("trouble", "I have no model to think with yet, so I can brief you and compare things, but not discuss them. "
+            self._tell("trouble", self.without or "I have no model to think with yet, so I can brief you and compare things, but not discuss them. "
                                   "Start Ollama with a model on this computer, or choose Claude in the menu.")
             return
         self.hands.done = None

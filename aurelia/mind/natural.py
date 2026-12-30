@@ -290,7 +290,7 @@ def load_vera(threads: int = 2):
     wanted = style.name if style.name != ANGERONA else next(name for name in VOICES if name != ANGERONA)      # Angerona is not one of these: without its package, another speaks
     here = [name for name in (wanted, *VOICES) if name != ANGERONA and (folder() / f"{name}.ready").is_file()]
     import huggingface_hub.constants
-    huggingface_hub.constants.HF_HUB_OFFLINE = here[:1] == [wanted]         # all of it is here: nobody is asked
+    huggingface_hub.constants.HF_HUB_OFFLINE = web.held or here[:1] == [wanted]         # all of it is here: nobody is asked
     import torch
     from pocket_tts import TTSModel
     torch.set_num_threads(threads)

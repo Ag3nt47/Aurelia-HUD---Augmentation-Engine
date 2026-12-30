@@ -25,6 +25,37 @@ _turn = threading.Lock()
 _last: dict[str, float] = {}
 _shut: dict[str, float] = {}
 _http: Any = None
+#: The person works offline: nothing here asks the internet for anything until they say so.
+held = False
+_lost: dict[str, Any] = {"hosts": set(), "at": -1e9, "answered": -1e9}       # who could not be reached since the last time somebody answered
+AGAIN_S = 10.0
+
+
+class Offline(OSError):
+    """The internet is not to be used, or is not there."""
+
+
+def may_ask() -> None:
+    """Asked before anything here leaves the computer."""
+    if held:
+        raise Offline("she works offline")
+
+
+def unreached(since: float) -> bool:
+    """Whether the internet is out of reach: held off by the person, or somebody was asked since then (``time.monotonic``) and nobody answered."""
+    return held or _lost["at"] >= since > _lost["answered"]
+
+
+def cannot(what: str) -> str:
+    """The plain sentence for something that needs the internet when it is out of reach."""
+    return f"{'I am working offline' if held else 'The internet is out of reach just now'}, so I cannot {what}."
+
+
+def _heard_of(host: str, there: bool) -> None:
+    if there:
+        _lost.update(hosts=set(), answered=time.monotonic())
+    else:
+        _lost.update(hosts=_lost["hosts"] | {host}, at=time.monotonic())
 
 
 def _client() -> Any:
@@ -70,6 +101,7 @@ def here(folder: Path, files: dict[str, tuple[str, int, str]]) -> bool:
 
 def fetch(folder: Path, files: dict[str, tuple[str, int, str]], source: str, told: Callable[[int], None] = lambda percent: None) -> None:
     """``files``: name -> (path at the source, size, SHA-256). Gets what is missing."""
+    may_ask()
     folder.mkdir(parents=True, exist_ok=True)
     whole, had, last = sum(size for _, size, _ in files.values()), 0, -1
     missing = sum(size for name, (_, size, _) in files.items() if not here(folder, {name: ("", size, "")}))
@@ -84,6 +116,7 @@ def fetch(folder: Path, files: dict[str, tuple[str, int, str]], source: str, tol
         try:
             with urllib.request.urlopen(urllib.request.Request(source + path, headers={"User-Agent": "Aurelia"}), timeout=30) as reply, open(part, "wb") as out:
                 while block := reply.read(1 << 18):
+                    may_ask()
                     got += len(block)
                     if got > size:
                         break
@@ -106,9 +139,12 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     if not url.startswith("https://"):
         raise ValueError("only https")
+    may_ask()
     host = urllib.parse.urlsplit(url).hostname or ""
     if (left := _shut.get(host, 0.0) - time.monotonic()) > 0:
         raise OSError(f"{host} asked for {left:.0f} s of quiet")
+    if len(_lost["hosts"]) > 2 and time.monotonic() - _lost["at"] < AGAIN_S:       # three places in a row did not answer: a fourth would only make the person wait
+        raise Offline("the line is down")
     if pause:
         with _turn:
             wait = _last.get(host, 0.0) + pause - time.monotonic()
@@ -118,8 +154,10 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
     for left in (1, 0):
         try:
             body = _ask(url, most, timeout)
+            _heard_of(host, True)
             break
         except urllib.error.HTTPError as error:
+            _heard_of(host, True)
             wait = str(error.headers.get("Retry-After") or "2")
             quiet = min(int(wait), 600) if wait.isdigit() else 30
             if error.code not in (429, 503) or not left or quiet > 4:
@@ -128,6 +166,9 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
                 log.info("%s answered %s", host, error.code)
                 raise
             time.sleep(quiet + 0.5)         # asked too often: once more, when it says so
+        except OSError:
+            _heard_of(host, False)
+            raise
     if len(body) > most:
         raise ValueError("the answer is too large")
     return body

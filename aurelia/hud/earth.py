@@ -15,7 +15,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Optional
 
-from ..mind import deduce, globe
+from ..mind import deduce, fetch, globe
 from ..mind.commands import Command
 from ..mind.deduce import COUNTRY, SPOT, STATE
 from ..mind.places import Place, look_up, nearest
@@ -64,6 +64,10 @@ class Earth:
     def _have(self, asked: bool) -> bool:
         """True when it can be used now. If not, she gets it (which she says), and this waits when ``asked``."""
         abilities = self.research.abilities
+        if fetch.held:                  # what it shows comes live over the internet
+            if asked:
+                self.research._say.emit("I am working offline, and the globe lives off the internet.")
+            return False
         if abilities.has("globe"):
             return True
         if not self.research.scholar.online:

@@ -37,6 +37,7 @@ from typing import Any, Callable, Optional
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import __version__
+from ..mind.fetch import Offline, may_ask
 from . import update_helper
 
 log = logging.getLogger("aurelia.hud")
@@ -309,8 +310,11 @@ class Updater(QObject):
 
         def work() -> None:
             try:
+                may_ask()
                 found = self.source.look(self._downloading.emit)
                 self._done.emit(found, "", asked)
+            except Offline:
+                self._done.emit(None, "I work offline, so I look for no update.", asked)
             except UpdateError as error:
                 self._done.emit(None, str(error), asked)
             except Exception:

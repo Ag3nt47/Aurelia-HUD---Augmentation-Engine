@@ -26,7 +26,7 @@ from ..control.operator import Ask, Operator
 from ..control.policy import AUTONOMY
 from ..mind.braid import Braid, topic
 from ..mind.brain import BrainError, choose_brain
-from ..mind import commands, followups, mood, natural, reading, spoken, sums
+from ..mind import commands, fetch, followups, mood, natural, reading, spoken, sums
 from ..mind.agenda import local_now
 from ..mind.commands import Command, called, orders, understand, straight
 from ..mind.places import distance_km, far
@@ -364,17 +364,12 @@ class Assistant(QObject):
     def set_brain(self, choice: str) -> bool:
         small = self.profile.name != "full"
         try:
-            local = choice in ("auto", "ollama")
-            system, tools = (SMALL_SYSTEM, definitions(ESSENTIAL)) if local and small else (SYSTEM, definitions())
-            tools += [one.tool for one in self.features.offers().values() if one.small or not (local and small)]
-            system += "\n\n" + self._card_guide(short=local and small)
-            kept = self.memory.lines()
-            if kept:
-                system += "\n\nWhat they asked you to remember:\n" + "\n".join(f"- {line}" for line in kept[-40:])
+            system, tools = self.instructions(small=small and choice in ("auto", "ollama"))
             brain = self._make_brain(system, tools) if self._make_brain else choose_brain(choice, system, tools, self.profile, model=self._model, base_url=self._url, effort=self._effort)
         except BrainError as error:
             self.say(str(error))
             return False
+        brain = self.features.brain(brain, choice)
         if brain is not None:
             brain.on_input = self._on_input
         self.talk.brain, self.brain_choice, self._sent_braid = brain, choice, -1
@@ -383,6 +378,16 @@ class Assistant(QObject):
             self.guide.level = "think" if brain is not None and brain.local else "show"
         self.changed.emit()
         return True
+
+    def instructions(self, small: bool) -> tuple[str, list]:
+        """What a model is told, and its tools; ``small`` for one on a modest computer."""
+        system, tools = (SMALL_SYSTEM, definitions(ESSENTIAL)) if small else (SYSTEM, definitions())
+        tools += [one.tool for one in self.features.offers().values() if one.small or not small]
+        system += "\n\n" + self._card_guide(short=small)
+        kept = self.memory.lines()
+        if kept:
+            system += "\n\nWhat they asked you to remember:\n" + "\n".join(f"- {line}" for line in kept[-40:])
+        return system, tools
 
     @staticmethod
     def _card_guide(short: bool) -> str:
@@ -1772,7 +1777,7 @@ class Assistant(QObject):
         found = self.research.rows() if not (on and on.target and on.target.private) else ()
         box = self.box if held or locked else None
         known = details(on.target, (*found, *(self._known(attention) if attention and not on.target.private else ())), box) if held or locked else ()
-        return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, known, self.vitals.read(2.0), locked, title(on.target, box) if known else "")
+        return Readings(now, marks, blips, ties, attention.subject if attention else "", tuple(rows), held, known, self.vitals.read(2.0), locked, title(on.target, box) if known else "", self.features.tag())
 
     @property
     def box(self) -> Optional[Target]:
@@ -2115,6 +2120,8 @@ class Assistant(QObject):
         return self._ask_person(ask) == "once"
 
     def _consult(self, question: str, context: str) -> tuple[bool, str]:
+        if fetch.held:
+            return False, "I am working offline, so nothing goes to the council."
         app = self.attention.app if self.attention else "Aurelia"
         good, text = self.consilium.consult(question, context, app)
         if good:
