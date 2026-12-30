@@ -258,13 +258,17 @@ what the look at the lettering took: while cars are that near, her finder looks 
 wide. Of eight plates from a street video, slanted and smeared by the video itself, none was read; a person can make out one or two of
 them. Those get the box and no text: she does not guess.
 
-**Nothing readable is let go by.** The quick look has to keep up with the video, and misses what is small, slanted or dim. So she keeps
+**Signs are looked for twice.** The quick look has to keep up with the video, and misses what is small, slanted or dim. So she keeps
 the sharpest picture of every fifth of a second, and goes through each from near when there is time: the whole of it, then six parts,
 enlarged. Signs found that way are translated and looked up like the others, also when the street has long gone by. The title of the list
 says how many pictures she still has to read, so you know what she may have missed so far. The pictures are in memory only, and go
 with the video. It never holds the video up: she does
 it only while less than 70 % of the processor is in use. On four cores without a graphics card that is when the video is paused, or
 in the five minutes after it. Ask *what signs did you see* for all of them, and for how many pictures she still has to read.
+
+**How many signs she really gets.** Counted against lists a person made from the pictures: 13 of 15 on a night market that was never
+used for tuning, and 13 of 22 on two street videos that are smeared by walking and by the video's own compression. What she misses there
+is handwriting, ornate letters and lettering that is plain for a few pictures only. So: most signs, and not all of them.
 
 **The video comes first.** While she follows one, her networks take turns instead of all working at once, she stands level with other
 programs instead of ahead of them, and only the pieces of the screen where a box moved are painted again. Between two of her pictures

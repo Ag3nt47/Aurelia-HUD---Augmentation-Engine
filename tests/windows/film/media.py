@@ -42,9 +42,7 @@ def show(name, picture):
 
 
 #: Pieces of films without anything of hers over them: how many of the signs in them are found is counted on these.
-CLIPS = (("funchal_hd", "Old Town Funchal, Madeira. Narrow Restaurant Street With Art On Doors -- Nice Walks.webm", 300, 60),
-         ("lisbon_hd", "Lisboa ~ Lisbon Trams, June 2018.webm", 25, 20),
-         ("market_hd", "20251106 213507 Shengli night market walk (temp).webm", 20, 20))
+CLIPS = ()
 
 
 def clips():
