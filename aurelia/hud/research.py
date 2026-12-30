@@ -91,6 +91,28 @@ def window_at(x: float, y: float) -> tuple[int, int]:
         return 0, 0
 
 
+def front_window() -> tuple[str, tuple, int]:
+    """The window in front: its title, where it is, and whose it is. Empty where that cannot be told, which is
+    everywhere but on Windows."""
+    if sys.platform != "win32":
+        return "", (), 0
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user = ctypes.windll.user32
+        user.GetForegroundWindow.restype = wintypes.HWND
+        front = user.GetForegroundWindow()
+        if not front:
+            return "", (), 0
+        title, box, process = ctypes.create_unicode_buffer(300), wintypes.RECT(), wintypes.DWORD(0)
+        user.GetWindowTextW(wintypes.HWND(front), title, 300)
+        user.GetWindowRect(wintypes.HWND(front), ctypes.byref(box))
+        user.GetWindowThreadProcessId(wintypes.HWND(front), ctypes.byref(process))
+        return title.value, (box.left, box.top, box.right - box.left, box.bottom - box.top), int(process.value)
+    except Exception:
+        return "", (), 0
+
+
 def glimpse(jpeg: bytes) -> Any:
     """A very small grey copy of a picture, by which it is known again."""
     import cv2
@@ -255,6 +277,8 @@ class Research(QObject):
         self._about, self._left = (QRectF(*look.target.rect) if look and look.key[0] != "asked" and look.target.rect[2] > 1 else None), 0.0
         self._leaving.start()
         whole = (look.whole or look) if look else None
+        if self._about is not None and whole is not look and whole.target.rect[2] > 1:
+            self._about = self._about.united(QRectF(*whole.target.rect))       # on a thing in a photo: anywhere on the photo is still on it
         place = tuple(round(v) for v in (whole.around or whole.target.rect)) if whole is not None and self._about is not None else None
         if place is None or whole.moving or whole.about in CHANGING or min(place[2:]) < 24:
             self._there.stop()
@@ -953,8 +977,14 @@ class Research(QObject):
         hers = [box for box, _ in self._own_lately] + [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
         title, pointer = re.sub(r"\W", "", (self._video.window if self._video else "").lower()), self.scholar.point
         own_process = os.getpid()
+        # A window that was put in front of the video, a map or the globe beside it: what stands in that is no sign.
+        front, over_it, whose = front_window()
+        if not front or whose == own_process or not title or re.sub(r"\W", "", front.lower()).startswith(title[:24]) or title.startswith(re.sub(r"\W", "", front.lower())[:24]):
+            over_it = ()
         for one in written:
             flat = re.sub(r"\W", "", one.text.lower())
+            if area and over_it and over_it[0] <= area[0] + one.middle[0] <= over_it[0] + over_it[2] and over_it[1] <= area[1] + one.middle[1] <= over_it[1] + over_it[3]:
+                continue
             if area and self._video_root and (over := window_at(area[0] + one.middle[0], area[1] + one.middle[1]))[0] not in (0, self._video_root) and over[1] != own_process:
                 continue                        # another program's window lies over that part of the video: what it says is no sign of the street
             if area and len(flat) >= 5 and flat in title and abs(area[0] + one.middle[0] - pointer[0]) < 460 and abs(area[1] + one.middle[1] - pointer[1]) < 60:
@@ -1183,7 +1213,7 @@ class Research(QObject):
 
     def _study_one(self, track: Any, pictures: list) -> None:
         """The one that was asked for, from its best views: what it is, and all about it. On a thread of its own."""
-        run = self.follower.run
+        run, mine = self.follower.run, track.number == self.by_herself
         import cv2
         import numpy as np
         if track.name.lower() in PEOPLE:        # followed like anything else, but never told who they are
@@ -1233,6 +1263,8 @@ class Research(QObject):
         look.state = "ready"
         if run != self.follower.run:            # the video is gone, and with it what this is about
             return
+        if mine and self.by_herself != track.number:
+            return                              # she took it up by herself and has let it go since: no window comes after it
         self.scholar.standing = look
         self.scholar._put(look)
 

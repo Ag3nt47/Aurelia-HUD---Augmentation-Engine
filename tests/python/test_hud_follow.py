@@ -100,6 +100,10 @@ def test_a_part_is_not_the_thing():
     assert [g.name for g in fitting(seen, "Car").guesses] == ["Jaguar F-Type", "SUV"]
     assert [g.name for g in fitting(seen, "Bicycle").guesses] == ["bicycle"]
     assert fitting(seen, "Cup").guesses[0].name == "car mirror"
+    street = Sight((Guess("tram", "vehicle", 0.13), Guess("cable car", "vehicle", 0.12), Guess("pickup truck", "vehicle", 0.09), Guess("city bus", "vehicle", 0.08)))
+    for taken_for in ("Truck", "Bus", "Train"):         # a finder of things takes a tram for any of the three
+        assert fitting(street, taken_for).guesses[0].name == "tram"
+    assert [g.name for g in fitting(street, "Car").guesses] == ["pickup truck"]     # and a cable car is no car
 
 
 def track(name="Car", colour="white", number=4):
@@ -612,6 +616,16 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
         assert found == ["HOTEL UNION"], found
     finally:
         research_module.window_at, research._video_root = kept, 0
+    # So with a window that was put in front of it, the globe beside the video: but not when the video's own window is in front.
+    kept = research_module.front_window
+    try:
+        for front, expected in ((("God's Eye View - Microsoft Edge", (100, 100, 300, 300), 5), ["HOTEL UNION"]), (("Hotel Union, Ljubljana - Video - Google Chrome", (100, 100, 300, 300), 5), ["GRAND CAFE", "HOTEL UNION"])):
+            found.clear()
+            research_module.front_window = lambda front=front: front
+            research._read_signs(np.full((360, 640, 3), 200, np.uint8))
+            assert found == expected, (front, found)
+    finally:
+        research_module.front_window = kept
     research.follower.area, research._video = None, None
 
 

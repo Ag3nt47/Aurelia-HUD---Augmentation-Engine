@@ -701,6 +701,10 @@ def test_the_maker_is_read_off_a_part_and_the_shop_link_names_it():
     look.parts = [(Guess("Giro Bicycle helmet", "thing", 0.12), (0, 0, 9, 9)), (Guess("Bicycle wheel", "thing", 0.14), (0, 0, 9, 9))]
     labels = [label for label, _ in Scholar.actions(look).values()]
     assert len(labels) == 6 and "Where to buy: Giro Bicycle helmet" in labels and "Reviews: Giro Bicycle helmet" in labels
+    look.parts, look.name, look.sort = [], "dome or cathedral", "thing"
+    assert not [label for label, _ in Scholar.actions(look).values() if "buy" in label or "Reviews" in label]      # nobody shops for a cathedral
+    look.name = "bicycle helmet"
+    assert [label for label, _ in Scholar.actions(look).values() if "buy" in label]
 
 
 def test_an_article_left_before_its_windows_came_brings_them_up_at_the_next_line(tmp_path, monkeypatch):

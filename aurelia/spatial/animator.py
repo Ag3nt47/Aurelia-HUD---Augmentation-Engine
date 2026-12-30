@@ -44,7 +44,18 @@ class Animator(QObject):
         animation.setEndValue(1.0)
         animation.setDuration(duration)
         animation.setEasingCurve(easing)
-        animation.valueChanged.connect(lambda value: step(float(value)))
+
+        def stepped(value) -> None:
+            try:
+                step(float(value))
+            except RuntimeError:                # the window was taken away while it moved: there is nothing left to move
+                animation.valueChanged.disconnect()
+                animation.stop()
+                if self._running.get(key) is animation:
+                    del self._running[key]
+                animation.deleteLater()
+
+        animation.valueChanged.connect(stepped)
 
         def finished() -> None:
             if self._running.get(key) is animation:
@@ -52,7 +63,10 @@ class Animator(QObject):
             animation.valueChanged.disconnect()         # see _halt
             animation.deleteLater()
             if done:
-                done()
+                try:
+                    done()
+                except RuntimeError:            # as above: its window is gone
+                    pass
 
         animation.finished.connect(finished)
         self._running[key] = animation

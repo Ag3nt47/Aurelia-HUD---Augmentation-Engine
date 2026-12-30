@@ -186,13 +186,17 @@ BODIES = {"sedan", "hatchback", "suv", "minivan", "station wagon", "convertible"
 
 
 KNOWN_KINDS = frozenset((*_FITS, *_ALIVE))
+LONG = ("truck", "bus", "train")
+NO_CARS = {"cable car", "go-kart", "golf cart", "bumper car", "tank car", "freight car", "streetcar"}       # cars by name only
 
 
 def fitting(seen: Sight, known: str) -> Sight:
     """The guesses that can be true of something already known to be a car, a dog, a bus."""
     known = known.lower()
     if known in _FITS:
-        fits = lambda g: g.sort == "own" or known == "car" and g.sort == "car" or g.sort == "vehicle" and re.search(_FITS[known], g.name) is not None
+        # A finder of things takes a tram for a truck or a bus as often as for a train: what is long and on a road may be any of the three.
+        wide = "|".join(_FITS[k] for k in LONG) if known in LONG else _FITS[known]
+        fits = lambda g: g.sort == "own" or known == "car" and g.sort == "car" or g.sort == "vehicle" and re.search(wide, g.name) is not None and not (known == "car" and g.name.lower() in NO_CARS)
     elif known in _ALIVE:
         fits = lambda g: g.sort == "own" or g.sort in _ALIVE[known]
     else:

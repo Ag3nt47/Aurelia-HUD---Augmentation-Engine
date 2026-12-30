@@ -55,6 +55,11 @@ _MAKER_WORDS = {m.lower() for m in MAKER_NAMES} | set(MAKER_NAMES)
 _STUFF = {"grass", "snow", "wool", "fur", "leather", "wood", "metal", "glass", "sand", "gravel", "ice", "rice", "bread", "cheese", "water", "coffee", "tea", "pasta", "sushi", "guacamole"}
 MAKERS = re.compile(r"(?<![A-Za-z])(" + "|".join(re.escape(m) for m in MAKER_NAMES) + r")(?![A-Za-z])", re.IGNORECASE)
 WARES = {"thing", "vehicle", "car"}
+#: What nobody shops for, though it is a thing: no "where to buy" and no reviews for a cathedral or a tram.
+NOT_WARES = set(part.strip() for part in """dome, cathedral, church, chapel, mosque, temple, synagogue, pagoda, palace, castle, fortress, tower, bell tower, clock tower,
+lighthouse, windmill, bridge, viaduct, aqueduct, dam, monument, memorial, statue, obelisk, fountain, triumphal arch, arch, building, skyscraper, house, barn, stadium, pier, dock,
+harbor, harbour, tram, streetcar, trolley, train, locomotive, subway train, bus, ferry, cruise ship, ship, airliner, airplane, aircraft, helicopter, street, road, crosswalk,
+traffic light, traffic sign, street sign, billboard, street light, lamp post, fire hydrant, mountain, volcano, glacier, waterfall, cliff, rock, tree""".replace("\n", " ").split(","))
 SHOWN = {"car": "Car", "dog": "Dog", "cat": "Cat", "bug": "Insect or spider", "animal": "Animal", "sky": "Sky", "place": "Place", "vehicle": "Vehicle", "food": "Food", "plant": "Plant", "thing": "Object", "screen": "Icon or screen", "own": "Yours"}
 
 
@@ -375,6 +380,8 @@ class Scholar:
                     continue
             if look.settled:                    # back on it: all is there still
                 self._state(look, "ready")
+                if look.told and not self.is_up((look.whole or look).story) and not self.is_up(look.story):
+                    self._put(look)             # her windows about it had gone meanwhile: they come again, and nothing is said twice
                 if self.diver is not None and look.picture is not None:
                     self.diver.stay(look)
                 continue
@@ -1358,6 +1365,7 @@ class Scholar:
         """What can be opened: an id, its label and the address."""
         news = [("Read the news", look.found.news[0]["link"])] if look.found and look.found.news else []
         wares = [g.name for g, _ in look.parts if g.sort in WARES][:1] or ([look.name] if look.sort in WARES and look.about == "picture" else [])
+        wares = [w for w in wares if not any(piece.strip().lower() in NOT_WARES for piece in re.split(r" or |, ", w))]
         links = list({label: (label, address) for label, address in look.links[::-1]}.values())[::-1]       # each once, though two sources gave it
         links = [*links[:6 - len(news) - 2 * len(wares)], *news]
         for ware in wares:

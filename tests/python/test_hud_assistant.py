@@ -433,6 +433,32 @@ def test_windows_that_came_by_themselves_go_by_themselves(app, helper, monkeypat
     assert until(app, lambda: not up(), 5)
 
 
+def test_her_windows_about_a_photo_stay_while_the_pointer_is_on_another_part_of_it(app, helper, monkeypatch):
+    from aurelia.hud import research as module
+    from aurelia.mind.lookup import Found
+    from aurelia.mind.scholar import Look
+    from aurelia.sense.snap import Target
+    assistant = helper[0] if isinstance(helper, tuple) else helper
+    monkeypatch.setattr(module, "LEAVE_S", 0.2)
+    here = [150, 150]
+    monkeypatch.setattr(module.QCursor, "pos", staticmethod(lambda: module.QPoint(*here)))
+    work = assistant.research
+    photo = Look(Target("image", (100, 100, 600, 400)), ("image", "", 1), 0.0, about="picture", name="square", sort="place", sure="sure", found=Found("square", "place", title="Square", text="A square."))
+    photo.state = "ready"
+    spot = Look(Target("image", (130, 130, 40, 40)), ("image", "", 2), 0.0, about="picture", story=photo.story)     # a lamp post in it was rested on
+    spot.whole = photo
+    work.scholar.standing = spot
+    work._show(work.scholar.scene(photo))
+    up = lambda: (story := assistant.manager.stories.get(photo.story)) is not None and story.state == "open"
+    assert until(app, up)
+    assistant.manager.director.stop()
+    here[:] = [620, 430]                # on to a tower at the other end of the photo
+    until(app, lambda: False, 1.2)
+    assert up()
+    here[:] = [1500, 900]               # and off the photo altogether
+    assert until(app, lambda: not up(), 5)
+
+
 def test_what_is_up_about_a_page_goes_when_the_page_changes(app, helper, monkeypatch):
     """Also when the pointer rests on one of her windows: a new page must not carry the last one's."""
     from aurelia.hud import research as module

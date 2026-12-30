@@ -483,3 +483,18 @@ def test_the_window_under_the_pointer_stays_where_it_is_when_the_story_grows(hud
     assert hud._settling.isActive()                     # it takes its place once the hand has left
     hud._settle(); settle()
     assert opened.frames[below].geometry() != was
+
+
+def test_a_window_taken_away_while_it_glides_ends_its_move_quietly(hud, capfd):
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); hud.open_all("story_9042"); settle()
+    opened = story(hud)
+    name, frame = next((w, f) for w, f in opened.frames.items() if f.isVisible())
+    was = frame.geometry()
+    hud.animator.motion = True                          # the test desktop moves nothing by itself
+    hud.animator.glide("gone", frame, was, was.translated(0, 80))
+    import shiboken6
+    opened.frames.pop(name)
+    shiboken6.delete(frame)                             # as when the story was put anew in the middle of the move
+    settle(500)
+    assert not hud.animator.busy("gone")
+    assert "already deleted" not in capfd.readouterr().err      # and no error for every step that was left

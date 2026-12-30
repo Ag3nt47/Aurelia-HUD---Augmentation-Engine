@@ -20,7 +20,7 @@ from take import AT, CREDITS, OUT, PORT, SITE, SPOTS, _reach, at, browse, click,
 # name -> the file on Wikimedia Commons, where the piece that is shown begins, how long it is, and the title of the page it
 # plays on. The town is in the title, as it is in the title of a video on any site: she is given nothing else.
 VIDEOS = {
-    "lisbon": ("Lisboa ~ Lisbon Trams, June 2018.webm", 7, 150, "Lisbon trams, Portugal - Video"),      # after the film's own title
+    "lisbon": ("Lisboa ~ Lisbon Trams, June 2018.webm", 15, 150, "Lisbon trams, Portugal - Video"),      # after the film's own title
     "funchal": ("Old Town Funchal, Madeira. Narrow Restaurant Street With Art On Doors -- Nice Walks.webm", 300, 150, "Old town of Funchal, Madeira - Video"),
     "piran": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 392, 150, "A walk through Piran, Slovenia - Video"),
     "walk": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 462, 80, "A walk by the sea, Piran, Slovenia - Video"),
@@ -51,7 +51,13 @@ def videos():
     for name, (title, start, long, _) in VIDEOS.items():
         if name not in wanted:
             continue
-        found = take.film(name, [title])
+        found = []
+        for attempt in range(4):                # seven takes ask the same archive at once: one that is turned away asks again
+            found = take.film(name, [title])
+            if found:
+                break
+            print("FILM none", name, attempt, flush=True)
+            time.sleep(25 + 20 * attempt)
         if found:
             take.cut(found[0][0], name, start, long)
             CREDITS.append(found[0][1])
@@ -478,7 +484,7 @@ def looked(name, box, spots=(), long=11.0, where_taken=False):
     if where_taken:
         rest(f"{name} again", x, y + 0.04 * h, 8, then=2.0)
         until(lambda: [k for k in where() if k.startswith("aurelia-found") and k.endswith("/do#where_taken")], 25)
-        story = next((k.split("/")[0] for k in where() if k.startswith("aurelia-found") and k.endswith("/do")), "")
+        story = next((k.split("/")[0] for k in where() if k.startswith("aurelia-found") and k.endswith("/do#where_taken")), "")     # the one that has the button
         if story and press(story, "do", "where_taken", 2.0):
             move(x + 0.1 * w, y - 0.1 * h)
             until(lambda: [k for k in where() if "/" in k and ("steps" in k or "clues" in k or "where" in k.split("/")[0])], 60)
