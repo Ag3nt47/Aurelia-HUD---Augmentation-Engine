@@ -339,3 +339,8 @@ def test_who_took_the_photo_is_no_sign_in_the_street(tmp_path):
     assert diver._credited(look, [by, print_, shop], (tall, wide)) == [shop]
     assert look.deeper["Printed on the photo"] == "DAMIAN PHOTOGRAPHY2010"
     assert diver._credited(look, [shop], (tall, wide)) == [shop]
+
+
+def test_nobody_buys_a_train_in_a_shop():
+    from aurelia.mind.lookup import shop_links
+    assert shop_links("high-speed train") == [] == shop_links("cargo aircraft") and len(shop_links("bicycle helmet")) == 2 and shop_links("training shoes")

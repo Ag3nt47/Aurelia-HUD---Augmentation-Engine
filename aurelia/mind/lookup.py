@@ -728,8 +728,14 @@ class Lookup:
         return out
 
 
+#: Nobody looks for one of these in a shop.
+_IN_NO_SHOP = re.compile(r"\b(train|tram|metro|subway|locomotive|railcar|airplane|aeroplane|airliner|aircraft|jet|ferry|ship|traffic light|building|bridge|tower|church|mosque|person|people)s?$", re.IGNORECASE)
+
+
 def shop_links(thing: str) -> list[tuple[str, str]]:
     """Where to look for one to buy, and what others say about it. Opened only when pressed."""
+    if _IN_NO_SHOP.search(thing.strip()):
+        return []
     return [("Where to buy", f"https://www.google.com/search?udm=28&q={quote_plus(thing)}"), ("Reviews", f"https://www.google.com/search?q={quote_plus(thing + ' review rating')}")]
 
 
