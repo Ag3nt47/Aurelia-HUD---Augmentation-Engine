@@ -165,9 +165,9 @@ class _Sheet(QWidget):
             if number == self.held:
                 continue
             mine = number == self.locked
-            tone = paint.color(amber if mine else accent, 1.0 if mine or self.locked is None else 0.45)
-            paint.brackets(painter, rect, QPen(paint.color(self.tokens["backing"], 0.8), 4.0 if mine else 3.0), min(16, rect.height() / 3))
-            paint.brackets(painter, rect, QPen(tone, 2.4 if mine else 1.4), min(16, rect.height() / 3))
+            tone = paint.color(amber if mine else accent, 1.0 if mine or self.locked is None else 0.7)
+            paint.brackets(painter, rect, QPen(paint.color(self.tokens["backing"], 0.8), 5.0 if mine else 4.0), min(20, rect.height() / 3))
+            paint.brackets(painter, rect, QPen(tone, 3.0 if mine else 2.2), min(20, rect.height() / 3))
             words = f"{number} {text}" + (f"  {self.note}" if self.note else "") if mine else str(number)     # what the others are stands in the list at the edge
             tag = QRectF(rect.left(), rect.top() - small.height() - 3, small.horizontalAdvance(words) + 10, small.height() + 2)
             tag.moveLeft(max(0.0, min(tag.left(), self.width() - tag.width())))
@@ -186,7 +186,7 @@ class _Sheet(QWidget):
             else:
                 tone = paint.color(amber if held else accent, 1.0 if held else 0.8)
                 paint.brackets(painter, rect.adjusted(-3, -3, 3, 3), QPen(paint.color(self.tokens["backing"], 0.8), 4.0 if held else 3.0), min(12, rect.height() / 2))
-                paint.brackets(painter, rect.adjusted(-3, -3, 3, 3), QPen(tone, 2.2 if held else 1.3), min(12, rect.height() / 2))
+                paint.brackets(painter, rect.adjusted(-3, -3, 3, 3), QPen(tone, 2.6 if held else 1.8), min(12, rect.height() / 2))
             if kind == PLATE and rect.width() < 40:
                 continue                            # too small for a word beside it
             words = text if kind == PLATE or held else "≡"
@@ -443,14 +443,15 @@ class Follower(QObject):
         if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
             self.counted = before[0]
         self.tracker.keen = lambda name: bool(words := self._looked_for) and fits(words, name)
-        self.flights, self.ball, self._ball_at = Flights(), None, 0.0
+        self.flights, self.ball, self._ball_at, self._chasing = Flights(), None, 0.0, False
         self._scale = min(1.0, WIDEST / max(area[2], area[3], 1))
         self.sheet = _Sheet(self.tokens, space.from_pixels(area))
         no_full_screen_app(self.sheet)
         self.sheet.show()
         keep_out_of_captures(self.sheet)
         self._run += 1
-        self._threads = [threading.Thread(target=self._watch, args=(self._run,), name="aurelia-follow", daemon=True), threading.Thread(target=self._seek, args=(self._run,), name="aurelia-find", daemon=True)]
+        self._threads = [threading.Thread(target=self._watch, args=(self._run,), name="aurelia-follow", daemon=True), threading.Thread(target=self._seek, args=(self._run,), name="aurelia-find", daemon=True),
+                         threading.Thread(target=self._read_on, args=(self._run,), name="aurelia-closer", daemon=True)]
         for thread in self._threads:
             thread.start()
 
@@ -777,21 +778,43 @@ class Follower(QObject):
                 if ready:
                     self._told_of = mine.number
                     threading.Thread(target=self._study, args=(mine, ready), name="aurelia-study", daemon=True).start()
+                self._chasing = glimpse is not None
                 if glimpse is not None:
                     continue
-                took += self._name_one(full, run)
-                took += self._plate_one(full, run)
-                if self._read is not None and time.monotonic() - self._read_at > READ_EVERY.get(self.profile, READ_S) and not self._watching(began) and began - self._moved < STILL_S:
-                    begun, self._read_of = time.monotonic(), seen_at
-                    self._read(full[..., ::-1].copy())
-                    self._read_at = time.monotonic()
-                    took += self._read_at - begun
                 rest = took * (1 / (max(self.share, 0.85) if self._looked_for else self.share) - 1) + (0.8 if began - self._moved > STILL_S else 0.0)
                 with self._fresh:
                     self._fresh.wait_for(lambda: run != self._run, timeout=rest)
         except Exception:
             log.exception("The finder stopped")
             self._over.emit(run)
+
+    def _read_on(self, run: int) -> None:
+        """What a thing is more closely, its number plate, and what the signs say. It once stood between two looks, and then somebody who
+        walks by was in the picture and out of it before the next: now the looks go on meanwhile."""
+        done_at = 0.0
+        try:
+            while run == self._run:
+                with self._fresh:
+                    self._fresh.wait_for(lambda: run != self._run or self._newest is not None and self._newest[0] > done_at, timeout=2.0)
+                    if run != self._run or self._newest is None or self._newest[0] <= done_at:
+                        continue
+                    done_at, _, full = self._newest
+                began, took = time.monotonic(), 0.0
+                if not self._chasing and self.looks:                # a frisbee in a hand is looked at and nothing else
+                    took += self._name_one(full, run)
+                    took += self._plate_one(full, run)
+                    if self._read is not None and began - self._read_at > READ_EVERY.get(self.profile, READ_S) and not self._watching(began) and began - self._moved < STILL_S:
+                        with self._fresh:
+                            newest = self._newest
+                        if newest is not None:
+                            begun, self._read_of = time.monotonic(), newest[0]
+                            self._read(newest[2][..., ::-1].copy())
+                            self._read_at = time.monotonic()
+                            took += self._read_at - begun
+                with self._fresh:
+                    self._fresh.wait_for(lambda: run != self._run, timeout=max(0.12, took * (1 / self.share - 1)))
+        except Exception:
+            log.exception("What reads the things in a video stopped")
 
     @property
     def _looked_for(self) -> str:
@@ -914,7 +937,7 @@ class Follower(QObject):
         if self._name is None:
             return 0.0
         with self._lock:
-            waiting = [(t.number, t.name, t.box) for t in self.tracker.shown if t.hits >= STAYED and not t.lost and t.name.lower() not in PEOPLE
+            waiting = [(t.number, t.name, t.box) for t in self.tracker.shown if t.hits >= STAYED and not t.lost and t.name.lower() not in PEOPLE and (t.name.lower() not in SCENERY or t.number == self.tracker.locked)
                        and min(t.box[2:]) >= 40 and (known := self._names.get(t.number, ("", 0, 0.0, 0)))[3] < 3 and t.box[2] * t.box[3] > 1.8 * known[2]]
         if not waiting:
             return 0.0

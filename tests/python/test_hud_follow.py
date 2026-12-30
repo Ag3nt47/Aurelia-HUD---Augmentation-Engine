@@ -1118,3 +1118,38 @@ def test_the_chairs_of_a_street_are_left_out_once_somebody_is_in_it():
     assert "Umbrella" in names(street)
     follower._looked_for, follower._pointer = "", lambda: (240, 140, 0.0)
     assert names(street) == ["Person", "Chair", "Car"]                         # the pointer is on it
+
+
+def test_a_crowd_is_one_line_in_the_list_and_leaves_room_for_the_rest():
+    from aurelia.hud.research import _in_the_video
+    crowd = [(n, "person", None) for n in range(1, 15)] + [(20, "red tram", None), (21, "white car", None)]
+    rows = _in_the_video(crowd, 20, None, "ANALYZING")
+    assert [row.mark for row in rows] == ["20", "21", "×14"]
+    assert len(_in_the_video(crowd[:2], None, None, "")) == 2                  # two people are two lines
+
+
+def test_looks_go_on_while_signs_are_read(app, monkeypatch):
+    """Reading what stands on the signs takes a second and more. Meanwhile somebody walks through the picture."""
+    import numpy as np
+    import threading
+    import time
+    from aurelia.hud.follow import Follower
+    begun, let_go, looks = threading.Event(), threading.Event(), []
+    follower = Follower.__new__(Follower)
+    follower._run, follower._newest, follower._fresh = 1, (time.monotonic(), None, np.zeros((90, 160, 3), np.uint8)), threading.Condition()
+    follower._chasing, follower.looks, follower._read_at, follower._moved, follower.share, follower.profile = False, 1, 0.0, time.monotonic(), 0.65, "balanced"
+    follower._name_one = follower._plate_one = lambda full, run: 0.0
+    follower._watching = lambda now: False
+    def read(picture):
+        begun.set()
+        let_go.wait(5)
+    follower._read = read
+    thread = threading.Thread(target=Follower._read_on, args=(follower, 1), daemon=True)
+    thread.start()
+    assert begun.wait(3)
+    assert follower._fresh.acquire(timeout=0.5)                                # the finder can go on: nothing is held while it reads
+    follower._fresh.release()
+    follower._run = 2
+    let_go.set()
+    thread.join(3)
+    assert not thread.is_alive()

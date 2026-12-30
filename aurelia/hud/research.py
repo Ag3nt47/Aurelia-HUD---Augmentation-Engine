@@ -183,6 +183,19 @@ def _as_found(seen: Any, kind: str) -> Any:
     return replace(seen, guesses=())
 
 
+def _in_the_video(things: Any, locked: Optional[int], held: Optional[int], note: str) -> list[Row]:
+    """The one she is on, then cars, trams and animals under their numbers, then how many people there are. A crowd is one line:
+    fourteen times "Person" tells nobody anything and leaves no room for the rest."""
+    listed = sorted(things, key=lambda one: (one[0] != locked, one[0]))
+    people = [one for one in listed if one[1].lower() == "person" and one[0] not in (locked, held)]
+    alone = len(people) < 3
+    rows = [Row(str(number), text[:1].upper() + text[1:], note.lower() if number == locked else "", None, "held" if number in (locked, held) else "")
+            for number, text, _ in listed if alone or (number, text) not in {one[:2] for one in people}]
+    if alone:
+        return rows[:MOST_THINGS]
+    return [*rows[:MOST_THINGS - 1], Row(f"×{len(people)}", "People")]
+
+
 class Research(QObject):
     _told = Signal(str, object)
     _say = Signal(str)
@@ -1108,8 +1121,7 @@ class Research(QObject):
                 self._listing.stop()
             return
         now = time.monotonic()
-        rows = [Row(str(number), text[:1].upper() + text[1:], sheet.note.lower() if number == sheet.locked else "", None, "held" if number in (sheet.locked, sheet.held) else "")
-                for number, text, _ in sorted(sheet.things if sheet is not None else (), key=lambda one: (one[0] != sheet.locked, one[0]))[:MOST_THINGS]]
+        rows = _in_the_video(sheet.things, sheet.locked, sheet.held, sheet.note) if sheet is not None else []
         self._figures = {spot: (sign, at) for spot, (sign, at) in self._figures.items() if now - at < FIGURE_S}
         read = [*(sign for sign, _ in list(self._figures.values())[-3:]), *list(self._passed.values())[-3:]]
         rows += [Row("#" if sign.kind in signs.FIGURES else "≡", sign.text[:80], (sign.rows.get("Means") or sign.rows.get("Leads to") or sign.rows.get("Road") or sign.rows.get("It is a") or sign.kind)[:110], None, "read") for sign in read]
@@ -1320,7 +1332,7 @@ class Research(QObject):
                 return                          # let go of for good while she looked: nothing is asked about it
             self._thing.emit(look, ASKING, run, None)       # what it is stands in its window while the encyclopedia is asked
         if self.scholar.online:
-            look.found = self.scholar.lookup.about(re.split(r" or |, ", name)[0], look.sort)
+            look.found = self.scholar.lookup.about(re.split(r" or |, ", name)[0], look.sort, news=not name.islower() and name.lower() not in BODIES)     # cars and SUVs are in the news everywhere
             look.rows |= {**({"In short": look.found.line} if look.found.line else {}), **look.found.facts}
             look.links = list(look.found.links)
             if look.sort == "car":

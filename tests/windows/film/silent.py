@@ -581,4 +581,4 @@ take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; an
 if __name__ == "__main__":
     take.main()
 
-# Street scenes follow with the larger network since round eleven.
+# Street scenes follow with the larger network since round eleven, and look on while signs are read since round twelve.
