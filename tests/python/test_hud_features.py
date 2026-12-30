@@ -110,6 +110,27 @@ def test_what_opens_an_eye_is_off_at_first_and_no_voice_in_the_room_opens_it(plu
     assert eye.on
 
 
+def test_what_it_kept_goes_when_it_is_switched_off_and_not_when_she_closes(plugged):
+    eye, gone = plugged.features["eye"], []
+    eye.erase = lambda: gone.append(eye.on)
+    plugged.features.switch("eye", True)
+    plugged.features.close()
+    assert gone == []
+    eye.on = True
+    plugged.features.switch("eye", False)
+    assert gone == [False]
+    plugged.features.switch("eye", False)                           # it rested by itself before: what it kept is still there, and goes
+    assert gone == [False, False]
+
+
+def test_what_is_off_can_say_how_to_have_it(plugged, monkeypatch):
+    monkeypatch.setattr(Lamp, "when_off", {"glow": "The lamp is off."})
+    plugged.features.switch("lamp", False)
+    plugged.hear("make it glow blue", typed=False)
+    assert plugged.said[-1] == "The lamp is off." and ("glow", "blue") not in plugged.features["lamp"].log
+    assert understand("tell me about the lamp") is None
+
+
 def test_a_choice_made_before_comes_back(helper):
     helper.features.close()
     later = Features(helper, lambda name, default: {"feature_lamp": False, "feature_eye": True}.get(name, default), [Lamp, Eye])

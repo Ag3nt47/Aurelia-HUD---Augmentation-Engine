@@ -52,6 +52,7 @@ class Feature(QObject):
     on_by_default = True                        # False for all that remembers the screen or uses the camera or the microphone anew
     orders: tuple[tuple[str, str], ...] = ()    # (name, pattern): all that is said must fit; the first group is the order's text
     prompts = ("", "")                          # what she says when it is switched on, and off, by word
+    when_off: dict[str, str] = {}               # by an order's name: what she answers to it while it is off. Any other is no order then
 
     _done = Signal(object, object)
 
@@ -71,6 +72,10 @@ class Feature(QObject):
 
     def stop(self) -> None:
         """It is switched off, or she closes: everything it started ends here."""
+
+    def erase(self) -> None:
+        """The person switched it off, which closing her is not: what it kept of the screen, the camera or the microphone goes now.
+        After ``stop``."""
 
     def tick(self, now: float) -> None:
         """Every three seconds. Not while the screen is ignored, she looks away, or a full-screen app is in front (see ``always``)."""
@@ -225,10 +230,14 @@ class Features:
         feature = self.all[key]
         self.hud.guide.keep(f"feature_{key}", on)
         if feature.on == on:
+            if not on:                          # it rested after faults: what it kept is still there
+                self._ask(feature, "erase")
             return
         feature.on = on
         self._fails.pop(key, None)
         self._ask(feature, "start" if on else "stop")
+        if not on:
+            self._ask(feature, "erase")
         if self.hud.talk.brain is not None and self._ask(feature, "tools", otherwise=[]):
             self.hud.set_brain(self.hud.brain_choice)       # a model is told of its tools when it is made
         self.hud.changed.emit()
@@ -246,7 +255,7 @@ class Features:
     # -- what is said and pressed ---------------------------------------------------------------------------------
     def understand(self, text: str) -> Optional[Command]:
         for key, name, pattern in self._patterns:
-            if self.all[key].on and (fits := pattern.fullmatch(text)):
+            if (self.all[key].on or name in self.all[key].when_off) and (fits := pattern.fullmatch(text)):
                 said = next((part for part in fits.groups() if part), "").strip()
                 if self._ask(self.all[key], "minds", Command(name, said), otherwise=False):
                     return Command(f"{key}.{name}", said)
@@ -268,6 +277,9 @@ class Features:
                 return True
             self.switch(key, name == "+")
             self.hud.say(feature.prompts[0 if name == "+" else 1] or f"{feature.title} is {'on' if name == '+' else 'off'}.")
+            return True
+        if not feature.on and name in feature.when_off:
+            self.hud.say(feature.when_off[name])
             return True
         return feature.on and bool(self._ask(feature, "obey", Command(name, order.text), typed, otherwise=False))
 

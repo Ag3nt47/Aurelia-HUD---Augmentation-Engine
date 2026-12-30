@@ -17,7 +17,7 @@ _NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 
 #: The parts of a day, in hours from its midnight. Late at night still belongs to the evening before.
 _PARTS = {"morning": (5, 12), "lunchtime": (12, 14), "lunch": (12, 14), "noon": (11.5, 13), "midday": (11.5, 13), "afternoon": (12, 18), "evening": (17, 24), "tonight": (17, 28), "night": (19, 28)}
 
-_N = r"(?:\d{1,3}|a couple of|a few|couple of|few|" + "|".join(k for k in _NUMBERS if " " not in k and k != "few") + ")"
+N = r"(?:\d{1,3}|a couple of|a few|couple of|few|" + "|".join(k for k in _NUMBERS if " " not in k and k != "few") + ")"
 _PART = "|".join(part for part in _PARTS if part != "tonight")
 _DAY = "|".join(_DAYS)
 _MONTH = "|".join(f"{m[:3]}(?:{m[3:]})?" if len(m) > 3 else m for m in _MONTHS)
@@ -26,8 +26,8 @@ _CLOCK = r"(?P<{0}h>\d{{1,2}})(?::(?P<{0}m>\d\d))?\s?(?P<{0}p>am|pm|a\.m\.|p\.m\
 
 #: Each kind of time word. The first that fits anywhere in the sentence is what is meant; the longer ones come first.
 _WAYS = tuple((name, re.compile(rf"(?<![\w-])(?:{pattern})(?![\w-])", re.IGNORECASE)) for name, pattern in (
-    ("lasting", rf"(?:in |over |during |within |from )?(?:the |my )?(?:last|past|previous) (?:(?P<n>{_N}) )?(?P<unit>minutes?|mins?|hours?|days)|(?:in |over |during |within )?(?:the |my )?(?:last|past|previous) (?P<n2>{_N}) (?P<unit2>weeks?|months?)"),
-    ("ago", rf"(?:about |around |some |from )?(?P<n>{_N}) (?P<unit>{_UNIT}) (?:ago|back|earlier)"),
+    ("lasting", rf"(?:in |over |during |within |from )?(?:the |my )?(?:last|past|previous) (?:(?P<n>{N}) )?(?P<unit>minutes?|mins?|hours?|days)|(?:in |over |during |within )?(?:the |my )?(?:last|past|previous) (?P<n2>{N}) (?P<unit2>weeks?|months?)"),
+    ("ago", rf"(?:about |around |some |from )?(?P<n>{N}) (?P<unit>{_UNIT}) (?:ago|back|earlier)"),
     ("half", r"(?:about |around |from )?half an hour ago|(?:in )?the last half(?: an)? hour"),
     ("between", rf"(?:between|from) {_CLOCK.format('a')} (?:and|to|until|till) {_CLOCK.format('b')}"),
     ("lastnight", r"(?:from |during )?last night"),
@@ -45,7 +45,7 @@ _LUNCH = re.compile(r"(?<![\w-])(?P<side>before|after|over|during|at|around) (?:
 _AT = re.compile(rf"(?<![\w-])(?P<how>at|around|about|before|after|since) {_CLOCK.format('')}(?![\w:%-]|\.\d)", re.IGNORECASE)
 #: Whether a sentence holds a time word at all. For the patterns of orders.
 WORDS = (rf"(?:yesterday|today|tonight|last night|just now|earlier|this (?:{_PART})|(?:last|this|past) (?:week|month|weekend)|(?:on |last |since |from )(?:{_DAY})|(?:before|after|over|during) lunch|the other day|"
-         rf"{_N} (?:{_UNIT}) ago|half an hour ago|(?:last|past) (?:{_N} )?(?:{_UNIT})|the weekend|on the \d{{1,2}}(?:st|nd|rd|th)|(?:around|at) \d{{1,2}}(?::\d\d| ?[ap]m| o['’]?clock))")
+         rf"{N} (?:{_UNIT}) ago|half an hour ago|(?:last|past) (?:{N} )?(?:{_UNIT})|the weekend|on the \d{{1,2}}(?:st|nd|rd|th)|(?:around|at) \d{{1,2}}(?::\d\d| ?[ap]m| o['’]?clock))")
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,7 @@ def _at(day: date, hours: float) -> datetime:
     return datetime.combine(day, time()) + timedelta(hours=hours)
 
 
-def _count(text: Optional[str]) -> int:
+def count(text: Optional[str]) -> int:
     text = (text or "a").lower()
     return int(text) if text.isdigit() else _NUMBERS.get(text, 1)
 
@@ -93,13 +93,13 @@ def _found(kind: str, m: re.Match, now: datetime) -> Optional[tuple[datetime, da
     today, said = now.date(), re.sub(r"^(?:from|over|during|within|in) (?=\w)", "", " ".join(m.group().lower().split()))
     given = m.groupdict()
     if kind == "lasting":
-        n, unit = _count(given["n"] or given["n2"]), (given["unit"] or given["unit2"]).lower()
+        n, unit = count(given["n"] or given["n2"]), (given["unit"] or given["unit2"]).lower()
         size = {"m": timedelta(minutes=n), "h": timedelta(hours=n), "d": timedelta(days=n), "w": timedelta(weeks=n)}["w" if unit.startswith("w") else unit[0]] if not unit.startswith("mo") else timedelta(days=30 * n)
         return now - size, now, None, f"in {said}" if said.startswith(("the", "last", "past", "previous")) else said
     if kind == "half":
         return (now - timedelta(minutes=30), now, None, "in the last half hour") if "last" in said else (now - timedelta(minutes=50), now - timedelta(minutes=15), None, said)
     if kind == "ago":
-        n, unit = _count(given["n"]), given["unit"].lower()
+        n, unit = count(given["n"]), given["unit"].lower()
         if unit.startswith("mi"):
             at, slack = now - timedelta(minutes=n), timedelta(minutes=max(4, n * 0.5))
         elif unit.startswith("h"):

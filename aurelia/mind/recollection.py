@@ -350,14 +350,14 @@ class Recollection:
     def erase(self) -> None:
         """All of it, and the file. What is still on its way in finds nothing to go into."""
         with self._lock:
-            if self._base is not None:
-                try:                            # overwritten first: a file that is only deleted can be read off the disk
-                    for table in ("names", "visits", "pages", "told"):
-                        self._base.execute(f"delete from {table}")
-                    self._base.execute("pragma wal_checkpoint(truncate)")
-                except sqlite3.Error:
-                    log.info("The file was not emptied before it was deleted.")
             self.close()
+            try:                                # overwritten first: a file that is only deleted can be read off the disk
+                with open(self.path, "r+b") as file:
+                    for _ in range(0, os.path.getsize(self.path), 1 << 20):
+                        file.write(bytes(1 << 20))
+                    file.flush()
+            except OSError:
+                pass
             self._unlink()
 
     @property
@@ -481,6 +481,13 @@ class Recollection:
             gone = before - self._ask("select count(*) from pages")[0][0]
             self._scrub()
             return gone
+
+    def drop(self, number: int) -> None:
+        """One window, whenever it was looked at."""
+        with self._lock:
+            if self._base is not None:
+                self._base.execute("delete from pages where id=?", (number,))
+                self._scrub()
 
     def _scrub(self) -> None:
         """Out of the index, out of the file, and out of the file beside it."""
