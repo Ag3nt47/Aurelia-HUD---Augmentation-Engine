@@ -226,6 +226,7 @@ class Tracker:
         self.most = most
         self.tracks: list[Track] = []
         self.locked: Optional[int] = None                   # the one that was asked for, which is never dropped to make room
+        self.doubts: Callable[[Track], bool] = lambda track: False      # whether it is kept back until a second look agreed
         self.keen: Callable[[str], bool] = lambda name: False           # whether something of this name is being looked for
         self._number = 0
         self._past: deque[tuple[float, np.ndarray, np.ndarray]] = deque(maxlen=60)     # when, grey, in colour
@@ -233,7 +234,12 @@ class Tracker:
 
     @property
     def shown(self) -> list[Track]:
-        return [track for track in self.tracks if track.shown]
+        return [track for track in self.tracks if track.shown and not self.doubts(track)]
+
+    @property
+    def doubted(self) -> list[Track]:
+        """What is only not shown because nobody has looked at it a second time, or because that look did not agree."""
+        return [track for track in self.tracks if track.shown and self.doubts(track)]
 
     def track(self, number: Optional[int]) -> Optional[Track]:
         return next((track for track in self.tracks if track.number == number), None)

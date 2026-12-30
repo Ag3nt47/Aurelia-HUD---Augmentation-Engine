@@ -170,8 +170,8 @@ class Sight:
             return "something I cannot name"
         first = self.guesses[0].name
         spelt = lambda name: {re.sub(r"our$", "or", re.sub(r"re$", "er", word)) for word in name.lower().split()}     # harbour is harbor, and centre is center
-        words, alive = spelt(first), self.guesses[0].sort in ALIVE
-        close = [g.name for g in self.guesses[1:3] if g.name.lower() not in KINDS_ONLY and self.guesses[0].score - g.score < 0.006 and alive == (g.sort in ALIVE)
+        words, alive, drives = spelt(first), self.guesses[0].sort in ALIVE, self.guesses[0].sort in ("car", "vehicle")       # nothing is "a tram or billboard"
+        close = [g.name for g in self.guesses[1:3] if g.name.lower() not in KINDS_ONLY and self.guesses[0].score - g.score < 0.006 and alive == (g.sort in ALIVE) and drives == (g.sort in ("car", "vehicle"))
                  and not words <= spelt(g.name) and not words >= spelt(g.name)]     # "Bicycle helmet or helmet" are one
         return first if self.sure == "sure" or not close else f"{first} or {close[0].lower() if close[0][1:].islower() and ' ' not in close[0] else close[0]}"   # "minivan or billboard": a list wrote it with a capital
 
@@ -202,6 +202,29 @@ def fitting(seen: Sight, known: str) -> Sight:
     else:
         fits = lambda g: g.sort not in ("screen", "scene", "place", "sky") and g.name.lower() not in PLAIN
     return Sight(tuple(g for g in seen.guesses if fits(g)), seen.numbers, seen.ms)
+
+
+#: What a finder of things takes scenery for: a wall of rocks is a boat to it, an awning a truck, a flight of stairs a bench. What a second
+#: look must call it, or something of its kind, before the word is said. Measured on 200 cut-outs from street videos.
+_LONG = r"truck|pickup|\bvan\b|minivan|fire engine|bulldozer|excavator|crane|bus\b|camper|recreational|train\b|locomotive|tram|streetcar|cable car|TGV|Shinkansen|monorail|ambulance|tractor|jeep"
+_ALSO = {**dict.fromkeys(LONG, _LONG), "boat": r"boat\b|ship\b|ferry|canoe|kayak|yacht|gondola|submarine|barge|catamaran|sail|schooner|liner\b|trimaran|yawl",
+         "airplane": _FITS["airplane"], "bicycle": r"bicycle\b|bike|cycl", "bench": r"\bbench", "couch": r"couch|sofa|loveseat", "bed": r"\bbed\b|bunk|crib|cradle|daybed",
+         "kite": r"\bkite", "skateboard": r"skateboard\b", "surfboard": r"surf", "snowboard": r"snowboard", "skis": r"\bski", "toilet": r"toilet", "horse": r"horse|pony|foal|stallion"}
+DOUBTED = frozenset((*_ALSO, *_ALIVE))
+#: So much less likely than the first name may its own be. A house, a quay or a café named before it is what it is.
+CLOSE, CLOSER, ENOUGH = 0.012, 0.003, 0.095
+
+
+def holds(seen: Sight, known: str) -> bool:
+    """Whether a second look agrees that this is a boat, a truck, a bench. ``seen`` with many guesses, as its own may be far down."""
+    known = known.lower()
+    if known not in DOUBTED or not seen.best:
+        return known not in DOUBTED
+    called = re.compile(_ALSO[known], re.I) if known in _ALSO else None
+    own = next((g for g in seen.guesses if (called.search(g.name) if called else g.sort in _ALIVE[known]) or g.sort == "own" or known == "truck" and g.sort == "car"), None)
+    if own is not None and known == "boat" and any(re.search(r"\bdock\b|\bpier\b|breakwater|harbou?r", g.name) and own.score - g.score <= CLOSER for g in seen.guesses):
+        return False                            # houses along the water: a ship and the quay are as likely
+    return own is not None and own.score >= ENOUGH and seen.best.score - own.score <= (CLOSER if known in LONG or known == "boat" else CLOSE)
 
 
 def crop(picture: np.ndarray, box: tuple[float, float, float, float], room: float = 0.08) -> np.ndarray:
