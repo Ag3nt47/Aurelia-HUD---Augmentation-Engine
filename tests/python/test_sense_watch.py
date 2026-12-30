@@ -423,3 +423,16 @@ def test_with_nobody_at_the_pointer_a_still_screen_is_no_video():
         assert not any(f.playing for f in seen)
     finally:
         watch.stop()
+
+
+def test_the_password_field_that_is_typed_in_is_painted_out_wherever_the_pointer_is():
+    import io
+    from PIL import Image
+    desk = Desktop()
+    desk.picture[:] = 255
+    desk.windows = lambda: []
+    desk.on = Target("field", (300, 200, 100, 30), label="Password", private=True)
+    watch = Watch(PROFILES["full"], finder=lambda: desk, eyes=lambda: desk, reader=lambda: desk, person=lambda: desk, on_focus=lambda focus: None)
+    look = watch._picture(desk, desk, None, 600)
+    picture = Image.open(io.BytesIO(look.jpeg))
+    assert look.hidden == 1 and max(picture.getpixel((350, 215))) < 100 and min(picture.getpixel((100, 100))) > 200

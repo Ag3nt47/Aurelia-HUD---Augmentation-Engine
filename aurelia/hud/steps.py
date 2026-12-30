@@ -80,7 +80,7 @@ class Steps(QObject):
             self.host.stumbled = True
 
     def busy(self) -> bool:
-        return any(t.name in ("aurelia-hand", "aurelia-open", "aurelia-scan") and t.is_alive() for t in threading.enumerate())
+        return any(t.name in ("aurelia-hand", "aurelia-open", "aurelia-scan", "aurelia-pointing") and t.is_alive() for t in threading.enumerate())
 
     # -- one order
     def obey(self, order: Command) -> bool:

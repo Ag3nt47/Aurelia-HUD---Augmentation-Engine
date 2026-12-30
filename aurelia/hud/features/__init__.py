@@ -96,6 +96,11 @@ class Feature(QObject):
         """A short fact for the head of every prompt, already measured. Runs on the conversation's thread."""
         return ""
 
+    def picture(self, text: str) -> Optional[tuple[Optional[bytes], str]]:
+        """What a model should see with these words of the person's, in place of the window under the reticle: a JPEG (or None)
+        and the words that go with it. None leaves it as it is. Runs on the conversation's thread; never while she does not look."""
+        return None
+
     def pressed(self, message: dict) -> bool:
         """A button, form or choice on one of its windows (``story_id`` begins them). True when it was its own."""
         return False
@@ -279,6 +284,9 @@ class Features:
 
     def tag(self) -> str:
         return next((words for feature in self._each() if (words := self._ask(feature, "tag", otherwise=""))), "")
+
+    def picture(self, text: str) -> Optional[tuple[Optional[bytes], str]]:
+        return next((given for feature in self._each() if (given := self._ask(feature, "picture", text)) is not None), None)
 
     def context(self) -> list[str]:
         return [words for feature in self._each() if (words := self._ask(feature, "context", otherwise=""))]

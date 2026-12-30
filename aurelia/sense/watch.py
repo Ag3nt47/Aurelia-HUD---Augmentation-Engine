@@ -714,6 +714,8 @@ class Watch:
         secret = [w.rect for w in windows if w.private]
         # A password field shows dots, but the one being typed in may be set to show its text.
         secret += [t.rect for t in self.snapper.rungs if t.private]
+        keyed = finder.focused()        # and the one that is typed in need not be where the pointer is
+        secret += [keyed.rect] if keyed is not None and keyed.private else []
         picture, corner = eyes.grab(box or eyes.desktop())
         if not picture.size:
             return None

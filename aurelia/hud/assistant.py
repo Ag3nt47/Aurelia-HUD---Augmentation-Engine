@@ -1900,8 +1900,11 @@ class Assistant(QObject):
             self._sent_braid = self.braid.version
             few = self.profile.name != "full" and bool(self.talk.brain and self.talk.brain.local)
             parts.append("The storyboard now:\n" + self.braid.words(3 if few else 6, 3 if few else 6))
-        picture = None
-        if self.talk.brain and self.talk.brain.sees and focus and focus.target and attention and any(word in f"{text.lower()} " for word in _DEICTIC):
+        picture, given = None, self.features.picture(text) if self.talk.brain and not self.aside and not self.senses.paused else None
+        if given is not None:                       # a feature knows better what these words are about
+            picture = given[0]
+            parts.append(given[1])
+        elif self.talk.brain and self.talk.brain.sees and focus and focus.target and attention and any(word in f"{text.lower()} " for word in _DEICTIC):
             window = next((r.rect for r in reversed(focus.rungs) if r.kind == "window"), None)
             box = tuple(int(v) for v in window) if window else (focus.point[0] - 450, focus.point[1] - 300, 900, 600)
             look = self._picture_of(box)
