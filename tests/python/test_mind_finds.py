@@ -165,14 +165,17 @@ def test_two_looks_agree_when_the_second_sees_a_plate_where_the_first_found_one(
 def test_the_plate_finder_finds_the_plate_on_a_car_and_is_sure_of_nothing_else():
     """With the real plate finder, where it is on this machine: a car cut from a film of a street, as it went by, with her own label
     and brackets on the cars behind it in the picture. It finds the plate where a person sees it, and is sure of nothing else in
-    the picture. Where the plate is, and nothing of what stands on it: this test knows only a box."""
+    the picture. Where the plate is, and nothing of what stands on it: this test knows only a box.
+
+    The car is a real one, so what stood on its plate was painted over with her own name before the picture was put here: no
+    real plate is kept in this repository, as none is kept anywhere else."""
     from aurelia.mind.abilities import Abilities
     from aurelia.mind.nets import Nets
     abilities = Abilities()
     if not abilities.has("plates"):
         pytest.skip("the plate finder is not on this machine: she fetches it the first time a car in a video is large enough")
     picture = cv2.imread(str(Path(__file__).parent / "pictures" / "car_with_plate.jpg"))
-    car, by_eye = (11, 89, 304, 219), (182, 260, 91, 43)                        # where the car and its plate are in the picture, as a person sees them
+    car, by_eye = (11, 89, 304, 219), (188, 262, 84, 36)                        # where the car and its plate are in the picture, as a person sees them
     found = Nets(abilities, 2).plates(picture)
     plate = plate_among(found, car)
     assert plate is not None and same_plate(plate, by_eye) and abs(plate[0] - by_eye[0]) <= 8 and abs(plate[1] - by_eye[1]) <= 8

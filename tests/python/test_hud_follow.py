@@ -920,3 +920,186 @@ def test_the_mark_goes_along_with_the_plate_as_the_car_drives_on(app):
         assert until(app, lambda: any(abs(x - (285 + made.gone())) <= 10 and abs(y - 235) <= 8 for x, y, _, _ in list(follower.plates.values())), 3.0)
     finally:
         follower.close()
+
+
+BLOCK = cv2.GaussianBlur(np.random.default_rng(9).integers(0, 255, (90, 150, 3), np.uint8), (0, 0), 2)
+
+
+class Crossed(Plated):
+    """The same car, and from when ``go`` is set something that goes by in front of it, over its plate, from the left to the right."""
+    go = None
+
+    def block(self):
+        return None if self.go is None else int(100 + (time.monotonic() - self.go) * 40)
+
+    def grab(self, box):
+        picture, at = super().grab(box)
+        x = self.block()
+        if x is not None and x < 640 - 150:
+            picture[200:290, x:x + 150] = BLOCK
+        return picture, at
+
+
+def test_a_mark_does_not_ride_along_on_what_goes_by_in_front_of_the_car(app):
+    """Someone walks by in front of a parked car whose plate is marked. What carries the mark from picture to picture follows whatever
+    is in that place, and would go along with the passer-by. The mark is let go instead: it is never drawn off the plate, and when
+    the plate is in view again it is marked anew."""
+    made = Crossed()
+    follower = plate_film(app, made, plates=white_board())
+    try:
+        assert until(app, lambda: bool(follower.plates), 8.0)
+        made.go, off, bare = time.monotonic(), [], False
+
+        def watch():
+            marks = list(follower.plates.values())
+            off.extend((x, y, w, h) for x, y, w, h in marks if not (281 <= x + w / 2 <= 360 and 231 <= y + h / 2 <= 260))       # on the plate and nowhere else
+            return made.block() > 400                               # it has gone by and the plate is in view again
+        while not until(app, watch, 0.05):
+            bare = bare or not follower.plates
+        assert not off and bare                                     # nowhere but on the plate, and no mark while all of it was covered
+        assert until(app, lambda: any(abs(x - 285) <= 8 and abs(y - 235) <= 8 for x, y, _, _ in list(follower.plates.values())), 6.0)
+    finally:
+        follower.close()
+
+
+def test_a_plate_that_is_marked_is_looked_at_again_and_let_go_when_it_is_not_seen_there(app):
+    """A mark is not kept on trust. The plate finder is asked about its place again every second or two, and when it does not see a
+    plate there any more the mark goes: here the finder sees the plate twice, which marks it, and then never again."""
+    made, looked, board = Plated(), [], white_board()
+
+    def plates(piece):
+        looked.append(piece.shape)
+        return board(piece) if len(looked) <= 2 else []
+    follower = plate_film(app, made, plates=plates)
+    try:
+        assert until(app, lambda: bool(follower.plates), 8.0) and len(looked) == 2
+        assert until(app, lambda: not follower.plates, 4.0) and len(looked) == 3       # the next look was at the mark, and it was the last of it
+    finally:
+        follower.close()
+
+
+def test_a_car_whose_mark_was_lost_is_taken_up_again(app):
+    """A car that stays in view for long, like the one ahead in a drive: its mark can be lost many times, when the piece around the plate
+    cannot be made out for one picture. Each time it is looked at again and marked again: looks that found its plate do not use up
+    the few looks that a car without one is given."""
+    made, looked = Plated(), []
+    follower = plate_film(app, made, plates=white_board(looked))
+    try:
+        for _ in range(5):
+            assert until(app, lambda: bool(follower.plates), 8.0)
+            with follower._lock:
+                follower.plates = {}                    # as when it cannot be carried on to the next picture
+        assert len(looked) >= 10
+    finally:
+        follower.close()
+
+
+class Gone(Plated):
+    """The car, and then another scene without it."""
+    cut = False
+
+    def places(self):
+        return [] if self.cut else super().places()
+
+    def grab(self, box):
+        return (255 - BACK[::-1].copy(), (box[0], box[1])) if self.cut else super().grab(box)
+
+
+def test_a_mark_is_let_go_when_the_scene_changes(app):
+    """The video cuts to something else. The mark is gone with the car it was on, and nothing about that car's plate is kept."""
+    made = Gone()
+    follower = plate_film(app, made, plates=white_board())
+    try:
+        assert until(app, lambda: bool(follower.plates), 8.0)
+        made.cut = True
+        assert until(app, lambda: not follower.plates and not follower._plate_kept, 3.0)
+        assert until(app, lambda: follower.sheet is not None and not follower.sheet.marks, 3.0)
+    finally:
+        follower.close()
+
+
+class Bare(Plated):
+    """The car, whose plate is covered from when ``covered`` is set, as by a bumper bar or a tarpaulin: the car itself does not move."""
+    covered = False
+
+    def grab(self, box):
+        picture, at = super().grab(box)
+        if self.covered:
+            picture[225:265, 270:370] = BLOCK[:40, :100]
+        return picture, at
+
+
+def test_a_mark_is_let_go_at_once_when_its_place_does_not_look_like_the_plate_any_more(app):
+    """Between two looks of the plate finder the mark is held against what the plate looked like when it was last seen. Something
+    else in that place, and it goes with the next picture: the finder is not asked first, and here it would even say the plate is
+    still there."""
+    made, looked, board, last = Bare(), [], white_board(), []
+
+    def plates(piece):
+        looked.append(piece.shape)
+        last[:] = board(piece) or last
+        return list(last)
+    follower = plate_film(app, made, plates=plates)
+    try:
+        assert until(app, lambda: bool(follower.plates), 8.0)
+        with follower._lock:                            # the next look at this mark is a while off
+            follower._plate_seen = {number: (times, time.monotonic(), waits, wide) for number, (times, _, waits, wide) in follower._plate_seen.items()}
+        before, made.covered = len(looked), True
+        assert until(app, lambda: not follower.plates, 1.0) and len(looked) == before
+    finally:
+        follower.close()
+
+
+class Two(Plated):
+    """Two cars side by side whose boxes lie over one another, and one plate, which is on both boxes."""
+
+    def places(self):
+        return [("Car", (200, 120, 240, 160), (200, 200, 205)), ("Truck", (330, 100, 250, 190), (90, 90, 95))]
+
+
+def test_a_plate_found_on_two_cars_is_marked_once_and_the_other_car_is_asked_again_when_that_mark_is_gone(app):
+    """The boxes of two cars that stand close lie over each other, and one plate is found on both. It is marked once. The other car
+    is left alone as long as that mark is there, and not for good: when the mark is lost it is looked at again like any other."""
+    made, looked = Two(), []
+    follower = plate_film(app, made, plates=white_board(looked))
+    try:
+        assert until(app, lambda: bool(follower._plate_by), 10.0)
+        (other, marked), = follower._plate_by.items()
+        assert list(follower.plates) == [marked] and other != marked
+        assert not until(app, lambda: len(follower.plates) != 1, 2.0)           # and it stays one mark
+        with follower._lock:
+            follower.plates = {}
+        assert until(app, lambda: bool(follower.plates) and (other in follower.plates or other in follower._plate_by), 10.0)   # asked again: it has the mark now or stands behind it once more
+    finally:
+        follower.close()
+
+
+class Edge(Film):
+    """A large car of which only a strip is in the picture, at the bottom, and a smaller one that is half out of it at the right."""
+
+    def places(self):
+        return [("Car", (100, 335, 400, 200), (200, 200, 205)), ("Car", (460, 100, 240, 160), (60, 60, 160))]
+
+
+def test_a_car_of_which_too_little_is_in_the_picture_does_not_keep_the_others_from_their_look(app):
+    """Without the plate finder a car is looked at in its own cut-out, and a strip of a car is not worth a look. It has had its turn
+    all the same, and the next car gets its own: else the strip would be chosen round after round."""
+    made, asked = Edge(), []
+    follower = plate_film(app, made, lettering=lambda piece: asked.append(piece.shape) or [])
+    try:
+        assert until(app, lambda: bool(asked), 6.0)
+        assert all(height >= 40 for height, _, _ in asked)
+    finally:
+        follower.close()
+
+
+def test_without_what_finds_plates_she_says_so_and_does_not_guess(app, helper):
+    """As long as the plate finder is not on the machine, the follower is told so with None, which is not the same as "no plate in
+    this piece": it then goes by the lettering. Once it is there, it is asked, and what comes back is boxes and nothing else."""
+    from types import SimpleNamespace
+    research, wanted = helper.research, []
+    research.nets = SimpleNamespace(plates=lambda picture: [(4, 5, 60, 18, 0.8)])
+    research.abilities = SimpleNamespace(want=lambda key, why="": wanted.append(key) and False)
+    assert research._find_plates(np.zeros((64, 64, 3), np.uint8)) is None and wanted == ["plates"]
+    research.abilities = SimpleNamespace(want=lambda key, why="": True)
+    assert research._find_plates(np.zeros((64, 64, 3), np.uint8)) == [(4, 5, 60, 18, 0.8)]

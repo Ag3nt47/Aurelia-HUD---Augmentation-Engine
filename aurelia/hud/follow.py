@@ -54,6 +54,14 @@ PLATE_ROOM = (2.5, 3.0)
 #: A car is looked at for its plate from this width on, in pixels of the screen. A plate is about a sixth of a car's width, and of
 #: plates under 40 pixels wide the plate finder found 3 of 22 in sharp photos, where it found 86 of 103 larger ones.
 PLATE_FROM = 170
+#: A plate that is marked is looked at again this often, in seconds: what carries it between two looks follows whatever is in that place,
+#: and would ride along on someone who walks by in front of the car. One that no look has seen for the second number is let go.
+PLATE_CHECK_S, PLATE_UNSEEN_S = 1.5, 4.0
+#: Between two looks a mark may become so much smaller or larger and no more, and it must still look this much like the plate it was put on.
+PLATE_SIZES, PLATE_ALIKE = (0.6, 1.7), 0.4
+#: A car on which three looks found no plate is looked at again when it has come a good deal nearer, or after so many seconds: a plate
+#: that someone stood in front of shows again, and most cars in a street show none at all.
+PLATE_REST_S = 5.0
 SAME_S = 9.0                    # one that is lost and found again this soon, where it would be by now, is the same one
 LABELS_S = 4.0                  # where her own words stood is known for so long: a picture is read a moment after it was taken, and they have moved on since
 ALIKE = ({"boat", "gondola", "canoe", "ship", "ferry", "barge", "watercraft", "kayak"}, {"car", "van", "taxi", "truck", "bus", "land vehicle", "vehicle"},
@@ -299,6 +307,40 @@ def _within(piece: tuple) -> tuple:
     return x + w * (1 - 1 / PLATE_ROOM[0]) / 2, y + h * (1 - 1 / PLATE_ROOM[1]) / 2, w / PLATE_ROOM[0], h / PLATE_ROOM[1]
 
 
+def _face(picture: Any, box: tuple, grey: int) -> Any:
+    """What a plate looks like, small and in grey, to know the place by later: light and dark only, far too small to read. Nothing
+    for one that is not all in the picture or is tiny."""
+    import cv2
+    x, y, w, h = (int(round(v)) for v in box)
+    if x < 0 or y < 0 or w < 8 or h < 4 or x + w > picture.shape[1] or y + h > picture.shape[0]:
+        return None
+    return cv2.resize(cv2.cvtColor(picture[y:y + h, x:x + w], grey), (48, 16), interpolation=cv2.INTER_AREA)
+
+
+def _still_alike(face: Any, picture: Any, box: tuple) -> bool:
+    """Whether what is in the place of a mark in this picture, blue-green-red, still looks like the plate it was put on. True where that
+    cannot be told: at the very edge of the picture."""
+    import cv2
+    import numpy as np
+    x, y, w, h = box
+    if float(face.std()) < 6.0:                 # nothing on it to know it by: then it is still as plain and as light or dark as it was
+        now = _face(picture, box, cv2.COLOR_BGR2GRAY)
+        return now is None or float(now.std()) < 24.0 and abs(float(now.mean()) - float(face.mean())) < 40.0
+    left, top, right, bottom = max(0, int(x - 0.1 * w)), max(0, int(y - 0.25 * h)), min(picture.shape[1], int(x + 1.1 * w) + 1), min(picture.shape[0], int(y + 1.25 * h) + 1)
+    if right - left < 8 or bottom - top < 4 or w < 4 or h < 2:
+        return True
+    there = cv2.resize(cv2.cvtColor(picture[top:bottom, left:right], cv2.COLOR_BGR2GRAY), None, fx=48 / w, fy=16 / h, interpolation=cv2.INTER_AREA)
+    if there.shape[0] < 16 or there.shape[1] < 48:
+        return True
+    return float(np.nan_to_num(cv2.matchTemplate(there, face, cv2.TM_CCOEFF_NORMED), nan=0.0, posinf=0.0, neginf=0.0).max()) >= PLATE_ALIKE
+
+
+def _beside(car: tuple, plate: tuple) -> tuple[float, float, float, float]:
+    """How far the middle of a plate is from each edge of the box round its car: left, right, top, bottom."""
+    across, down = plate[0] + plate[2] / 2, plate[1] + plate[3] / 2
+    return across - car[0], car[0] + car[2] - across, down - car[1], car[1] + car[3] - down
+
+
 def _on(box: tuple, point: tuple[float, float], more: float) -> bool:
     """Whether a point lies on a box, or no farther from it than that share of its width and height."""
     x, y, w, h = box
@@ -327,8 +369,11 @@ class Follower(QObject):
         self._plates = plates                   # where number plates are on a piece of the picture, and how sure: never what one says. None from it: she has no plate finder
         self.finds = Finds()                    # the signs it goes by, carried from picture to picture
         self.plates: dict[int, tuple] = {}      # number of the car it was found on -> where a number plate is in the picture, carried along from each to the next. Never what it says
-        # For each car: how often it was looked at for its plate, when last, the one find that waits for a second look to agree (carried along too), and how wide the car was then.
+        # For each car: how many looks it has had since two last agreed on its plate, when the last one was, the one find that waits for a second look to agree (carried along too), and how wide the car was then.
         self._plate_seen: dict[int, tuple[int, float, Optional[tuple], float]] = {}
+        # For each plate that is marked, as the last look saw it: what it looked like, where it was, and how far from the edges of its car's box (None where that was not known).
+        self._plate_kept: dict[int, tuple[Any, tuple, Optional[tuple]]] = {}
+        self._plate_by: dict[int, int] = {}     # a car whose plate is marked already, found on the car beside it: its number -> that car's. Only as long as that mark is there
         self._grey: Any = None
         self.riding = True                      # whether the reticle takes hold of what moves
         self._kept: dict[tuple, tuple[Counter, float]] = {}         # what came by in a video, for when it is seen again
@@ -390,7 +435,7 @@ class Follower(QObject):
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
         self._rounds, self._came = Rounds(), []
         self._met, self._names, self.refused, self._left_alone, self._last = set(), {}, {}, None, {}
-        self.finds, self.plates, self._plate_seen, self._grey = Finds(), {}, {}, None
+        self.finds, self.plates, self._plate_seen, self._plate_kept, self._plate_by, self._grey = Finds(), {}, {}, {}, {}, None
         if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
             self.counted = before[0]
         self.tracker.keen = lambda name: bool(words := self._looked_for) and fits(words, name)
@@ -573,7 +618,7 @@ class Follower(QObject):
                 with self._lock:
                     on_ball = self.ball is not None and self.tracker.locked == self.ball.number
                     self.tracker.next(picture, began)
-                    self._carry_plates(picture.shape[1], picture.shape[0])
+                    self._carry_plates(picture)
                     if on_ball:
                         self.tracker.locked = self.ball.number      # another scene, but the ball is what was asked for
                     self.frames += 1
@@ -866,30 +911,38 @@ class Follower(QObject):
         return time.monotonic() - began
 
     def _plate_one(self, full: Any, run: int) -> float:
-        """Looks for the number plate on one car that is large enough, and marks it when two looks agree. Returns how long it took."""
+        """Looks for the number plate on one car that is large enough, and marks it when two looks agree. A plate that is marked is
+        looked at again now and then, and let go when it is not seen in its place. Returns how long it took."""
         if self._plates is None and self._lettering is None:
             return 0.0
         with self._fresh:                       # the finder began with a picture that is old by now: the car is looked at where it is at this moment
             newest = self._newest
         if newest is None:
             return 0.0
-        (taken, _, full), now, size = newest, time.monotonic(), self._scale
+        (taken, _, full), now, size, never = newest, time.monotonic(), self._scale, (0, 0.0, None, 0.0)
         with self._lock:
             self._plate_seen = {number: seen for number, seen in self._plate_seen.items() if self.tracker.track(number) is not None}
-            # A car whose plate was found once goes first: its second look is what marks it. Then one that is all in the picture, before
-            # one that is on its way out of it and gone before a second look. One on which three looks found nothing is looked at
-            # again each time it has come a good deal nearer, and its plate may show.
-            wide, tall = full.shape[1] * size, full.shape[0] * size
-            waiting = [(seen[2] is not None, t.box[0] >= 0 and t.box[1] >= 0 and t.box[0] + t.box[2] <= wide and t.box[1] + t.box[3] <= tall, t.box[2] * t.box[3], t.number, t.box, seen[2])
-                       for t in self.tracker.shown if t.hits >= STAYED and not t.lost and is_vehicle(t.name) and t.number not in self.plates and t.box[2] / size >= PLATE_FROM
-                       and (seen := self._plate_seen.get(t.number, (0, 0.0, None, 0.0)))[0] < 6 and now - seen[1] > 0.6 and (seen[0] < 3 or seen[2] is not None or t.box[2] >= 1.3 * seen[3])]
+            self._plate_by = {number: other for number, other in self._plate_by.items() if other in self.plates and number in self._plate_seen}
+            # A car whose plate was found once goes first: its second look is what marks it. Then a plate that is marked and due to be
+            # looked at again: a mark in a wrong place is worse than a car without one. Then a car that is all in the picture, before
+            # one that is on its way out of it and gone before a second look. The looks are counted from the last time two agreed, so
+            # a car whose mark was lost is taken up again. One on which three looks found nothing is looked at again each time it
+            # has come a good deal nearer, and its plate may show, or when it has been left alone for a while; a find that waits for
+            # its second look gets that at once, but not for ever.
+            wide, tall, waiting = full.shape[1] * size, full.shape[0] * size, []
+            for t in self.tracker.shown:
+                times, when, waits, width = self._plate_seen.get(t.number, never)
+                marked = self.plates.get(t.number)
+                if t.lost or not is_vehicle(t.name) or now - when <= (0.6 if marked is None else PLATE_CHECK_S):
+                    continue
+                if marked is None and (t.hits < STAYED or t.box[2] / size < PLATE_FROM or t.number in self._plate_by or times >= 3 and (waits is None or times >= 6) and t.box[2] < 1.3 * width and now - when <= PLATE_REST_S):
+                    continue
+                inside = t.box[0] >= 0 and t.box[1] >= 0 and t.box[0] + t.box[2] <= wide and t.box[1] + t.box[3] <= tall
+                waiting.append((waits is not None, marked is not None, inside, t.box[2] * t.box[3], t.number, t.box, marked or waits))
         if not waiting:
             return 0.0
-        _, _, _, number, box, before = max(waiting, key=lambda one: one[:3])
+        _, was_marked, _, _, number, box, before = max(waiting, key=lambda one: one[:4])
         x, y, w, h = (v / size for v in box)
-        piece = full[max(0, int(y)):int(y + h), max(0, int(x)):int(x + w)]
-        if min(piece.shape[:2]) < 40:
-            return 0.0
         began, boxes, spots, fresh = time.monotonic(), None, [], None           # what this look saw, in the pixels the cars are followed in; and the plate it found by itself
         if self._plates is not None:            # in a square around the car: squashed to the car's own box, the plate finder misses most
             there = ((before[0] + before[2] / 2) / size, (before[1] + before[3] / 2) / size) if before is not None else None      # the second look is at that place, wherever the car's box has gone
@@ -899,32 +952,48 @@ class Follower(QObject):
             spots = [((left + px) * size, (top + py) * size, pw * size, ph * size, sure) for px, py, pw, ph, sure in boxes]
             fresh = plate_among(spots, box)
         elif self._lettering is not None:       # she has no plate finder, or not yet: by where lettering stands on the car, which finds few
-            if at := plate_on(piece.copy(), self._lettering(piece[..., ::-1].copy())):
+            piece = full[max(0, int(y)):int(y + h), max(0, int(x)):int(x + w)]
+            # A car of which too little is in the picture has had its look all the same: else it is chosen again each round, before the others.
+            if min(piece.shape[:2]) >= 40 and (at := plate_on(piece.copy(), self._lettering(piece[..., ::-1].copy()))):
                 fresh = tuple(v * size for v in (max(0, int(x)) + at[0] * piece.shape[1], max(0, int(y)) + at[1] * piece.shape[0], at[2] * piece.shape[1], at[3] * piece.shape[0]))
                 spots = [(*fresh, 1.0)]
         again = plate_again(spots, before) if before is not None else None      # the plate of the look before, seen in its place once more
         with self._lock:
             if run == self._run:
-                times, _, waits, _ = self._plate_seen.get(number, (0, 0.0, None, 0.0))
-                here = self.tracker.to_now([again or fresh], taken)[0] if again or fresh else None       # the look took a moment: where it is by now
-                if here is not None and any(same_plate(here, other) for other in self.plates.values()):
-                    times, waits = 6, None      # it is marked already, found on the car beside this one: not twice
-                elif here is not None and again:
-                    self.plates[number], waits = here, None         # twice in the same place: that is its plate
+                import cv2
+                times, _, waits, _ = self._plate_seen.get(number, never)
+                spot = again or fresh
+                here = self.tracker.to_now([spot], taken)[0] if spot else None       # the look took a moment: where it is by now
+                beside = next((other for other, its in self.plates.items() if other != number and here is not None and same_plate(here, its)), None)
+                still = number in self.plates       # not when it was let go while this look went on
+                if beside is not None:              # it is marked already, found on the car beside this one: not twice, and not asked again while that mark is there
+                    self._plate_by[number], waits, still = beside, None, False
+                elif here is not None and again and (not was_marked or still and PLATE_SIZES[0] <= again[2] / max(1.0, before[2]) <= PLATE_SIZES[1]):
+                    own = self.tracker.track(number)                # twice in the same place: that is its plate. And so it is each time it is seen there again
+                    self.plates[number], waits, times, still = here, None, -1, True
+                    self._plate_kept[number] = (_face(full, tuple(v / size for v in spot), cv2.COLOR_RGB2GRAY), here, _beside(own.box, here) if own is not None and not own.lost else None)
+                elif was_marked and not (again and here is None):   # a marked one that is not there any more, or of which only a part shows: the mark goes, and what this look found instead waits for a second
+                    waits, still = here, False
                 elif here is not None:
                     waits = here
+                if was_marked and not still and number in self.plates:
+                    self.plates = {other: its for other, its in self.plates.items() if other != number}
                 self._plate_seen[number] = (times + 1, time.monotonic(), waits, box[2])
         return time.monotonic() - began
 
-    def _carry_plates(self, width: int, height: int) -> None:
+    def _carry_plates(self, picture: Any) -> None:
         """Brings each number plate, marked or waiting for its second look, on to the newest picture. Under the lock.
 
         A plate alone is too small to follow: the piece of the car around it is carried, and the plate keeps its place in that. One that
-        cannot be made out any more, has left the picture or is on no car she follows is let go: no mark is better than one in a wrong place."""
+        cannot be made out any more, has left the picture or is on no car she follows is let go: no mark is better than one in a wrong place.
+        What carries it follows whatever is in that place, which may be someone who walks by in front of the car. So a mark is also
+        let go when it has shrunk or grown much since a look last saw it, has gone a plate's width from its place on the car, does not
+        look like that plate any more, or has not been looked at for long."""
         held = [(number, box, True) for number, box in self.plates.items()] + [(number, seen[2], False) for number, seen in self._plate_seen.items() if seen[2] is not None]
         if not held:
             return
-        tracks = {t.number: t for t in self.tracker.tracks}
+        height, width = picture.shape[:2]
+        tracks, now = {t.number: t for t in self.tracker.tracks}, time.monotonic()
         cars = [t.box for t in tracks.values() if not t.lost and is_vehicle(t.name)]
         marked_now: dict[int, tuple] = {}
         for (number, _, marked), box in zip(held, self.tracker.to_now([_around(box) for _, box, _ in held])):
@@ -934,11 +1003,25 @@ class Follower(QObject):
                 # The box round a car is often a little off, and it stands still while the car is out of sight for a moment: only far from it is the plate not its own.
                 on_one = own is not None and (own.lost or _on(own.box, at, 0.5)) or any(_on(car, at, 0.2) for car in cars)
                 box = box if 0 <= at[0] < width and 0 <= at[1] < height and on_one else None
+            if marked and box is not None and now - self._plate_seen.get(number, (0, now, None, 0.0))[1] > PLATE_UNSEEN_S:
+                box = None
+            if marked and box is not None and (kept := self._plate_kept.get(number)) is not None:
+                face, then, edges = kept
+                if not PLATE_SIZES[0] <= box[2] / max(1.0, then[2]) <= PLATE_SIZES[1]:
+                    box = None
+                elif edges is not None and own is not None and not own.lost:
+                    # From the nearer-staying edge each way: the box of a car that leaves the picture is cut off at one side, and its plate has not moved on it.
+                    moved = [abs(a - b) for a, b in zip(_beside(own.box, box), edges)]
+                    if (min(moved[:2]) ** 2 + min(moved[2:]) ** 2) ** 0.5 > then[2]:
+                        box = None
+                if box is not None and face is not None and not _still_alike(face, picture, box):
+                    box = None
             if marked and box is not None:
                 marked_now[number] = box
             elif not marked:
                 self._plate_seen[number] = (*self._plate_seen[number][:2], box, self._plate_seen[number][3])
         self.plates = marked_now                # all at once: it is also read where the lock is not held
+        self._plate_kept = {number: kept for number, kept in self._plate_kept.items() if number in marked_now}
 
     def found(self, kind: str, text: str, box: tuple, picture: Any, at: float, score: float = 0.0) -> Optional[str]:
         """From the reader, of the picture it read: a sign, and where it stood in the whole picture. On the finder's thread."""
