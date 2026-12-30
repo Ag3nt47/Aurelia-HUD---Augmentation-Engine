@@ -58,6 +58,8 @@ def _together(xs: list[float]) -> float:
 
 
 class MapPinView(SceneContent):
+    by_line = False
+
     in_place = True
 
     def __init__(self, data, tokens, severity: str = "info") -> None:

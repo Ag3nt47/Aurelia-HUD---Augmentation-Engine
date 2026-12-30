@@ -360,6 +360,7 @@ class Reticle(QObject):
         self._calm_from = 0.0  # when the pointer came to rest, or the target was locked
         self._rides: Any = None  # what moves in a video and has the reticle on it, by its number
         self._led: Optional[tuple[float, float]] = None  # where the keyboard took the reticle
+        self._scans: Optional[float] = None     # since when what it is on is being analysed
         self._stirred = True   # something was changed from outside since the last frame
         self.ghosts = [_Ghost(self, index) for index in range(timing.ghosts)]
         self.ring, self.dot = _Ring(self), _Dot(self)
@@ -501,6 +502,21 @@ class Reticle(QObject):
         self.level = max(0.0, min(1.0, level))
         self.ring.update()
 
+    def set_scanning(self, on: bool) -> None:
+        """Whether what it is on is being analysed just now: the scanline goes over it for as long as that is so."""
+        if on != (self._scans is not None):
+            self._scans, self._stirred = self._clock() if on else None, True
+
+    def _scanning(self) -> bool:
+        return self._scans is not None and self.motion and not self.touch and not self.private and self.sequence.phase is Phase.LOCKED
+
+    def _scanned(self, now: float) -> float:
+        """How far down the scanline is on this pass. 1 between two passes, when there is none."""
+        if not self._scanning():
+            return 1.0
+        part = min(1.0, min(now - self._scans, self.sequence.told(now)) % (self.timing.scan_ms + self.timing.scan_rest_ms) / self.timing.scan_ms)
+        return part * part * (3 - 2 * part)
+
     def set_pressed(self, down: bool) -> None:
         self.pressed = down
         self.dot.update()
@@ -634,16 +650,17 @@ class Reticle(QObject):
         grip = 1.0 if self._goal is not None else 0.0
         busy = self.sequence.busy(now) or self._box != self._goal
         turning = self.motion and self.state in ("think", "listen", "act")
+        scanning = self._scanning()
         calm = calmed(now - self._calm_from, self.timing) if self.sequence.phase is Phase.LOCKED and self.state == "seek" else 1.0
         if not self.motion:
             calm = self.timing.calm if calm < 1 else 1.0
         if calm < 0.75 and self._wide():
             calm = 0.75
-        if not (self._stirred or busy or turning or self.grip != grip or calm != self.calm or not self.follower.still):
+        if not (self._stirred or busy or turning or scanning or self.grip != grip or calm != self.calm or not self.follower.still):
             self._pace(busy, now)
             return  # nothing moves: a frame at rest costs a look at the pointer and no more
         self.calm = calm
-        self._stirred = busy  # so the frame after the last of a movement is drawn too, settled
+        self._stirred = busy or scanning  # so the frame after the last of a movement is drawn too, settled
         if self.motion and not self.touch:
             self.follower.step(aim, now)
         elif self.follower.at != aim:
@@ -658,7 +675,8 @@ class Reticle(QObject):
             self.turn = (self.turn + step * 200) % 360
         self._place(now)
         self._look()
-        where = tuple((piece.isVisible() and piece.lit, piece.x(), piece.y(), piece.width()) for piece in self.pieces())
+        where = tuple((piece.isVisible() and piece.lit, piece.x(), piece.y(), piece.width()) for piece in self.pieces()
+                      if not (scanning and piece is self.scan and getattr(piece, "kept_out", False)))     # no picture has it: nobody need be told where it is
         changed, self._where = where != self._where, where
         if went:
             self.moved.emit(*space.to_pixels(here))
@@ -724,7 +742,7 @@ class Reticle(QObject):
                 top = box.bottom() + gap - ARM + ELBOW if corner.bottom else box.top() - gap - ELBOW
                 corner.move(round(self._beside(corner, left, top, box)), round(top))
                 corner.appear()
-            self._sweep(box, self.sequence.progress(now) if phase is Phase.LOCK else 1.0)
+            self._sweep(box, self.sequence.progress(now) if phase is Phase.LOCK else self._scanned(now))
         if self.locked:
             self._name(box, now)
 

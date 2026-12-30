@@ -48,6 +48,8 @@ def decode(uri: Optional[str]) -> Optional[QImage]:
 
 
 class ImageCanvasView(SceneContent):
+    by_line = False
+
     in_place = True
 
     def __init__(self, data, tokens, severity="info") -> None:

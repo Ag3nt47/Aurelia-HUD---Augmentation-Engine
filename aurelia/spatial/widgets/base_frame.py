@@ -14,6 +14,7 @@ from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..micro import small, unrolled
 from ..schema import WHOLE_WINDOW, WindowSpec
 from . import paint
 
@@ -35,6 +36,8 @@ class SceneContent(QWidget):
     #: True for content the person types into. Its window may then take the keyboard, and only
     #: once they click in it; every other window never does.
     takes_keyboard = False
+    #: It arrives line by line from the top. False for what arrives in a way of its own, as a chart draws its line.
+    by_line = True
 
     def __init__(self, data: Any, tokens: dict[str, Any], severity: str = "info") -> None:
         super().__init__()
@@ -123,12 +126,33 @@ class SceneContent(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        painter.setOpacity(min(1.0, self.populate * 1.6))
         area = self._area()
         if not self.regions:
             self.layout(area)
-        self.draw(painter, area)
+        if small.on and self.by_line and 0.0 < self.populate < 1.0:
+            self._unroll(painter, area)
+        else:
+            painter.setOpacity(min(1.0, self.populate * 1.6))
+            self.draw(painter, area)
         painter.end()
+
+    def rows_at(self) -> list[tuple[float, float]]:
+        """The top and bottom of each thing that arrives at once. A view with text of several lines tells of each line."""
+        return [(rect.top(), rect.bottom()) for rect in self.regions.values()]
+
+    def _unroll(self, painter: QPainter, area: QRectF) -> None:
+        """The lines that are there so far, as they will stay, over a thin light where the next one comes."""
+        reach = min(area.bottom(), max((rect.bottom() for rect in self.regions.values()), default=area.bottom()))      # its time is not spent on empty room at the foot
+        part, y = self.populate, unrolled(self.populate, area.top(), max(area.top() + 1, reach), self.rows_at())
+        painter.save()
+        painter.setClipRect(QRectF(0, 0, self.width(), y))
+        self.populate = 1.0
+        try:
+            self.draw(painter, area)
+        finally:
+            self.populate = part
+        painter.restore()
+        painter.fillRect(QRectF(area.left(), y, area.width(), 1), paint.color(self.tokens["accent"], 0.55))
 
 
 class BaseFrame(QWidget):

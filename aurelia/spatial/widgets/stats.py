@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from typing import Any, Optional
+
+from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QPainter, QPen
 
 from ..schema import label_keys, number_key
+from ..micro import COUNT_MS, figure, small
 from . import paint
 from .card import CardContent
 
@@ -13,7 +16,78 @@ GAP = 8
 STATE_WORD = {"ok": "OK", "warn": "WARN", "bad": "BAD"}
 
 
+def _value(item: Any) -> str:
+    return number_key(item.value) if isinstance(item.value, (int, float)) else item.value
+
+
 class StatsView(CardContent):
+    counts_on = True            # a newer figure is counted to from the last one
+
+    def __init__(self, data: Any, tokens: dict[str, Any], severity: str = "info") -> None:
+        super().__init__(data, tokens, severity)
+        self.grown = 1.0                        # how far the figures are on their way
+        self._came = False
+        self._from: Optional[dict[str, tuple[float, float]]] = None     # each figure and its bar, where they started; None: from nothing
+        self._growing: Optional[QVariantAnimation] = None
+
+    # -- counting --------------------------------------------------------------------------------
+    def _so_far(self, item: Any) -> tuple[str, float]:
+        """The figure and the length of its bar as they read just now."""
+        value, percent = _value(item), float(item.percent or 0)
+        if self.grown >= 1.0:
+            return value, percent
+        start = (0.0, 0.0) if self._from is None else self._from.get(item.label)
+        if start is None:
+            return value, percent
+        made = figure(value, item.unit or "")
+        return made.at(self.grown, start[0]) if made else value, start[1] + (percent - start[1]) * self.grown
+
+    def _stands_at(self) -> dict[str, tuple[float, float]]:
+        out = {}
+        for item in self.data.items:
+            made = figure(_value(item), item.unit or "")
+            start = 0.0 if self._from is None else self._from.get(item.label, (made.value if made else 0.0,))[0]
+            out[item.label] = (start + (made.value - start) * self.grown if made else 0.0, self._so_far(item)[1])
+        return out
+
+    def _grow(self) -> None:
+        if self._growing is None:
+            self._growing = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=COUNT_MS)
+            self._growing.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._growing.valueChanged.connect(self._grew)
+        self._growing.stop()
+        self.grown = 0.0
+        self._growing.start()
+
+    def _grew(self, amount: float) -> None:
+        self.grown = float(amount)
+        self.update()
+
+    def _settle(self) -> None:
+        if self._growing is not None:
+            self._growing.stop()
+        self.grown = 1.0
+
+    def set_populate(self, amount: float) -> None:
+        super().set_populate(amount)
+        if small.on and not self._came and 0.0 < self.populate < 1.0:
+            self._came = True
+            self._grow()
+
+    def set_data(self, data: Any, severity: str) -> None:
+        before, was = self._stands_at(), [(item.label, _value(item), item.percent) for item in self.data.items]
+        super().set_data(data, severity)
+        if small.on and self.counts_on and self.isVisible():
+            if was != [(item.label, _value(item), item.percent) for item in data.items]:
+                self._from = before
+                self._grow()
+        else:
+            self._settle()
+
+    def hideEvent(self, event) -> None:
+        self._settle()                          # nobody sees it count
+        super().hideEvent(event)
+
     def layout(self, area: QRectF) -> None:
         items = self.data.items
         self.keys_at = label_keys([item.label for item in items])
@@ -60,7 +134,8 @@ class StatsView(CardContent):
             painter.setPen(dim)
             paint.text(painter, QRectF(inner.left(), inner.top(), right - inner.left(), 18), item.label)
             # The figure is as large as fits; a long one steps down before it is cut.
-            value = number_key(item.value) if isinstance(item.value, (int, float)) else item.value
+            value = _value(item)
+            far, percent = self._so_far(item)
             unit_width = 0.0
             if item.unit:
                 painter.setFont(paint.font(tokens, -1))
@@ -70,9 +145,10 @@ class StatsView(CardContent):
                 if painter.fontMetrics().horizontalAdvance(value) <= inner.width() - unit_width:
                     break
             painter.setPen(bright)
-            width = min(painter.fontMetrics().horizontalAdvance(value), inner.width() - unit_width)
+            width = min(max(painter.fontMetrics().horizontalAdvance(word) for word in (value, far)), inner.width() - unit_width)     # its unit stays put while it counts up
             line = QRectF(inner.left(), inner.top() + 19, inner.width(), 30)
-            paint.text(painter, QRectF(line.left(), line.top(), width + 1, line.height()), value)
+            paint.text(painter, QRectF(line.left(), line.top(), width + 1, line.height()), far,
+                       Qt.AlignmentFlag.AlignVCenter | (Qt.AlignmentFlag.AlignRight if item.unit and far != value else Qt.AlignmentFlag.AlignLeft))
             if item.unit:
                 painter.setFont(paint.font(tokens, -1))
                 painter.setPen(dim)
@@ -85,7 +161,7 @@ class StatsView(CardContent):
                 track = QRectF(inner.left(), y + 3, inner.width() - label_width, 5)
                 painter.fillRect(track, paint.color(tokens["text_dim"], 0.22))
                 fill = tone if item.state != "none" else paint.color(tokens["accent"])
-                painter.fillRect(QRectF(track.left(), track.top(), track.width() * float(item.percent) / 100.0 * min(1.0, self.populate * 1.2), 5), fill)
+                painter.fillRect(QRectF(track.left(), track.top(), track.width() * percent / 100.0 * min(1.0, self.populate * 1.2), 5), fill)
                 painter.setPen(dim)
                 paint.text(painter, QRectF(track.right(), y - 2, label_width, 14), label, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             if item.note:

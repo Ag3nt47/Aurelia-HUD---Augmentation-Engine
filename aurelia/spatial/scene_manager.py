@@ -18,7 +18,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Sign
 from PySide6.QtGui import QCursor, QGuiApplication
 
 from . import rails, themes
-from .animator import Animator
+from .animator import POPULATE_MS, Animator
 from .briefing import BriefingPolicy, recap, script_for
 from .dock import CaptionBar, EdgeDock, Pill
 from .journal import Journal
@@ -476,7 +476,7 @@ class SceneManager(QObject):
             story.frames[window_id] = frame
             if was_shown:
                 frame.show()
-                self.animator._run(f"{scene.storyline_id}/{window_id}", 420, frame.content.set_populate)
+                self.animator._run(f"{scene.storyline_id}/{window_id}", POPULATE_MS, frame.content.set_populate)
         if fresh:
             self._make_frames(story, fresh)
         elif changed:

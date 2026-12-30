@@ -86,6 +86,7 @@ class Turning(SceneContent):
     """What both have in common: the pose, the hand, the clock and the window's lower half."""
 
     in_place = True
+    by_line = False
     buttons: tuple[str, ...] = ("turn",)
 
     def __init__(self, source: Callable[[], Any], tokens: dict[str, Any], touched: Callable[[], None] = lambda: None, quiet: Callable[[], bool] = lambda: False) -> None:

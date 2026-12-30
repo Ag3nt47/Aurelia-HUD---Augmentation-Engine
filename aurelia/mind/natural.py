@@ -352,6 +352,7 @@ class _Stream(QIODevice):
     def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
         self._held, self.whole, self._guard = bytearray(), False, threading.Lock()
+        self._given = bytearray()               # the last of what was handed out, for how loud it is
         self.open(QIODevice.OpenModeFlag.ReadOnly)
 
     def feed(self, sound: bytes, last: bool) -> None:
@@ -371,7 +372,21 @@ class _Stream(QIODevice):
             most -= most % 2
             out = bytes(self._held[:most])
             del self._held[:most]
-            return out if self.whole or out else bytes(min(most, 960))
+            out = out if self.whole or out else bytes(min(most, 960))
+            self._given += out
+            if len(self._given) > 4 * RATE:             # a second is enough: no loudspeaker holds back more
+                del self._given[:-2 * RATE]
+            return out
+
+    def loudness(self, behind: int = 0) -> float:
+        """How loud it is, 0 to 1, so many bytes before the last that were handed out."""
+        with self._guard:
+            end = max(0, len(self._given) - max(0, behind - behind % 2))
+            part = bytes(self._given[max(0, end - RATE // 10):end])     # 50 ms
+        if len(part) < 2:
+            return 0.0
+        import numpy as np
+        return min(1.0, float(np.sqrt(np.mean(np.frombuffer(part, "<i2").astype(np.float32) ** 2))) / 6000.0)
 
     def writeData(self, data) -> int:
         return -1
@@ -450,6 +465,12 @@ class NaturalVoice(QObject):
             self._instead.speak(text, done, hold)
         else:
             done()
+
+    def loudness(self) -> Optional[float]:
+        """How loud what is heard from her just now is, 0 to 1. None while this voice says nothing."""
+        if self._sink is None or not isinstance(self._buffer, _Stream):
+            return None
+        return self._buffer.loudness(max(0, self._sink.bufferSize() - self._sink.bytesFree()))      # what waits in the loudspeaker was not heard yet
 
     # -- the loudspeaker
     def play(self, sound: bytes) -> None:

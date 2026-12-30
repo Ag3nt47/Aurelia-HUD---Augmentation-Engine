@@ -28,6 +28,8 @@ def nice_ticks(low: float, high: float, about: int = 4) -> list[float]:
 
 
 class ChartDiffView(SceneContent):
+    by_line = False
+
     def layout(self, area: QRectF) -> None:
         data = self.data
         self.plot = QRectF(area.left() + GUTTER, area.top() + LEGEND + 4, area.width() - GUTTER - 22, area.height() - LEGEND - AXIS - READOUT - 8)

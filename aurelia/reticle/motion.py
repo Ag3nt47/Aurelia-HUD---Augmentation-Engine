@@ -38,6 +38,9 @@ class Timing:
     # locking on
     lock_ms: float = 120.0
     sweep: str = "down"             # the scanline runs "down" the target, or "across" it
+    # while what it is on is being analysed, the line goes over it again and again
+    scan_ms: float = 1000.0
+    scan_rest_ms: float = 450.0
     # the telemetry tag
     decrypt_step_ms: float = 40.0   # the glyphs change this often
     decrypt_steps: int = 9          # and a label of any length has settled after this many changes

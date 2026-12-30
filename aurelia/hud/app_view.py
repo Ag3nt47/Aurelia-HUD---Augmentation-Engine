@@ -30,6 +30,8 @@ CHIPS = 4                   # so many choices stand side by side; more go into a
 class AppView(CardContent):
     """``source`` gives the app as it stands (it may be made anew while its window is up); ``touched`` is told of the person's hand."""
 
+    by_line = False             # its parts each arrive in their own way
+
     def __init__(self, source: Callable[[], Running], tokens: dict[str, Any], touched: Callable[[], None] = lambda: None) -> None:
         super().__init__(None, tokens)
         self.source, self.touched = source, touched
@@ -87,6 +89,7 @@ class AppView(CardContent):
         blank = {"stats": {"items": [{"label": "-", "value": "-"}]}, "chart": {"kind": "line", "series": [{"name": "-", "points": [[0, 0], [1, 1]]}]},
                  "table": {"columns": ["-"], "rows": []}, "map_pin": {"pins": [{"id": "p", "label": "-", "lat": 0, "lon": 0}]}}[shown.component]
         view = VIEWS[shown.component](PAYLOADS[shown.component].model_validate(shown.payload or blank), self.tokens)
+        view.counts_on = False                          # under a hand the figure is right at once, not a moment later
         view._area = lambda: QRectF(view.rect())        # it stands inside a window that keeps the margin already
         view.setParent(parent)
         return view

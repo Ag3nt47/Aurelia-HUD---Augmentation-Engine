@@ -58,6 +58,8 @@ def marker(painter: QPainter, centre: QPointF, shape: str, size: float) -> None:
 
 
 class ChartView(CardContent):
+    by_line = False
+
     def layout(self, area: QRectF) -> None:
         data, tokens = self.data, self.tokens
         small = paint.metrics(tokens, -2)

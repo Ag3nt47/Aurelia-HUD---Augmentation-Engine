@@ -29,6 +29,10 @@ class EntityCardView(SceneContent):
             self.regions[item.key] = QRectF(area.left(), top, area.width(), tall)
             top += tall
 
+    def rows_at(self) -> list[tuple[float, float]]:
+        lines = [(top, top + LINE) for key, rows in self.long.items() for top in (self.regions[key].top() + 20 + n * LINE for n in range(len(rows)))]
+        return super().rows_at() + lines
+
     def draw(self, painter: QPainter, area: QRectF) -> None:
         data, tokens = self.data, self.tokens
         dim, bright = paint.color(tokens["text_dim"]), paint.color(tokens["text"])

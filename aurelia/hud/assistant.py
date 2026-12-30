@@ -1148,6 +1148,7 @@ class Assistant(QObject):
         self.research.record.add("noted", text=sentence)
         self.sounds.play("notice")
         self.manager.caption.say(sentence, tag=tag, controls=False, linger_ms=6000)
+        self.features.tell("noticed", sentence, tag)
 
     def set_sounds(self, on: bool) -> None:
         self.sounds.on = on

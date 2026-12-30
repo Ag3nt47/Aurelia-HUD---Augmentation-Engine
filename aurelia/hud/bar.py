@@ -8,6 +8,7 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QWidget
 
+from ..spatial.micro import Trail, small
 from ..spatial.widgets import paint
 
 HEIGHT = 54
@@ -23,6 +24,7 @@ class CommandBar(QWidget):
         self.setWindowTitle("Aurelia")
         self.tokens = tokens
         self.level, self.listening, self.about = 0.0, False, ""
+        self.trail = Trail(8)
         self._history: list[str] = []
         self._back = 0
         row = QHBoxLayout(self)
@@ -45,6 +47,7 @@ class CommandBar(QWidget):
 
     def open(self, about: str = "", listening: bool = False, beside: Optional[QRectF] = None) -> None:
         self.about, self.listening = about, listening
+        self.trail.clear()
         self.line.setPlaceholderText(("Listening. " if listening else "") + (f"Ask about “{about[:50]}”, or tell me what to do" if about else "Ask, or tell me what to do"))
         screen = (QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()).availableGeometry()
         width = min(680, screen.width() - 40)
@@ -61,6 +64,7 @@ class CommandBar(QWidget):
 
     def set_level(self, level: float) -> None:
         self.level = level
+        self.trail.add(level)
         self.update(0, 0, 50, HEIGHT)
 
     def heard(self, text: str) -> None:
@@ -102,6 +106,10 @@ class CommandBar(QWidget):
         painter.drawPath(outline)
         tone = paint.color(tokens["accent"])
         middle = QRectF(17, HEIGHT / 2 - 9, 18, 18)
+        if self.listening and small.on:         # what the microphone hears, as it comes
+            paint.wave(painter, QRectF(12, HEIGHT / 2 - 11, 32, 22), self.trail.levels, tone)
+            painter.end()
+            return
         painter.setPen(QPen(tone, 2))
         painter.drawEllipse(middle)
         reach = 3 + 6 * self.level if self.listening else 3

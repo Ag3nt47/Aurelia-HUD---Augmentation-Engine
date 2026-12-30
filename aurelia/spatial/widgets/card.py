@@ -134,7 +134,7 @@ class CardContent(SceneContent):
     # -- drawing -----------------------------------------------------------------------------
     def begin_view(self, painter: QPainter) -> None:
         painter.save()
-        painter.setClipRect(self.view)
+        painter.setClipRect(self.view, Qt.ClipOperation.IntersectClip)      # within what has arrived of it
         painter.translate(self.view.left(), self.view.top() - self.scroll)
 
     def end_view(self, painter: QPainter) -> None:

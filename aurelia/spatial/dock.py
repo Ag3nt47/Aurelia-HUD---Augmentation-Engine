@@ -253,9 +253,11 @@ class CaptionBar(QWidget):
         painter.setFont(paint.font(tokens, -2, bold=True))
         painter.setPen(paint.color(tokens["accent"]))
         paint.text(painter, QRectF(16, 8, right - 16, 18), f"{self.tag}  ▸")
-        painter.setFont(paint.font(tokens, 1))
-        painter.setPen(paint.color(tokens["text"]))
-        painter.drawText(QRectF(16, self._top, rect.width() - 32, self._room), _WRAP, self.sentence[:self._typed])
+        words = QRectF(16, self._top, rect.width() - 32, self._room)
+        if event.region().intersects(words.toAlignedRect()):    # not when only the waveform above them moved
+            painter.setFont(paint.font(tokens, 1))
+            painter.setPen(paint.color(tokens["text"]))
+            painter.drawText(words, _WRAP, self.sentence[:self._typed])
         if self.footnote:
             painter.setFont(paint.font(tokens, -3))
             painter.setPen(paint.color(tokens["text_dim"]))

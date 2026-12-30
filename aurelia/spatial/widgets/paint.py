@@ -6,7 +6,7 @@ import functools
 import logging
 from typing import Any
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 
 
@@ -225,6 +225,14 @@ def button(painter: QPainter, rect: QRectF, label: str, tokens: dict[str, Any], 
         inner = QRectF(left + 16, inner.top(), wide + 1, inner.height())
     painter.setPen(color(tokens["text"], 0.4 if spent else 1.0))
     text(painter, inner, label, Qt.AlignmentFlag.AlignCenter)
+
+
+def wave(painter: QPainter, box: QRectF, levels, tone: QColor) -> None:
+    """Loudness as bars about a middle line, the newest at the right. A flat one is a row of dots."""
+    step, middle = box.width() / max(1, len(levels)), box.center().y()
+    painter.setPen(QPen(tone, max(1.4, step * 0.5), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.drawLines([QLineF(x, middle - half, x, middle + half) for x, half in
+                       ((box.left() + step * (n + 0.5), max(0.1, level * (box.height() / 2 - 1))) for n, level in enumerate(levels))])
 
 
 def safely(draw):

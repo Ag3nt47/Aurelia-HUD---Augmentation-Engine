@@ -265,6 +265,7 @@ class Proof(QObject):
             return True
         self.host.reticle.set_state("think")
         self.host.sounds.play("scan")
+        self.research._told.emit("examining", subject.look)      # until _done
         self.research._on_scholar(lambda: work(subject))
         return True
 
@@ -478,6 +479,7 @@ class Proof(QObject):
             return False
         self.host.reticle.set_state("think")
         self.host.sounds.play("scan")
+        self.research._told.emit("examining", subject.look)      # until _done
         research._on_scholar(lambda: self._compare(subject, other, named))
         return True
 

@@ -19,7 +19,7 @@ from .widgets import BaseFrame
 
 SWEEP_MS = 130
 EXPAND_MS = 150
-POPULATE_MS = 260
+POPULATE_MS = 220               # all its lines are there within a quarter of a second
 RETRACT_MS = 140
 GLIDE_MS = 170
 
