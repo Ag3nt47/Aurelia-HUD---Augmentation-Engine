@@ -85,8 +85,13 @@ def hand():
 
         def now():
             spot.clear()
+            began = time.monotonic()
             QTimer.singleShot(0, app, find)
             time.sleep(0.4)
+            while not spot and time.monotonic() - began < 15:
+                time.sleep(0.05)
+            if (took := time.monotonic() - began) > 0.6:
+                print(f"TITLE the window's thread answered after {took:.1f} s", flush=True)
             return spot[0]
         # Her windows settle into their column, and move up when one above them goes: the button is pressed where it stands
         # once it stands still, as a person would. With the pointer over it, it does not move any more.
