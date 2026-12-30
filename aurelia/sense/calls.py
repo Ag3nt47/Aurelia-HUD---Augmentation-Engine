@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 
 STORE = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+CAMERA = STORE.replace("microphone", "webcam")
 #: Programs that hold the microphone open without anybody talking: dictation, the settings page, a sound mixer.
 NOT_A_CALL = ("search", "cortana", "systemsettings", "voiceaccess", "speechruntime", "textinputhost", "nvcontainer", "steelseries", "voicemeeter", "audiodg", "soundrecorder")
 
@@ -19,8 +20,9 @@ def _name(key: str) -> str:
     return {"msteams": "Teams", "ms-teams": "Teams", "skypeapp": "Skype", "msedge": "Edge", "chrome": "Chrome", "firefox": "Firefox"}.get(base.lower(), base[:1].upper() + base[1:])
 
 
-def using(entries: dict[str, int], mine: str = "") -> list[str]:
-    """Who has the microphone now. ``entries``: a program's key in the store -> when it stopped using it (0: it has not)."""
+def using(entries: dict[str, int], mine: str = "", talk: bool = True) -> list[str]:
+    """Who has the microphone now. ``entries``: a program's key in the store -> when it stopped using it (0: it has not).
+    ``talk``: only programs somebody may be talking in; without it, whatever has it."""
     mine = (mine or sys.executable).replace("\\", "#").replace("/", "#").lower()
     home = mine.rsplit("#", 1)[0]
     out = []
@@ -29,12 +31,12 @@ def using(entries: dict[str, int], mine: str = "") -> list[str]:
         if stopped or low == mine or low.rsplit("#", 1)[0] == home and low.rsplit("#", 1)[-1].startswith(("python", "aurelia")):
             continue                            # still in use by nobody, or by her own listening
         name = _name(key)
-        if not any(word in name.lower() for word in NOT_A_CALL) and name not in out:
+        if not (talk and any(word in name.lower() for word in NOT_A_CALL)) and name not in out:
             out.append(name)
     return out
 
 
-def _entries() -> dict[str, int]:
+def _entries(store: str = STORE) -> dict[str, int]:
     import winreg
     found: dict[str, int] = {}
 
@@ -53,7 +55,7 @@ def _entries() -> dict[str, int]:
                         continue
         except OSError:
             return
-    read(STORE, True)
+    read(store, True)
     return found
 
 

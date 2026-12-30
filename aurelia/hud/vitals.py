@@ -65,3 +65,16 @@ class Vitals:
             log.debug("The graphics card is not read: %s", error)
             self._no_card = True
             return None
+
+    def on_card(self) -> list[tuple[int, Optional[int]]]:
+        """The processes on the graphics card and the bytes each holds there; None for those where the driver does not say, as on most Windows."""
+        if self._card is None:
+            return []
+        import pynvml
+        found: dict[int, Optional[int]] = {}
+        for ask in (pynvml.nvmlDeviceGetGraphicsRunningProcesses, pynvml.nvmlDeviceGetComputeRunningProcesses):
+            try:
+                found |= {one.pid: one.usedGpuMemory for one in ask(self._card)}
+            except Exception as error:
+                log.debug("The programs on the graphics card are not read: %s", error)
+        return list(found.items())
