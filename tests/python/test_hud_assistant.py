@@ -631,7 +631,7 @@ def test_a_detail_gets_brackets_and_an_enlarged_picture(app, helper):
     closeups = helper.research.closeups
     panel = helper.research.panel
     assert closeups.isVisible() and panel.isVisible() and [(row.mark, row.name, row.line) for row in panel.rows] == [("1", "Giro bicycle helmet", "Made by: Giro, read off it")]
-    assert not panel.grab().isNull() and panel.geometry().left() == QGuiApplication.primaryScreen().availableGeometry().left() + 14       # known things stand at the left
+    assert not panel.grab().isNull() and panel.geometry().right() == QGuiApplication.primaryScreen().availableGeometry().right() - 14     # with the research, at the edge
     assert given[-1][0].label == "Giro bicycle helmet" and given[-1][0].extra == {"detail": 0, "of": "aurelia-found-9"}
     assert not closeups.grab().isNull()
     number = Detail("Tail number PH-KZR", "number", 91, (10, 100, 60, 14), rect=(70, 160, 60, 14), rows={"Read": "PH-KZR", "How sure": "91%, 7 of 8 ways agree"}, how="lettering", crop=hat.crop)
