@@ -226,6 +226,21 @@ def photo_at(patch: np.ndarray, origin: tuple[int, int], x: float, y: float, but
             top, moved = max(0, top - STEP), True
         if bottom < tall and not plain(bottom, bottom + STEP, left, right):
             bottom, moved = min(tall, bottom + STEP), True
+    def bare(a: int, b: int, c: int, d: int) -> bool:
+        """Nothing of the photo is seen on this line: it is plain ground, or all of it lies under something."""
+        line = small[a:b, c:d][free[a:b, c:d]]
+        return line.size == 0 or int((line.max(axis=0) - line.min(axis=0)).max()) <= 6
+    # Each side comes back to the last line on which something of the photo is seen. A side goes on under what is drawn
+    # over the screen, for the photo may go on under it; where nothing of the photo came after, it ended before that:
+    # a column of her windows that stands right beside a photo, taller than the photo, is no part of it.
+    while right - 1 > px + 12 and bare(top, bottom, right - 1, right):
+        right -= 1
+    while left < px - 12 and bare(top, bottom, left, left + 1):
+        left += 1
+    while bottom - 1 > py + 12 and bare(bottom - 1, bottom, left, right):
+        bottom -= 1
+    while top < py - 12 and bare(top, top + 1, left, right):
+        top += 1
     rect = origin[0] + left * scale, origin[1] + top * scale, (right - left) * scale, (bottom - top) * scale
     if min(rect[2:]) < 70 or not like_a_photo(patch[int(top * scale):int(bottom * scale), int(left * scale):int(right * scale)]):
         return None

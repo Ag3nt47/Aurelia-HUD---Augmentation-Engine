@@ -148,6 +148,32 @@ def test_what_she_draws_beside_a_photo_does_not_widen_it():
     assert abs(x - 300) < 14 and abs(w - 1000) < 24 and abs(y - 100) < 14
 
 
+def test_a_column_of_her_windows_right_beside_a_photo_is_no_part_of_it():
+    """A photo at the left edge, both her columns to its right, the nearer one taller than the photo and a few pixels
+    from it. Nothing of the photo is seen beyond that column, so the photo ended before it."""
+    import numpy as np
+    from aurelia.sense.shapes import photo_at
+    screen = np.zeros((1080, 1920, 3), np.uint8)
+    screen[107:809, 40:1160] = np.random.default_rng(4).integers(0, 255, (702, 1120, 3), np.uint8)
+    hers = [(1171, 20, 356, 900), (1550, 20, 356, 700)]
+    for x, y, w, h in hers:
+        screen[y:y + h, x:x + w] = 34               # as her windows are seen there
+    x, y, w, h = photo_at(screen, (0, 0), 712, 388, hers).rect
+    assert abs(x - 40) < 9 and abs(y - 107) < 9 and abs(x + w - 1160) < 9 and abs(y + h - 809) < 9, (x, y, w, h)
+    # One of hers that lies over the middle of a photo hides a part of it and no more: the photo goes on beyond it.
+    screen[:] = 0
+    screen[107:809, 40:1900] = np.random.default_rng(5).integers(0, 255, (702, 1860, 3), np.uint8)
+    screen[20:920, 1171:1527] = 34
+    x, y, w, h = photo_at(screen, (0, 0), 712, 388, hers[:1]).rect
+    assert abs(x - 40) < 9 and abs(y - 107) < 9 and abs(x + w - 1900) < 9 and abs(y + h - 809) < 9, (x, y, w, h)
+    # And one that hides where a photo ends: the photo is taken as far as it is seen.
+    screen[:] = 0
+    screen[107:809, 40:1300] = np.random.default_rng(6).integers(0, 255, (702, 1260, 3), np.uint8)
+    screen[20:920, 1171:1527] = 34
+    x, y, w, h = photo_at(screen, (0, 0), 712, 388, hers[:1]).rect
+    assert abs(x - 40) < 9 and abs(x + w - 1171) < 9 and abs(y + h - 809) < 9, (x, y, w, h)
+
+
 def test_a_pointer_at_rest_on_a_picture_keeps_the_picture():
     snapper = Snapper()
     photo, outline = Target("image", (0, 0, 900, 600), "photo"), Target("shape", (300, 200, 200, 120), "square")
