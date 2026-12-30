@@ -36,7 +36,16 @@ class Counter(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def told(name, since, until):
+def busy():
+    """The processor's time so far: idle, and all of it."""
+    import ctypes
+    idle, kernel, user = (ctypes.c_ulonglong() for _ in range(3))
+    ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user))
+    return idle.value, kernel.value + user.value
+
+
+def told(name, since, until, before):
+    idle, whole = (b - a for a, b in zip(before, busy()))
     rows = [(at, row) for at, row in GOT if since <= at <= until]
     if len(rows) < 5:
         print("REAL", name, "too little was told:", len(rows), flush=True)
@@ -45,7 +54,7 @@ def told(name, since, until):
     gaps = sorted(row["gap"] for _, row in rows[1:])
     total, dropped = last["total"] - first["total"], last["dropped"] - first["dropped"]
     print("REAL", json.dumps({"with": name, "seconds": round(b - a, 1), "shown_a_second": round((last["shown"] - first["shown"]) / (b - a), 1), "dropped_percent": round(100 * dropped / max(1, total), 1),
-                              "longest_gap_ms": round(gaps[-1]), "usual_longest_gap_ms": round(gaps[len(gaps) // 2])}), flush=True)
+                              "processor_percent": round(100 * (1 - idle / max(1, whole))), "longest_gap_ms": round(gaps[-1]), "usual_longest_gap_ms": round(gaps[len(gaps) // 2])}), flush=True)
 
 
 def on_the_card():
@@ -96,9 +105,9 @@ def main():
     time.sleep(2)
     silent.play(VIDEO)
     time.sleep(8)
-    began = time.time()
+    began, before = time.time(), busy()
     time.sleep(25)
-    told("the video alone", began, time.time())
+    told("the video alone", began, time.time(), before)
     errors = open(OUT / "app.log", "w", encoding="utf-8")
     app = subprocess.Popen([sys.executable, str(take.HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--no-updates", "--voice", "system", "--no-sounds", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
     try:
@@ -107,17 +116,17 @@ def main():
             time.sleep(0.5)
         take.move(900, 500, 0.5)
         time.sleep(25)                          # she wakes, finds the video and makes her networks
-        began = time.time()
+        began, before = time.time(), busy()
         for n in range(5):
             take.move(700 + 120 * n, 480 + 30 * (n % 2), 0.6)
             time.sleep(6)
-        told("her", began, time.time())
+        told("her", began, time.time(), before)
         camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", "30", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "camera.mkv")],
                                   creationflags=subprocess.HIGH_PRIORITY_CLASS, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(4)
-        began = time.time()
+        began, before = time.time(), busy()
         time.sleep(20)
-        told("her and a camera", began, time.time())
+        told("her and a camera", began, time.time(), before)
         camera.communicate(b"q", timeout=30)
         print("REAL she is", "running" if app.poll() is None else f"gone: {app.poll()}", flush=True)
     finally:
