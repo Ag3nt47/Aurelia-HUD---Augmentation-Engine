@@ -221,9 +221,18 @@ The names are looked up on the map of [OpenStreetMap](https://www.openstreetmap.
 a name that is in several towns, with nothing to say which, is left alone.
 
 **How good it is.** Reading needs the *reader* ability (she fetches it when a video first shows lettering). Signs are read every second or
-two, so one that is gone sooner is missed, and small or slanted lettering is misread. The plate finder was measured on 189 photos of cars:
-it marked 39 of 111 plates that could be seen, put 5 boxes in the wrong place, and marked 5 of 78 cars that showed no plate. In a video a
-plate is marked only when two looks agree on where it is.
+two, so one that is gone sooner is missed, and small or slanted lettering is misread.
+
+Plates are found by the *plate finder* ability, which she fetches the first time a car in a video is large enough (18 MB). It says where
+a plate is and cannot read one. Until it is there she goes by where lettering stands on a car, which found none of the 17 plates a person
+sees in ten pictures of a street. The plate finder found 10 of those 17, all 8 that are clear and 2 of the 9 small ones, and marked nothing
+else: no sign, no shop front and none of her own windows. On 253 cars in photos in which people had drawn the plates it marked 89 of 113
+plates that could be seen, put 1 box in a wrong place (a board with a name on a car's door) and marked none of 45 cars that showed no
+plate. It finds few plates that are under 40 pixels wide (3 of 22), so a car is looked at from 170 pixels of width on. In a video a plate
+is marked only when two looks agree on where it is, which takes about a second: a car that is gone sooner is not marked. In 50 seconds of
+a walk along parked cars 6 to 10 plates were marked where there were none before, each for about half a second to a second until the
+car was out of the picture, and none in a wrong place. One look takes about a tenth of a second on two processor cores, more than twice
+what the look at the lettering took: while cars are that near, her finder looks about three times a second instead of four.
 
 **What she does not do:** look up whose car a plate belongs to, follow an aircraft that a person or a holding company owns, or show one whose owner asked not to be shown.
 On a map of all that flies, those are dots without a name. Who flies an aircraft is not in any open source, and is not guessed.
@@ -361,6 +370,7 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | Finding details | D-FINE, Apache-2.0 | 42 MB |
 | Finding by name | OWLv2, Google, Apache-2.0 | 167 MB |
 | Reading lettering | PP-OCRv5, PaddlePaddle, Apache-2.0 | 22 MB |
+| Finding number plates | D-FINE nano plate detector by tinylens, trained on Open Images, Apache-2.0. It says where a plate is and cannot read one | 18 MB |
 | An eye for places | GeoCLIP with CLIP ViT-L/14, MIT | 347 MB |
 | Clearing pictures | Real-ESRGAN, BSD-3-Clause | 5 MB |
 | God's Eye View | Bilawal Sidhu's live 3D globe, MIT; a program of its own, with Node.js | 800 MB |

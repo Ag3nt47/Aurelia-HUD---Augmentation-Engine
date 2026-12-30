@@ -215,7 +215,7 @@ class Research(QObject):
         self._listing.timeout.connect(self._list_video)
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
                                  name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
-                                 lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None)
+                                 lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates)
         self.ambient = Ambient(self)            # what she does with a playing video by herself
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
@@ -973,6 +973,11 @@ class Research(QObject):
         if self.abilities.want("tracker", "to follow things in a video"):
             return self.nets.moving(picture)
         return self.nets.things(picture, 0.3) if self.abilities.has("finder") else []
+
+    def _find_plates(self, picture: Any) -> Optional[list]:
+        """On the finder's thread: where number plates are on a piece of the video, and never what one says. Nothing as long as she
+        has not got what finds them, which she fetches the first time a car is large enough to show one."""
+        return self.nets.plates(picture) if self.abilities.want("plates", "to mark the number plate on a car") else None
 
     def _find_closely(self, picture: Any) -> list:
         """The thorough one, for what was asked for and is not seen."""

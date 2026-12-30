@@ -724,7 +724,7 @@ def test_the_plate_of_a_car_is_marked_and_a_sign_is_carried_along(app):
     try:
         assert until(app, lambda: bool(follower.plates), 8.0)                   # two looks agreed on where it is
         number, (x, y, w, h) = next(iter(follower.plates.items()))
-        assert abs(x * 240 - 85) <= 8 and abs(y * 160 - 115) <= 8 and looked    # as a share of the car, so it goes along with it
+        assert abs(x - 285) <= 8 and abs(y - 235) <= 8 and looked               # where it is in the picture: from here on it is carried along with the car
         picture, _ = made.grab((0, 0, 640, 360))
         key = follower.found(SIGN, "Harbour Cafe", (180, 100, 120, 40), picture, time.monotonic(), 0.96)   # where there is something to know it by
         assert key == "harbourcafe" and follower.sign_box(key) is not None
@@ -811,3 +811,112 @@ def test_the_tag_at_her_reticle_is_told_apart_from_the_rest_of_it(app, helper):
         reticle.tag.hide()
         reticle.tag.kept_out = False
 
+
+def white_board(looked=None):
+    """A plate finder for the film: where the white board is in the piece it is handed, the way the real one answers - left, top,
+    width, height and how sure. Like the real one it has nothing to say about what stands on it."""
+    def plates(piece):
+        if looked is not None:
+            looked.append(piece.shape)
+        white = np.argwhere((piece > 225).all(axis=2))
+        if not len(white):
+            return []
+        (top, left), (bottom, right) = white.min(axis=0), white.max(axis=0)
+        return [(int(left), int(top), int(right - left + 1), int(bottom - top + 1), 0.9)]
+    return plates
+
+
+def plate_film(app, made, **how):
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda track, pictures: None, profile="full", screen=lambda: made, **how)
+    follower.start((0, 0, 640, 360))
+    return follower
+
+
+def test_a_plate_is_marked_when_two_looks_of_the_plate_finder_agree(app):
+    """With the plate finder she has: it is handed a square around the car, and the plate it finds is marked when a second look has
+    found it in the same place. The mark is a box in the picture and the word PLATE. What stands on the plate is nowhere."""
+    from aurelia.mind.finds import PLATE
+    made, looked = Plated(), []
+    follower = plate_film(app, made, plates=white_board(looked))
+    try:
+        assert until(app, lambda: bool(follower.plates), 8.0)
+        assert len(looked) >= 2 and all(height == width for height, width, _ in looked)        # not at the first look, and each time a square
+        [(x, y, w, h)] = list(follower.plates.values())
+        assert abs(x - 285) <= 6 and abs(y - 235) <= 6 and abs(w - 70) <= 8 and abs(h - 20) <= 8      # where the plate is in the picture
+        assert until(app, lambda: follower.sheet is not None and [text for _, kind, text, _, _ in follower.sheet.marks if kind == PLATE] == ["PLATE"], 4.0)
+    finally:
+        follower.close()
+
+
+def test_a_plate_that_only_one_look_found_is_not_marked(app):
+    """One look marks nothing. The plate finder also answers to things that are no plates, and those it does not find twice in one place."""
+    made, looked, board = Plated(), [], white_board()
+
+    def plates(piece):
+        looked.append(piece.shape)
+        return board(piece) if len(looked) == 1 else []
+    follower = plate_film(app, made, plates=plates)
+    try:
+        assert until(app, lambda: len(looked) >= 3, 10.0)
+        assert not follower.plates
+    finally:
+        follower.close()
+
+
+def test_two_looks_that_find_a_plate_in_two_places_mark_nothing(app):
+    """A look that finds a plate at the left of the car and one that finds it at the right do not agree, however sure each of them is."""
+    made, looked, board = Plated(), [], white_board()
+
+    def plates(piece):                                  # now beside the plate on this side, now on that
+        looked.append(piece.shape)
+        x, y, _, _, _ = board(piece)[0]
+        return [(x - 75 if len(looked) % 2 else x + 85, y, 60, 20, 0.9)]
+    follower = plate_film(app, made, plates=plates)
+    try:
+        assert until(app, lambda: len(looked) >= 4, 12.0)
+        assert not follower.plates
+    finally:
+        follower.close()
+
+
+def test_as_long_as_she_has_no_plate_finder_she_goes_by_the_lettering(app):
+    """The plate finder is fetched the first time a car is large enough to show a plate. Until it is there it answers nothing, and
+    she goes by where lettering stands on the car, as she did before."""
+    made, asked = Plated(), []
+    follower = plate_film(app, made, lettering=lambda piece: [(85, 115, 70, 20)], plates=lambda piece: asked.append(piece.shape))
+    try:
+        assert until(app, lambda: bool(follower.plates), 8.0) and asked
+        [(x, y, _, _)] = list(follower.plates.values())
+        assert abs(x - 285) <= 8 and abs(y - 235) <= 8
+    finally:
+        follower.close()
+
+
+class Passing(Plated):
+    """The same car, going slowly to the right."""
+
+    def gone(self):
+        return int((time.monotonic() - self.began) * 12)
+
+    def places(self):
+        return [("Car", (200 + self.gone(), 120, 240, 160), (200, 200, 205))]
+
+    def grab(self, box):
+        still, _ = super().grab(box)
+        picture, gone = BACK.copy(), self.gone()
+        picture[120:280, 200 + gone:440 + gone] = still[120:280, 200:440]
+        return picture, (box[0], box[1])
+
+
+def test_the_mark_goes_along_with_the_plate_as_the_car_drives_on(app):
+    """Once marked, a plate is carried from each picture to the next with the piece of the car around it. So the mark stays on the
+    plate between two looks of the finder, and does not jump when the box round the car is drawn anew."""
+    made = Passing()
+    follower = plate_film(app, made, plates=white_board())
+    try:
+        assert until(app, lambda: bool(follower.plates), 8.0)
+        began = made.gone()
+        assert until(app, lambda: made.gone() >= began + 18, 4.0)              # the car has gone on by a quarter of the plate's width
+        assert until(app, lambda: any(abs(x - (285 + made.gone())) <= 10 and abs(y - 235) <= 8 for x, y, _, _ in list(follower.plates.values())), 3.0)
+    finally:
+        follower.close()

@@ -1,10 +1,13 @@
 """Signs and plates in a video: carried from picture to picture, called by what they were read as most often."""
 
+from pathlib import Path
+
 import cv2
 import numpy as np
+import pytest
 
 from aurelia.mind import premises
-from aurelia.mind.finds import PLATE, SIGN, Finds, describe, is_vehicle, key_of, one_board, plate_on, reads_alike
+from aurelia.mind.finds import PLATE, PLATE_SURE, SIGN, Finds, describe, is_vehicle, key_of, one_board, plate_again, plate_among, plate_on, plate_view, reads_alike, same_plate
 
 
 def street(shift: int = 0) -> np.ndarray:
@@ -122,6 +125,58 @@ def test_a_plate_is_found_where_lettering_stands_low_on_a_car():
     assert plate_on(car(True), written=[(60, 20, 200, 30)]) is None            # lettering at the top of it is a roof sign or a banner
     assert plate_on(car(False), written=[]) is None
     assert plate_on(car(False), written=[(120, 130, 80, 22)]) is None          # no row of letters there after all
+
+
+def test_the_plate_finder_is_given_a_square_around_the_car_that_stays_in_the_picture():
+    """The plate finder squashes what it gets to a square. So it gets a square: the car in its middle with some room around it, and
+    all of it inside the picture, moved in at an edge and never cut to another shape."""
+    assert plate_view((500, 400, 200, 100), 1920, 1080) == (470, 320, 260, 260)            # 1.3 times the car's width, the car in the middle
+    assert plate_view((-40, 900, 400, 200), 1920, 1080) == (0, 560, 520, 520)               # a car at the corner: moved in
+    assert plate_view((100, 100, 1700, 900), 1920, 1080) == (0, 0, 1920, 1080)              # a car as large as the picture: all of the picture
+    assert plate_view((500, 400, 200, 100), 1920, 1080, middle=(700, 480)) == (570, 350, 260, 260)     # a second look: around where the first one found a plate
+
+
+def test_the_plate_of_a_car_is_the_sure_box_low_on_it_with_the_shape_of_a_plate():
+    """The plate finder also answers to a tail light, to a firm's name along a van and to lettering in a rear window. What is taken for
+    a car's plate lies on the car and not high on it, is wider than tall, neither tiny nor wider than half the car, and the finder is
+    sure of it. Only places are handed about: left, top, width, height and how sure."""
+    car, plate = (100, 200, 400, 200), (260, 340, 80, 25, 0.8)
+    assert plate_among([plate], car) == (260, 340, 80, 25)
+    assert plate_among([(260, 340, 80, 25, PLATE_SURE - 0.05)], car) is None    # not sure enough: a wrong mark is worse than a missing one
+    assert plate_among([(260, 210, 80, 25, 0.8)], car) is None                  # high on the car: lettering in the rear window, a sign on the roof
+    assert plate_among([(120, 330, 300, 60, 0.8)], car) is None                 # wider than half the car: a firm's name along a van
+    assert plate_among([(260, 320, 30, 60, 0.8)], car) is None                  # taller than wide: a tail light
+    assert plate_among([(290, 345, 16, 8, 0.8)], car) is None                   # too small to tell from a badge
+    assert plate_among([(700, 340, 80, 25, 0.8)], car) is None                  # on the car beside this one
+    assert plate_among([(120, 350, 70, 22, 0.6), plate], car) == (260, 340, 80, 25)         # of two, the one the finder is surer of
+    assert plate_among([(260, 405, 80, 25, 0.8)], car) == (260, 405, 80, 25)    # just below a box that is a little short, as the boxes round things that are followed are
+
+
+def test_two_looks_agree_when_the_second_sees_a_plate_where_the_first_found_one():
+    """A plate is marked only when it was found twice in one place. The first look has to be sure of it. The second is asked about that
+    one place, where the plate is by now, and may be less sure: but something elsewhere, however sure, is no second find."""
+    first = (260, 340, 80, 25)
+    assert same_plate(first, (266, 343, 84, 27)) and not same_plate(first, (360, 340, 80, 25))     # moved a little it is the same one, a plate's width on it is not
+    assert not same_plate(first, (200, 300, 240, 110))                          # nor is something far larger that lies over it
+    assert plate_again([(120, 350, 70, 22, 0.9), (264, 342, 80, 26, 0.35)], first) == (264, 342, 80, 26)
+    assert plate_again([(264, 342, 80, 26, 0.2)], first) is None and plate_again([(120, 350, 70, 22, 0.9)], first) is None
+
+
+def test_the_plate_finder_finds_the_plate_on_a_car_and_is_sure_of_nothing_else():
+    """With the real plate finder, where it is on this machine: a car cut from a film of a street, as it went by, with her own label
+    and brackets on the cars behind it in the picture. It finds the plate where a person sees it, and is sure of nothing else in
+    the picture. Where the plate is, and nothing of what stands on it: this test knows only a box."""
+    from aurelia.mind.abilities import Abilities
+    from aurelia.mind.nets import Nets
+    abilities = Abilities()
+    if not abilities.has("plates"):
+        pytest.skip("the plate finder is not on this machine: she fetches it the first time a car in a video is large enough")
+    picture = cv2.imread(str(Path(__file__).parent / "pictures" / "car_with_plate.jpg"))
+    car, by_eye = (11, 89, 304, 219), (182, 260, 91, 43)                        # where the car and its plate are in the picture, as a person sees them
+    found = Nets(abilities, 2).plates(picture)
+    plate = plate_among(found, car)
+    assert plate is not None and same_plate(plate, by_eye) and abs(plate[0] - by_eye[0]) <= 8 and abs(plate[1] - by_eye[1]) <= 8
+    assert all(same_plate(one[:4], by_eye) for one in found if one[4] >= PLATE_SURE)
 
 
 def test_what_counts_as_a_vehicle():

@@ -53,6 +53,21 @@ def test_what_the_finder_reports_late_is_brought_up_to_now():
     assert abs(tracker.shown[0].box[0] - 150) < 4
 
 
+def test_a_spot_on_a_car_is_brought_along_from_picture_to_picture():
+    """What belongs to a thing that is followed and is not followed itself, such as the number plate on a car, is brought from the
+    picture it was found in to the newest one, and from then on from each picture to the next."""
+    tracker = Tracker()
+    for n in range(6):
+        tracker.next(scene((WHITE, 100 + 10 * n, 150)), n / RATE)
+    spot = (125, 165, 40, 30)                               # a piece of the car, where it was in the first picture
+    [now] = tracker.to_now([spot], 0.0)                     # five pictures later the car is 50 pixels on
+    assert now is not None and abs(now[0] - 175) < 4 and abs(now[1] - 165) < 4
+    tracker.next(scene((WHITE, 160, 150)), 6 / RATE)
+    [then] = tracker.to_now([now])                          # and with the next picture, ten more
+    assert then is not None and abs(then[0] - 185) < 4 and abs(then[1] - 165) < 4
+    assert tracker.to_now([spot], -1.0) == [None]           # of a time before her first picture nothing can be said
+
+
 def test_a_car_hidden_behind_another_keeps_its_number_and_the_other_does_not_take_it():
     tracker = Tracker()
     for n in range(48):

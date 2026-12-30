@@ -104,6 +104,27 @@ class Nets:
                 out.append(Seen(called[int(names[n])] if int(names[n]) < len(called) else "", float(best[n]), box))
         return out
 
+    # -- the number plate on a car
+    def plates(self, picture: np.ndarray, least: float = 0.3) -> list[tuple[int, int, int, int, float]]:
+        """Where number plates are in a picture and how sure of each, the surest first: left, top, width and height in the picture's own pixels.
+
+        Only where. This network cannot read, and what it finds is not handed to one that can. It squashes the picture to a
+        square, so it wants a square piece with the car in it: a plate that is small in a whole street is missed."""
+        import cv2
+        height, width = picture.shape[:2]
+        given = cv2.resize(picture, (640, 640))[..., 2::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255
+        with quiet.counting(quiet.SOON):
+            scores, boxes = self._net("plates", "plates.onnx", True).run(["scores", "boxes"], {"pixel_values": given})
+        out: list[tuple[int, int, int, int, float]] = []
+        for n in np.argsort(-scores[0, :, 0]):
+            if scores[0, n, 0] < least:
+                break
+            cx, cy, w, h = boxes[0][n]
+            box = _inside((cx - w / 2) * width, (cy - h / 2) * height, w * width, h * height, width, height)
+            if box and not any(_shared(box, other[:4]) > 0.5 for other in out):
+                out.append((*box, float(scores[0, n, 0])))
+        return out
+
     # -- a thing by its name
     def seek(self, picture: np.ndarray, names: Iterable[str], least: float = 0.27, each: int = 3) -> list[Seen]:
         """Takes some seconds, whatever the number of names."""

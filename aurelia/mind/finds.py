@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 import numpy as np
 
@@ -225,6 +225,57 @@ def _shared(a: tuple, b: tuple) -> float:
 
 
 # -- the number plate on a car ---------------------------------------------------------------------------------------
+#: How sure the plate finder must be of a plate it finds by itself. Measured on 253 cars in photos in which people had drawn the plates:
+#: from here on none of 45 cars without a plate was marked and 89 of 113 plates were found. At 0.4 one car without a plate was marked.
+PLATE_SURE = 0.5
+#: And how sure at the second look, of a plate at the very place where the first look found one.
+PLATE_AGAIN = 0.3
+
+
+def plate_view(car: tuple[float, float, float, float], width: int, height: int, room: float = 1.3, middle: Optional[tuple[float, float]] = None) -> tuple[int, int, int, int]:
+    """The piece of a picture in which the plate finder looks for one car's plate: a square around the car, with some room, kept inside the picture.
+
+    The finder squashes what it is given to a square. A car is wider than it is tall, so its own box squashed makes the plate
+    narrow: of 113 plates in photos, 82 were found in the car's own box and 88 in a square around it, with fewer wrong ones.
+    ``middle``: where the square is to have its middle instead, for a second look at the place where the first one found a plate."""
+    x, y, w, h = car
+    side = room * max(w, h)
+    wide, tall = min(side, width), min(side, height)
+    across, down = middle or (x + w / 2, y + h / 2)
+    return int(min(max(0.0, across - wide / 2), width - wide)), int(min(max(0.0, down - tall / 2), height - tall)), int(wide), int(tall)
+
+
+def plate_among(found: Sequence[tuple[float, float, float, float, float]], car: tuple[float, float, float, float], least: float = PLATE_SURE) -> Optional[tuple[float, float, float, float]]:
+    """Which of the boxes the plate finder gives is this car's plate: its left, top, width and height, in the pixels they came in. Or nothing.
+
+    ``found``: left, top, width, height and how sure, in the same pixels as ``car``. The finder also answers, less surely, to a tail
+    light, a wheel, a firm's name on a van and the corner of a bracket drawn over the picture. So a plate has its middle on the car
+    and not high on it, is wider than it is tall, and is neither tiny nor wider than half the car. The box round a car that is followed
+    is often a little off, mostly too short: a plate may lie just below or beside it. Of two, the surer one is taken."""
+    x, y, w, h = car
+    for px, py, pw, ph, sure in sorted(found, key=lambda one: -one[4]):
+        if sure < least:
+            break
+        across, down = (px + pw / 2 - x) / max(1.0, w), (py + ph / 2 - y) / max(1.0, h)
+        if -0.1 <= across <= 1.1 and 0.28 <= down <= 1.15 and 0.06 * w <= pw <= 0.5 * w and 1.2 <= pw / max(1.0, ph) <= 6.5:
+            return float(px), float(py), float(pw), float(ph)
+    return None
+
+
+def plate_again(found: Sequence[tuple[float, float, float, float, float]], before: tuple[float, float, float, float], least: float = PLATE_AGAIN) -> Optional[tuple[float, float, float, float]]:
+    """Which of the boxes of a second look lies on the plate that the first look found, where that is by now: the surest such. Or nothing.
+
+    This is what it means that two looks agree. The first look had to be sure of the plate and of where on the car it is. The second
+    is asked about that one place only, so it need not be as sure."""
+    return next(((float(px), float(py), float(pw), float(ph)) for px, py, pw, ph, sure in sorted(found, key=lambda one: -one[4]) if sure >= least and same_plate((px, py, pw, ph), before)), None)
+
+
+def same_plate(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> bool:
+    """Whether two boxes are on one plate: half of the smaller one lies within the other, and neither is over four times the other's size."""
+    small, large = sorted((a[2] * a[3], b[2] * b[3]))
+    return _shared(a, b) >= 0.5 and large <= 4.0 * max(1.0, small)
+
+
 def plate_on(car: np.ndarray, written: Optional[list] = None) -> Optional[tuple[float, float, float, float]]:
     """Where on a picture of one car its number plate is, as shares of the picture's width and height. Or nothing.
 

@@ -214,6 +214,21 @@ class Tracker:
         self.tracks, self.locked = [], None
         self._past.clear()
 
+    def to_now(self, boxes: Sequence[Place], at: Optional[float] = None) -> list[Optional[Place]]:
+        """Where boxes are in the newest picture: brought there from the picture of the time ``at`` through each one since, or from the one
+        before the newest. None for a box that cannot be made out any more, and for all of them when that picture is of another scene.
+
+        For what belongs to something that is followed and is not followed itself, such as the number plate on a car."""
+        since = [small for when, small, _ in self._past if at is None or when >= at][-2 if at is None else 0:]
+        if len(since) < (2 if at is None else 1) or at is not None and self._past[0][0] > at:
+            return [None] * len(boxes)
+        out: list[Optional[Place]] = list(boxes)
+        for before, after in zip(since, since[1:]):
+            still = [n for n, box in enumerate(out) if box is not None]
+            for n, box in zip(still, carry(before, after, [out[n] for n in still], self._scale)):    # type: ignore[misc]
+                out[n] = box
+        return out
+
     def next(self, picture: np.ndarray, at: float) -> bool:
         """The next picture. False when it is another scene, and all that was followed is gone."""
         small, colours, self._scale = grey(picture)
