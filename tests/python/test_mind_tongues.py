@@ -69,3 +69,10 @@ def test_what_the_stalls_of_a_night_market_sell():
     for text, english in (("豆乳雞塊", "Fried chicken in fermented tofu"), ("章魚小丸子", "Octopus balls"), ("現炸排骨酥", "Fried pork ribs"), ("綠豆沙牛乳", "Mung bean milk"),
                           ("大份50", "Large portion 50"), ("小份 35", "Small portion 35"), ("ワソマン", "Driver only"), ("石板烤香腸", "Stone-slab sausage")):
         assert tongues.by_table(text) == english, text
+
+
+def test_a_word_read_with_a_letter_that_looks_like_the_right_one():
+    """"Childfish burning" stood under a stall that sells octopus balls: one letter was misread, and the translator made the best of it."""
+    for text, english in (("童魚燒", "Octopus balls"), ("章鱼小电子", "Octopus balls"), ("石板烤香陽", "Stone-slab sausage"), ("蒜香豆平", "Garlic dried tofu"), ("石頭玉米", "Stone-roasted corn")):
+        assert tongues.by_table(text) == english, text
+    assert tongues.by_table("羊肉面") != "Beef noodles"             # another word, and no misreading

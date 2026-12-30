@@ -114,6 +114,16 @@ def tongue(text: str, land: str = "") -> str:
     return spoken[0] if spoken else ""
 
 
+#: Letters a stroke or two apart, which a reading from a moving picture takes for each other: only words the table knows are looked for with them.
+_ALIKE = str.maketrans("童意平千于孑国國瑰瑚电九陽湯阳汤兴奥奧士入租稚難", "章章干干子子圈圈塊塊丸丸腸腸肠肠臭臭臭土人粗雞雞")
+
+
+@lru_cache(maxsize=1)
+def _by_looks() -> dict[str, str]:
+    """The table's Chinese and Japanese words of three letters and more, with letters that look alike written as one."""
+    return {key.translate(_ALIKE): english for key, english in table().items() if len(key) >= 3 and re.search(r"[\u4e00-\u9fff]", key)}
+
+
 def by_table(text: str) -> str:
     """What the table says of it, whole or by its first and last words: "Farmácia Central" is a pharmacy called Central. "" when it is not in there."""
     known = table()
@@ -123,7 +133,11 @@ def by_table(text: str) -> str:
     if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f]", text):         # written without gaps: what sort of place it is stands at the end
         flat, price = re.fullmatch(r"(.*?)(\d*)", re.sub(r"\s", "", plain(text)), re.S).groups()       # "大份50": a price stands behind it
         long = max((key for key in known if len(key) >= 2 and flat.endswith(key) and not key.isascii()), key=len, default="")
-        return f"{known[long]} {price}".strip() if long else ""
+        if long:
+            return f"{known[long]} {price}".strip()
+        looks = flat.translate(_ALIKE)              # "童魚燒" is "章魚燒", misread: octopus balls, and no child
+        near = max((key for key in _by_looks() if looks.endswith(key)), key=len, default="")
+        return f"{_by_looks()[near]} {price}".strip() if near else ""
     words = bare(text).split()
     for many in range(min(4, len(words) - 1), 0, -1):
         for part, rest in ((words[:many], words[many:]), (words[-many:], words[:-many])):

@@ -29,3 +29,9 @@ def test_a_platform_is_not_the_restaurant_with_a_number_to_its_name():
     from aurelia.mind.premises import _alike, says_whose
     assert not says_whose("人民 Peoples 2 8".split()[1])
     assert not _alike("Velhinho", "Velhinho 7") and _alike("Velhinho", "Restaurante Velhinho") and _alike("Bar 52", "Bar 52")
+
+
+def test_a_first_name_is_no_street():
+    from aurelia.mind.premises import _read
+    found = {"name": "Yasin Sokağı", "category": "highway", "type": "residential", "lat": "40.99", "lon": "29.03", "address": {"road": "Yasin Sokağı", "city": "Istanbul"}}
+    assert _read(found, "Yasin") is None and _read(found, "Yasin Sokağı").kind == "street"

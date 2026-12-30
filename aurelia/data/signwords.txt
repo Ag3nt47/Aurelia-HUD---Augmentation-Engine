@@ -213,3 +213,6 @@ Mind your manners = 文明礼让 | 文明禮讓
 Please let others off first = 先下后上 | 先下後上
 Please do not board = 请勿上车 | 請勿上車
 Carriage number = 车厢号 | 車廂號
+Stone-roasted corn = 石头玉米 | 石頭玉米
+Corn = 玉米
+Garlic dried tofu = 蒜香豆干

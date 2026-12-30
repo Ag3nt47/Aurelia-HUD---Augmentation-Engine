@@ -485,7 +485,7 @@ def hands_off():
 
 
 def over_istanbul():
-    """A day in Istanbul: what she knows of the place, and the globe over it, by the button under her map."""
+    """A day in Istanbul, under the mark of whoever filmed it, which is no street: what she knows of the place, and the globe over it, by the button under her map."""
     if not play("istanbul"):
         return
     watched("istanbul")
