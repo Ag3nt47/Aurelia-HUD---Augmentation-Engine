@@ -105,11 +105,49 @@ def workers(make: Callable[[], _T], level: int = LOWEST) -> _T:
         return made
 
 
+class Turns:
+    """While a video plays, the networks take turns: one that is waited for and one that is not, at the same time, and no more
+    on a computer with few cores. Five of them at once left a video 5 pictures a second of its 57 (measured on four cores)."""
+
+    def __init__(self, cores: int = 0) -> None:
+        self.each = 2 if (cores or os.cpu_count() or 4) >= 10 else 1
+        self.on = False
+        self._busy = {True: 0, False: 0}
+        self._free = threading.Condition()
+        self._mine = threading.local()
+
+    def beside_video(self, on: bool) -> None:
+        with self._free:
+            self.on = on
+            self._free.notify_all()
+
+    @contextlib.contextmanager
+    def turn(self, soon: bool) -> Iterator[None]:
+        if getattr(self._mine, "has", False):           # one within another: it is this thread's turn already
+            yield
+            return
+        with self._free:
+            self._free.wait_for(lambda: not self.on or self._busy[soon] < self.each, timeout=20.0)
+            self._busy[soon] += 1
+        self._mine.has = True
+        try:
+            yield
+        finally:
+            self._mine.has = False
+            with self._free:
+                self._busy[soon] -= 1
+                self._free.notify_all()
+
+
+turns = Turns()
+
+
 @contextlib.contextmanager
 def counting(level: int = LOWEST) -> Iterator[None]:
     """Around the counting itself, which leaves Python's lock alone."""
-    mine(level)
-    try:
-        yield
-    finally:
-        mine(NORMAL)
+    with turns.turn(level > LOWEST):
+        mine(level)
+        try:
+            yield
+        finally:
+            mine(NORMAL)

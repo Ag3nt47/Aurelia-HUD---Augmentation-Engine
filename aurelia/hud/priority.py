@@ -3,7 +3,9 @@
 She draws the pointer, so a busy computer must not make her wait. On Windows she runs above normal
 priority with the drawing first of all, and what only counts one step back (see ``quiet``), all free of the power saving Windows puts background programs
 under. Linux lets a program step forward only where it has been given that right. While a full-screen
-game is in front it is the other way round: she steps back behind it.
+game is in front it is the other way round: she steps back behind it. While she follows a video she stands level with other
+programs: one step back from above normal is still level with the program that plays it, and took its time away. Her
+drawing stays ahead.
 """
 
 from __future__ import annotations
@@ -16,8 +18,8 @@ from .. import quiet
 
 log = logging.getLogger("aurelia.hud")
 #: Linux and macOS: niceness, where less is more.
-_NICE = {"ahead": -8, "helper": -4, "normal": 0, "behind": 10}
-_CLASS = {"ahead": 0x8000, "helper": 0x8000, "normal": 0x20, "behind": 0x4000}  # above normal twice, normal, below normal
+_NICE = {"video": 0, "ahead": -8, "helper": -4, "normal": 0, "behind": 10}
+_CLASS = {"video": 0x20, "ahead": 0x8000, "helper": 0x8000, "normal": 0x20, "behind": 0x4000}  # above normal twice, normal, below normal
 
 
 def take(level: str, pid: int = 0) -> bool:
@@ -95,18 +97,24 @@ class Priority:
     """The HUD and its helper together. ``helper`` gives the helper's process number, or 0."""
 
     def __init__(self, helper, on: bool = True) -> None:
-        self._helper, self.on = helper, on
+        self._helper, self.on, self.aside = helper, on, False
         self.level = ""
+        self.video = False                  # whether she follows one that plays
         self.allowed = True
+
+    def beside_video(self, video: bool) -> None:
+        self.video = video
+        self.set(self.on, self.aside)
 
     def set(self, on: bool, aside: bool) -> None:
         self.on = on
-        level = ("behind" if comes_back() else "normal") if aside else "ahead" if on else "normal"
+        self.aside = aside
+        level = ("behind" if comes_back() else "normal") if aside else "normal" if not on else "video" if self.video and comes_back() else "ahead"
         helper = self._helper()
         if (level, helper) == self.level:
             return
         self.level = (level, helper)
         self.allowed = take(level)
-        quiet.mine(quiet.HIGHEST if level == "ahead" else quiet.NORMAL)     # this is the thread that draws
+        quiet.mine(quiet.HIGHEST if level in ("ahead", "video") else quiet.NORMAL)     # this is the thread that draws
         if helper:
             take("helper" if level == "ahead" else level, helper)

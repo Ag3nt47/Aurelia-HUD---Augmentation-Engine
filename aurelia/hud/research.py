@@ -274,6 +274,7 @@ class Research(QObject):
         self._named.connect(self.follower.called)
         self.scholar.followed = lambda: self.follower.on
         self.follower.met.connect(self._came_by)
+        self.follower.playing.connect(lambda on: host.priority.beside_video(on) if getattr(host, "priority", None) else None)
         self.follower.held.connect(self._holds)
         self.follower.rested.connect(self._rested_on)
         self._pointed_out: set[str] = set()

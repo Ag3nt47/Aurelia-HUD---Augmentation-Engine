@@ -17,9 +17,10 @@ from collections import Counter
 from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QCursor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QCursor, QPainter, QPen, QPolygonF, QRegion
 from PySide6.QtWidgets import QWidget
 
+from .. import quiet
 from ..mind.eyes import DOUBTED, LONG
 from ..mind.finds import PLATE, Finds, describe, is_vehicle, plate_again, plate_among, plate_on, plate_view, same_plate
 from ..mind.flight import FLIES, Flights, flies
@@ -75,6 +76,8 @@ PLATE_SIZES, PLATE_ALIKE = (0.6, 1.7), 0.4
 #: that someone stood in front of shows again, and most cars in a street show none at all.
 PLATE_REST_S = 5.0
 SAME_S = 9.0                    # one that is lost and found again this soon, where it would be by now, is the same one
+GLIDE_S = 0.35                  # so far ahead a box is moved by its own speed until the next picture tells better
+GLIDE_MS = {"lite": 50, "balanced": 33, "full": 16}      # so often it is moved
 LABELS_S = 4.0                  # where her own words stood is known for so long: a picture is read a moment after it was taken, and they have moved on since
 ALIKE = ({"boat", "gondola", "canoe", "ship", "ferry", "barge", "watercraft", "kayak"}, {"car", "van", "taxi", "truck", "bus", "land vehicle", "vehicle"},
          {"bicycle", "motorcycle"}, {"person", "man", "woman", "boy", "girl"})
@@ -95,6 +98,14 @@ def same_one(name: str, box: tuple, at: float, past: dict) -> bool:
     return False
 
 
+def moved_on(rect: QRectF, speed: tuple[float, float], since: float) -> QRectF:
+    """Where something is by now that was there ``since`` seconds ago. The video goes on while a picture of it is worked out."""
+    since = min(GLIDE_S, max(0.0, since))
+    if abs(speed[0]) + abs(speed[1]) < 6.0:
+        return QRectF(rect)
+    return rect.translated(speed[0] * since, speed[1] * since)
+
+
 class _Sheet(QWidget):
     """Brackets over the video. Every click goes through."""
 
@@ -111,6 +122,7 @@ class _Sheet(QWidget):
         self.ball: Optional[dict[str, Any]] = None          # what flies: where it was when, how fast, the way it came and goes
         self.mark: Optional[_Mark] = None
         self._shown: tuple = ()
+        self._places: dict[Any, tuple] = {}                 # of each that is drawn: how it looks and the room it takes, to paint only what changed
         self._way = QRectF()
         self.tags: list[tuple[int, int, int, int]] = []       # where her own words stand under the signs, on the screen in pixels: they are not read as signs
         self.drawn: tuple[tuple[float, list], ...] = ()       # where all her words stood, over what she follows too, each time they were drawn lately. Replaced whole and never changed: the reader's thread looks at it
@@ -136,9 +148,39 @@ class _Sheet(QWidget):
             self._way = points.boundingRect().adjusted(-4, -4, 4, 4)
         if shown != self._shown:
             self._shown = shown
-            self.update()
+            places, stale = self._rooms(), QRegion()
+            for key in places.keys() | self._places.keys():
+                was, now = self._places.get(key), places.get(key)
+                if was != now:
+                    for one in (was, now):
+                        if one is not None:
+                            stale += one[1]
+            self._places = places
+            self.update(stale + before.united(self._way).toAlignedRect())
         elif not (before.isNull() and self._way.isNull()):
             self.update(before.united(self._way).toAlignedRect())
+
+    def _rooms(self) -> dict[Any, tuple]:
+        """The room each one takes with its brackets and its words."""
+        small = paint.metrics(self.tokens, -2, bold=True)
+        out: dict[Any, tuple] = {}
+        for number, text, rect in self.things:
+            if number == self.held:
+                continue
+            mine = number == self.locked
+            words = self._words(number, text)
+            wide, high = small.horizontalAdvance(words) + 10, small.height() + 2
+            tag = QRectF(max(0.0, min(rect.left(), self.width() - wide)), max(0.0, rect.top() - high - 1), wide, high)
+            out[number] = ((words, mine, self.locked is None, rect.toRect().getRect()), rect.adjusted(-4, -4, 4, 4).united(tag.adjusted(-2, -2, 2, 2)).toAlignedRect())
+        for key, kind, text, rect, held in self.marks:
+            words = text if kind == PLATE or held else "≡"
+            wide, high = small.horizontalAdvance(words) + 10, small.height() + 2
+            tag = QRectF(max(0.0, min(rect.left() - 3, self.width() - wide)), min(rect.bottom() + 4, self.height() - high), wide, high)
+            out[key] = ((words, held, rect.toRect().getRect()), rect.adjusted(-7, -7, 7, 7).united(tag.adjusted(-2, -2, 2, 2)).toAlignedRect())
+        return out
+
+    def _words(self, number: int, text: str) -> str:
+        return f"{number} {text}" + (f"  {self.note}" if self.note else "") if number == self.locked else str(number)     # what the others are stands in the list at the edge
 
     def close_all(self) -> None:
         if self.mark is not None:
@@ -176,7 +218,7 @@ class _Sheet(QWidget):
             tone = paint.color(amber if mine else accent, 1.0 if mine or self.locked is None else 0.7)
             paint.brackets(painter, rect, QPen(paint.color(self.tokens["backing"], 0.8), 5.0 if mine else 4.0), min(20, rect.height() / 3))
             paint.brackets(painter, rect, QPen(tone, 3.0 if mine else 2.2), min(20, rect.height() / 3))
-            words = f"{number} {text}" + (f"  {self.note}" if self.note else "") if mine else str(number)     # what the others are stands in the list at the edge
+            words = self._words(number, text)
             tag = QRectF(rect.left(), rect.top() - small.height() - 3, small.horizontalAdvance(words) + 10, small.height() + 2)
             tag.moveLeft(max(0.0, min(tag.left(), self.width() - tag.width())))
             tag.moveTop(max(0.0, tag.top()))
@@ -374,6 +416,7 @@ class Follower(QObject):
     _over = Signal(int)
     held = Signal(object, object, str)      # its number, where it is on the desktop, and what to call it; or None where the pointer is on nothing that moves
     rested = Signal(object)                 # the pointer came to rest on this one, and she locked on to it
+    playing = Signal(bool)                  # she follows a video now, or no more
     met = Signal(object)                    # something came by, and stayed long enough to be sure of it
 
     def __init__(self, tokens: dict[str, Any], parent: QObject, *, find: Callable[[Any], list], study: Callable[[Track, list], None], profile: str = "balanced",
@@ -434,6 +477,11 @@ class Follower(QObject):
         self._taken_at: Optional[tuple[int, float, float]] = None       # what the pointer took last, and where it was when it was last on that
         self._moved = 0.0
         self.looks, self.frames, self.began = 0, 0, 0.0
+        self._as_of, self._shown_as, self._marked_as = 0.0, [], []       # what the last picture showed, when, and which way each one goes
+        self._glide = QTimer(self)
+        self._glide.setTimerType(Qt.TimerType.PreciseTimer)
+        self._glide.setInterval(GLIDE_MS.get(profile, 33))
+        self._glide.timeout.connect(self._go_along)
         self._drawn.connect(self._draw)
         self._over.connect(lambda run: self.stop() if run == self._run else None)
 
@@ -477,6 +525,8 @@ class Follower(QObject):
         self.sheet.show()
         keep_out_of_captures(self.sheet)
         self._run += 1
+        quiet.turns.beside_video(True)
+        self.playing.emit(True)
         self._threads = [threading.Thread(target=self._watch, args=(self._run,), name="aurelia-follow", daemon=True), threading.Thread(target=self._seek, args=(self._run,), name="aurelia-find", daemon=True),
                          threading.Thread(target=self._read_on, args=(self._run,), name="aurelia-closer", daemon=True),
                          threading.Thread(target=self._signs_on, args=(self._run,), name="aurelia-signs", daemon=True)]
@@ -489,6 +539,10 @@ class Follower(QObject):
         self._run += 1
         if self.area is not None and self.counted:
             self._kept = {**{k: v for k, v in self._kept.items() if time.monotonic() - v[1] < AGAIN_S}, self.area: (self.counted, time.monotonic())}
+        if self.area is not None:
+            quiet.turns.beside_video(False)
+            self.playing.emit(False)
+        self._glide.stop()
         self.area, self._wanted, self._throws = None, "", ""
         with self._fresh:
             self._fresh.notify_all()
@@ -689,11 +743,11 @@ class Follower(QObject):
                         self.tracker.locked = self.ball.number      # another scene, but the ball is what was asked for
                     self.frames += 1
                     ball = self._fly(picture, began)
-                    shown = [(t.number, self.words(t), t.box) for t in self.tracker.shown]
+                    shown = [(t.number, self.words(t), t.box, t.speed) for t in self.tracker.shown]
                     self._grey = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
                     self.finds.next(self._grey, began)
-                    marks = [(one.key, one.kind, describe(one), one.box, one.held) for one in self.finds.shown]
-                    marks += [(f"plate{number}", PLATE, "PLATE", box, False) for number, box in self.plates.items()]
+                    marks = [(one.key, one.kind, describe(one), one.box, one.held, one.speed) for one in self.finds.shown]
+                    marks += [(f"plate{number}", PLATE, "PLATE", box, False, next((t.speed for t in self.tracker.tracks if t.number == number), (0.0, 0.0))) for number, box in self.plates.items()]
                     locked = self.tracker.locked
                 hidden = getattr(screen, "unseen", None) if self._beneath is not None else None
                 view = (hidden is not None, sharpness(self._grey), began, full, hidden)
@@ -704,13 +758,14 @@ class Follower(QObject):
                     if self._best is None or began - self._best[2] > BEST_S[self._best[0]] or view[:2] > self._best[:2]:
                         self._best = view
                     self._fresh.notify_all()
-                self._drawn.emit((run, shown, locked, ball, marks))
+                self._drawn.emit((run, shown, locked, ball, marks, began))
                 if began - told > 3.0:
                     told = began
                     log.debug("a picture took %.0f ms to take and %.0f ms to follow; %.1f a second so far", 1000 * (taken - began), 1000 * (time.monotonic() - taken), self.frames / max(0.1, began - self.began))
                 slow = 3.0 if began - self._moved > STILL_S else 1.0
                 rate = max(self.rate, QUICK[self.profile]) if self._watching(began) else self.rate
-                time.sleep(max(0.004, slow / rate - (time.monotonic() - began)))
+                spent = time.monotonic() - began                # the boxes go on by themselves in between: a slow computer takes fewer pictures, and leaves the time to the video
+                time.sleep(max(0.004, slow / rate - spent, 0.0 if self._watching(began) else spent))
         except Exception:
             log.exception("Following stopped")
             self._over.emit(run)
@@ -1316,20 +1371,38 @@ class Follower(QObject):
         return None
 
     def _draw(self, work: tuple) -> None:
-        run, shown, locked, ball, marks = work
+        run, shown, locked, ball, marks, self._as_of = work
         if run != self._run or self.sheet is None or not self.area:
             return
         ratio = self.sheet.width() / max(1.0, self.area[2] * self._scale)
-        self.sheet.things = [(number, text, QRectF(x * ratio, y * ratio, w * ratio, h * ratio)) for number, text, (x, y, w, h) in shown]
+        self._shown_as = [(number, text, QRectF(x * ratio, y * ratio, w * ratio, h * ratio), (across * ratio, down * ratio)) for number, text, (x, y, w, h), (across, down) in shown]
+        self._marked_as = [(key, kind, text, QRectF(x * ratio, y * ratio, w * ratio, h * ratio), held, (across * ratio, down * ratio)) for key, kind, text, (x, y, w, h), held, (across, down) in marks]
         self.sheet.locked = locked
-        self.sheet.marks = [(key, kind, text, QRectF(x * ratio, y * ratio, w * ratio, h * ratio), held) for key, kind, text, (x, y, w, h), held in marks]
-        self._hold()
+        self._place()
         if ball:
             x, y, w, h = (v * ratio for v in ball["box"])
             ball = {**ball, "rect": QRectF(x, y, w, h), "drift": tuple(v * ratio for v in ball["drift"]), "came": [(a * ratio, b * ratio) for a, b in ball["came"]],
                     "goes": [(a * ratio, b * ratio) for a, b in ball["goes"]]}
         self.sheet.fly(ball)
         self.sheet.renew()
+        if not self._glide.isActive():
+            self._glide.start()
+
+    def _place(self) -> None:
+        """Every box to where its thing is by now."""
+        assert self.sheet is not None
+        since = time.monotonic() - self._as_of
+        self.sheet.things = [(number, text, moved_on(rect, speed, since)) for number, text, rect, speed in self._shown_as]
+        self.sheet.marks = [(key, kind, text, moved_on(rect, speed, since), held) for key, kind, text, rect, held, speed in self._marked_as]
+        self._hold()
+
+    def _go_along(self) -> None:
+        """Between two pictures: the boxes go on with what they are on."""
+        if self.sheet is None or not self.area:
+            self._glide.stop()
+        elif time.monotonic() - self._as_of < GLIDE_S:
+            self._place()
+            self.sheet.renew()
 
     def _hold(self) -> None:
         """The reticle snaps on to what the pointer is on, and lets go when the pointer leaves it."""
