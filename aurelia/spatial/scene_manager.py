@@ -72,6 +72,8 @@ class _Story:
 
 #: The room the box about what the pointer is on keeps at the head of a column that has windows in it.
 GUEST_ROOM = 232
+#: So near to a column the pointer counts as coming to it, in pixels to either side.
+HAND_NEAR = 90
 
 
 class _Away:
@@ -260,6 +262,18 @@ class SceneManager(QObject):
                 widths[screen] = min(fits, self._widths.get(screen, fits))
             return widths[screen]
 
+        here, strips, near = self._pointer(), {}, False
+
+        def hand_at(screen: tuple) -> str:
+            """The column of that screen the pointer is in or right beside: "left", "right", or neither."""
+            if screen not in strips:
+                strips[screen] = ""
+                for side in ("left", "right"):
+                    x, y, w, h = rails.strip(screen, side, across(screen))
+                    if x - HAND_NEAR <= here.x() <= x + w + HAND_NEAR and y <= here.y() <= y + h:
+                        strips[screen] = side
+            return strips[screen]
+
         for story in sorted((s for s in self.stories.values() if s.state == "open"), key=lambda s: s.opened):
             screen = self._screen_for(story.anchor).getRect()
             for n, window in enumerate(story.scene.windows):
@@ -272,12 +286,17 @@ class SceneManager(QObject):
                 if not free and window.id in story.under_pointer and frame.isVisible() and frame.height() > 1:
                     keep, self._waits = [*keep, frame.geometry().getRect()], True
                     continue
+                # A hand is in this column or coming to it: what stands there stands still, whatever comes or goes
+                # meanwhile. What is new finds a place around it, and all close up once the hand is elsewhere.
+                if (not free and frame.isVisible() and frame.height() > 1 and story.sides.get(window.id) and story.sides.get(window.id) == hand_at(screen)
+                        and not self.animator.busy(f"{story.scene.storyline_id}/{window.id}")):
+                    keep, near = [*keep, frame.geometry().getRect()], True
+                    continue
                 wish = {"primary_left": "left", "secondary_right": "right"}.get(window.slot, "")
                 piece = rails.Piece((story.scene.storyline_id, window.id), self._height(window, across(screen)), story.sides.get(window.id, ""), wish,
                                     (story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer)
                 columns.setdefault(screen, []).append((piece, (story, window.id, frame)))
         shown = [guest for guest in self.guests if guest.wanted()]
-        here = self._pointer()
         moving, self._pointer_was = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3, (here.x(), here.y())
         for guest in shown:
             tall, screen = guest.wanted(), self._screen_for(guest.about()).getRect()
@@ -286,7 +305,8 @@ class SceneManager(QObject):
             # for something the pointer rests on. So a button of theirs is still where it was when the hand gets to it.
             first = guest is shown[0]
             room = max(GUEST_ROOM if first else tall, self._room.get(id(guest), (0,))[0] if first else 0, 0 if moving and first else tall) if columns.get(screen) else tall
-            columns.setdefault(screen, []).insert(0, (rails.Piece(id(guest), room, guest.side, "right", (guest.rank,), True), guest))
+            # Back after a moment away, it takes the side it had: the columns do not change places with it.
+            columns.setdefault(screen, []).insert(0, (rails.Piece(id(guest), room, guest.side or (self._room_side.get(id(guest), "") if columns.get(screen) else ""), "right", (guest.rank,), True), guest))
             if first:
                 self._room, self._room_of = {id(guest): (room, screen)}, id(guest)
         for guest in self.guests:
@@ -316,7 +336,8 @@ class SceneManager(QObject):
                     continue
                 story, window_id, frame = owner
                 if spot is None:
-                    crowded.append((story, window_id))
+                    if not near:                    # while a hand holds the others still, one may have to wait for its place: it is not closed for that
+                        crowded.append((story, window_id))
                     continue
                 story.sides[window_id] = spot.side
                 self._move(story, window_id, frame, spot)
@@ -326,6 +347,8 @@ class SceneManager(QObject):
                 story.revealed.discard(window_id)
                 self.animator.cancel(f"{story.scene.storyline_id}/{window_id}")
                 story.frames[window_id].hide()
+        if near:
+            self._settling.start()                  # looked at again shortly: has the hand gone?
         self._render_focus()
 
     def _move(self, story: _Story, window_id: str, frame: BaseFrame, spot: rails.Spot) -> None:

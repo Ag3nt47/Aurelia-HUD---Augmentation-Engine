@@ -528,3 +528,36 @@ def test_windows_under_the_box_about_the_pointer_stay_put_while_the_pointer_trav
     box.tall = 330                                      # it rests on something there is a great deal to say about
     hud.tidy(); settle()
     assert places() != was and min(y for _, y, _, _ in places()) > min(y for _, y, _, _ in was)
+
+
+def test_a_column_stands_still_while_a_hand_is_in_it_and_closes_up_when_the_hand_has_gone(hud):
+    """A hand on its way to a button: more is found meanwhile, the box at the head of the column grows, and nothing in
+    the column moves. Once the hand is elsewhere, all take their places."""
+    from PySide6.QtCore import QPoint, QPointF
+
+    class Box:
+        side, rank, tall, shown = "", float("inf"), 120, None
+        def wanted(self): return self.tall
+        def about(self): return QPointF(400, 400)
+        def put(self, rect): self.shown = rect
+
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); hud.open_all("story_9042"); settle()
+    box, here = Box(), [-500, -500]
+    hud._pointer = lambda: QPoint(*here)
+    hud.guests.append(box); hud.tidy(); settle()
+    opened = story(hud)
+    column = [f for w, f in opened.frames.items() if f.isVisible() and opened.sides.get(w) == box.side]
+    assert column
+    places = lambda: [f.geometry().getRect() for f in column]
+    was = places()
+    lowest = max(column, key=lambda f: f.geometry().bottom()).geometry()
+    here[:] = [lowest.center().x(), lowest.bottom() + 12]          # in the column, under its last window: on none of them
+    opened.under_pointer.clear()                                    # whatever the real mouse of this machine may have touched
+    hud.tidy(); settle()
+    opened.under_pointer.clear()
+    box.tall = 420                                                  # much more to say at the head of the column
+    hud.tidy(); settle()
+    assert places() == was
+    here[:] = [-500, -500]                                          # the hand has gone
+    hud.tidy(); settle()
+    assert places() != was
