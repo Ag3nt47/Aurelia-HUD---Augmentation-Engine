@@ -13,9 +13,9 @@ import numpy as np
 
 AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
 API = "https://commons.wikimedia.org/w/api.php"
-VIDEOS = ("walking tour old town", "walk through street city", "pedestrian street shops", "Fußgängerzone", "street scene Amsterdam", "street Lisbon tram", "street Prague",
-          "street Kraków", "street Copenhagen bicycles", "market street", "aircraft landing airport", "airliner takeoff", "dogs playing park", "horses pasture", "driving through town")
-PHOTOS = ("tram Lisbon street", "street sign Paris", "airliner on approach", "red fox", "classic car street", "harbour Bergen", "Matterhorn Zermatt", "cathedral square")
+VIDEOS = ("old town walk", "walking street", "city walk 4K", "Altstadt", "pedestrian zone", "promenade walk", "Ljubljana street", "Vienna tram street", "Amsterdam bicycles",
+          "Rome street traffic", "Paris street", "plane landing", "aircraft approach", "planespotting", "dog running", "ducks pond", "cows", "sheep road")
+PHOTOS = ()
 
 
 def get(url, params=None, most=70_000_000):
@@ -27,7 +27,11 @@ def get(url, params=None, most=70_000_000):
 
 
 def pages(words, kind, props):
-    got = json.loads(get(API, {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrlimit": 40, "gsrsearch": f"filetype:{kind} {words}", **props}))
+    for wait in (0, 25, 50, 80):                # the search is often too busy; it is asked again, a little later each time
+        time.sleep(wait)
+        got = json.loads(get(API, {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6, "gsrlimit": 40, "gsrsearch": f"filetype:{kind} {words}", **props}))
+        if "busy" not in str(got.get("error") or ""):
+            break
     print("MEDIA found", words, len((got.get("query") or {}).get("pages") or []), str(got.get("error") or got.get("warnings") or "")[:160], flush=True)
     return sorted((got.get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
 
@@ -49,6 +53,7 @@ for words in VIDEOS:
             continue
         seen.add(page["title"])
         try:
+            time.sleep(5)                           # files are asked for slowly
             body = get(max(sizes, key=lambda d: d["height"])["src"])
             open("one.webm", "wb").write(body)
             film, tiles = cv2.VideoCapture("one.webm"), []
@@ -66,6 +71,9 @@ for words in VIDEOS:
                 print(f"MEDIA v{n:02} {page['title']} {long:.0f}s {len(body) // 1000}kB {(extra.get('LicenseShortName') or {}).get('value')} {re.sub('<[^>]+>', '', (extra.get('Artist') or {}).get('value', ''))[:60]!r}", flush=True)
         except Exception as error:
             print("MEDIA failed", page["title"], repr(error)[:90], flush=True)
+            if "429" in repr(error):                # asked too much: a long breath, and on to the next search
+                time.sleep(90)
+                break
 for words in PHOTOS:
     taken = 0
     for page in pages(words, "bitmap", {"prop": "imageinfo", "iiprop": "url|size|extmetadata", "iiurlwidth": 1920, "iiextmetadatafilter": "LicenseShortName|Artist"}):

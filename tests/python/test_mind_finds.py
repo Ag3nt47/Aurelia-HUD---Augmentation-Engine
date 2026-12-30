@@ -33,6 +33,37 @@ def test_reading_took_a_moment_and_the_sign_is_found_further_on():
     assert abs(one.box[0] - 270) <= 3
 
 
+def walk(step: int, mark: bool = True) -> np.ndarray:
+    """A street that goes by, 6 points a picture, under a channel's mark that stays in its corner."""
+    wide = cv2.GaussianBlur(np.random.default_rng(7).integers(30, 220, (360, 1600), np.uint8), (0, 0), 3)
+    grey = wide[:, 6 * step:6 * step + 640].copy()
+    if mark:
+        board = np.full((40, 150), 240, np.uint8)
+        cv2.putText(board, "TRAVEL", (6, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 15, 3)
+        grey[12:52, 14:164] = board
+    return grey
+
+
+def test_a_mark_that_stays_in_its_corner_while_the_street_goes_by_is_no_sign():
+    finds = Finds()
+    assert finds.add(walk(0), SIGN, "TRAVEL", (14, 12, 150, 40), 0.0, score=0.97) is not None
+    for step in range(1, 60):
+        finds.next(walk(step), 0.1 * step)
+    assert not finds.shown and [one.text for one in finds.laid_over] == ["TRAVEL"]
+    assert finds.add(walk(60), SIGN, "TRAVEL", (14, 12, 150, 40), 6.0, score=0.97) is None         # read again: still no sign
+    assert finds.add(walk(60), SIGN, "TRAVE", (16, 12, 140, 40), 6.1, score=0.6) is None           # nor when it is read a little differently
+    finds.clear()
+    assert not finds.laid_over                                                                     # another video: all of it anew
+
+
+def test_a_sign_that_stands_still_before_a_camera_that_stands_still_stays_a_sign():
+    finds = Finds()
+    one = finds.add(street(), SIGN, "CAFE", (200, 100, 120, 40), 0.0, score=0.9)
+    for step in range(1, 80):
+        finds.next(street(), 0.1 * step)
+    assert finds.shown == [one] and not finds.laid_over and one.stuck == 0.0
+
+
 def test_what_left_the_picture_is_gone_and_told_once():
     finds = Finds()
     finds.add(street(), SIGN, "CAFE", (200, 100, 120, 40), 0.0)

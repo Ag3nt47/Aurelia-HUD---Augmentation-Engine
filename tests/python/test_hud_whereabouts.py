@@ -174,6 +174,14 @@ def placed(where, heading=275.0):
     return found
 
 
+def test_the_button_on_a_photos_card_asks_where_it_was_taken(app, helper):
+    from aurelia.hud.research import STORY
+    asked = []
+    helper.research.proof.obey = lambda order: asked.append(order.name) or True
+    assert helper.research.outbound({"type": "USER_ACTION", "storyline_id": STORY + "-1", "action_id": "where_taken"})
+    assert asked == ["where_taken"]
+
+
 def test_show_it_on_the_globe_stands_where_the_camera_stood_and_looks_its_way(app, helper, where, earth):  # noqa: F811
     placed(where)
     helper.research.obey(understand("show it on the globe"))

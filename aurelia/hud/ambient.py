@@ -76,6 +76,7 @@ class Ambient(QObject):
         self._ask_at = 0.0                              # when the map is asked about the sign she is on
         self.asked: dict[str, str] = {}                 # what each sign said when the map was asked about it
         self.on: Optional[str] = None
+        self.by_hand = False                    # the pointer is on the sign she holds
         self.since = self.shown_at = 0.0
         self.where: Optional[Where] = None
         self.land = ""                                  # the country it looks like, two letters, when she is sure enough to search by it
@@ -135,8 +136,22 @@ class Ambient(QObject):
         now = time.monotonic()
         gone = {one.key for one in follower.finds.left()}
         held = follower.finds.all.get(self.on) if self.on else None
+        pointed = self._pointed(follower)
+        if pointed is not None and pointed.key != self.on:
+            # The pointer is on a sign: that one is wanted now, whatever she was on, and whether or not she has been on it before.
+            self._let_go()
+            self.done.pop(pointed.key, None)
+            self._take(pointed)
+            held = pointed
+        self.by_hand = pointed is not None and pointed.key == self.on
         if self.on and (self.on in gone or held is None):
             self._let_go()
+        elif held is not None and self.by_hand:
+            # Held for as long as the pointer stays on it: it is read through to the end, and nothing else takes its place.
+            if self._ask_at and (now >= self._ask_at or held.settled) and self.research.scholar.online:
+                self._ask(held)
+            if self.shown_at and now - self.shown_at > SCROLL_AFTER_S:
+                self._scroll((now - self.shown_at - SCROLL_AFTER_S) * 26.0)
         elif held is not None:
             if self._ask_at and (now >= self._ask_at or held.settled) and self.research.scholar.online:
                 self._ask(held)
@@ -159,6 +174,21 @@ class Ambient(QObject):
         if self.where is not None and now - self._sky_at > 45.0 and any("plane" in str(kind).lower() or "aircraft" in str(kind).lower() for kind in follower.counted):
             self._sky_at = now
             threading.Thread(target=self._sky, name="aurelia-video-sky", daemon=True).start()
+
+    def _pointed(self, follower: Any) -> Any:
+        """The sign the pointer is on, if she has read it."""
+        x, y = self._pointer()
+        for one in follower.finds.shown:
+            box = follower.sign_box(one.key) if one.kind == SIGN and one.key in self.read else None
+            if box is not None and box[0] - 10 <= x <= box[0] + box[2] + 10 and box[1] - 10 <= y <= box[1] + box[3] + 10:
+                return one
+        return None
+
+    @staticmethod
+    def _pointer() -> tuple[int, int]:
+        from PySide6.QtGui import QCursor
+        at = QCursor.pos()
+        return at.x(), at.y()
 
     def _next(self, follower: Any, but: str = "") -> Any:
         now = time.monotonic()

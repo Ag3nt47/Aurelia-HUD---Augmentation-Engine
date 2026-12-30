@@ -150,6 +150,15 @@ FURTHER = ("article", "product", "video", "event", "recipe")        # pages that
 BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium", "chromium-browser", "google-chrome"}
 
 
+def photo_of_a_place(look: "Look") -> bool:
+    """A photo that was taken somewhere out of doors, as far as she can tell: one that can be asked where."""
+    if look.about != "picture" or look.whole is not None or look.picture is None or min(look.picture.shape[:2]) < 240:
+        return False
+    from .dive import OUTSIDE
+    where = str(look.deeper.get("Where", "")).replace(", by the look of it", "")
+    return where in OUTSIDE or any(look.deeper.get(row) for row in ("Place", "Street sign", "Road sign", "Sign", "Named places in sight"))
+
+
 def picture_like(target: Target) -> bool:
     """Whether what it shows matters more than what it is called."""
     x, y, w, h = target.rect
@@ -1255,8 +1264,10 @@ class Scholar:
             story.card("parts", "image_canvas", "What is in it", {"alt": "What is in it", "image": "data:image/jpeg;base64," + base64.b64encode(look.jpeg).decode(), "caption": ", ".join(g.name for g, _ in look.parts)[:200], "regions": regions}, slot="float_anchor")
             tell(f"In the picture I also see {_and([_an(g.name) for g, _ in look.parts[:4]])}.", "parts")
         actions = self.actions(look)
-        if actions:
-            story.actions("do", "Go further", {key: label for key, (label, _) in list(actions.items())[:6]}, primary=next(iter(actions)))
+        # A photo can be asked where it was taken with one press, and not only in words.
+        asks = {"where_taken": "Where was this taken?"} if photo_of_a_place(look) else {}
+        if actions or asks:
+            story.actions("do", "Go further", {**{key: label for key, (label, _) in list(actions.items())[:5 if asks else 6]}, **asks}, primary=next(iter(actions), "where_taken"))
         for source in (found.sources if found else ["This computer"]):
             story.source(source[:100])
         return story.build()

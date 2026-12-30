@@ -584,6 +584,9 @@ class Research(QObject):
         if not str(message.get("storyline_id", "")).startswith(STORY):
             return False
         look = self.scholar.standing
+        if message.get("type") == "USER_ACTION" and message.get("action_id") == "where_taken":
+            self.proof.obey(Command("where_taken", "where was this taken"))
+            return True
         if message.get("type") == "USER_ACTION" and look:
             pressed = self.scholar.actions(look).get(message["action_id"])
             if pressed:
@@ -918,8 +921,10 @@ class Research(QObject):
                     self._figures[round(one.middle[0] / 60), round(one.middle[1] / 40)] = figure, now
                 continue
             if sign := signs.read(one.text):
-                self._read_just_now[re.sub(r"\W", "", sign.text.lower())] = sign, ((area[0] if area else 0) + one.middle[0], (area[1] if area else 0) + one.middle[1])
                 key = self.follower.found(SIGN, sign.text, one.box, picture, shot, one.score)       # carried along from now on, and taken hold of when its turn comes
+                if key is None and self.follower.laid_over(one.box):
+                    continue                        # a channel's mark in the corner of the video: no sign of the street
+                self._read_just_now[re.sub(r"\W", "", sign.text.lower())] = sign, ((area[0] if area else 0) + one.middle[0], (area[1] if area else 0) + one.middle[1])
                 if key:
                     self.ambient.saw(key, sign)
 

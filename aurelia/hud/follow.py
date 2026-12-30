@@ -842,6 +842,13 @@ class Follower(QObject):
             one = self.finds.add(grey, kind, text, tuple(v * self._scale for v in box), at, score=score)
         return one.key if one is not None else None
 
+    def laid_over(self, box: tuple) -> bool:
+        """Whether what was read there, in the video's own picture, is laid over the video: its channel's mark, a clock, a caption."""
+        from ..mind.finds import _shared
+        scaled = tuple(v * self._scale for v in box)
+        with self._lock:
+            return any(_shared(one.box, scaled) > 0.3 for one in self.finds.laid_over)
+
     def labels(self) -> list[tuple[float, float, float, float]]:
         """Where her own words stand over the video, on the screen."""
         sheet = self.sheet

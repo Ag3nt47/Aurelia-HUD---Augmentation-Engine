@@ -16,6 +16,9 @@ import numpy as np
 
 SIGN, PLATE = "sign", "plate"
 GONE_S = 1.4            # not found for so long: it is gone
+CAMERA_S = 0.4                # the camera's movement is measured this often, over this long
+STILL = 1.5                   # points: what moved less in that time stood still
+LAID_OVER_S = 4.0             # still for this long while the street went by: it is on the video, not in the street
 KEPT, FRESH = 0.5, 0.8  # how alike it must look to be the same; and to be taken as its new look
 REACH = 30              # pixels it may move from one picture to the next
 MOST = 14
@@ -39,6 +42,8 @@ class Find:
     speed: tuple[float, float] = (0.0, 0.0)         # pixels a second, as the camera goes by it
     carried: bool = False                           # found again at least once since it was read
     said: dict = field(default_factory=dict, repr=False)      # each reading of it: how often, and how well at best
+    base: Optional[tuple[float, float]] = None      # where it was when the camera was last looked at
+    stuck: float = 0.0                              # for how long it has stood still while the camera moved
 
     @property
     def middle(self) -> tuple[float, float]:
@@ -75,10 +80,14 @@ class Finds:
     def __init__(self) -> None:
         self.all: dict[str, Find] = {}
         self.gone: list[Find] = []                  # left since anyone last asked
+        self.laid_over: list[Find] = []             # a channel's mark, a clock, a caption: on the video, and not in the street
+        self._small: Optional[np.ndarray] = None    # the picture the camera's movement is measured from
+        self._at = 0.0
 
     def clear(self) -> None:
         self.gone += list(self.all.values())
         self.all = {}
+        self.laid_over, self._small = [], None
 
     def add(self, grey: np.ndarray, kind: str, text: str, box: tuple[float, float, float, float], at: float, key: str = "", score: float = 0.0) -> Optional[Find]:
         key = key or key_of(text)
@@ -88,6 +97,8 @@ class Finds:
         patch, _, _ = _cut(grey, box)
         if patch.size == 0 or float(patch.std()) < 4.0:
             return None                             # nothing to know it by
+        if any(_shared(one.box, box) > 0.3 or key == one.key for one in self.laid_over):
+            return None                             # the channel's mark again: it is no sign
         same = self.all.get(key) or next((one for one in self.all.values() if one.kind == kind and (_shared(one.box, box) > 0.3 or _near(one.box, box) and reads_alike(one.text, text))), None)
         if same is not None:
             # Read again. Where it is now is known better from carrying it than from a picture that is a second old.
@@ -143,6 +154,60 @@ class Finds:
             out = x + w / 2 < 2 or y + h / 2 < 2 or x + w / 2 > width - 2 or y + h / 2 > height - 2
             if out or at - one.seen > GONE_S:
                 self.gone.append(self.all.pop(one.key))
+        if at - self._at >= CAMERA_S:
+            self._laid_over(grey, at)
+
+    def _laid_over(self, grey: np.ndarray, at: float) -> None:
+        """What stands still on the screen while the street goes by is laid over the video: a channel's mark in a corner, a clock,
+        a caption. A sign in the street moves when the camera does."""
+        moves, long = self._camera_moves(grey), at - self._at
+        self._at = at
+        for one in list(self.all.values()):
+            if one.base is not None and one.seen == at and long < 2.0:
+                shift = float(np.hypot(one.box[0] - one.base[0], one.box[1] - one.base[1]))
+                if moves and shift < STILL:
+                    one.stuck += long
+                elif shift >= 2 * STILL:
+                    one.stuck = 0.0
+                elif not moves:
+                    one.stuck = max(0.0, one.stuck - long)      # a tram that fills the picture is no moving camera for long
+                if one.stuck >= LAID_OVER_S:
+                    self.laid_over = [*self.laid_over, self.all.pop(one.key)][-12:]
+                    self.gone.append(one)
+                    continue
+            one.base = (one.box[0], one.box[1]) if one.seen == at else None
+
+    def _camera_moves(self, grey: np.ndarray) -> bool:
+        """Whether most of what can be followed in the picture went somewhere since it was last asked: the camera moved, or all of the street did."""
+        import cv2
+        height, width = grey.shape[:2]
+        small = cv2.resize(grey, (320, max(8, round(320 * height / max(1, width)))), interpolation=cv2.INTER_AREA)
+        last, self._small = self._small, small
+        if last is None or last.shape != small.shape:
+            return False
+        # What she holds is left out: a mark's own crisp letters would be the best points in the picture, and they are the question.
+        apart, scale = np.full(last.shape, 255, np.uint8), 320 / max(1, width)
+        for one in [*self.all.values(), *self.laid_over]:
+            x, y, w, h = (v * scale for v in one.box)
+            apart[max(0, int(y) - 3):int(y + h) + 4, max(0, int(x) - 3):int(x + w) + 4] = 0
+        # Each part of the picture is asked by itself: one car that crosses a bare road has all the best points, and is no camera.
+        tall, went, asked = last.shape[0], 0, 0
+        for row in range(3):
+            for column in range(4):
+                top, left = row * tall // 3, column * 80
+                piece = (slice(top, top + tall // 3), slice(left, left + 80))
+                points = cv2.goodFeaturesToTrack(last[piece], 8, 0.05, 7, mask=apart[piece])
+                if points is None or len(points) < 3:
+                    continue
+                points = (points + np.float32([left, top])).astype(np.float32)
+                now, found, _ = cv2.calcOpticalFlowPyrLK(last, small, points, None, winSize=(15, 15), maxLevel=2)
+                back, again, _ = cv2.calcOpticalFlowPyrLK(small, last, now, None, winSize=(15, 15), maxLevel=2)
+                sure = (found.ravel() == 1) & (again.ravel() == 1) & (np.hypot(*(back - points).reshape(-1, 2).T) < 1.0)
+                if sure.sum() < 3:
+                    continue
+                asked += 1
+                went += float(np.median(np.hypot(*(now - points).reshape(-1, 2)[sure].T))) > 0.7
+        return asked >= 5 and went >= 0.7 * asked
 
     def left(self) -> list[Find]:
         gone, self.gone = self.gone, []

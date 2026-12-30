@@ -17,7 +17,7 @@ from aurelia.mind.eyes import Eyes, Guess, Sight
 from aurelia.mind.knowledge import Knowledge
 from aurelia.mind.lookup import Found, Lookup, brief, sentences, spoken, spot_in_address
 from aurelia.mind.record import Record, read
-from aurelia.mind.scholar import Look, Scholar, picture_like
+from aurelia.mind.scholar import Look, Scholar, photo_of_a_place, picture_like
 from aurelia.review.__main__ import learn, page, problems, requests, verify
 from aurelia.sense.snap import Target
 from aurelia.spatial import paths
@@ -189,6 +189,21 @@ def test_a_lion_is_analysed_named_researched_and_shown(tmp_path, monkeypatch):
     rows = dict((k, v) for k, v, _ in made.rows())
     assert rows["This is"] == "lion" and "Mail from Sam" in rows["Linked to"]
     made.close()
+
+
+def test_a_photo_taken_out_of_doors_can_be_asked_where_with_one_press():
+    look = SimpleNamespace(about="picture", whole=None, picture=np.zeros((300, 400, 3), np.uint8), deeper={})
+    assert not photo_of_a_place(look)                                   # nothing says yet that it was taken outside
+    look.deeper = {"Where": "a city street, by the look of it"}
+    assert photo_of_a_place(look)
+    look.deeper = {"Street sign": "Avenue des Champs-Élysées"}          # a sign she read in it will do as well
+    assert photo_of_a_place(look)
+    look.deeper = {"Where": "a kitchen, by the look of it"}
+    assert not photo_of_a_place(look)
+    look.deeper, look.whole = {"Where": "a city street, by the look of it"}, look
+    assert not photo_of_a_place(look)                                   # the wheel of a car in it is asked nothing of the kind
+    look.whole, look.picture = None, np.zeros((120, 400, 3), np.uint8)
+    assert not photo_of_a_place(look)                                   # nor is a thumbnail
 
 
 def test_leaving_early_looks_nothing_up(tmp_path, monkeypatch):

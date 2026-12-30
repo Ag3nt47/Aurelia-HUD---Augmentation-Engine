@@ -2,6 +2,7 @@
 
 import time
 
+import cv2
 import pytest
 
 from aurelia.hud import ambient as ambient_module
@@ -73,6 +74,37 @@ def test_a_sign_is_taken_looked_up_shown_beside_it_and_let_go(app, helper, playi
     time.sleep(0.3)
     ambient.tick()
     assert ambient.on is None and not again.held                               # she has been on it: not again so soon
+
+
+def test_the_sign_under_the_pointer_is_taken_at_once_and_held_while_the_pointer_stays(app, helper, playing, monkeypatch):
+    research, ambient, finds = playing, playing.ambient, playing.follower.finds
+    monkeypatch.setattr(ambient_module, "HOLD_S", 0.0)
+    monkeypatch.setattr(ambient_module, "LONGEST_S", 0.0)
+    ambient.begin("Walking in Ljubljana - Video")
+    cafe = finds.add(street(), SIGN, "KAVARNA ZVEZDA", (200, 100, 120, 40), time.monotonic(), score=0.97)
+    two = street()
+    cv2.putText(two, "HOTEL", (424, 264), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 240, 3)
+    hotel = finds.add(two, SIGN, "HOTEL UNION", (420, 240, 150, 30), time.monotonic(), score=0.97)
+    assert hotel is not None and hotel is not cafe
+    ambient.saw(cafe.key, signs.read("KAVARNA ZVEZDA"))
+    ambient.saw(hotel.key, signs.read("HOTEL UNION"))
+    time.sleep(0.3)
+    ambient.tick()
+    first = ambient.on
+    assert first in (cafe.key, hotel.key) and not ambient.by_hand
+    other = hotel if first == cafe.key else cafe
+    box = research.follower.sign_box(other.key)
+    monkeypatch.setattr(ambient, "_pointer", lambda: (round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)))
+    ambient.tick()                                                             # the pointer is on the other one: that one, now
+    assert ambient.on == other.key and other.held and ambient.by_hand and not finds.all[first].held
+    for _ in range(4):
+        ambient.tick()                                                         # nothing takes its place while the pointer stays, however long
+    assert ambient.on == other.key
+    monkeypatch.setattr(ambient, "_pointer", lambda: (5, 5))
+    ambient.tick()
+    assert not ambient.by_hand                                                 # the pointer left: it goes the way any other does
+    ambient.tick()
+    assert ambient.on != other.key
 
 
 def test_a_sign_read_once_and_badly_waits_for_a_second_reading(app, helper, playing, monkeypatch):
