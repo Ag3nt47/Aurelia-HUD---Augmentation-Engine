@@ -60,8 +60,8 @@ class Shield(Piece):
         self.place()
 
     def place(self) -> None:
-        dials = self.visor.dials.geometry()
-        self.setGeometry(dials.right() + 8, dials.top(), 78, 62)
+        dials = self.visor.dials
+        self.setGeometry(dials.end() + 4, dials.geometry().top(), 78, 62)       # right beside them, and not over what is looked at
 
     def says(self, r: Any) -> Any:
         return self.feature.level(), self.feature.open_ones()

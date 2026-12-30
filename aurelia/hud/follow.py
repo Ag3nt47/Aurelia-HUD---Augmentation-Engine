@@ -51,13 +51,13 @@ REST_S = 1.5
 #: So often the signs in it are read, and so long a count is kept once the video is out of sight.
 READ_S, AGAIN_S = 4.0, 180.0
 READ_EVERY = {"lite": 3.0, "balanced": 1.5, "full": 1.0}       # a street is read this often: a sign is gone in a few seconds
-#: Seen so often before it counts among those that came by.
-STAYED = 6
 #: A number plate is carried along with the piece of the car around it, so many times its width and height: by itself it is too small to follow.
 PLATE_ROOM = (2.5, 3.0)
 #: A car is looked at for its plate from this width on, in pixels of the screen. A plate is about a sixth of a car's width, and of
 #: plates under 40 pixels wide the plate finder found 3 of 22 in sharp photos, where it found 86 of 103 larger ones.
 PLATE_FROM = 170
+#: So sure a find is marked at once. Over four street videos all 8 such finds were plates; what was none (a tram's lamp, a label) came to 0.68.
+PLATE_CLEAR = 0.75
 #: A plate that is marked is looked at again this often, in seconds: what carries it between two looks follows whatever is in that place,
 #: and would ride along on someone who walks by in front of the car. One that no look has seen for the second number is let go.
 PLATE_CHECK_S, PLATE_UNSEEN_S = 1.5, 4.0
@@ -750,7 +750,7 @@ class Follower(QObject):
                     self.looks += 1
                     showing = {track.number for track in self.tracker.shown}
                     for track in self.tracker.shown:
-                        if track.hits >= STAYED and track.number not in self._met:     # a glimpse of something is not yet one that came by
+                        if track.stays and track.number not in self._met:     # a glimpse of something is not yet one that came by
                             self._met.add(track.number)
                             again = same_one(track.name, track.box, seen_at, {n: v for n, v in self._last.items() if n not in showing})
                             if not again and not self._rounds.again:       # lost for a moment and found again, or the clip began anew: it is not counted twice
@@ -946,7 +946,7 @@ class Follower(QObject):
         if time.monotonic() - max(since, self.began + 1.0) < REST_S:
             return None
         x, y = (x - self.area[0]) * self._scale, (y - self.area[1]) * self._scale
-        under = [t for t in self.tracker.shown if t.hits >= STAYED and t.number != self._left_alone and t.box[0] <= x <= t.box[0] + t.box[2] and t.box[1] <= y <= t.box[1] + t.box[3]]
+        under = [t for t in self.tracker.shown if t.stays and t.number != self._left_alone and t.box[0] <= x <= t.box[0] + t.box[2] and t.box[1] <= y <= t.box[1] + t.box[3]]
         return min(under, key=lambda t: t.box[2] * t.box[3], default=None)
 
     def _name_one(self, full: Any, run: int) -> float:
@@ -954,7 +954,7 @@ class Follower(QObject):
         if self._name is None:
             return 0.0
         with self._lock:
-            waiting = [(t.number, t.name, t.box) for t in self.tracker.shown if t.hits >= STAYED and not t.lost and t.name.lower() not in PEOPLE and (t.name.lower() not in SCENERY or t.number == self.tracker.locked)
+            waiting = [(t.number, t.name, t.box) for t in self.tracker.shown if t.stays and not t.lost and t.name.lower() not in PEOPLE and (t.name.lower() not in SCENERY or t.number == self.tracker.locked)
                        and min(t.box[2:]) >= 40 and (known := self._names.get(t.number, ("", 0, 0.0, 0)))[3] < 3 and t.box[2] * t.box[3] > 1.8 * known[2]]
         if not waiting:
             return 0.0
@@ -972,7 +972,7 @@ class Follower(QObject):
         return time.monotonic() - began
 
     def _plate_one(self, full: Any, run: int) -> float:
-        """Looks for the number plate on one car that is large enough, and marks it when two looks agree. A plate that is marked is
+        """Looks for the number plate on one car that is large enough, and marks it when it is plain or two looks agree. A plate that is marked is
         looked at again now and then, and let go when it is not seen in its place. Returns how long it took."""
         if self._plates is None and self._lettering is None:
             return 0.0
@@ -996,7 +996,7 @@ class Follower(QObject):
                 marked = self.plates.get(t.number)
                 if t.lost or not is_vehicle(t.name) or now - when <= (PLATE_CHECK_S if marked is not None else 0.6 if waits is None else 0.1):
                     continue
-                if marked is None and (t.hits < STAYED or t.box[2] / size < PLATE_FROM or t.number in self._plate_by or times >= 3 and (waits is None or times >= 6) and t.box[2] < 1.3 * width and now - when <= PLATE_REST_S):
+                if marked is None and (t.hits < 2 or t.box[2] / size < PLATE_FROM or t.number in self._plate_by or times >= 3 and (waits is None or times >= 6) and t.box[2] < 1.3 * width and now - when <= PLATE_REST_S):
                     continue
                 inside = t.box[0] >= 0 and t.box[1] >= 0 and t.box[0] + t.box[2] <= wide and t.box[1] + t.box[3] <= tall
                 waiting.append((waits is not None, marked is not None, inside, t.box[2] * t.box[3], t.number, t.box, marked or waits))
@@ -1004,7 +1004,7 @@ class Follower(QObject):
             return 0.0
         _, was_marked, _, _, number, box, before = max(waiting, key=lambda one: one[:4])
         x, y, w, h = (v / size for v in box)
-        began, boxes, spots, fresh = time.monotonic(), None, [], None           # what this look saw, in the pixels the cars are followed in; and the plate it found by itself
+        began, boxes, spots, fresh, clear = time.monotonic(), None, [], None, False           # what this look saw, in the pixels the cars are followed in; and the plate it found by itself
         if self._plates is not None:            # in a square around the car: squashed to the car's own box, the plate finder misses most
             there = ((before[0] + before[2] / 2) / size, (before[1] + before[3] / 2) / size) if before is not None else None      # the second look is at that place, wherever the car's box has gone
             left, top, wide, tall = plate_view((x, y, w, h), full.shape[1], full.shape[0], middle=there)
@@ -1012,6 +1012,7 @@ class Follower(QObject):
         if boxes is not None:
             spots = [((left + px) * size, (top + py) * size, pw * size, ph * size, sure) for px, py, pw, ph, sure in boxes]
             fresh = plate_among(spots, box)
+            clear = fresh is not None and any(tuple(map(float, one[:4])) == fresh and one[4] >= PLATE_CLEAR for one in spots)
         elif self._lettering is not None:       # she has no plate finder, or not yet: by where lettering stands on the car, which finds few
             piece = full[max(0, int(y)):int(y + h), max(0, int(x)):int(x + w)]
             # A car of which too little is in the picture has had its look all the same: else it is chosen again each round, before the others.
@@ -1029,6 +1030,10 @@ class Follower(QObject):
                 still = number in self.plates       # not when it was let go while this look went on
                 if beside is not None:              # it is marked already, found on the car beside this one: not twice, and not asked again while that mark is there
                     self._plate_by[number], waits, still = beside, None, False
+                elif here is not None and clear and not was_marked:              # as plain as that it needs no second look: by then the car may be gone
+                    own = self.tracker.track(number)
+                    self.plates[number], waits, times = here, None, -1
+                    self._plate_kept[number] = (_face(full, tuple(v / size for v in spot), cv2.COLOR_RGB2GRAY), here, _beside(own.box, here) if own is not None and not own.lost else None)
                 elif here is not None and again and (not was_marked or still and PLATE_SIZES[0] <= again[2] / max(1.0, before[2]) <= PLATE_SIZES[1]):
                     own = self.tracker.track(number)                # twice in the same place: that is its plate. And so it is each time it is seen there again
                     self.plates[number], waits, times, still = here, None, -1, True

@@ -225,3 +225,11 @@ def test_what_no_look_sees_any_more_is_let_go_at_once():
         following.next(wall, at)
         following.found([], at)
     assert not following.shown
+
+
+def test_what_stays_is_told_by_the_clock_where_looks_are_slow():
+    """Six looks are half a second on one computer and over four on another, and by then a car has driven by."""
+    from aurelia.mind.tracks import Track
+    assert Track(1, (0, 0, 9, 9), 5.0, hits=6, since=4.6).stays                     # quick looks
+    assert Track(1, (0, 0, 9, 9), 6.4, hits=3, since=5.0).stays                     # slow ones
+    assert not Track(1, (0, 0, 9, 9), 5.4, hits=3, since=5.0).stays and not Track(1, (0, 0, 9, 9), 9.0, hits=2, since=5.0).stays

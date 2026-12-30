@@ -247,6 +247,10 @@ class Dials(Piece):
 
     NAMES = (("cpu", "CPU"), ("memory", "MEM"), ("gpu", "GPU"), ("vram", "VRAM"), ("battery", "BAT"))
 
+    def end(self) -> int:
+        """Where the last gauge ends: a computer without a graphics card or a battery has fewer of them than there is room for."""
+        return self.geometry().left() + 64 * len(self._shown or ())
+
     def says(self, r: Readings) -> Any:
         before = dict(self._shown or ())
         found = []

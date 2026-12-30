@@ -64,7 +64,7 @@ def test_the_shield_is_calm_then_watching_then_raised_and_goes_with_the_feature(
     helper.visor.start()
     assert watch.shield in helper.visor.pieces and watch.level() == CALM
     helper.visor.sync()
-    assert watch.shield.isVisible() and not watch.shield.geometry().intersects(helper.visor.dials.geometry())
+    assert watch.shield.isVisible() and 0 <= watch.shield.geometry().left() - helper.visor.dials.end() <= 8
     watch._looked([finding()])
     assert watch.level() == WATCHING and watch.open_ones() == 1
     helper.visor.sync()

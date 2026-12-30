@@ -143,7 +143,7 @@ def started(self, *a, **k):
             at["plates"] = len(getattr(follower, "plates", ()) or ()) if area else 0
             if at["plates"] != getattr(self, "_film_plates", 0):
                 self._film_plates = at["plates"]
-                note(kind="plates marked", count=at["plates"])
+                note(kind="plates marked", count=at["plates"], on=[t[0] for t in at["things"]][:8])
             # Where on the screen each detail is that she found, by its name.
             at["details"] = {d.name: [d.rect[0] + d.rect[2] / 2, d.rect[1] + d.rect[3] / 2] for d in ((look.whole or look).details if look else [])}
             # What changed, for the one who cuts the film: waiting is shown faster, and what comes up is not.

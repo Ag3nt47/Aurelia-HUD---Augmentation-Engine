@@ -812,7 +812,7 @@ def test_the_tag_at_her_reticle_is_told_apart_from_the_rest_of_it(app, helper):
         reticle.tag.kept_out = False
 
 
-def white_board(looked=None):
+def white_board(looked=None, sure=0.7):
     """A plate finder for the film: where the white board is in the piece it is handed, the way the real one answers - left, top,
     width, height and how sure. Like the real one it has nothing to say about what stands on it."""
     def plates(piece):
@@ -822,7 +822,7 @@ def white_board(looked=None):
         if not len(white):
             return []
         (top, left), (bottom, right) = white.min(axis=0), white.max(axis=0)
-        return [(int(left), int(top), int(right - left + 1), int(bottom - top + 1), 0.9)]
+        return [(int(left), int(top), int(right - left + 1), int(bottom - top + 1), sure)]
     return plates
 
 
@@ -844,6 +844,16 @@ def test_a_plate_is_marked_when_two_looks_of_the_plate_finder_agree(app):
         [(x, y, w, h)] = list(follower.plates.values())
         assert abs(x - 285) <= 6 and abs(y - 235) <= 6 and abs(w - 70) <= 8 and abs(h - 20) <= 8      # where the plate is in the picture
         assert until(app, lambda: follower.sheet is not None and [text for _, kind, text, _, _ in follower.sheet.marks if kind == PLATE] == ["PLATE"], 4.0)
+    finally:
+        follower.close()
+
+
+def test_a_plain_find_is_marked_at_the_first_look(app):
+    """By the second one a car that drives by may be gone."""
+    looked = []
+    follower = plate_film(app, Plated(), plates=white_board(looked, sure=0.8))
+    try:
+        assert until(app, lambda: bool(follower.plates), 8.0) and len(looked) == 1
     finally:
         follower.close()
 

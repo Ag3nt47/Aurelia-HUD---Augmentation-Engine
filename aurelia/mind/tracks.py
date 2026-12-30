@@ -74,6 +74,12 @@ class Track:
         return not self.lost and (self.hits > 1 or self.score >= SURE)
 
     @property
+    def stays(self) -> bool:
+        """Seen often enough to be no glimpse. By looks where they come quickly, and by the clock where they do not: on a slow computer
+        six looks take over four seconds, and by then a car has driven by."""
+        return self.hits >= 6 or self.hits >= 3 and self.at - self.since >= 1.0
+
+    @property
     def middle(self) -> tuple[float, float]:
         x, y, w, h = self.box
         return x + w / 2, y + h / 2
