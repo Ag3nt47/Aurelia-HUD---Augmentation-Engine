@@ -42,6 +42,7 @@ from ..reticle import space
 from ..reticle.annotate import Marks
 from ..reticle.motion import Timing
 from ..reticle.window import Reticle
+from ..sense import calls
 from ..sense.privacy import Privacy
 from ..sense.process import Senses
 from ..sense.profile import Profile, pick
@@ -206,6 +207,9 @@ class Assistant(QObject):
         self._timers: list[tuple[float, str]] = []      # when each timer is up, and what it is for
         self.startup: Optional[Startup] = None
         self.watchman = Watchman()
+        self.on_call: list[str] = []            # the programs that use the microphone now: she keeps to captions then
+        self.mind_calls = True
+        self._who_calls = calls.on_a_call
         self._missed: list[str] = []            # what she would have said meanwhile
         self._answering = 0.0                   # until when she speaks although she ignores the screen: she was asked
         self._listened = listen
@@ -430,7 +434,7 @@ class Assistant(QObject):
 
     # The speaker's voice: the real one unless the HUD is muted.
     def speak(self, text: str, done, hold_ms: Optional[int] = None) -> None:
-        loud = not self.manager.policy.muted and getattr(self._real_voice, "spoken", False)
+        loud = not self.manager.policy.muted and not self.on_call and getattr(self._real_voice, "spoken", False)
         (self._real_voice if loud else self._no_voice).speak(text, done, hold_ms)
 
     def set_voice(self, kind: str) -> None:
@@ -1767,6 +1771,7 @@ class Assistant(QObject):
             self.say("I cannot ask the other apps what is on the screen here. I go by the picture alone, so I will miss names and buttons.")
         self.guide.tick()
         self.research.tidy()
+        self._calls()
         if not self.aside:
             for warning in self.watchman.look(self.vitals.read(2.0)):
                 self.sounds.play("warning")
@@ -1781,6 +1786,21 @@ class Assistant(QObject):
         self.consilium.tidy()
         for answer in self.consilium.collect():
             self._on_answer(answer)
+
+    def _calls(self) -> None:
+        """On a call nobody wants a second voice in the room: captions only, said once in a line, until the call is over."""
+        if not self.mind_calls:
+            self.on_call = []
+            return
+        was, self.on_call = self.on_call, self._who_calls()
+        if self.on_call and not was:
+            if self.speaker.current:
+                self.speaker.stop()
+            self.research.record.add("call", on=True, who=self.on_call[:3])
+            self.manager.caption.say(f"{self.on_call[0]} has the microphone. Captions only until the call is over.", tag="ON A CALL", controls=False, linger_ms=6000)
+        elif was and not self.on_call:
+            self.research.record.add("call", on=False)
+            self.manager.caption.say("The call is over. I have my voice back.", tag="ON A CALL", controls=False, linger_ms=4000)
 
     def _notice(self, crossings: list) -> None:
         """Says at once what a person would want to be told: a contradiction or a change."""

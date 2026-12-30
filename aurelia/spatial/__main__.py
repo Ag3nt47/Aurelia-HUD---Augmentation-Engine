@@ -216,6 +216,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="the scene bus port on this computer (default 8765)")
     parser.add_argument("--join", action="store_true", help="plug into a bus that is already running rather than hosting one")
     parser.add_argument("--mute", action="store_true", help="captions only, no voice")
+    parser.add_argument("--talk-over-calls", action="store_true", help="keep her voice while another program uses the microphone (she keeps to captions then, otherwise)")
     parser.add_argument("--quiet", type=_quiet_hours, metavar="HH:MM-HH:MM", help="hours when storylines wait in the dock")
     parser.add_argument("--no-motion", action="store_true", help="no animation; also when the system asks for less motion")
     parser.add_argument("--no-journal", action="store_true", help="do not keep the story-so-far file")
@@ -308,6 +309,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             foresight=options.foresight or settings.value("foresight", "auto"), street_maps=options.streets or settings.value("streets", False, type=bool),
             calendars=tuple(options.calendar), first=options.priority != "normal" and settings.value("first", True, type=bool),
             updates="off" if options.no_updates else "auto" if settings.value("auto_update", True, type=bool) else "ask", natural_voice=own_voice, research=settings.value("research", True, type=bool) and not options.no_research, record=settings.value("record", True, type=bool) and not options.no_record, sounds=settings.value("sounds", True, type=bool) and not options.no_sounds, quiet=settings.value("quiet", True, type=bool) and not options.chatty, wakes=True, quit=app.quit)
+        assistant.mind_calls = not options.talk_over_calls
         if wanted_voice == "natural" and not own_voice:
             QTimer.singleShot(3000, lambda: assistant.set_voice("natural"))
         client.message.connect(lambda message: outside_only(message) and manager.handle(message))

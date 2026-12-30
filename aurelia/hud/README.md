@@ -439,6 +439,11 @@ What she notices unasked (two notes that disagree, a sign that points to a town 
 the box, and *how sure are you* says it. *Narrate what you see* makes her say everything as she goes; *only speak when spoken
 to* ends that. Also in the tray menu, and `--chatty` at the start.
 
+**On a call she keeps to captions.** While another program has the microphone (Zoom, Teams, a call in the browser), nothing of
+hers is said aloud: one line says so when the call begins, and one when she has her voice back. She learns it from Windows'
+own list of who is using the microphone, looks every three seconds, and listens to nothing for it. Her own listening does not count,
+nor does dictation or the search box. `--talk-over-calls` leaves her voice on. Windows only; elsewhere she cannot tell.
+
 She has a voice of her own, **Angerona**: warm, bright, conversational and quick. A short sentence is heard about half a second after she
 decides to say it, on two cores of a test computer; a long one is cut where one would breathe, so that its first part is heard while the
 rest is being made. About 94 MB are fetched for it from Hugging Face, once; until then the computer's voice speaks. The tray menu under *Voice*, or `--voice system`, goes back to that one. On Linux it needs
