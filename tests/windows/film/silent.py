@@ -165,8 +165,9 @@ def things(wanted, least=50):
     return [t for t in where().get("things") or [] if re.search(wanted, t[0], re.I) and t[3] > least and 80 < t[1] < 1840 and 80 < t[2] < 1000]
 
 
-def along(wanted, long=3.0, least=50):
-    """On to something that moves, along with it for a while, and off it again: the reticle locks on, holds and lets go."""
+def along(wanted, long=3.0, least=50, most=9.0, read=2.5):
+    """On to something that moves, along with it for a while, and off it again: the reticle locks on, holds and lets go.
+    While it is still in the picture the hand stays for what she brings up about it, and for that to be read."""
     near = until(lambda: things(wanted, least), 8)
     if not near:
         return mark("nothing to go along with", wanted=wanted, there=[t[0] for t in where().get("things") or []][:8])
@@ -174,15 +175,22 @@ def along(wanted, long=3.0, least=50):
     mark("along", it=it[:4])
     move(it[1], it[2], 0.6)
     note("hand", on=True)
-    ends = time.time() + long
+    began = seen = time.time()
+    ends, told = began + long, None
     while time.time() < ends:
         now = [t for t in things(wanted, 30) if math.hypot(t[1] - it[1], t[2] - it[2]) < 1.4 * max(80, t[3])]
         if now:
-            it = min(now, key=lambda t: math.hypot(t[1] - it[1], t[2] - it[2]))
+            it, seen = min(now, key=lambda t: math.hypot(t[1] - it[1], t[2] - it[2])), time.time()
             x, y = at()
             if math.hypot(it[1] - x, it[2] - y) > 14:
                 _reach(x, y, it[1], it[2], 0.28, 0.0)
+        about = [k for k in where() if "/" in k and "#" not in k and "track" in k]
+        if about and told is None:
+            told, ends = time.time() - began, max(ends, time.time() + read)
+        elif told is None and time.time() - seen < 1.2 and time.time() - began < most:
+            ends = max(ends, time.time() + 0.3)             # it is still there, and she is still on it
         time.sleep(0.12)
+    mark("along over", it=it[0], named=bool(told), after=told and round(told, 1), stayed=round(time.time() - began, 1))
     note("hand", on=False)
     return it
 
