@@ -353,6 +353,14 @@ class Agenda:
                     out.append((event, stage))
         return out
 
+    def told(self, event: Event, stage: str, mark: bool = False) -> bool:
+        """Whether ``due`` gave this out already. ``mark``: somebody else has said it now, so it will not."""
+        with self._lock:
+            was = (event.id, stage) in self._told
+            if mark:
+                self._told.add((event.id, stage))
+            return was
+
     def words(self, days: float = 7) -> str:
         """For a model."""
         now = self._now()

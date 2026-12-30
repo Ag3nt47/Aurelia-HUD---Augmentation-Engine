@@ -113,6 +113,11 @@ class Senses:
         """All there is on the screen, in every window that can be seen. Waits, as ``look`` does."""
         return [] if self.paused else self._question(None, -1, timeout) or []
 
+    def in_use(self, timeout: float = 3.0) -> Optional[tuple[str, str, str]]:
+        """App, title and what can be read where the keyboard is: the terminal or the editor in front. None where the app does
+        not tell, it is private, or she does not look. Waits, as ``look`` does."""
+        return None if self.paused else self._question(None, -2, timeout)
+
     def _question(self, box, longest: int, timeout: float):
         number, event, answer = next(self._numbers), threading.Event(), []
         self._waiting[number] = (event, answer)

@@ -1138,6 +1138,7 @@ class Assistant(QObject):
 
     def remark(self, sentence: str, tag: str = "NOTICED") -> None:
         """Something she noticed by herself. Quiet: one line and no voice, kept for "what did I miss". Else it is said."""
+        self.features.tell("remarked", sentence, tag)
         if not self.quiet or self.spoken_to(20.0):
             return self.say(sentence)
         if self.ignoring or self.prompted:
@@ -1830,6 +1831,7 @@ class Assistant(QObject):
                 self.sounds.play("warning")
                 if warning in self.watchman.urgent:     # a battery that is all but empty cannot wait for her to be spoken to
                     self.say(warning)
+                    self.features.tell("remarked", warning, "URGENT")
                 else:
                     self.remark(warning, "HEADS UP")
         self.priority.set(self.priority.on, bool(self.aside))   # the helper may be a new one

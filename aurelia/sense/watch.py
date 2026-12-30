@@ -214,7 +214,9 @@ class Watch:
                 if eyes is not None:
                     eyes.sure = True
                 try:
-                    if longest < 0:
+                    if longest == -2:
+                        picture = None if self.paused else finder.in_use()
+                    elif longest < 0:
                         picture = [] if self.paused else self._everything(finder, eyes, reader)
                     elif longest == 0:
                         picture = self._named(finder, eyes, reader, *box)

@@ -88,6 +88,10 @@ class NoElements:
         """What the keyboard acts on now, if an app says so."""
         return None
 
+    def in_use(self) -> Optional[tuple[str, str, str]]:
+        """The app and title of the window in front, and what can be read now where the keyboard is. None: not told, or private."""
+        return None
+
     def everything(self, window: Window, most: int = 600) -> list[Target]:
         """All that can be seen in a window and has a name or can be used."""
         return []
@@ -290,18 +294,35 @@ class AtspiElements:
                 continue
         return kept_box(self._boxed, key, redact("\n".join(dict.fromkeys(line for line in lines if line)))[:MAX_TEXT])
 
-    def focused(self) -> Optional[Target]:
+    def _keyboard_on(self) -> Optional[tuple]:
+        """The node with the keyboard, and its window."""
         active = self._property(self._root, "_NET_ACTIVE_WINDOW")
         window = next((w for w in self._each() if w.handle == active[0]), None) if active else None
         if window is None or window.private:
             return None
+        kinds, everything = self._a.CollectionMatchType, self._a.CollectionMatchType.ALL
+        rule = self._a.MatchRule.new(self._a.StateSet.new([self._a.StateType.FOCUSED]), kinds.ALL, {}, everything, [], everything, [], everything, False)
+        found = self._frame(window).get_collection_iface().get_matches(rule, self._a.CollectionSortOrder.CANONICAL, 1, True)
+        return (found[0], window) if found else None
+
+    def focused(self) -> Optional[Target]:
         try:
-            kinds, everything = self._a.CollectionMatchType, self._a.CollectionMatchType.ALL
-            rule = self._a.MatchRule.new(self._a.StateSet.new([self._a.StateType.FOCUSED]), kinds.ALL, {}, everything, [], everything, [], everything, False)
-            found = self._frame(window).get_collection_iface().get_matches(rule, self._a.CollectionSortOrder.CANONICAL, 1, True)
-            return self._target(found[0], window, (window.app or window.title,)) if found else None
+            on = self._keyboard_on()
+            return self._target(on[0], on[1], (on[1].app or on[1].title,)) if on else None
         except Exception as error:  # not every app can be searched
             log.debug("The keyboard's place is not known: %s", error)
+            return None
+
+    def in_use(self) -> Optional[tuple[str, str, str]]:
+        try:
+            on = self._keyboard_on()
+            iface = on[0].get_text_iface() if on and on[0].get_role_name() != "password text" else None
+            if iface is None:
+                return None
+            end = self._a.Text.get_character_count(iface)       # what a terminal wrote last stands at its end
+            return on[1].app, on[1].title, redact(self._a.Text.get_text(iface, max(0, end - MAX_TEXT), end) or "")
+        except Exception as error:
+            log.debug("What is in use did not tell what it says: %s", error)
             return None
 
     def _target(self, node, window: Window, path: tuple[str, ...]) -> Optional[Target]:
@@ -778,6 +799,27 @@ class UiaElements:
             return self._target(facts, Window(app, title[:300], pid, self._screen.rect(front), front), (app or title,))
         except Exception as error:
             log.debug("The keyboard's place is not known: %s", error)
+            return None
+
+    def in_use(self) -> Optional[tuple[str, str, str]]:
+        try:
+            front = self._screen.top(int(self._screen.user.GetForegroundWindow() or 0))
+            pid = self._screen.pid(front)
+            title, app = self._screen.title(front), self._app(pid)
+            if not front or pid in self.own or self.privacy.private(app, title) or self._screen.user.IsHungAppWindow(front):
+                return None
+            node = self._auto.GetFocusedElementBuildCache(self._ask)
+            facts = self._read(node)
+            pattern = None if facts["secret"] or facts["pid"] in self.own else node.GetCurrentPattern(self.TEXT_PATTERN)
+            if not pattern:
+                return None
+            # Only what stands on the screen: the whole of a console is thousands of lines, and what it wrote last is at the end.
+            seen = pattern.QueryInterface(self._uia.IUIAutomationTextPattern).GetVisibleRanges()
+            lines = [seen.GetElement(n).GetText(MAX_TEXT) or "" for n in range(min(seen.Length, 200))] if seen else []
+            text = "\n".join(line.rstrip("\r\n") for line in lines).replace("\r", "\n").replace("\ufffc", " ")
+            return app, title[:300], redact(text[-2 * MAX_TEXT:])
+        except Exception as error:
+            log.debug("What is in use did not tell what it says: %s", error)
             return None
 
     def everything(self, window: Window, most: int = 600) -> list[Target]:

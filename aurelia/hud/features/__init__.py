@@ -106,6 +106,9 @@ class Feature(QObject):
     def heard(self, text: str) -> None:
         """What the person said or typed, before it is acted on."""
 
+    def remarked(self, sentence: str, tag: str) -> None:
+        """She said or showed something nobody asked for, whichever part of her it came from."""
+
     def quieted(self, quiet: bool) -> None:
         """The screen is ignored, given to a full-screen app or to an admin prompt; or she is back."""
 
@@ -261,7 +264,7 @@ class Features:
         return False
 
     def tell(self, what: str, *given: Any) -> None:
-        """``focused`` or ``heard``, to everyone."""
+        """``focused``, ``heard`` or ``remarked``, to everyone."""
         for feature in self._each():
             self._ask(feature, what, *given)
 
