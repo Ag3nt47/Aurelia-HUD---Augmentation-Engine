@@ -1,0 +1,132 @@
+"""Does a playing video stay smooth while she looks at it? The browser itself counts which pictures it could not show in time.
+
+    python tests/windows/film/realtime.py OUT [video]
+
+First the video alone, then with her, then with her and a camera, which is how the films are made. Also: whether the finder runs
+through DirectML on this computer, and whether it then sees the same."""
+
+import http.server
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+VIDEO = sys.argv[2] if len(sys.argv) > 2 else "metro"
+sys.argv = [sys.argv[0], sys.argv[1], "d"]
+import silent  # noqa: E402
+import take  # noqa: E402
+from take import HOME, OUT, PORT, SITE  # noqa: E402
+
+COUNT = """<script>const v=document.querySelector('video');let shown=0,late=[],last=0;
+const step=(now,m)=>{shown++;if(last)late.push(now-last);last=now;v.requestVideoFrameCallback(step)};v.requestVideoFrameCallback(step);
+setInterval(()=>{const q=v.getVideoPlaybackQuality();fetch('http://127.0.0.1:PORT/',{method:'POST',mode:'no-cors',body:JSON.stringify({at:v.currentTime,total:q.totalVideoFrames,dropped:q.droppedVideoFrames,shown,gap:Math.max(0,...late)})});late=[]},1000)</script>"""
+GOT = []
+
+
+class Counter(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        GOT.append((time.time(), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+def told(name, since, until):
+    rows = [(at, row) for at, row in GOT if since <= at <= until]
+    if len(rows) < 5:
+        print("REAL", name, "too little was told:", len(rows), flush=True)
+        return
+    (a, first), (b, last) = rows[0], rows[-1]
+    gaps = sorted(row["gap"] for _, row in rows[1:])
+    total, dropped = last["total"] - first["total"], last["dropped"] - first["dropped"]
+    print("REAL", json.dumps({"with": name, "seconds": round(b - a, 1), "shown_a_second": round((last["shown"] - first["shown"]) / (b - a), 1), "dropped_percent": round(100 * dropped / max(1, total), 1),
+                              "longest_gap_ms": round(gaps[-1]), "usual_longest_gap_ms": round(gaps[len(gaps) // 2])}), flush=True)
+
+
+def on_the_card():
+    """The finder through DirectML. A test computer has no graphics card: this tells whether it works, not how quick it is."""
+    where = OUT / "directml"
+    done = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-deps", "--target", str(where), "onnxruntime-directml"], capture_output=True, text=True)
+    code = """import sys,time,numpy as np
+sys.path.insert(0,sys.argv[1])
+import onnxruntime as ort
+print('CARD', ort.__version__, ort.get_available_providers())
+from aurelia.mind.abilities import Abilities
+path=str(Abilities().file('tracker','following.onnx')); x=np.random.default_rng(1).random((1,3,384,640),np.float32); out={}
+for by in ('CPUExecutionProvider','DmlExecutionProvider'):
+    o=ort.SessionOptions(); o.log_severity_level=2
+    if by[0]=='D': o.enable_mem_pattern=False; o.execution_mode=ort.ExecutionMode.ORT_SEQUENTIAL
+    try:
+        t=time.time(); s=ort.InferenceSession(path,o,providers=[by]); made=time.time()-t; took=[]
+        for _ in range(5):
+            t=time.time(); out[by]=s.run(['logits','pred_boxes'],{s.get_inputs()[0].name:x}); took.append(round(time.time()-t,3))
+        print('CARD',by,s.get_providers(),'made in',round(made,1),'a look',took)
+    except Exception as e: print('CARD',by,'fails',repr(e)[:400])
+if len(out)==2: a,b=out.values(); print('CARD the same within',float(np.abs(a[0]-b[0]).max()),float(np.abs(a[1]-b[1]).max()))
+"""
+    print("CARD installed", done.returncode, done.stderr[-300:], flush=True)
+    print(subprocess.run([sys.executable, "-c", code, str(where)], capture_output=True, text=True, timeout=200).stdout, flush=True)
+
+
+def main():
+    import imageio_ffmpeg
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    env = {**os.environ, "FILM_OUT": str(OUT), "AURELIA_HOME": str(HOME), "LOCALAPPDATA": str(HOME), "PYTHONUTF8": "1"}
+    (HOME / "welcomed").touch()
+    (OUT / "voice.jsonl").touch()
+    subprocess.run([sys.executable, "-c", "from aurelia.mind import eyes; eyes.fetch_eyes()\nfrom aurelia.mind.abilities import Abilities\na=Abilities()\nfor n in ('tracker','finder','reader','reader_fine','translate_zh'): print('HAS',n,a.want(n,wait=True),flush=True)"], env=env, timeout=400)
+    os.environ.update(env)
+    try:
+        on_the_card()
+    except Exception as error:
+        print("CARD failed", repr(error)[:300], flush=True)
+    silent.IN = {"d": (VIDEO,)}
+    silent.videos()
+    silent.pages({})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Counter)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    page = SITE / f"{VIDEO}.html"
+    page.write_text(page.read_text(encoding="utf-8").replace("</body>", COUNT.replace("PORT", str(server.server_port)) + "</body>"), encoding="utf-8")
+    take.stage.ready()
+    time.sleep(2)
+    silent.play(VIDEO)
+    time.sleep(8)
+    began = time.time()
+    time.sleep(25)
+    told("the video alone", began, time.time())
+    errors = open(OUT / "app.log", "w", encoding="utf-8")
+    app = subprocess.Popen([sys.executable, str(take.HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--no-updates", "--voice", "off", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
+    try:
+        ends = time.time() + 60
+        while time.time() < ends and not (OUT / "where.json").is_file():
+            time.sleep(0.5)
+        take.move(900, 500, 0.5)
+        time.sleep(25)                          # she wakes, finds the video and makes her networks
+        began = time.time()
+        for n in range(5):
+            take.move(700 + 120 * n, 480 + 30 * (n % 2), 0.6)
+            time.sleep(6)
+        told("her", began, time.time())
+        camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", "30", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "camera.mkv")],
+                                  creationflags=subprocess.HIGH_PRIORITY_CLASS, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(4)
+        began = time.time()
+        time.sleep(20)
+        told("her and a camera", began, time.time())
+        camera.communicate(b"q", timeout=30)
+        print("REAL she is", "running" if app.poll() is None else f"gone: {app.poll()}", flush=True)
+    finally:
+        app.kill()
+    log = (OUT / "app.log").read_text(encoding="utf-8", errors="replace")
+    for what in ("a picture took", "a look took", "a reading took", "found and drawn", "Traceback"):
+        lines = [line for line in log.splitlines() if what in line]
+        print("LOG", what, len(lines), *(re.sub(r"^\S+ \S+ ", "", line)[:170] for line in lines[-8:]), sep="\n   ", flush=True)
+
+
+if __name__ == "__main__":
+    main()

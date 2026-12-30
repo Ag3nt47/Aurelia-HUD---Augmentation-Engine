@@ -15,7 +15,7 @@ concurrency:
 jobs:
   # "[scout]" in the commit message only looks at the pages the film wants to use
   scout:
-    if: contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[where]') && !contains(github.event.head_commit.message, '[news]') && !contains(github.event.head_commit.message, '[globe]') && !contains(github.event.head_commit.message, '[voiced')
+    if: contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[realtime') && !contains(github.event.head_commit.message, '[where]') && !contains(github.event.head_commit.message, '[news]') && !contains(github.event.head_commit.message, '[globe]') && !contains(github.event.head_commit.message, '[voiced')
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -27,6 +27,21 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: python -m pip install -q -e ".[assistant,test]" imageio-ffmpeg
       - run: python -u tests/windows/film/scout.py ${{ runner.temp }}/scout
+        env: {PYTHONUTF8: "1"}
+  # "[scout] [realtime]" only counts whether a playing video stays smooth while she looks at it
+  realtime:
+    if: contains(github.event.head_commit.message, '[realtime]')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -q -e ".[assistant,test]" imageio-ffmpeg
+      - run: python -u tests/windows/film/realtime.py ${{ runner.temp }}/real
         env: {PYTHONUTF8: "1"}
   # "[scout] [where]" only tries the map and the street photos she finds a place with
   where:
