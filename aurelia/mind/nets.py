@@ -205,20 +205,28 @@ class Nets:
         out = [one for one in out if one.score >= least]
         return sorted(out, key=lambda w: (round(w.middle[1] / 12), w.middle[0]))
 
-    def street(self, picture: np.ndarray, turn: int, least: float = 0.6, known: Optional[Callable[[Box], bool]] = None, **more: Any) -> list[Written]:
-        """One of the looks at a street that goes by. By turns the whole picture, its left and its right part: a part is looked at
-        from nearer for the same effort, and what is small, far away or in the dark is found only there."""
+    def street(self, picture: np.ndarray, turn: int, least: float = 0.6, known: Optional[Callable[[Box], bool]] = None, both: bool = True, **more: Any) -> list[Written]:
+        """One of the looks at a street that goes by: the whole picture, and by turns its left or its right part from nearer. What is
+        small, far away or in the dark is found only there. What the first look read well is not read again in the second.
+        Without ``both`` it is one or the other, for a slow computer."""
         height, width = picture.shape[:2]
-        x0, x1, y1 = STREET[turn % len(STREET)]
+        found: list[Written] = []
+        if both or turn % 2 == 0:
+            found = self.writing(clearer(picture), least, longest=1600 if max(height, width) >= 1500 else 1280, known=known, **more)
+            if not both:
+                return found
+        x0, x1, y1 = STREET[(turn if both else turn // 2) % len(STREET)]
         left, right, bottom = round(x0 * width), round(x1 * width), round(y1 * height)
-        whole = (left, right, bottom) == (0, width, height)
-        inside = None if known is None else (lambda box: known((box[0] + left, *box[1:])))
-        found = self.writing(clearer(picture[:bottom, left:right]), least, longest=1600 if whole and max(height, width) >= 1500 else 1280, known=inside, **more)
-        if whole:
-            return found
+        there = [one.box for one in found if one.score >= 0.9]
+
+        def seen(box: Box) -> bool:
+            box = (box[0] + left, *box[1:])
+            return any(_shared(box, other) > 0.4 for other in there) or known is not None and known(box)
         # What the cut through the picture goes through is half a word, and read whole at another turn.
-        found = [one for one in found if (left == 0 or one.box[0] > 6) and (right == width or one.box[0] + one.box[2] < right - left - 6) and one.box[1] + one.box[3] < bottom - 4]
-        return [replace(one, middle=(one.middle[0] + left, one.middle[1])) for one in found]
+        near = [replace(one, middle=(one.middle[0] + left, one.middle[1])) for one in self.writing(clearer(picture[:bottom, left:right]), least, longest=1280, known=seen, **more)
+                if (left == 0 or one.box[0] > 6) and (right == width or one.box[0] + one.box[2] < right - left - 6) and one.box[1] + one.box[3] < bottom - 4]
+        better = [one for one in near if all(one.score >= other.score or _shared(one.box, other.box) < 0.3 for other in found)]
+        return [one for one in found if all(_shared(one.box, other.box) < 0.3 for other in better)] + better
 
     def lettering(self, picture: np.ndarray, longest: int = 480) -> list[tuple[int, int, int, int]]:
         """Only where something is written, and not what: quick enough for a car that drives by. Boxes in the picture's own pixels."""
@@ -338,7 +346,7 @@ def _shared(a: Box, b: Box) -> float:
 
 #: What the finder was taught to look for, in its order.
 #: What the quick finder knows, in its order.
-STREET = ((0.0, 1.0, 1.0), (0.0, 0.56, 0.8), (0.44, 1.0, 0.8))         # from, to and how far down: signs do not lie on the road
+STREET = ((0.0, 0.56, 0.8), (0.44, 1.0, 0.8))         # from, to and how far down: signs do not lie on the road
 DIM = 95                        # of 255: a street in the shade or in the evening
 FINE_LINES = 4                  # of one sign, the largest: a menu is not a name
 SURE = 0.93                     # lettering read this well is right; below it the large reader is asked

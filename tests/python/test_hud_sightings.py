@@ -89,6 +89,8 @@ def test_a_part_of_the_street_is_looked_at_from_nearer_and_its_seam_is_no_word()
             seen.append(picture.shape[:2])
             return [Written("CORK", 0.9, (100, 50), (60, 20), 0.0), Written("RESTAU", 0.9, (picture.shape[1] - 30, 90), (60, 20), 0.0)]
     look, picture = Look(), np.full((720, 1280, 3), 160, np.uint8)
-    found = [look.street(picture, turn) for turn in range(4)]
-    assert seen[0] == (720, 1280) == seen[3] and seen[1][1] == seen[2][1] < 0.6 * 1280
-    assert [one.text for one in found[1]] == ["CORK"] and found[2][0].middle[0] > 0.44 * 1280 + 90 and len(found[0]) == 2
+    slow = [look.street(picture, turn, both=False) for turn in range(4)]
+    assert seen[0] == seen[2] == (720, 1280) and seen[1][1] == seen[3][1] < 0.6 * 1280
+    assert [one.text for one in slow[1]] == ["CORK"] and slow[3][0].middle[0] > 0.44 * 1280 + 90 and len(slow[0]) == 2
+    del seen[:]
+    assert sorted(one.text for one in look.street(picture, 0)) == ["CORK", "RESTAU"] and len(seen) == 2      # the same sign in both looks is one

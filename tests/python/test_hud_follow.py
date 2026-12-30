@@ -24,7 +24,7 @@ BACK = cv2.GaussianBlur(np.random.default_rng(3).integers(40, 160, (360, 640, 3)
 def reader(writing):
     """Stands in for the networks: reads this, whichever part of the picture is looked at."""
     nets = SimpleNamespace(writing=writing)
-    nets.street = lambda picture, turn, **more: nets.writing(picture, 0.6, **more)
+    nets.street = lambda picture, turn, both=True, **more: nets.writing(picture, 0.6, **more)
     return nets
 
 

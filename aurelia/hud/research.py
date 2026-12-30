@@ -1064,7 +1064,7 @@ class Research(QObject):
                 left, top = int(x - area[0]), int(y - area[1])
                 picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
         shot = time.monotonic()
-        written = self.nets.street(picture, self._look_turn, letters=self.sightings.letters(), known=self.follower.read_well, soon=True)
+        written = self.nets.street(picture, self._look_turn, letters=self.sightings.letters(), known=self.follower.read_well, both=self.follower.profile != "lite", soon=True)
         self._look_turn += 1
         unsure = [one for one in written if one.score < 0.85]           # good enough for a snapshot, which is read again larger, and not for a tag in the video
         written = [one for one in written if one.score >= 0.85]
