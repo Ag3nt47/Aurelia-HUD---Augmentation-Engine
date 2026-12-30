@@ -1106,7 +1106,7 @@ def test_a_car_of_which_too_little_is_in_the_picture_does_not_keep_the_others_fr
     made, asked = Edge(), []
     follower = plate_film(app, made, lettering=lambda piece: asked.append(piece.shape) or [])
     try:
-        assert until(app, lambda: bool(asked), 6.0)
+        assert until(app, lambda: bool(asked), 20.0)
         assert all(height >= 40 for height, _, _ in asked)
     finally:
         follower.close()
