@@ -49,19 +49,42 @@ def under(x, y):
     return {"window": handle, "class": name.value, "title": title.value, "mine": owner.value == os.getpid(), "style": hex(user.GetWindowLongW(handle, -20) & 0xFFFFFFFF)}
 
 
+def stack(x, y):
+    """Every window that is shown at this spot, the topmost first: what a click there meets on its way down."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(handle, _):
+        rect = wintypes.RECT()
+        if user.IsWindowVisible(handle) and user.GetWindowRect(handle, ctypes.byref(rect)) and rect.left <= x < rect.right and rect.top <= y < rect.bottom:
+            name, owner = ctypes.create_unicode_buffer(80), wintypes.DWORD()
+            user.GetClassNameW(handle, name, 80)
+            user.GetWindowThreadProcessId(handle, ctypes.byref(owner))
+            alpha, key, how = wintypes.BYTE(), wintypes.DWORD(), wintypes.DWORD()
+            layered = bool(user.GetLayeredWindowAttributes(handle, ctypes.byref(key), ctypes.byref(alpha), ctypes.byref(how)))
+            found.append(f"{handle}:{name.value[:28]}:{'mine' if owner.value == os.getpid() else 'other'}:ex={user.GetWindowLongW(handle, -20) & 0xFFFFFFFF:#x}"
+                         f":{(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)}:{f'alpha={alpha.value & 255} how={how.value}' if layered else 'per-pixel or not layered'}")
+        return True
+    user.EnumWindows(each, 0)
+    return found[:7]
+
+
 def hand():
     try:
         time.sleep(4.0 if whole else 1.0)
         story = Story("aurelia-found-77", "A test")
         story.actions("do", "Go further", {"enc": "Encyclopedia", "where_taken": "Where was this taken?"})
-        QTimer.singleShot(0, app, lambda: (helper._on_scene if whole else manager.handle)(story.build()))
-        time.sleep(3.0)
+        QTimer.singleShot(0, app, lambda: ((helper._on_scene if whole else manager.handle)(story.build()), manager.open_all("aurelia-found-77")))
+        time.sleep(3.5)
         spot = []
 
         def find():
             frame = manager.stories["aurelia-found-77"].frames["do"]
             point = frame.content.mapToGlobal(frame.content.regions["where_taken"].center().toPoint())
             spot.append((point.x(), point.y(), frame.geometry().getRect(), int(frame.winId()), frame.rolled, frame.isVisible()))
+            shot = frame.screen().grabWindow(0, point.x() - 1, point.y() - 1, 3, 3).toImage().pixelColor(1, 1)
+            print("FRAME expand", round(frame.expand, 2), "populate", round(frame.content.populate, 2), "opacity", frame.windowOpacity(), "ratio", frame.devicePixelRatioF(),
+                  "screen pixel at the button", shot.getRgb()[:3], "enabled", frame.isEnabled(), flush=True)
         QTimer.singleShot(0, app, find)
         time.sleep(0.5)
         x, y, rect, window, rolled, visible = spot[0]
@@ -73,6 +96,8 @@ def hand():
         place = wintypes.POINT()
         user.GetCursorPos(ctypes.byref(place))
         print("POINTER at", (place.x, place.y), "UNDER IT", under(x, y), flush=True)
+        print("STACK", *stack(x, y), sep="\n      ", flush=True)
+        print("TITLE", under(rect[0] + 60, rect[1] + 12), flush=True)
         user.mouse_event(2, 0, 0, 0, 0)
         time.sleep(0.07)
         user.mouse_event(4, 0, 0, 0, 0)
