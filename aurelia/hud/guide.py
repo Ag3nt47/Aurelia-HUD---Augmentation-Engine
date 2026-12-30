@@ -96,7 +96,11 @@ class Guide(QObject):
         study = self.host.research.scholar.look if getattr(self.host, "research", None) else None
         if showing is not None and showing.kind.startswith("map") and study is not None and study.about == "map":
             return                              # they are on a map already, and what it shows is being told
+        watching = getattr(getattr(self.host, "research", None), "_video", None)
+        if showing is not None and showing.kind.startswith("map") and watching is not None:
+            return                              # a video is being followed: where it is stands in its own windows, once
         if showing is not None:
+            self._unasked = showing.story
             self.show(showing)
         elif self.level == "think":
             self._think_along(attention)
@@ -150,6 +154,13 @@ class Guide(QObject):
     # -- showing -------------------------------------------------------------------------------------------------
     def show(self, showing: Showing, quiet: bool = False) -> None:
         self._show.emit((showing, quiet))
+
+    def video_began(self) -> None:
+        """A video is being followed now: a map she brought up unasked a moment before, from the page's title, makes room for the video's own."""
+        story, self._unasked = getattr(self, "_unasked", ""), ""
+        if story and story in self.standing and self.standing[story].kind.startswith("map"):
+            self.host.manager.take_back(story)
+            self.standing.pop(story, None)
 
     def _put_up(self, given: tuple[Showing, bool]) -> None:
         showing, quiet = given
@@ -290,7 +301,7 @@ class Guide(QObject):
             place = look_up(text) if text.lower() not in ("this", "that", "it", "here", "there") else self._here()
             if place is None:
                 return False
-            self._last_place = place
+            self._last_place, self._unasked = place, ""       # asked for: it stays when a video starts
             self.show(self.foresight.map(place, self.host.attention.subject if self.host.attention else ""))
         elif order.name == "route":
             places = ends_of(text)

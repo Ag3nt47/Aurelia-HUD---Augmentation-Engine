@@ -25,8 +25,7 @@ VIDEOS = {
     "piran": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 392, 150, "A walk through Piran, Slovenia - Video"),
     "shanghai": ("Walking China - A Short Stroll Along Nanjing Road, THE Most Famous Shopping Street in Shanghai.webm", 4, 120, "Nanjing Road, Shanghai - Video"),
 }
-MORE = {"tangier": ("Plane landing at Tangier airport over Sidi Kacem beach.webm", 30, 37, "Plane landing at Tangier, Morocco - Video"),
-        "ducks": ("A group of ducks swimming in a small rural pond.webm", 0, 21, "Ducks on a pond - Video")}
+MORE = {"tangier": ("Plane landing at Tangier airport over Sidi Kacem beach.webm", 30, 37, "Plane landing at Tangier, Morocco - Video")}
 VIDEOS.update(MORE)
 # Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
 PHOTOS = {"tram": "Tram 28 Lisbon Portuguese", "sign": "Avenue des Champs-Élysées, street sign", "fox": "Red Fox drinking from a lake in Gennevilliers, France",

@@ -1309,3 +1309,35 @@ def test_quiet_what_she_notices_is_one_line_and_kept_and_said_when_spoken_to(app
     assert not helper.quiet and not helper.research.scholar.quiet and "I will say what I see as I go." in helper.said
     helper.hear("only speak when spoken to", typed=True)
     assert helper.quiet and helper.research.scholar.quiet
+
+
+def test_a_place_in_the_title_of_a_video_she_follows_brings_no_second_map(helper):
+    from types import SimpleNamespace
+    from aurelia.mind.understanding import Attention
+    shown = []
+    helper.guide.show = lambda showing, quiet=False: shown.append(showing)
+    helper.guide.level, helper.guide.quiet_enough = "all", lambda: True
+    helper.guide.foresight._last = -1e9
+    about = Attention(subject="A walk through Piran, Slovenia - Video", app="chrome", kind="line", thing="A walk through Piran, Slovenia", sentence="A walk through Piran, Slovenia", text="A walk through Piran, Slovenia")
+    helper.research._video = SimpleNamespace(window="A walk through Piran, Slovenia - Video", app="chrome")
+    try:
+        helper.guide.read(about, "A walk through Piran, Slovenia - Video")
+        assert not shown                        # where it is stands in the video's own windows
+        helper.research._video = None
+        helper.guide.foresight._last = -1e9
+        helper.guide.read(about, "A walk through Piran, Slovenia - Video")
+        assert shown and shown[0].kind.startswith("map")
+        taken = []
+        helper.guide.standing[shown[0].story] = shown[0]     # it came up a moment before the video was noticed
+        helper.manager.take_back, kept = taken.append, helper.manager.take_back
+        try:
+            helper.guide.video_began()
+            assert taken == [shown[0].story] and shown[0].story not in helper.guide.standing
+            helper.guide.standing[shown[0].story] = shown[0]
+            helper.guide.video_began()                      # only the unasked one, and only once
+            assert taken == [shown[0].story]
+        finally:
+            helper.manager.take_back = kept
+            helper.guide.standing.pop(shown[0].story, None)
+    finally:
+        helper.research._video = None

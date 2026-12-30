@@ -848,6 +848,9 @@ class Research(QObject):
         self._figures = {}
         self._listing.start()
         self.ambient.begin(target.window or "")
+        guide = getattr(self.host, "guide", None)
+        if guide is not None:
+            guide.video_began()
         self.host.sounds.play("scan")
         self.record.add("following", area=list(self.follower.area or ()), of=self.scholar.look.record if self.scholar.look else "")
 
