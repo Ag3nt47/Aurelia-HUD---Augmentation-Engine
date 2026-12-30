@@ -1172,6 +1172,7 @@ class Research(QObject):
         self._figures = {spot: (sign, at) for spot, (sign, at) in self._figures.items() if now - at < FIGURE_S}
         read = [sign for sign, _ in list(self._figures.values())[-3:]]      # the signs stand in the list of what was seen, each with its picture
         rows += [Row("#" if sign.kind in signs.FIGURES else "≡", sign.text[:80], (sign.rows.get("Means") or sign.rows.get("Leads to") or sign.rows.get("Road") or sign.rows.get("It is a") or sign.kind)[:110], None, "read") for sign in read]
+        self.panel.foot, self.panel.place = 2, "left"
         self.panel.show_rows(VIDEO, rows, QPointF(sheet.geometry().center()) if sheet is not None else QPointF())
 
     def _sign_came(self, sign: signs.Sign) -> None:

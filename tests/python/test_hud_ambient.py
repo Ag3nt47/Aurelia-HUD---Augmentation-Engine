@@ -194,6 +194,8 @@ def test_where_the_street_is_once_a_sign_says_so(app, helper, playing):
     assert until(app, lambda: PLACE_STORY in open_stories(helper))
     windows = {w.id: w for w in helper.manager.stories[PLACE_STORY].scene.windows}
     assert {f["label"]: f["value"] for f in windows["place"].payload["fields"]}["How I know"].startswith("Kavarna Zvezda is there")
+    ambient._news_came([("The old town is closed to cars", "BBC", "2026-12-29"), ("A new bridge", "DW", "")])       # these were refused, and with them all that came later
+    assert until(app, lambda: "news" in {w.id for w in helper.manager.stories[PLACE_STORY].scene.windows})
     # The button under its map: the globe over that very spot, and the globe was made ready as soon as the place was known.
     shown = []
     helper.research.proof.earth.show = lambda place=None: shown.append(place)

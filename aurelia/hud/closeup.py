@@ -131,6 +131,7 @@ class Closeups(QWidget):
             sure = doubt(detail.chance)
             rows.append(Row(str(number), detail.name, "  ·  ".join(part for part in (sure, line) if part), None if detail.how == "atlas" else one.image,
                             "held" if detail.how == "pointed" else "read" if detail.sort in ("number", "sign") else ""))
+        self.panel.foot, self.panel.place = 0, "right"        # she is looking into it this moment
         self.panel.show_rows("On this picture", rows, self.about.center())
 
     # -- how

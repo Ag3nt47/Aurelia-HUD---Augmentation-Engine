@@ -120,6 +120,7 @@ class SceneManager(QObject):
         #: Storylines of her own that a richer view draws than their component has: storyline -> what makes it. No app outside can add one.
         self.makers: dict[str, Callable[[WindowSpec, dict[str, Any]], Any]] = {}
         #: What else stands in the columns: has ``wanted() -> int`` (its height, 0 for nothing), ``put(rect)``, ``side`` and ``rank``.
+        #: A list has ``place``, the column it belongs in, ``shorter()``, the lesser heights it may have, and ``foot``, over 0 when it stands under the windows.
         self.guests: list[Any] = []
         self.tokens = themes.resolve(theme)
         self.policy = policy or BriefingPolicy()
@@ -347,15 +348,19 @@ class SceneManager(QObject):
                 columns.setdefault(screen, []).append((piece, (story, window.id, frame)))
         shown = [guest for guest in self.guests if guest.wanted()]
         moving, self._pointer_was = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3, (here.x(), here.y())
-        for guest in shown:
+        head = next((guest for guest in shown if not hasattr(guest, "place")), None)
+        for guest in sorted(shown, key=lambda guest: getattr(guest, "foot", 0)):
             tall, screen = guest.wanted(), self._screen_for(guest.about()).getRect()
             # The box that says what the pointer is on changes with every thing it passes. The windows under it do not go
             # up and down with that: the head of the column keeps a fixed room while they stand there, and gets more only
             # for something the pointer rests on. So a button of theirs is still where it was when the hand gets to it.
-            first = guest is shown[0]
+            first = guest is head
             room = max(GUEST_ROOM if first else tall, self._room.get(id(guest), (0,))[0] if first else 0, 0 if moving and first else tall) if columns.get(screen) else tall
             # Back after a moment away, it takes the side it had: the columns do not change places with it.
-            columns.setdefault(screen, []).insert(0, (rails.Piece(id(guest), room, guest.side or (self._room_side.get(id(guest), "") if columns.get(screen) else ""), getattr(guest, "place", "right"), (guest.rank,), True, firm=hasattr(guest, "place")), guest))
+            stack = columns.setdefault(screen, [])
+            piece = rails.Piece(id(guest), room, guest.side or (self._room_side.get(id(guest), "") if stack else ""), getattr(guest, "place", "right"), (guest.rank,), True,
+                                firm=hasattr(guest, "place"), shorter=guest.shorter() if hasattr(guest, "shorter") else ())
+            stack.insert(len(stack) if getattr(guest, "foot", False) else 0, (piece, guest))
             if first:
                 self._room, self._room_of = {id(guest): (room, screen)}, id(guest)
         for guest in self.guests:
@@ -363,9 +368,9 @@ class SceneManager(QObject):
                 continue
             guest.side = ""
             room, screen = self._room.get(id(guest), (0, None))
-            if room and not shown and columns.get(screen):     # it is away for a moment, as when the pointer is on one of the windows: its room is kept
+            if room and head is None and columns.get(screen):     # it is away for a moment, as when the pointer is on one of the windows: its room is kept
                 columns[screen].insert(0, (rails.Piece(id(guest), room, self._room_side.get(id(guest), ""), getattr(guest, "place", "right"), (guest.rank,), True), _Away(id(guest), self._room_side)))
-            elif not shown:
+            elif head is None:
                 self._room.pop(id(guest), None)
         if self.dock.isVisible():
             keep = [*keep, self.dock.geometry().getRect()]
@@ -383,7 +388,8 @@ class SceneManager(QObject):
                     owner.side = spot.side if spot else ""
                     if spot:
                         self._room_side[piece.key] = spot.side
-                    owner.put(QRect(spot.rect[0], spot.rect[1], spot.rect[2], owner.wanted() or spot.rect[3]) if spot else None)   # all of it, also when for a moment that is more than its room
+                    whole = 0 if hasattr(owner, "shorter") else owner.wanted()
+                    owner.put(QRect(spot.rect[0], spot.rect[1], spot.rect[2], whole or spot.rect[3]) if spot else None)   # all of it, also when for a moment that is more than its room
                     continue
                 story, window_id, frame = owner
                 if spot is None:

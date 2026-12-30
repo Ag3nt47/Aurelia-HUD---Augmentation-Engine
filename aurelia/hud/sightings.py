@@ -42,7 +42,7 @@ class Sightings(QObject):
         self.translator = Translator(research.abilities, max(1, min(2, research.nets.threads)))
         self.first = ""                 # the one she or the person is on now: it goes before all others
         self.panel = ScanPanel(self.host.manager.tokens, self.host.manager.tidy)
-        self.panel.place = "left"
+        self.panel.place, self.panel.foot = "left", 1
         self.host.manager.guests.append(self.panel)
         self._wake = threading.Condition()
         self._run = 0
