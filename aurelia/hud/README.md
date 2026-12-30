@@ -253,6 +253,24 @@ a walk along parked cars 6 to 10 plates were marked where there were none before
 car was out of the picture, and none in a wrong place. One look takes about a tenth of a second on two processor cores, more than twice
 what the look at the lettering took: while cars are that near, her finder looks about three times a second instead of four.
 
+**The video comes first.** While she follows one, her networks take turns instead of all working at once, she stands level with other
+programs instead of ahead of them, and only the pieces of the screen where a box moved are painted again. Between two of her pictures
+the boxes go on with what they are on. Measured on the Windows test computer (four cores, no graphics card) with a film of a metro:
+
+| | Before | Now |
+|---|---|---|
+| Pictures of the video shown in a second (57 without her) | 5 | 52 |
+| Pictures of the video that were dropped | 44% | 0.1% |
+| Pictures she takes in a second | 9 | 7 |
+
+Reading a sign takes longer for it: about 1 to 8 seconds there, instead of 2 to 3.
+
+**On the graphics card.** On Windows with an NVIDIA card of 2.5 GB or more she fetches a second build of the library her networks run in (25 MB)
+the first time she follows a video, and uses it from her next start on. For any other card say *get the graphics card*. Each network
+is tried on a real picture first, and stays on the card only where that is quicker and sees the same. After two tries that never
+ended, as when a driver crashes, the card is left alone; *remove the graphics card ability* takes the build away. Her finders use it; reading,
+translating and recognising stay on the processor. **It has not been tried on a real card yet**: the test computers have none.
+
 **What she does not do:** look up whose car a plate belongs to, follow an aircraft that a person or a holding company owns, or show one whose owner asked not to be shown.
 On a map of all that flies, those are dots without a name. Who flies an aircraft is not in any open source, and is not guessed.
 
@@ -393,6 +411,7 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | Reading the letters of other countries | PP-OCRv5 readers for Latin, Cyrillic, Greek, Arabic, Korean and others, PaddlePaddle, Apache-2.0; one is fetched when a video is from there | 8 to 14 MB each |
 | Translating signs | OPUS-MT, Helsinki-NLP, University of Helsinki, Apache-2.0 or CC BY 4.0, as ONNX by Xenova; one language at a time | about 110 MB each |
 | Following in videos | D-FINE small, trained on COCO, Apache-2.0 | 42 MB |
+| Working on the graphics card | ONNX Runtime with DirectML, Microsoft, MIT; on Windows | 25 MB |
 | Finding number plates | D-FINE nano plate detector by tinylens, trained on Open Images, Apache-2.0. It says where a plate is and cannot read one | 18 MB |
 | An eye for places | GeoCLIP with CLIP ViT-L/14, MIT | 347 MB |
 | Clearing pictures | Real-ESRGAN, BSD-3-Clause | 5 MB |
