@@ -1284,6 +1284,7 @@ class Assistant(QObject):
 
     def _on_focus(self, focus: Focus) -> None:
         self.beneath = next((r for r in reversed(focus.rungs) if r.kind == "window"), None)      # what is there, under her own windows too
+        self.research.playing(getattr(focus, "playing", None))
         self._hidden = None
         if self._covered(focus.point) and not focus.pinned:
             self._hidden = focus if focus.target else None

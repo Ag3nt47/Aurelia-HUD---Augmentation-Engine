@@ -205,6 +205,13 @@ Rest the pointer on a video of a street, and she works through it by herself and
 | A car that is large enough in the picture | Its number plate gets a light amber box that goes along with the car. That is all: what the plate says is not read out, not kept and not looked up |
 | The street itself | A map of where it is, once she knows: from the page's title, or from a name on a sign that stands in one place only. With it the news from that town, and, when aircraft were seen in the video, what flies over that town now (now, and not when it was filmed) |
 
+**Hands off.** The pointer need not be on the video. Leave the mouse alone for three seconds while a video plays anywhere on the
+screen, and she finds it and follows it (it takes her about six seconds in all). With nobody at the pointer she also takes the
+things in it in turn: a car, a bus, a tram, a boat, an aircraft, a dog, a horse. Each gets the lock brackets and a window of what she
+knows of it for nine seconds, and is then let go, window and all. Signs come first. People are followed and never looked into. A car she
+took up by herself is not read for its plate. What you locked yourself stays yours. Move the mouse, and from there the video is followed
+only while the pointer is on it.
+
 A sign is taken one at a time, the largest first, and not again for a minute and a half. **Put the pointer on a sign** and that one is
 taken at once, whatever she was on, and held for as long as the pointer stays. Under the map of the street is a button, *Stand there on
 the globe*. What stands still on the screen while the camera moves, such as a channel's mark in a corner, a clock or a caption, is laid over

@@ -148,6 +148,8 @@ class Research(QObject):
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
         self._scenery, self._no_video = False, ("", 0.0)      # whether it was seen to be more than text; and the window that only seemed to play one
+        self.hands_off = False                  # a video is followed with nobody at the pointer
+        self.by_herself: Optional[int] = None   # the thing in it she locked on to unasked
         self._named.connect(self.follower.called)
         self.scholar.followed = lambda: self.follower.on
         self.follower.met.connect(self._came_by)
@@ -463,6 +465,23 @@ class Research(QObject):
             self.host._back.emit(self._up)
 
     # -- the reticle
+    def playing(self, playing: Optional[tuple]) -> None:
+        """A video plays while nobody is at the pointer, which need not be on it: it is followed all the same. None when
+        somebody is at the pointer again, or the video is over: then it is followed as long as the pointer is on it."""
+        if playing is None:
+            self.hands_off = False
+            return
+        if self.hands_off and self.follower.on:
+            return
+        area, window, app, pid = playing
+        held = self.follower.area
+        if self.follower.on and held is not None and min(area[0] + area[2], held[0] + held[2]) - max(area[0], held[0]) > 0.6 * min(area[2], held[2]) \
+                and min(area[1] + area[3], held[1] + held[3]) - max(area[1], held[1]) > 0.6 * min(area[3], held[3]):
+            self.hands_off = True               # the one she follows already: it goes on with the pointer away
+            return
+        self._follow(area, Target("image", tuple(area), label="Video", source="vision", app=app, window=window, pid=pid, extra={"video": True}))
+        self.hands_off = self.follower.on
+
     def on_focus(self, focus: Optional[Focus]) -> None:
         self._gone.start()
         if focus is not None and focus.gone != self._turns:
@@ -1001,7 +1020,7 @@ class Research(QObject):
         under = host.beneath
         if inside and under is not None and self._video is not None and self._video.pid and under.pid and under.pid != self._video.pid:
             return False                        # another program's window lies over it
-        if inside or self.follower.tracker.locked is not None:
+        if inside or self.hands_off or self.follower.tracker.locked is not None and self.follower.tracker.locked != self.by_herself:
             self._gone_since = 0.0
             return True
         self._gone_since = self._gone_since or time.monotonic()
@@ -1160,7 +1179,8 @@ class Research(QObject):
                     sure=seen.sure if named else "likely", sight=seen if named else None, picture=pictures[0], jpeg=jpeg, record=step, story=f"{STORY}-track-{time.monotonic_ns()}", track=track.number)
         look.target.extra["kind"] = track.name
         self.record.add("named", name=name, sort=look.sort, sure=look.sure, about="track", of=step, guesses=[[g.name, round(g.score, 3)] for g in seen.guesses])
-        self._named.emit(with_doubt(name, look.chance, " "))
+        if track.number != self.by_herself:
+            self._named.emit(with_doubt(name, look.chance, " "))      # asked for: it is said. What she took up by herself stands in its window
         look.rows = {"Colour": track.colour} if track.colour else {}
         if name.lower() in BODIES:              # the shape is plain, which one it is not
             maybe = [g.name for g in seen.guesses if g.sort == "car" and g.name.lower() not in BODIES and best.score - g.score < 0.012][:2]
@@ -1168,8 +1188,8 @@ class Research(QObject):
         if perhaps:
             look.rows["Could be a"] = perhaps
         look.trait = ""
-        if look.sort in ("car", "vehicle") and self.abilities.has("reader"):
-            look.rows |= self._written_on(pictures)
+        if look.sort in ("car", "vehicle") and self.abilities.has("reader") and track.number != self.by_herself:
+            look.rows |= self._written_on(pictures)     # asked for by the person. A car she took up by herself is not read: its plate is nobody's business
         if self.scholar.online:
             look.found = self.scholar.lookup.about(re.split(r" or |, ", name)[0], look.sort)
             look.rows |= {**({"In short": look.found.line} if look.found.line else {}), **look.found.facts}

@@ -349,3 +349,54 @@ def test_a_still_page_is_no_video_there():
         assert not any(f and f.target.extra.get("video") for f in seen)
     finally:
         watch.stop()
+
+
+class Elsewhere(Desktop):
+    """A video plays in one half of the screen; the pointer rests in the other half, on nothing."""
+
+    def __init__(self, plays=True):
+        super().__init__()
+        self.step, self.plays = 0, plays
+
+    def desktop(self):
+        return (0, 0, 1200, 400)
+
+    def at(self, x, y):
+        player = Target("window", (600, 0, 600, 400), "Walk - Player", app="player", pid=7)
+        return [player] if x >= 600 else []
+
+    def grab(self, box):
+        self.step += 1
+        self.picture = np.zeros((400, 1200, 3), np.uint8)
+        if self.plays:
+            noise = np.random.default_rng(self.step).integers(0, 255, (10, 16, 3), np.uint8)
+            self.picture[50:350, 660:1140] = np.kron(noise, np.ones((30, 30, 1), np.uint8))
+        return Desktop.grab(self, box)
+
+
+def test_with_nobody_at_the_pointer_a_video_that_plays_elsewhere_is_found_and_given_up_when_the_pointer_moves():
+    desk, seen = Elsewhere(), []
+    watch = Watch(PROFILES["lite"], on_focus=seen.append, finder=lambda: desk, eyes=lambda: desk, reader=lambda: desk, person=lambda: desk)
+    watch.start()
+    try:
+        watch.point(100, 200)                                           # far from it, and left alone
+        assert until(lambda: any(f.playing for f in seen), 15.0)
+        area, window, app, pid = next(f.playing for f in seen if f.playing)
+        assert window == "Walk - Player" and pid == 7 and 600 <= area[0] <= 700 and area[2] >= 400, (area, window)
+        assert not any(f.target is not None and f.target.extra.get("video") for f in seen)      # the reticle is not on it, and is not said to be
+        watch.point(120, 210)                                           # somebody is at the mouse again
+        assert until(lambda: seen[-1].playing is None, 5.0)
+    finally:
+        watch.stop()
+
+
+def test_with_nobody_at_the_pointer_a_still_screen_is_no_video():
+    desk, seen = Elsewhere(plays=False), []
+    watch = Watch(PROFILES["lite"], on_focus=seen.append, finder=lambda: desk, eyes=lambda: desk, reader=lambda: desk, person=lambda: desk)
+    watch.start()
+    try:
+        watch.point(100, 200)
+        time.sleep(6.5)
+        assert not any(f.playing for f in seen)
+    finally:
+        watch.stop()

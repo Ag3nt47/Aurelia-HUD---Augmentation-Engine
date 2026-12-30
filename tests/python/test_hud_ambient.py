@@ -187,3 +187,53 @@ def test_a_sign_the_camera_walks_past_before_the_map_answers_still_gets_its_card
     monkeypatch.setattr(ambient_module, "LINGER_S", 0.0)
     ambient.tick()
     assert ambient.on is None and until(app, lambda: SIGN_STORY not in open_stories(helper))
+
+
+def test_with_nobody_at_the_pointer_a_video_is_followed_and_things_in_it_are_taken_in_turn(app, helper, monkeypatch):
+    from types import SimpleNamespace
+    from aurelia.mind.tracks import Track
+    research, ambient = helper.research, helper.research.ambient
+    began, on = [], [False]
+    monkeypatch.setattr(Follower, "on", property(lambda self: on[0]))
+    monkeypatch.setattr(Follower, "start", lambda self, area, pid=0: (began.append(area), on.__setitem__(0, True), setattr(self, "area", area))[0])
+    monkeypatch.setattr(research.ambient, "_pointer", lambda: (5000, 5000))
+    research.scholar.lookup._web = lambda *a, **k: (_ for _ in ()).throw(OSError("not in this test"))
+    try:
+        research.playing(((700, 100, 640, 360), "A walk in Piran - Player", "player", 7))
+        assert began == [(700, 100, 640, 360)] and research.hands_off and research._video.window == "A walk in Piran - Player"
+        research.scholar.point = (20, 20, 0.0)                              # far from it
+        assert research._still_there()                                      # and it goes on all the same
+        research.playing(((702, 101, 640, 360), "A walk in Piran - Player", "player", 7))
+        assert len(began) == 1                                              # the same one: not begun again
+        # A car and a person are followed. Only the car is worth a look of its own, and only once nobody has been at the pointer for a while.
+        tracker, now = research.follower.tracker, time.monotonic()
+        car = Track(1, (100, 100, 120, 80), now, score=0.9, hits=5, since=now - 5)
+        car.names["car"], car.colours["white"] = 3, 3
+        person = Track(2, (300, 80, 60, 160), now, score=0.9, hits=5, since=now - 5)
+        person.names["person"] = 3
+        tracker.tracks = [car, person]
+        locked = []
+        monkeypatch.setattr(Follower, "lock", lambda self, words, pointer=None: (locked.append(words), setattr(self.tracker, "locked", int(words)), tracker.track(int(words)))[2])
+        ambient.tick()
+        assert ambient.thing is None and not locked                         # the pointer has only just come to rest
+        ambient._rested = (5000, 5000, now - 10)
+        ambient.tick()
+        assert locked == ["1"] and ambient.thing == 1 and research.by_herself == 1
+        research.scholar.standing = SimpleNamespace(track=1, story="aurelia-found-track-1")
+        taken = []
+        helper._back.connect(taken.append)
+        ambient._thing_since -= 60                                          # its time is up
+        ambient.tick()
+        app.processEvents()
+        assert ambient.thing is None and tracker.locked is None and research.by_herself is None and "aurelia-found-track-1" in taken
+        ambient._thing_next = 0.0
+        ambient.tick()
+        assert locked == ["1"]                                              # not the same car again so soon, and never the person
+        # Somebody is at the mouse again: from here it is followed only as long as the pointer is on it.
+        research.playing(None)
+        assert not research.hands_off
+    finally:
+        research.follower.tracker.tracks, research.follower.tracker.locked = [], None
+        research.scholar.standing = None
+        ambient.end()
+        research.follower.area, research._video, research.hands_off = None, None, False

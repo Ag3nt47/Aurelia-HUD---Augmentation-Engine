@@ -24,6 +24,10 @@ from ..spatial.storyteller import Story
 
 SIGN_STORY, PLACE_STORY = "aurelia-video-sign", "aurelia-video-place"
 HOLD_S, LONGEST_S, AGAIN_S = 4.5, 14.0, 90.0    # a sign is held at least so long; no longer when others wait; and not again so soon
+THINGS_AFTER_S, THING_S = 3.0, 9.0       # nobody at the pointer for this long; and how long she stays on one thing
+#: What is worth a look of its own, and how much. People are followed, and never looked into.
+WORTH = {"airplane": 9, "aeroplane": 9, "helicopter": 9, "boat": 6, "ship": 6, "train": 7, "tram": 7, "bus": 6, "truck": 5, "car": 4, "van": 4, "motorcycle": 5, "bicycle": 3,
+         "dog": 8, "cat": 8, "horse": 8, "bird": 6, "cow": 7, "sheep": 7, "elephant": 9, "bear": 9, "zebra": 9, "giraffe": 9}
 UNSURE_S = 2.6          # how long a sign read once, and not well, waits to be read again before it is asked about
 SCROLL_AFTER_S = 2.2
 LINGER_S = 6.0                  # a sign the camera has walked past: what she found out about it is still read for this long
@@ -86,6 +90,11 @@ class Ambient(QObject):
         self.by_hand = False                    # the pointer is on the sign she holds
         self.since = self.shown_at = self.left_at = 0.0
         self._kept: Any = None                          # the sign she is on, kept for when the camera has walked past it
+        self.thing: Optional[int] = None                # with nobody at the pointer: the thing in the video she is on by herself
+        self._thing_since = self._thing_next = 0.0
+        self._things_done: dict[int, float] = {}
+        self._kinds_done: dict[str, float] = {}
+        self._rested = (0, 0, 0.0)                      # where the pointer is, and since when
         self.where: Optional[Where] = None
         self.land = ""                                  # the country it looks like, two letters, when she is sure enough to search by it
         self.title = ""
@@ -114,6 +123,7 @@ class Ambient(QObject):
     def end(self) -> None:
         self._timer.stop()
         self._let_go()
+        self._drop_thing()
         self.host._back.emit(PLACE_STORY)
 
     def saw(self, key: str, sign: signs.Sign) -> None:
@@ -175,6 +185,7 @@ class Ambient(QObject):
                 self._scroll((now - self.shown_at - SCROLL_AFTER_S) * 26.0)
         if self.on is None and (one := self._next(follower)) is not None:
             self._take(one)
+        self._things(follower, now)
         if self.where is None and not self.land and self.read and self._hunches < 3 and now - self._hunch_at > 8.0:
             self._hunch_at, self._hunches = now, self._hunches + 1
             threading.Thread(target=self._hunch, name="aurelia-video-land", daemon=True).start()
@@ -183,6 +194,53 @@ class Ambient(QObject):
         if self.where is not None and now - self._sky_at > 45.0 and any("plane" in str(kind).lower() or "aircraft" in str(kind).lower() for kind in follower.counted):
             self._sky_at = now
             threading.Thread(target=self._sky, name="aurelia-video-sky", daemon=True).start()
+
+    # -- things, with nobody at the pointer
+    def _idle(self, now: float) -> float:
+        x, y = self._pointer()
+        if (x, y) != self._rested[:2]:
+            self._rested = (x, y, now)
+        return now - self._rested[2]
+
+    def _things(self, follower: Any, now: float) -> None:
+        """Nobody is at the pointer: a car, an animal or an aircraft in the video is locked on to for a while, with what
+        she knows of it in a window, and let go again. Signs come first, people are followed and never looked into, and
+        what the person locked themselves is theirs."""
+        idle, tracker = self._idle(now), follower.tracker
+        if self.thing is not None:
+            track = tracker.track(self.thing)
+            over = track is None or track.lost or tracker.locked != self.thing
+            if over or now - self._thing_since > THING_S or idle < 0.6 and now - self._thing_since > 2.0 or self.on is not None and now - self._thing_since > 3.0:
+                self._drop_thing(unlock=tracker.locked == self.thing)
+            return
+        if idle < THINGS_AFTER_S or self.on is not None or tracker.locked is not None or now < self._thing_next or getattr(getattr(self.host, "asker", None), "card", None):
+            return
+        fresh = [t for t in tracker.shown if not t.lost and t.name.lower() in WORTH and now - self._things_done.get(t.number, -1e9) > AGAIN_S
+                 and now - self._kinds_done.get(f"{t.colour} {t.name}".lower(), -1e9) > 25.0 and now - t.since > 1.2 and t.box[2] * t.box[3] > 1800]
+        one = max(fresh, key=lambda t: (WORTH[t.name.lower()], t.box[2] * t.box[3]), default=None)
+        if one is None:
+            return
+        self.research.by_herself = one.number
+        if follower.lock(str(one.number)) is None:
+            self.research.by_herself = None
+            return
+        self.thing, self._thing_since = one.number, now
+        self._things_done[one.number] = self._kinds_done[f"{one.colour} {one.name}".lower()] = now
+        self.host.sounds.play("lock")
+
+    def _drop_thing(self, unlock: bool = True) -> None:
+        if self.thing is None:
+            return
+        number, self.thing, self._thing_next = self.thing, None, time.monotonic() + 1.5
+        research = self.research
+        if unlock and research.follower.tracker.locked == number:
+            research.follower.unlock()
+        standing = research.scholar.standing
+        if standing is not None and getattr(standing, "track", None) == number:
+            research.scholar.standing = None
+            self.host._back.emit(standing.story)       # its window goes with it
+        if research.by_herself == number:
+            research.by_herself = None
 
     def _pointed(self, follower: Any) -> Any:
         """The sign the pointer is on, if she has read it."""

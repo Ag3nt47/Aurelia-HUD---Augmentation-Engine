@@ -34,6 +34,7 @@ BLIND_AGAIN_MS = 700     # the same where the screen cannot be captured, so no c
 STARE_S = 4.0           # not more often than this
 KEYS_MS = 160            # how often the keyboard's place is asked for while keys are being used
 AWAY_S = 60.0            # nobody has touched anything for this long
+HANDS_OFF_S = 3.0        # nobody has moved the pointer for this long: a video that plays anywhere on the screen is found too
 SMALL_KINDS = {"word", "link", "control", "image", "shape", "line"}
 NOTHING_GIVEN: tuple = ((0, 0, 0, 0), [])
 CELLS = (24, 16)         # the small copy by which one picture is told from the next
@@ -52,6 +53,7 @@ class Focus:
     at: float = 0.0
     keyboard: bool = False      # the keyboard led here, and the pointer is somewhere else
     gone: int = 0               # how often what was found in a picture went with it: another one is there now
+    playing: Optional[tuple] = None     # a video that plays while nobody is at the pointer: its frame, window, app and process
 
 
 def _tell(words: str, error: Exception) -> None:
@@ -113,6 +115,9 @@ class Watch:
         self._found: tuple = (None, 0.0, [])    # where it last looked, when, and what was there
         self._stared = 0.0                      # when it last looked several times in a row
         self._video: Optional[tuple] = None     # the frame of a video that plays, and the window it is in
+        self._wide = Motion()                   # the whole screen, while nobody is at the pointer
+        self._playing: Optional[tuple] = None   # a video found that way: its frame, window, app and process
+        self._wide_first: Optional[tuple] = None        # where something moved, and when: seen twice before it counts
         self._soon = False                      # something moves: whether it is a video is known after a few more looks
         self.pass_ms = 0.0
         self.words_from = "none"
@@ -131,11 +136,13 @@ class Watch:
     def point(self, x: int, y: int) -> None:
         if (x, y) != self._point:
             self._point, self._moved_at, self._lead, self._keys_on = (x, y), time.monotonic(), None, None
+            self._hands_on()
             self._wake.set()
 
     def clicked(self) -> None:
         """A mouse button went down or up. What a click brings forward is not the keyboard's doing."""
         self._moved_at, self._lead, self._keys_on = time.monotonic(), None, None
+        self._hands_on()
         self._wake.set()
 
     def give(self, inside: tuple, targets: list, turn: Optional[int] = None) -> None:
@@ -228,7 +235,7 @@ class Watch:
                     focus = Focus(None, point=(x, y))
                 self.pass_ms = (time.perf_counter() - began) * 1000
                 last_seen, seen_point = time.monotonic(), (x, y)
-                told = (focus.target.key() if focus.target else None, focus.target and focus.target.rect, focus.target and focus.target.extra.get("turn"), focus.gone, focus.locked, focus.pinned, focus.keyboard)
+                told = (focus.target.key() if focus.target else None, focus.target and focus.target.rect, focus.target and focus.target.extra.get("turn"), focus.gone, focus.locked, focus.pinned, focus.keyboard, focus.playing)
                 if told != last_told:
                     last_told = told
                     self._on_focus(focus)
@@ -244,6 +251,12 @@ class Watch:
                     region = here
                 except Exception as error:
                     _tell("A glance at the screen failed", error)
+            if eyes is not None and not self.paused and rested:
+                try:
+                    if self._hands_off(finder, eyes, time.monotonic(), away):
+                        self._ask_anew = True       # told at the next look, which is due now
+                except Exception as error:
+                    _tell("A look at the whole screen failed", error)
             # At least as long at rest as at work, however slow this computer is.
             rest = max(period, 1.2 * self.pass_ms / 1000 if due else 0)
             snap = self.snapper
@@ -319,6 +332,50 @@ class Watch:
         self._video, self._soon = (frame, here), False
         return True
 
+    def _hands_on(self) -> None:
+        """Somebody is at the pointer again: what it is on counts from here."""
+        self._playing, self._wide_first = None, None
+        self._wide.forget()
+
+    def _hands_off(self, finder, eyes, at: float, away: bool = False) -> bool:
+        """Nobody has touched the pointer for a while: a video that plays anywhere on the screen is found, and held until
+        it is over or somebody moves. True when what is held has changed."""
+        if at - self._moved_at < 1.0 or self._video is not None:
+            changed, self._playing, self._wide_first = self._playing is not None, None, None
+            return changed                      # the pointer is on a video itself: that one goes the usual way
+        if at - self._wide.last < (1.0 if self._playing is not None or away else 0.5):
+            return False
+        whole = eyes.desktop()
+        seen = eyes.grab(whole)[0]
+        if not seen.size:
+            return False
+        self._wide.feed(seen, whole, at)
+        if self._playing is not None:
+            if at - self._wide.changed > OVER_S:
+                self._playing, self._wide_first = None, None
+                return True
+            return False
+        moving = self._wide.found(0, 0)
+        if moving is None or moving[2] < 320 or moving[3] < 180:
+            self._wide_first = None if moving is None else self._wide_first
+            return False
+        first = self._wide_first
+        if first is None or overlap(first[0], moving) < 0.5:
+            self._wide_first = (moving, at)
+            return False
+        if at - first[1] < 1.5 or at - self._moved_at < HANDS_OFF_S:
+            return False                        # a window that opens moves once, and a video goes on
+        x, y = moving[0] + moving[2] // 2, moving[1] + moving[3] // 2
+        found = finder.at(x, y)
+        inside = next((t for t in found if t.kind == "window"), None)
+        if any(t.private for t in found if t.kind == "window"):
+            self._wide_first = None
+            return False
+        frames = [t.rect for t in found if t.kind in ("image", "panel", "window") or t.source == "access" and t.area >= LARGE]
+        frame = frame_of(moving, frames, x, y) or moving
+        self._playing = (tuple(int(v) for v in frame), (inside.window or inside.label) if inside else "", inside.app if inside else "", inside.pid if inside else 0)
+        return True
+
     def _wider(self, x: int, y: int) -> Optional[tuple]:
         """A video is first seen where it moved first: a face that talks before the street behind it does. When more
         of it has moved, its frame is the larger one that holds the first."""
@@ -387,7 +444,8 @@ class Watch:
                 self.snapper.pin(True)
             elif what == "unpin":
                 self.snapper.pin(False)
-        return Focus(self._with_turn(eyes, self.snapper.current), self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time(), lead is not None, self._gone)
+        return Focus(self._with_turn(eyes, self.snapper.current), self.snapper.locked, self.snapper.pinned, tuple(self.snapper.rungs), (x, y), time.time(), lead is not None, self._gone,
+                     self._playing)
 
     def _find(self, finder, eyes, reader, x: int, y: int, rested: bool) -> list:
         """Everything that is at a point: what the apps say, and what the picture shows where they say nothing."""
