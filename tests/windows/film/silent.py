@@ -397,7 +397,7 @@ def hands_off():
     got = until(lambda: where().get("hands_off") and where().get("following"), 45)
     mark("hands off", found=bool(got), after=round(time.time() - began, 1), following=where().get("following"))
     shot("hands-off")
-    seen, ends, shots = [], time.time() + 85, 0
+    seen, ends, shots = [], time.time() + 70, 0         # the clip is 78 s long: it is left before it starts over
     while time.time() < ends:
         time.sleep(0.4)
         at = where()
