@@ -65,3 +65,16 @@ def test_the_oldest_that_is_done_with_makes_room():
     for n in range(sightings.MOST + 5):
         album.vehicle(n, "car", "", view(), float(n), 5000)
     assert len(album.all) == sightings.MOST and album.of("v0") is None
+
+
+def test_a_careful_second_reading_stands_and_takes_the_garbled_double_with_it():
+    album = Album()
+    picture = np.zeros((20, 60, 3), np.uint8)
+    first = album.sign(["HILLSTOAMCO TOUR"], ["a"], picture, 1.0, 0.75, 20)
+    second = album.sign(["HNLSTHIMA TOJP"], ["b"], picture, 2.0, 0.85, 22)
+    assert first is not second and not second.sure              # read once, and hazily
+    album.sign(["HILLS TRAMCAR", "TOUR"], second.keys, None, 2.0, 0.81, 0.0, SIGN, second)
+    assert album.known(SIGN) == [second] and second.keys == {"a", "b"} and second.first == 1.0 and second.sure
+    for at in (2.5, 3.0, 3.5, 4.0):
+        album.sign(["HNLSTHIMA TOJP"], ["b"], picture, at, 0.9, 22)
+    assert second.text == "HILLS TRAMCAR TOUR"

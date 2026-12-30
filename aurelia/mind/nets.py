@@ -162,9 +162,10 @@ class Nets:
         return sorted(out, key=lambda s: -s.score)
 
     # -- what is written on things
-    def writing(self, picture: np.ndarray, least: float = 0.6, longest: int = 1280, letters: str = "", known: Optional[Callable[[Box], bool]] = None, soon: bool = False) -> list[Written]:
+    def writing(self, picture: np.ndarray, least: float = 0.6, longest: int = 1280, letters: str = "", known: Optional[Callable[[Box], bool]] = None, soon: bool = False,
+                fine: bool = False) -> list[Written]:
         """``letters``: another reader that is asked as well, for the letters of the country this is in. ``known``: tells of a place
-        that what stands there was read well already, and need not be read again. ``soon``: it goes by and will be gone."""
+        that what stands there was read well already, and need not be read again. ``soon``: it goes by and will be gone. ``fine``: what is not read well is given to the large, slow reader."""
         import cv2
         height, width = picture.shape[:2]
         scale = min(longest / max(height, width), 4.0)
@@ -191,7 +192,7 @@ class Nets:
             middle, size = (cx * width / wide, cy * height / tall), ((a + more) * width / wide, (b + more) * height / tall)
             if known is not None and known(Written("", 0.0, middle, size, tilt).box):
                 continue
-            text, score = self.line(_cut(picture, middle, size, tilt), letters=letters, soon=soon)
+            text, score = self.line(_cut(picture, middle, size, tilt), letters=letters, soon=soon, fine=fine)
             if score >= least and text:
                 out.append(Written(text, score, middle, size, tilt))
         return sorted(out, key=lambda w: (round(w.middle[1] / 12), w.middle[0]))
@@ -214,13 +215,17 @@ class Nets:
             out.append((round((x - grow) * width / wide), round((y - grow) * height / tall), round((w + 2 * grow) * width / wide), round((h + 2 * grow) * height / tall)))
         return out
 
-    def line(self, strip: np.ndarray, turned: bool = True, letters: str = "", soon: bool = False) -> tuple[str, float]:
+    def line(self, strip: np.ndarray, turned: bool = True, letters: str = "", soon: bool = False, fine: bool = False) -> tuple[str, float]:
         """One line of lettering, already cut out and level. Either way up. With ``letters`` the reader of a country reads it too, and is
         believed where it is about as sure: it knows the accents, or a script the other has never seen."""
         best = self._line("reader", strip, turned, soon)
         if letters and self.abilities.has(f"reader_{letters}"):
             other = self._line(f"reader_{letters}", strip, turned, soon)
             if other[0] and other[1] >= best[1] - 0.06:
+                best = other
+        if fine and best[1] < SURE and self.abilities.has("reader_fine"):
+            other = self._line("reader_fine", strip, turned, soon)
+            if other[0] and other[1] >= max(0.6, best[1] - 0.15):       # it is right more often, and says so less loudly
                 return other
         return best
 
@@ -296,6 +301,7 @@ def _shared(a: Box, b: Box) -> float:
 
 #: What the finder was taught to look for, in its order.
 #: What the quick finder knows, in its order.
+SURE = 0.93                     # lettering read this well is right; below it the large reader is asked
 _COMMON = tuple(" ".join(name.split()).capitalize() for name in """person|bicycle|car|motorcycle|airplane|bus|train|truck|boat|traffic light|fire hydrant|stop sign|
 parking meter|bench|bird|cat|dog|horse|sheep|cow|elephant|bear|zebra|giraffe|backpack|umbrella|handbag|
 tie|suitcase|frisbee|skis|snowboard|sports ball|kite|baseball bat|baseball glove|skateboard|surfboard|

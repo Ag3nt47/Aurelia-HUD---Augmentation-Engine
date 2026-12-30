@@ -76,6 +76,11 @@ CATALOGUE: tuple[Ability, ...] = (
             files={"where.onnx": (_PADDLE.format("det", _DET, "onnx"), 4826518, "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"),
                    "what.onnx": (_PADDLE.format("rec", _REC, "onnx"), 16534782, "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"),
                    "signs.yml": (_PADDLE.format("rec", _REC, "yml"), 148345, "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e")}),
+    # Five times the size of the reader and slow: only for snapshots of signs that the quick one was not sure of.
+    Ability("reader_fine", "Reading difficult lettering", "read slanted, ornate and hazy signs", "a sign in a video could not be read well", "PP-OCRv5 server reader, PaddlePaddle", "Apache-2.0",
+            called=r"(difficult|hard|ornate|slanted|hazy) (letter\w*|signs?|writing)|(better|larger|second|fine) reader", folder="abilities/reader_fine",
+            files={"what.onnx": (HF + "PaddlePaddle/PP-OCRv5_server_rec_onnx/resolve/b70df217f4fd99d14f970bad092cebe7d74cc4d1/inference.onnx", 84503027, "d9dc333c9c7b042c6dffb8e33d72b6f65c9c1d463d0a3c2f78174fea55e94752"),
+                   "signs.yml": (HF + "PaddlePaddle/PP-OCRv5_server_rec_onnx/resolve/b70df217f4fd99d14f970bad092cebe7d74cc4d1/inference.yml", 148345, "2c719dba044c4e2228aef8ff92f5f575394d75d24c16de096a33b7cfd902f66d")}),
     # It says where a plate is and cannot read one. It stands after the reader, which keeps the words "number plates" for itself.
     Ability("plates", "Finding number plates", "mark, but never read, the number plate on a car in a video", "a car in a video is large enough to show its plate",
             "D-FINE nano plate detector, tinylens, trained on Open Images", "Apache-2.0", called=r"((number|licen[cs]e) )?plate (finder|marker|spotter|detector)|(finding|marking|spotting) (number |licen[cs]e )?plates", folder="abilities/plates",

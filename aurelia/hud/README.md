@@ -200,7 +200,9 @@ Rest the pointer on a video of a street, and she works through it by herself and
 
 | What goes by | What she does |
 |---|---|
-| A sign on a shop, a café, a hotel; a street name | Takes hold of it with amber brackets that go along with it, writes what it is beside it, and puts a card at the edge away from it: what the place is, its address, when it is open, its site. After a few seconds the card scrolls; when the sign leaves the picture, or the next one waits, she lets go and the card goes When the camera has walked past the sign before the map has answered, the card still comes, is read down for about six seconds and then goes. |
+| A sign on a shop, a café, a hotel; a street name | Takes hold of it with amber brackets that go along with it, writes what it is beside it, and puts a card at the edge away from it: what the place is, its address, when it is open, its site. After a few seconds the card scrolls; when the sign leaves the picture, or the next one waits, she lets go and the card goes. When the camera has walked past the sign before the map has answered, the card still comes, is read down for about six seconds and then goes |
+| A sign in another language | The same, with what it says in English. It is translated on your computer |
+| Any vehicle | A quick snapshot of it, and from that what it is. The model only when it clearly leads |
 | People, cars, animals | Each gets brackets and a number, and stands in the list at the edge. People are "person", and nothing more |
 | A car that is large enough in the picture | Its number plate gets a light amber box that goes along with the car. That is all: what the plate says is not read out, not kept and not looked up |
 | The street itself | A map of where it is, once she knows: from the page's title, or from a name on a sign that stands in one place only. With it the news from that town, and, when aircraft were seen in the video, what flies over that town now (now, and not when it was filmed) |
@@ -220,8 +222,15 @@ about until she has read it a second time: the map is asked for what the sign sa
 The names are looked up on the map of [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, near where the video is and nowhere else;
 a name that is in several towns, with nothing to say which, is left alone.
 
-**How good it is.** Reading needs the *reader* ability (she fetches it when a video first shows lettering). Signs are read every second or
-two, so one that is gone sooner is missed, and small or slanted lettering is misread.
+**A snapshot of each.** A street goes by faster than anything can be looked up. So of every sign and every vehicle the sharpest view is kept,
+and read, translated and looked up from that in the background, whether it is still in sight or not. The list *Seen on the way* at the left shows
+them. The snapshots are gone when the video is; of people none are kept.
+
+**Where things stand.** The map is at the top left. What she is looking into now is at the right. All that is known already is at the left, below the map.
+
+**How good it is.** Reading needs the *reader* ability (she fetches it when a video first shows lettering). A sign she did not read well is
+read again from its snapshot by a larger reader, one line in a second or two. Signs are looked for every second or so, less often on a slow computer: one that is
+gone sooner is missed. Small, slanted and ornate lettering is still misread at times, and a name read wrongly is not found on the map.
 
 Plates are found by the *plate finder* ability, which she fetches the first time a car in a video is large enough (18 MB). It says where
 a plate is and cannot read one. Until it is there she goes by where lettering stands on a car, which found none of the 17 plates a person
@@ -370,6 +379,9 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | Finding details | D-FINE, Apache-2.0 | 42 MB |
 | Finding by name | OWLv2, Google, Apache-2.0 | 167 MB |
 | Reading lettering | PP-OCRv5, PaddlePaddle, Apache-2.0 | 22 MB |
+| Reading difficult lettering | The large reader of PP-OCRv5, PaddlePaddle, Apache-2.0 | 85 MB |
+| Reading the letters of other countries | PP-OCRv5 readers for Latin, Cyrillic, Greek, Arabic, Korean and others, PaddlePaddle, Apache-2.0; one is fetched when a video is from there | 8 to 14 MB each |
+| Translating signs | OPUS-MT, Helsinki-NLP, University of Helsinki, Apache-2.0 or CC BY 4.0, as ONNX by Xenova; one language at a time | about 110 MB each |
 | Following in videos | D-FINE small, trained on COCO, Apache-2.0 | 42 MB |
 | Finding number plates | D-FINE nano plate detector by tinylens, trained on Open Images, Apache-2.0. It says where a plate is and cannot read one | 18 MB |
 | An eye for places | GeoCLIP with CLIP ViT-L/14, MIT | 347 MB |

@@ -34,6 +34,7 @@ class Sighting:
     keys: set[str] = field(default_factory=set)     # what it is known by where it is followed
     views: list[tuple[float, Any]] = field(default_factory=list, repr=False)       # how good, and the picture, the best first
     said: dict[tuple[str, ...], tuple[int, float]] = field(default_factory=dict, repr=False)      # each reading: how often, how well
+    fixed: tuple[str, ...] = ()                 # what the large reader made of it: that stands
     first: float = 0.0
     last: float = 0.0
     looked: float = 0.0                         # how good the best view was when it was looked into
@@ -65,6 +66,12 @@ class Sighting:
     def told(self) -> bool:
         """Whether anything is known of it that does not stand on it."""
         return bool(self.english or self.found is not None or self.name or self.rows)
+
+
+    @property
+    def sure(self) -> bool:
+        """Whether it says what is written here. One hazy reading, never confirmed, is not a sign that was read."""
+        return self.kind != SIGN or bool(self.fixed) or self.told or sum(times for times, _ in self.said.values()) >= 2 or max((good for _, good in self.said.values()), default=0.0) >= 0.88
 
 
 def flat(text: str) -> str:
@@ -114,14 +121,16 @@ class Album:
             self.all.remove(min(self.all[:-1], key=lambda s: (not s.done, s.last)))
         return one
 
-    def sign(self, lines: Iterable[str], keys: Iterable[str], picture: Any, at: float, score: float, size: float, kind: str = SIGN) -> Optional[Sighting]:
-        """A sign was read. ``keys``: what its lines are followed by. ``size``: how tall its letters are."""
+    def sign(self, lines: Iterable[str], keys: Iterable[str], picture: Any, at: float, score: float, size: float, kind: str = SIGN,
+             of: Optional[Sighting] = None) -> Optional[Sighting]:
+        """A sign was read. ``keys``: what its lines are followed by. ``size``: how tall its letters are.
+        ``of``: it is this one, read again from its snapshot with more care, and that reading stands."""
         lines, keys = tuple(line.strip() for line in lines if line.strip()), set(filter(None, keys))
         if not lines:
             return None
         text = " ".join(lines)
         with self.lock:
-            one = next((s for s in reversed(self.all) if s.kind == kind and at - s.last < SAME_S and (keys & s.keys and at - s.last < 4.0 or alike(s.text, text)
+            one = of or next((s for s in reversed(self.all) if s.kind == kind and at - s.last < SAME_S and (keys & s.keys and at - s.last < 4.0 or alike(s.text, text)
                         or any(alike(a, b) and len(flat(a)) >= 5 for a in lines for b in s.lines))), None)
             if one is None:
                 one = self._new(kind, at)
@@ -132,11 +141,26 @@ class Album:
             # Read as most often; of those what says most, and then what was read best. A reading of more lines is the whole board.
             before = one.lines
             one.lines = max(one.said, key=lambda said: (min(one.said[said][0], 3) + (len(said) > 1) + 2 * (one.said[said][1] - 0.8), len("".join(said)), one.said[said][1]))
+            if of is not None:
+                one.fixed = lines
+            elif one.fixed and score >= 0.95 and len(flat(text)) > len(flat("".join(one.fixed))):
+                one.fixed = lines                   # nearer now, and more of it
+            one.lines = one.fixed or one.lines
             one.text = " ".join(one.lines)
+            if of is not None:
+                self._absorb(one)
             self._keep(one, picture, size * (0.4 + score) * (1 + 0.15 * len(lines)))
             if one.done and one.found is None and one.tries < 3 and one.lines != before and not alike(" ".join(before), one.text):
                 one.done, one.english, one.language = False, "", ""       # it says something else than was looked up
             return one
+
+    def _absorb(self, one: Sighting) -> None:
+        """The same sign may have been taken up twice, as long as one reading of it was garbled."""
+        for other in [s for s in self.all if s is not one and s.kind == one.kind and not s.busy and abs(s.last - one.last) < SAME_S and alike(s.text, one.text)]:
+            one.keys |= other.keys
+            one.first, one.last, one.shown = min(one.first, other.first), max(one.last, other.last), one.shown or other.shown
+            one.views = sorted([*one.views, *other.views], key=lambda view: -view[0])[:VIEWS]
+            self.all.remove(other)
 
     def vehicle(self, number: int, words: str, colour: str, picture: Any, at: float, area: float, whole: bool = True) -> Sighting:
         """A vehicle is in the picture. ``whole``: none of it is cut off by the edge."""

@@ -50,7 +50,7 @@ GOES = {"person", "car", "truck", "bus", "motorcycle", "bicycle", "train", "airp
 REST_S = 1.5
 #: So often the signs in it are read, and so long a count is kept once the video is out of sight.
 READ_S, AGAIN_S = 4.0, 180.0
-READ_EVERY = {"lite": 3.0, "balanced": 1.5, "full": 1.0}       # a street is read this often: a sign is gone in a few seconds
+READ_EVERY = {"lite": 2.0, "balanced": 1.0, "full": 0.6}       # a street is read this often: a sign is gone in a few seconds
 #: A number plate is carried along with the piece of the car around it, so many times its width and height: by itself it is too small to follow.
 PLATE_ROOM = (2.5, 3.0)
 #: A car is looked at for its plate from this width on, in pixels of the screen. A plate is about a sixth of a car's width, and of
@@ -1111,6 +1111,20 @@ class Follower(QObject):
         scaled = tuple(v * self._scale for v in box)
         with self._lock:
             return any(_shared(one.box, scaled) > 0.3 for one in self.finds.laid_over)
+
+    def read_well(self, box: tuple) -> bool:
+        """Whether the sign there was read twice, and well, from no further away: reading it again tells nothing new. ``box`` is of
+        the video's own picture. Most of what a look costs is reading, and most signs are still there at the next look."""
+        x, y, w, h = (v * self._scale for v in box)
+        if w <= 0 or h <= 0:
+            return False
+        with self._lock:
+            for one in self.finds.all.values():
+                a, b, c, d = one.box
+                common = max(0.0, min(x + w, a + c) - max(x, a)) * max(0.0, min(y + h, b + d) - max(y, b))
+                if one.reads >= 2 and one.score >= 0.92 and common > 0.65 * max(w * h, c * d) and h < 1.3 * d:
+                    return True
+        return False
 
     def labels(self) -> list[tuple[int, int, int, int]]:
         """Where her own words stand over the video, on the screen."""

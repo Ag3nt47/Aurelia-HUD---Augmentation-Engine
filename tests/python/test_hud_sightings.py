@@ -22,6 +22,7 @@ def test_a_sign_that_went_by_is_translated_looked_up_and_shown_from_its_snapshot
     research, mine = playing, playing.sightings
     monkeypatch.setattr(research.nets, "writing", lambda picture, least, **more: [])
     research.ambient.where = Where("Ljubljana", 46.05, 14.5, "SI")
+    research.abilities.by_herself = False                       # nothing is fetched in a test
     mine.begin("Walk", False)
     picture, written = street(("KAVARNA ZVEZDA", 0.9))
     mine.read(written, {}, picture, time.monotonic() - 5)       # five seconds ago; nothing of it is in the picture now
@@ -56,3 +57,21 @@ def test_a_number_on_an_aircraft_is_one_and_the_same_on_a_wall_is_none(playing):
     finally:
         tracker.tracks = []
     assert [one.text for one in mine.album.known(CALLSIGN)] == ["D-ABYT"]
+
+
+def test_only_a_doubtful_sign_is_given_to_the_large_reader():
+    from aurelia.mind.nets import Nets
+    asked = []
+
+    class Two(Nets):
+        def __init__(self):
+            self.abilities = type("Has", (), {"has": staticmethod(lambda key: key == "reader_fine")})()
+
+        def _line(self, reader, strip, turned, soon):
+            asked.append(reader)
+            return {"reader": self.quick, "reader_fine": ("Velhinho", 0.8)}[reader]
+    nets = Two()
+    nets.quick = ("Delhinho", 0.85)
+    assert nets.line(None, fine=True) == ("Velhinho", 0.8) and nets.line(None) == ("Delhinho", 0.85)
+    nets.quick, asked[:] = ("Bank Sepah", 0.99), []
+    assert nets.line(None, fine=True) == ("Bank Sepah", 0.99) and asked == ["reader"]

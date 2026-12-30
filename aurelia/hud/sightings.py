@@ -19,7 +19,8 @@ from PySide6.QtGui import QImage
 from ..mind import premises, signs
 from ..mind import eyes as sight
 from ..mind.eyes import BODIES, PEOPLE, crop, fitting
-from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, flat
+from ..mind.nets import SURE
+from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, flat
 from ..mind.tongues import READER, SPOKEN, Translator
 from .scan import Row, ScanPanel
 
@@ -159,15 +160,12 @@ class Sightings(QObject):
     def _sign(self, one: Sighting) -> bool:
         """Read once more from its best views, larger than it stood in the picture; then translated; then looked for on the map."""
         research, letters = self.research, self.letters()
-        for _, view in list(one.views[:2]):
-            scale = min(4.0, max(1.0, 640 / max(view.shape[:2])))
-            again = research.nets.writing(view[..., ::-1], 0.6, longest=round(scale * max(view.shape[:2])), letters=letters)
-            boards = signs.whole(again)
-            if boards:
-                best = max(boards, key=lambda board: sum(len(p.text) for row in board for p in row))
-                pieces = [p for row in best for p in row]
-                self.album.sign([" ".join(p.text for p in row) for row in best], one.keys, None, one.last, sum(p.score for p in pieces) / len(pieces), 0.0) if self._same(one, best) else None
-        land, wait = self.land(), False
+        doubtful = not one.fixed and max((good for lines, (_, good) in one.said.items() if lines == one.lines), default=0.0) < SURE
+        fine = doubtful and research.abilities.want("reader_fine")
+        board = closely(research.nets, one, letters, fine)
+        if board is not None:
+            self.album.sign(board[0], one.keys, None, one.last, board[1], 0.0, one.kind, one if fine or board[1] >= SURE else None)
+        land, wait = self.land(), doubtful and not fine and "reader_fine" in research.abilities.getting
         if one.text:
             said = self.translator.english(one.text, land)
             if said is None and len(one.lines) > 1:
@@ -177,7 +175,7 @@ class Sightings(QObject):
             if said is not None:
                 one.english, one.language = said.english, said.language
             else:
-                wait = any(key.startswith("translate_") for key in list(research.abilities.getting))
+                wait = wait or any(key.startswith("translate_") for key in list(research.abilities.getting))
         if one.found is None and research.scholar.online:
             where = research.ambient.where
             near = (where.lat, where.lon) if where is not None else None
@@ -190,12 +188,6 @@ class Sightings(QObject):
                 if one.found is not None:
                     break
         return wait
-
-    @staticmethod
-    def _same(one: Sighting, board: list) -> bool:
-        from ..mind.sightings import alike
-        lines = [" ".join(p.text for p in row) for row in board]
-        return any(alike(a, b) for a in lines for b in one.lines) or len(flat("".join(lines))) >= len(flat(one.text))
 
     def _callsign(self, one: Sighting) -> bool:
         """What the open networks and lists tell of an aircraft. One that belongs to a person is told by its type alone: that is seen to there."""
@@ -238,7 +230,7 @@ class Sightings(QObject):
             return self.panel.clear()
         screen = self.host.manager._screen_for(QPointF(self.host.manager._pointer()))
         room = 4 if screen.height() < 1000 else 6 if screen.height() < 1300 else 8
-        written = [one for one in (*self.album.known(SIGN), *self.album.known(CALLSIGN)) if one.done and (one.told or len(flat(one.text)) >= 4)]
+        written = [one for one in (*self.album.known(SIGN), *self.album.known(CALLSIGN)) if one.done and one.sure and (one.told or len(flat(one.text)) >= 4)]
         driven = self._apart(one for one in self.album.known(VEHICLE) if one.done or one.views)
         written.sort(key=lambda one: (one.told, one.first))
         chosen = (written[-max(room - 3, room - len(driven)):] + driven[-max(3, room - len(written)):])[-room:] if driven else written[-room:]
@@ -279,6 +271,26 @@ class Sightings(QObject):
             image = QImage(piece.data, piece.shape[1], piece.shape[0], piece.strides[0], QImage.Format.Format_BGR888).copy()
             held = self._pictures[one.number] = (good, image)
         return held[1]
+
+
+def closely(nets: Any, one: Sighting, letters: str = "", fine: bool = False) -> Optional[tuple[list[str], float]]:
+    """A sign read again from its best views, larger than it stood in the picture: its lines, and how well they were read."""
+    best: Optional[tuple[list[str], float]] = None
+    for _, view in list(one.views[:2]):
+        large = round(min(4.0, max(1.0, 640 / max(view.shape[:2]))) * max(view.shape[:2]))
+        boards = signs.whole(nets.writing(view[..., ::-1], 0.6, longest=large, letters=letters, fine=fine))
+        if not boards:
+            continue
+        board = max(boards, key=lambda board: sum(len(p.text) for row in board for p in row))
+        pieces, lines = [p for row in board for p in row], [" ".join(p.text for p in row) for row in board]
+        score = sum(p.score for p in pieces) / len(pieces)
+        if not any(alike(a, b) for a in lines for b in one.lines) and len(flat("".join(lines))) < (0.6 if fine else 1.0) * len(flat(one.text)):
+            continue                    # a corner of it only
+        if best is None or score * len(flat("".join(lines))) > best[1] * len(flat("".join(best[0]))):
+            best = (lines, score)
+        if score >= SURE:
+            break
+    return best
 
 
 def signs_kind(text: str) -> str:
