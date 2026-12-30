@@ -84,6 +84,7 @@ import cv2  # noqa: E402
 
 import aurelia.mind.flight as flight  # noqa: E402
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")      # first come, first served: the app's own call changes nothing after this
 logging.getLogger("aurelia.follow").setLevel(logging.DEBUG)
 FILE, seen_flight = None, []
 next_picture = flight.Flights.next
