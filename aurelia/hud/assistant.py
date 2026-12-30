@@ -26,7 +26,7 @@ from ..control.operator import Ask, Operator
 from ..control.policy import AUTONOMY
 from ..mind.braid import Braid, topic
 from ..mind.brain import BrainError, choose_brain
-from ..mind import followups, mood, natural, reading, spoken, sums
+from ..mind import commands, followups, mood, natural, reading, spoken, sums
 from ..mind.agenda import local_now
 from ..mind.commands import Command, called, orders, understand, straight
 from ..mind.places import distance_km, far
@@ -58,6 +58,7 @@ from ..spatial.streets import streets
 from .bar import CommandBar
 from .cards import Cards
 from .details import details, title
+from .features import Features
 from .fullscreen import open_fullscreen
 from .guide import Guide
 from .hotkeys import Hotkeys
@@ -122,7 +123,8 @@ class Assistant(QObject):
                  autonomy: str = "assistant", pace: str = "normal", listen: str = "hold", private: tuple[str, ...] = (), replace_cursor: bool = True, touch: str = "auto",
                  step_aside: bool = True, keep_story: bool = True, voice=None, make_brain=None, hotkeys: bool = True, fullscreen=None,
                  visor: bool = True, foresight: str = "auto", street_maps: bool = False, calendars: tuple[str, ...] = (), first: bool = True,
-                 updates: str = "off", natural_voice: bool = False, research: bool = True, record: bool = True, sounds: bool = True, wakes: bool = False, quiet: bool = True, quit=lambda: None) -> None:
+                 updates: str = "off", natural_voice: bool = False, research: bool = True, record: bool = True, sounds: bool = True, wakes: bool = False, quiet: bool = True, quit=lambda: None,
+                 stored: Callable[[str, bool], bool] = lambda name, default: default) -> None:
         super().__init__(manager)
         self.manager, self.profile = manager, pick(profile) if not isinstance(profile, Profile) else profile
         self.privacy = Privacy(private)
@@ -165,6 +167,9 @@ class Assistant(QObject):
         self.research.scholar.quiet = quiet
         self.noca = Noca(self)
         self.hands.research = self.research
+        self.features = Features(self, stored)          # what plugs in: aurelia/hud/features
+        self.hands.more = self.features.offers
+        commands.also = self.features.understand
         self.talk = Conversation(None, self.hands, context=self._context, tell=self._tell.emit)
         self._real_voice, self._no_voice = voice or default_voice(natural_voice), SilentVoice()
         self.voice_choice, self._fetching = "natural" if natural_voice else "system", False
@@ -283,6 +288,7 @@ class Assistant(QObject):
 
     # -- on and off ----------------------------------------------------------------------------------
     def start(self) -> None:
+        self.features.start()
         self.set_brain(self.brain_choice)
         self.reticle.start()
         faults.held("the reticle starting")
@@ -322,6 +328,9 @@ class Assistant(QObject):
     def close(self) -> None:
         """Gives the pointer back first: whatever else goes wrong, the computer can be used."""
         self.reticle.close()
+        self.features.close()
+        if commands.also == self.features.understand:
+            commands.also = None
         self.visor.stop()
         streets().close()
         self._slow.stop()
@@ -357,6 +366,7 @@ class Assistant(QObject):
         try:
             local = choice in ("auto", "ollama")
             system, tools = (SMALL_SYSTEM, definitions(ESSENTIAL)) if local and small else (SYSTEM, definitions())
+            tools += [one.tool for one in self.features.offers().values() if one.small or not (local and small)]
             system += "\n\n" + self._card_guide(short=local and small)
             kept = self.memory.lines()
             if kept:
@@ -622,6 +632,7 @@ class Assistant(QObject):
         """Something the person said or typed: an order to the HUD, or something to think about."""
         self.research.record.add("heard", text=text, typed=typed)
         self.chat.turn()
+        self.features.tell("heard", text)
         self.heard = (*[h for h in self.heard if time.monotonic() - h[1] < 90][-3:], (text, time.monotonic()))        # what stood in her own bar a moment ago is no sign in a video
         natural.feel(mood.pace(self.feels()))           # an answer over something grave is given quietly
         if self.ignoring and (typed or called(text)[0]):
@@ -809,6 +820,8 @@ class Assistant(QObject):
             return self.research.obey(order)
         elif name in STEPS:
             return self.steps.obey(order)
+        elif "." in name:
+            return self.features.obey(order, typed)
         elif name.startswith("noca_"):
             return self.noca.obey(order)
         elif name == "lay_out":
@@ -1317,6 +1330,7 @@ class Assistant(QObject):
         self._on = focus
         self._last_window = self._window_of(focus) or self._last_window
         self.attention = attend(focus)
+        self.features.tell("focused", self.attention)
         try:
             self.feels()                        # keeps what was read last, for when she is typed to
         except (TypeError, ValueError, AttributeError):     # a target that is only half there
@@ -1790,6 +1804,7 @@ class Assistant(QObject):
         self.guide.tick()
         self.research.tidy()
         self._calls()
+        self.features.tick(bool(self.aside or self.ignoring or self.prompted or self._away))
         if not self.aside:
             for warning in self.watchman.look(self.vitals.read(2.0)):
                 self.sounds.play("warning")
@@ -1873,6 +1888,7 @@ class Assistant(QObject):
                 x, y, w, h = focus.target.rect
                 spot = tuple(round(v) for v in ((x - look.left) / look.scale, (y - look.top) / look.scale, w / look.scale, h / look.scale))
                 parts.append(f"The picture is of that window; what the reticle is on is at {spot[0]},{spot[1]} and {spot[2]} by {spot[3]} pixels in it")
+        parts += self.features.context()
         return ". ".join(parts), picture
 
     def lay_out(self) -> None:
@@ -2138,7 +2154,7 @@ class Assistant(QObject):
     def _on_outbound(self, message: dict) -> None:
         """An answer on one of Aurelia's own cards becomes the person's next words."""
         self._stirred = time.monotonic()
-        if self.research.outbound(message) or self.guide.outbound(message):
+        if self.research.outbound(message) or self.guide.outbound(message) or self.features.outbound(message):
             return
         story = message.get("storyline_id", "")
         title = self.cards.title(story)

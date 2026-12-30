@@ -265,26 +265,28 @@ class Hands:
         self.operator, self.braid, self.memory, self._mark, self._open_card, self._consult, self._sees = operator, braid, memory, mark, show, consult, sees
         self.guide = guide
         self.research: Any = None                   # what looks things up, once the HUD has it
+        self.more: Callable[[], dict[str, Any]] = dict      # the tools of what plugs into the HUD (aurelia/hud/features)
         self.done: Optional[TaskDone] = None
         self._call = ""
 
     def run(self, call: Call, asked: bool = True) -> Result:
-        if not asked and (call.name not in UNASKED or call.name == "schedule" and call.args.get("add")):
+        extra = self.more().get(call.name) if call.name not in TOOLS else None
+        if not asked and (call.name not in UNASKED and not (extra is not None and extra.unasked) or call.name == "schedule" and call.args.get("add")):
             return Result(call.id, "Nobody asked for anything, so you can only show and note things now.", failed=True)
         if call.broken:
             self.drop(call)
             return Result(call.id, call.broken, failed=True)
-        model = TOOLS.get(call.name)
-        if model is None:
+        model = TOOLS.get(call.name) if extra is None else extra.model
+        if model is None and extra is None:
             return Result(call.id, f"There is no tool called {call.name}.", failed=True)
         try:
-            args = model.model_validate(call.args)
+            args = model.model_validate(call.args) if model is not None else call.args
         except ValidationError as error:
             self.drop(call)
             wrong = "; ".join(f"{'.'.join(str(p) for p in e['loc']) or 'input'}: {e['msg']}" for e in error.errors()[:5])
             return Result(call.id, f"The input does not fit: {wrong}. Received: {json.dumps(call.args, default=str)[:500]}", failed=True)
         self._call = call.id
-        said = getattr(self, f"_{call.name}")(args)
+        said = extra.run(args) if extra is not None else getattr(self, f"_{call.name}")(args)
         if isinstance(said, Outcome):
             jpeg = said.view.jpeg if said.view and self._sees() else None
             return Result(call.id, said.text, jpeg, failed=not said.ok)

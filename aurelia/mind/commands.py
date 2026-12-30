@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 from . import spoken
 from .abilities import CATALOGUE
@@ -250,8 +250,14 @@ def straight(text: str) -> str:
     return f"{base} {more}" if base and more and understand(text) is None and understand(f"{base} {more}") is not None else text
 
 
+#: The orders of what plugs into the HUD (aurelia/hud/features): asked before her own. Set by the HUD while it runs.
+also: Optional[Callable[[str], Optional[Command]]] = None
+
+
 def _understand(text: str) -> Optional[Command]:
     text = spoken.numbers(called(text)[1])
+    if also is not None and (theirs := also(text)) is not None:
+        return theirs
     if (first := spoken.understand(text)) and first[0] not in ("click_on", "quit", "by_words", "visit", "take_me"):
         return Command(*first)
     for name, pattern in _COMPILED:

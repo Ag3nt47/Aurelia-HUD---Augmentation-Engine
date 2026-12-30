@@ -194,6 +194,14 @@ def _assistant_menu(menu, assistant, settings) -> None:
     assistant.guide.keep = keep
     choices("Bring things up by yourself", {"off": "Only when I ask", "show": "Maps, dates and what a task needs", "think": "That, and speak up when something connects"},
             lambda: assistant.guide.level, assistant.set_foresight)
+    if (theirs := [feature for feature in assistant.features.all.values() if feature.title]):
+        extras = menu.addMenu("Abilities")
+        switches = {}
+        for feature in theirs:
+            switches[feature.key] = one = QAction(feature.title, extras, checkable=True, checked=feature.on)
+            one.triggered.connect(lambda on, key=feature.key: assistant.features.switch(key, on))
+            extras.addAction(one)
+        assistant.changed.connect(lambda: [one.setChecked(assistant.features[key].on) for key, one in switches.items()])
     choices("Think with", {"auto": "A model on this computer, if there is one", "claude": "Claude (sends what you ask about to Anthropic)", "ollama": "Ollama on this computer",
                            "none": "No model"}, lambda: assistant.brain_choice, think)
     choices("Do without asking", {name: f"{name.capitalize()}: {words}" for name, words in AUTONOMY.items()}, lambda: assistant.operator.autonomy, free)
@@ -301,7 +309,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         from ..hud.assistant import Assistant, outside_only
         faults.held("the assistant's parts being read")
         assistant = Assistant(
-            manager, profile=options.profile, brain=options.brain or settings.value("brain", "auto"), brain_model=options.brain_model, brain_url=options.brain_url,
+            manager, stored=lambda name, default: settings.value(name, default, type=bool), profile=options.profile, brain=options.brain or settings.value("brain", "auto"), brain_model=options.brain_model, brain_url=options.brain_url,
             effort=options.effort, autonomy=options.autonomy or settings.value("autonomy", "assistant"), pace=options.pace,
             listen=options.listen or settings.value("listen", "hold"), private=tuple(options.private), replace_cursor=not options.keep_pointer, touch=options.touch,
             step_aside=options.step_aside or not options.stay and settings.value("hide_for_full_screen", False, type=bool),
