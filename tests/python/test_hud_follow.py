@@ -1153,3 +1153,32 @@ def test_looks_go_on_while_signs_are_read(app, monkeypatch):
     let_go.set()
     thread.join(3)
     assert not thread.is_alive()
+
+
+def test_plates_are_looked_for_while_a_name_takes_long(app):
+    """A car that comes by shows its plate for two seconds, and a name or a sign may take as long."""
+    import numpy as np
+    import threading
+    import time
+    from aurelia.hud.follow import Follower
+    follower, naming, let_go, looks = Follower.__new__(Follower), threading.Event(), threading.Event(), []
+    follower._run, follower._newest, follower._fresh = 1, (time.monotonic(), None, np.zeros((90, 160, 3), np.uint8)), threading.Condition()
+    follower._chasing, follower.looks, follower._read, follower.share, follower.profile = False, 1, None, 0.65, "balanced"
+    follower._name_one = lambda full, run: (naming.set(), let_go.wait(5), 0.0)[2]
+    follower._plate_one = lambda full, run: looks.append(1) or 0.0
+    threads = [threading.Thread(target=loop, args=(follower, 1), daemon=True) for loop in (Follower._read_on, Follower._plates_on)]
+    for thread in threads:
+        thread.start()
+    assert naming.wait(3)
+    before, end = len(looks), time.monotonic() + 3
+    while len(looks) < before + 2 and time.monotonic() < end:                  # each new picture brings a look of its own
+        with follower._fresh:
+            follower._newest = (time.monotonic(), None, np.zeros((90, 160, 3), np.uint8))
+            follower._fresh.notify_all()
+        time.sleep(0.02)
+    assert len(looks) >= before + 2 and not let_go.is_set()
+    follower._run = 2
+    let_go.set()
+    for thread in threads:
+        thread.join(3)
+        assert not thread.is_alive()

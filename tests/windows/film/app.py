@@ -141,6 +141,9 @@ def started(self, *a, **k):
             # The signs and plates she carries along in a video: what each says, where it is on the screen, and whether she is on it.
             at["signs"] = [[one.kind, one.text, *(float(v) for v in follower.sign_box(one.key)), bool(one.held), one.note] for one in list(follower.finds.shown) if follower.sign_box(one.key)] if area else []
             at["plates"] = len(getattr(follower, "plates", ()) or ()) if area else 0
+            if at["plates"] != getattr(self, "_film_plates", 0):
+                self._film_plates = at["plates"]
+                note(kind="plates marked", count=at["plates"])
             # Where on the screen each detail is that she found, by its name.
             at["details"] = {d.name: [d.rect[0] + d.rect[2] / 2, d.rect[1] + d.rect[3] / 2] for d in ((look.whole or look).details if look else [])}
             # What changed, for the one who cuts the film: waiting is shown faster, and what comes up is not.

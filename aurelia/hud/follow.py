@@ -452,6 +452,8 @@ class Follower(QObject):
         self._run += 1
         self._threads = [threading.Thread(target=self._watch, args=(self._run,), name="aurelia-follow", daemon=True), threading.Thread(target=self._seek, args=(self._run,), name="aurelia-find", daemon=True),
                          threading.Thread(target=self._read_on, args=(self._run,), name="aurelia-closer", daemon=True)]
+        if self._plates is not None or self._lettering is not None:
+            self._threads.append(threading.Thread(target=self._plates_on, args=(self._run,), name="aurelia-plates", daemon=True))
         for thread in self._threads:
             thread.start()
 
@@ -789,7 +791,7 @@ class Follower(QObject):
             self._over.emit(run)
 
     def _read_on(self, run: int) -> None:
-        """What a thing is more closely, its number plate, and what the signs say. It once stood between two looks, and then somebody who
+        """What a thing is more closely, and what the signs say. It once stood between two looks, and then somebody who
         walks by was in the picture and out of it before the next: now the looks go on meanwhile."""
         done_at = 0.0
         try:
@@ -802,7 +804,6 @@ class Follower(QObject):
                 began, took = time.monotonic(), 0.0
                 if not self._chasing and self.looks:                # a frisbee in a hand is looked at and nothing else
                     took += self._name_one(full, run)
-                    took += self._plate_one(full, run)
                     if self._read is not None and began - self._read_at > READ_EVERY.get(self.profile, READ_S) and not self._watching(began) and began - self._moved < STILL_S:
                         with self._fresh:
                             newest = self._newest
@@ -815,6 +816,22 @@ class Follower(QObject):
                     self._fresh.wait_for(lambda: run != self._run, timeout=max(0.12, took * (1 / self.share - 1)))
         except Exception:
             log.exception("What reads the things in a video stopped")
+
+    def _plates_on(self, run: int) -> None:
+        """Number plates by themselves: a car that comes by shows its plate for two seconds, and a name or a sign takes longer than that."""
+        done_at = 0.0
+        try:
+            while run == self._run:
+                with self._fresh:
+                    self._fresh.wait_for(lambda: run != self._run or self._newest is not None and self._newest[0] > done_at, timeout=2.0)
+                    if run != self._run or self._newest is None or self._newest[0] <= done_at:
+                        continue
+                    done_at, _, full = self._newest
+                took = self._plate_one(full, run) if not self._chasing and self.looks else 0.0
+                with self._fresh:
+                    self._fresh.wait_for(lambda: run != self._run, timeout=max(0.15, took * (1 / self.share - 1)))
+        except Exception:
+            log.exception("What looks for number plates stopped")
 
     @property
     def _looked_for(self) -> str:
@@ -977,7 +994,7 @@ class Follower(QObject):
             for t in self.tracker.shown:
                 times, when, waits, width = self._plate_seen.get(t.number, never)
                 marked = self.plates.get(t.number)
-                if t.lost or not is_vehicle(t.name) or now - when <= (0.6 if marked is None else PLATE_CHECK_S):
+                if t.lost or not is_vehicle(t.name) or now - when <= (PLATE_CHECK_S if marked is not None else 0.6 if waits is None else 0.1):
                     continue
                 if marked is None and (t.hits < STAYED or t.box[2] / size < PLATE_FROM or t.number in self._plate_by or times >= 3 and (waits is None or times >= 6) and t.box[2] < 1.3 * width and now - when <= PLATE_REST_S):
                     continue
