@@ -1,0 +1,67 @@
+"""The snapshots of what goes by in a video."""
+
+import numpy as np
+
+from aurelia.mind.sightings import SIGN, VEHICLE, Album, alike
+
+
+def view(level=128, size=(20, 60)):
+    return np.full((*size, 3), level, np.uint8)
+
+
+def test_a_sign_seen_from_afar_and_near_is_one_and_its_best_view_stays():
+    album = Album()
+    album.sign(["GOSTILNA"], ["a"], view(1), 1.0, 0.7, 9)
+    album.sign(["GOSTILNA", "PRI MOSTU"], ["b"], view(2), 2.0, 0.95, 30)
+    one = album.sign(["GOSTlLNA"], ["a"], view(3), 2.5, 0.65, 12)
+    assert len(album.known(SIGN)) == 1 and one.lines == ("GOSTILNA", "PRI MOSTU") and one.best[0, 0, 0] == 2 and one.keys == {"a", "b"}
+    assert album.sign(["PEKARNA"], ["c"], view(), 3.0, 0.9, 20) is not one
+    assert not alike("BAR", "BANK") and alike("Mobll", "Mobil")
+
+
+def test_it_is_looked_into_also_when_it_has_gone_out_of_sight():
+    album = Album()
+    album.sign(["CAFE CENTRAL"], ["a"], view(), 10.0, 0.9, 20)
+    assert album.next(10.2) is None                     # it may come nearer yet
+    one = album.next(10.6)                              # gone by: from the snapshot
+    assert one.text == "CAFE CENTRAL" and album.next(30.0) is None      # nobody else takes it meanwhile
+    album.finish(one, 11.0)
+    assert one.done and album.next(30.0) is None and album.waiting() == 0
+
+
+def test_what_needs_a_translator_that_is_on_its_way_is_asked_again():
+    album = Album()
+    album.sign(["PEIXE FRESCO"], ["a"], view(), 0.0, 0.9, 20)
+    one = album.next(5.0)
+    album.finish(one, 5.0, wait=True)
+    assert not one.done and album.next(6.0) is None and album.next(12.0) is one
+
+
+def test_the_one_she_is_on_goes_before_all_others():
+    album = Album()
+    album.sign(["GRAND HOTEL"], ["big"], view(), 0.0, 0.95, 80)
+    album.sign(["TABERNA"], ["small"], view(), 0.0, 0.7, 14)
+    assert album.next(5.0, first="small").text == "TABERNA" and album.next(5.0).text == "GRAND HOTEL"
+
+
+def test_every_vehicle_is_kept_with_its_best_views_and_looked_at_again_when_it_comes_near():
+    album = Album()
+    rough = np.random.default_rng(1).integers(0, 255, (80, 120, 3), np.uint8)
+    for n, area in enumerate((2000, 4000, 9000, 6000)):
+        album.vehicle(7, "grey car", "grey", rough, n * 0.1, area)
+    assert len(album.known(VEHICLE)) == 1 and len(album.of("v7").views) == 3 and not album.wants_view(7, 1000) and album.wants_view(8, 1000)
+    one = album.next(5.0, (VEHICLE,))
+    album.finish(one, 5.0)
+    assert one.done and one.title == "grey car"
+    album.vehicle(7, "grey car", "grey", rough, 6.0, 90000)
+    assert not one.done
+    one.name, one.colour = "estate car", "grey"
+    assert one.title == "grey estate car"
+
+
+def test_the_oldest_that_is_done_with_makes_room():
+    from aurelia.mind import sightings
+    album = Album()
+    for n in range(sightings.MOST + 5):
+        album.vehicle(n, "car", "", view(), float(n), 5000)
+    assert len(album.all) == sightings.MOST and album.of("v0") is None
