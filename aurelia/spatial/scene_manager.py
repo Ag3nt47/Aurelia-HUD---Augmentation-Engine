@@ -129,6 +129,7 @@ class SceneManager(QObject):
         self._remote_timer.setSingleShot(True)
         self._remote_timer.timeout.connect(lambda: self._set_focus("remote", None))
         self._widths: dict[tuple, int] = {}                 # how wide the columns of each screen are now
+        self._besides: dict[tuple, str] = {}                # and where they stand: both on that side of what is looked at, "" for one at each edge
         self._room: dict[int, tuple] = {}       # the room a guest of a column keeps while windows stand under it, and on which screen
         self._room_side: dict[int, str] = {}
         self._pointer_was: Optional[tuple] = None       # where the pointer was when the windows were last put in order
@@ -262,14 +263,25 @@ class SceneManager(QObject):
                 widths[screen] = min(fits, self._widths.get(screen, fits))
             return widths[screen]
 
+        besides: dict[tuple, str] = {}
+
+        def beside(screen: tuple) -> str:
+            """Where the columns stand there: both on one side of a picture that lies against the other edge, or one at
+            each edge. It is told anew while the pointer is on what is looked at. On its way to one of her buttons it is
+            on nothing, and the columns stay where the buttons are."""
+            if screen not in besides:
+                found = rails.aside(screen, subject)
+                now = found[0] if found is not None and found[1] >= across(screen) else ""
+                besides[screen] = now if rails.sure(subject) or screen not in self._besides else self._besides[screen]
+            return besides[screen]
+
         here, strips, near = self._pointer(), {}, False
 
         def hand_at(screen: tuple) -> str:
             """The column of that screen the pointer is in or right beside: "left", "right", or neither."""
             if screen not in strips:
                 strips[screen] = ""
-                for side in ("left", "right"):
-                    x, y, w, h = rails.strip(screen, side, across(screen))
+                for side, (x, y, w, h) in rails.columns(screen, subject, across(screen), beside(screen)).items():
                     if x - HAND_NEAR <= here.x() <= x + w + HAND_NEAR and y <= here.y() <= y + h:
                         strips[screen] = side
             return strips[screen]
@@ -323,9 +335,11 @@ class SceneManager(QObject):
         if self.caption.isVisible() or self.director.active:
             keep = [*keep, (self.caption.geometry() if self.caption.isVisible() else self.caption.place(self._screen_for(QPointF(self._pointer())))).getRect()]
         crowded = []
-        self._widths = widths
+        for screen in columns:
+            across(screen), beside(screen)
+        self._widths, self._besides = widths, besides
         for screen, stack in columns.items():
-            spots = rails.arrange(screen, [piece for piece, _ in stack], keep, subject, across(screen))
+            spots = rails.arrange(screen, [piece for piece, _ in stack], keep, subject, across(screen), beside(screen))
             for piece, owner in stack:
                 spot = spots.get(piece.key)
                 if not isinstance(owner, tuple):

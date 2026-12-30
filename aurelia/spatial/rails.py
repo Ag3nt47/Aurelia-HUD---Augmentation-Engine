@@ -1,7 +1,8 @@
 """Where Aurelia's windows stand: in a tidy column down the left edge of the screen and one down the right.
 
-The middle belongs to what the person looks at, and nothing is ever put there. All windows of a column have one
-width and stand one below the other. When a column is full, the least important are rolled up to their title, and
+The middle belongs to what the person looks at, and nothing is ever put there. Where what is looked at lies against
+one edge and leaves room for two columns beside it, both stand on that free side, and nothing lies on the picture.
+All windows of a column have one width and stand one below the other. When a column is full, the least important are rolled up to their title, and
 only when even the titles find no room is one left out. A window keeps its side for as long as it is there.
 
 Plain rectangles ``(x, y, w, h)`` in screen pixels, so it can be checked without a display.
@@ -40,16 +41,41 @@ def width(screen: Rect) -> int:
     return max(min(NARROW, screen[2] // 2 - 2 * EDGE), min(WIDE, round(screen[2] * SHARE)))
 
 
+def _beside(screen: Rect, subject: Iterable[tuple[Rect, float]]) -> Optional[tuple[int, int]]:
+    """How much room there is to the left and to the right of the largest thing that is looked at. None when nothing is."""
+    boxes = [box for box, matters in subject if matters <= 1 and box[2] > 0]
+    if not boxes:
+        return None
+    x, _, w, _ = max(boxes, key=lambda box: box[2] * box[3])
+    return x - screen[0], screen[0] + screen[2] - x - w
+
+
+def aside(screen: Rect, subject: Iterable[tuple[Rect, float]]) -> Optional[tuple[str, int]]:
+    """The side on which both columns stand, and how wide each is, where what is looked at lies against the other edge:
+    a column there would lie on it, and beside it there is room for two. None where one stands at each edge."""
+    rooms = _beside(screen, subject)
+    if rooms is None:
+        return None
+    for side, mine, other in (("right", rooms[1], rooms[0]), ("left", rooms[0], rooms[1])):
+        each = (mine - EDGE - 2 * GAP) // 2
+        if each >= SLIM and other - EDGE - GAP < SLIM:
+            return side, min(max(width(screen), SLIM), each)
+    return None
+
+
 def fitting(screen: Rect, subject: Iterable[tuple[Rect, float]]) -> int:
     """How wide a column may be beside what is looked at: narrower where that keeps it off the picture."""
+    subject = list(subject)
     wide = width(screen)
     if wide <= SLIM:
         return wide
-    boxes = [box for box, matters in subject if matters <= 1 and box[2] > 0]
-    if not boxes:
+    rooms = _beside(screen, subject)
+    if rooms is None:
         return wide
-    x, _, w, _ = max(boxes, key=lambda box: box[2] * box[3])
-    beside = [room - EDGE - GAP for room in (x - screen[0], screen[0] + screen[2] - x - w)]
+    both = aside(screen, subject)
+    if both is not None:
+        return both[1]
+    beside = [room - EDGE - GAP for room in rooms]
     return min([wide, *(room for room in beside if room >= SLIM)]) if any(room >= SLIM for room in beside) else SLIM
 
 
@@ -57,6 +83,28 @@ def strip(screen: Rect, side: str, wide: int = 0) -> Rect:
     x, y, w, h = screen
     wide = wide or width(screen)
     return (x + EDGE if side == "left" else x + w - EDGE - wide, y + EDGE, wide, h - 2 * EDGE)
+
+
+def sure(subject: Iterable[tuple[Rect, float]]) -> bool:
+    """Whether it is known what is looked at: the pointer is on it. A box that counts for less is where they were last."""
+    return any(matters == 1 for _, matters in subject)
+
+
+def columns(screen: Rect, subject: Iterable[tuple[Rect, float]] = (), wide: int = 0, both: Optional[str] = None) -> dict[str, Rect]:
+    """The left column and the right one. At the two edges; or both on the free side of what is looked at, the one
+    called "left" still to the left of the other. ``both``: the side on which both stand, "" for one at each edge;
+    None to tell it from what is looked at."""
+    wide = wide or width(screen)
+    if both is None:
+        found = aside(screen, subject)
+        both = found[0] if found is not None and found[1] >= wide else ""     # wider than fits twice: one at each edge, as ever
+    if not both:
+        return {side: strip(screen, side, wide) for side in ("left", "right")}
+    x, y, w, h = screen
+    if both == "right":
+        outer = x + w - EDGE - wide
+        return {"left": (outer - GAP - wide, y + EDGE, wide, h - 2 * EDGE), "right": (outer, y + EDGE, wide, h - 2 * EDGE)}
+    return {"left": (x + EDGE, y + EDGE, wide, h - 2 * EDGE), "right": (x + EDGE + wide + GAP, y + EDGE, wide, h - 2 * EDGE)}
 
 
 def shared(a: Rect, b: Rect) -> int:
@@ -92,11 +140,13 @@ def _stack(heights: list[int], free: list[tuple[int, int]]) -> Optional[list[int
     return tops
 
 
-def arrange(screen: Rect, pieces: list[Piece], keep: Iterable[Rect] = (), subject: Iterable[tuple[Rect, float]] = (), wide: int = 0) -> dict[Hashable, Spot]:
+def arrange(screen: Rect, pieces: list[Piece], keep: Iterable[Rect] = (), subject: Iterable[tuple[Rect, float]] = (), wide: int = 0,
+            both: Optional[str] = None) -> dict[Hashable, Spot]:
     """A place for each of ``pieces``, which come in the order they stand in. ``keep`` stays free; ``subject`` is what is
-    looked at, each with how much it matters: the side that hides less of it is filled first. One that finds no room is missing."""
+    looked at, each with how much it matters: the side that hides less of it is filled first. One that finds no room is
+    missing. ``both`` as for ``columns``."""
     keep, subject = list(keep), list(subject)
-    columns = {side: strip(screen, side, wide) for side in ("left", "right")}
+    columns = globals()["columns"](screen, subject, wide, both)
     free = {side: _free(column, keep) for side, column in columns.items()}
     room = {side: sum(b - a for a, b in stretches) for side, stretches in free.items()}
     hides = {side: sum(matters * shared(column, box) for box, matters in subject) / (column[2] * column[3]) for side, column in columns.items()}

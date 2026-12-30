@@ -415,8 +415,11 @@ def test_windows_stand_in_columns_at_the_edges_and_never_over_the_middle():
     assert not any(shared(rect, (500, 0, 920, 1080)) for rect in rects) and not any(shared(a, b) for n, a in enumerate(rects) for b in rects[n + 1:])
     assert {rect[0] for rect in rects} == {14, 1436} and {rect[2] for rect in rects} == {470}      # two straight columns
     assert at["picture"].side == "left" and at["facts"].side == "right"
-    # What is looked at lies at the right: the left is filled first.
-    assert all(spot.side == "left" for spot in arrange(screen, pieces[:3], [], [((1200, 0, 720, 1080), 1.0)]).values())
+    # What is looked at lies at the right, with room for two columns to its left: both stand there, and none lies on it.
+    beside = arrange(screen, pieces[:3], [], [((1200, 0, 720, 1080), 1.0)])
+    assert len(beside) == 3 and all(spot.rect[0] + spot.rect[2] <= 1200 for spot in beside.values()) and {spot.side for spot in beside.values()} == {"left", "right"}
+    # With room for one column only, the left is filled first.
+    assert all(spot.side == "left" for spot in arrange(screen, pieces[:3], [], [((600, 0, 1320, 1080), 1.0)]).values())
     # No room for all: what matters least is rolled up to its title, and what the person opened is not.
     small = arrange((0, 0, 1280, 680), [*pieces, Piece("held", 300, side="left", rank=(0, 0), held=True)])
     assert {key for key, spot in small.items() if spot.rolled} and not small["held"].rolled and not small["picture"].rolled
@@ -424,6 +427,37 @@ def test_windows_stand_in_columns_at_the_edges_and_never_over_the_middle():
     # Not even the titles fit: the least of them is left out, and nothing lies over anything.
     crowd = arrange((0, 0, 1280, 300), [Piece(n, 200, rank=(n,)) for n in range(30)])
     assert 0 < len(crowd) < 30 and 29 in crowd and 0 not in crowd
+
+
+def test_beside_a_picture_at_the_edge_her_columns_stay_while_the_hand_goes_to_a_button(hud):
+    """A photo against the left edge of the screen: both her columns stand to its right, none on it. The hand leaves the
+    photo for one of her buttons and is on nothing on the way: the columns do not go back to the edges, onto the photo.
+    When something in the middle is looked at, they do."""
+    from PySide6.QtCore import QPoint
+    full = hud._screen_for(None).getRect() if hasattr(hud, "_screen_for") else (0, 0, 1920, 1080)
+    photo = (full[0] + 16, full[1] + 60, full[2] - 16 - 34 - 2 * 350, full[3] - 160)       # room for two slim columns beside it
+    subject = [[(photo, 1.0)]]
+    hud.room = lambda: ([], subject[0])
+    hud._pointer = lambda: QPoint(-500, -500)
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); hud.open_all("story_9042"); settle()
+    opened = story(hud)
+    opened.under_pointer.clear(); hud.tidy(); settle()
+    frames = [f for f in opened.frames.values() if f.isVisible()]
+    places = lambda: [f.geometry().getRect() for f in frames]
+    on_photo = lambda: [r for r in places() if min(r[0] + r[2], photo[0] + photo[2]) > max(r[0], photo[0]) and min(r[1] + r[3], photo[1] + photo[3]) > max(r[1], photo[1])]
+    assert frames and not on_photo() and len({r[0] for r in places()}) == 2 and all(r[0] > photo[0] + photo[2] for r in places())
+    was = places()
+    subject[0] = []                                                 # on its way: the pointer is on nothing
+    opened.under_pointer.clear(); hud.tidy(); settle()
+    assert places() == was and not on_photo()
+    subject[0] = [((photo[0], photo[1], photo[2], photo[3]), 0.5)]  # or only on where it was last
+    opened.under_pointer.clear(); hud.tidy(); settle()
+    assert places() == was
+    middle = (full[0] + full[2] // 2 - 300, full[1] + 200, 600, 400)
+    subject[0] = [(middle, 1.0)]                                    # something else is looked at now, in the middle
+    opened.under_pointer.clear(); hud.tidy(); settle()
+    assert places() != was and min(r[0] for r in places()) == full[0] + 14 and not any(
+        min(r[0] + r[2], middle[0] + middle[2]) > max(r[0], middle[0]) for r in places())
 
 
 def test_a_window_that_goes_leaves_no_gap_and_a_title_opens_again(app):

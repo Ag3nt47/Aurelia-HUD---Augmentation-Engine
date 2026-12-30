@@ -34,4 +34,28 @@ def test_nothing_ever_lies_over_another_or_over_the_middle():
         spots = list(rails.arrange(screen, pieces, keep, subject, rails.fitting(screen, subject)).values())
         assert not any(rails.shared(a.rect, b.rect) for i, a in enumerate(spots) for b in spots[:i]) and not any(rails.shared(spot.rect, keep[0]) for spot in spots)
         third = screen[2] * 0.3
-        assert all(spot.rect[0] + spot.rect[2] <= third or spot.rect[0] >= screen[2] - third for spot in spots if screen[2] >= 1366)
+        if rails.aside(screen, subject):        # both columns beside a picture that lies against one edge: off it, whatever part of the screen that is
+            assert not any(rails.shared(spot.rect, box) for spot in spots)
+        else:
+            assert all(spot.rect[0] + spot.rect[2] <= third or spot.rect[0] >= screen[2] - third for spot in spots if screen[2] >= 1366)
+
+
+def test_beside_a_picture_that_lies_against_one_edge_both_columns_stand_on_the_free_side():
+    """A photo on the left of a page, the rest of the page empty: a column at the left edge would lie on the photo. Both
+    stand to its right, the one called left still left of the other, and all eight windows are whole."""
+    photo = (16, 104, 1144, 832)
+    wide = rails.fitting(SCREEN, [(photo, 1.0)])
+    spots = rails.arrange(SCREEN, [rails.Piece(n, 230, wish="left" if n % 2 else "right") for n in range(8)], subject=[(photo, 1.0)], wide=wide)
+    assert rails.aside(SCREEN, [(photo, 1.0)]) == ("right", wide) and wide >= rails.SLIM
+    assert len(spots) == 8 and not any(rails.shared(spot.rect, photo) for spot in spots.values()) and not any(spot.rolled for spot in spots.values())
+    lefts = {spot.side: spot.rect[0] for spot in spots.values()}
+    assert set(lefts) == {"left", "right"} and photo[0] + photo[2] < lefts["left"] < lefts["right"]
+    mirrored = (1920 - 16 - 1144, 104, 1144, 832)          # and the same against the right edge
+    spots = rails.arrange(SCREEN, [rails.Piece(n, 230) for n in range(8)], subject=[(mirrored, 1.0)], wide=rails.fitting(SCREEN, [(mirrored, 1.0)]))
+    assert len(spots) == 8 and not any(rails.shared(spot.rect, mirrored) for spot in spots.values())
+
+
+def test_a_picture_in_the_middle_keeps_one_column_at_each_edge():
+    photo = (410, 160, 1100, 680)
+    assert rails.aside(SCREEN, [(photo, 1.0)]) is None and rails.aside(SCREEN, [(SCREEN, 1.0)]) is None and rails.aside(SCREEN, []) is None
+    assert rails.columns(SCREEN, [(photo, 1.0)], 386) == {side: rails.strip(SCREEN, side, 386) for side in ("left", "right")}
