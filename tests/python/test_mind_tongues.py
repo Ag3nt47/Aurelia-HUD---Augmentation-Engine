@@ -58,7 +58,7 @@ def test_nothing_is_made_of_what_was_read_badly_or_is_english_already(monkeypatc
     t = Translator(SimpleNamespace(want=lambda *a, **k: True, has=lambda key: True))
     monkeypatch.setattr(t, "_translate", lambda key, text: ("Between yours", -0.1))
     assert t.english("TRA TUOR", "PT", read=0.8) is None and t.english("TICKETS INSIDE commur", "PT") is None
-    assert t.english("Queijo curado velho", "PT", read=0.97).english == "Between yours"
+    assert t.english("Subida muito perigosa", "PT", read=0.97).english == "Between yours"
     monkeypatch.setattr(t, "_translate", lambda key, text: ("Delhi with Mur", -0.1))
     assert t.english("Delhi com Mur", "PT") is None                    # the same words again are no translation
     assert t.english("Farmácia", "PT", read=0.7).english == "Pharmacy"  # the table needs no sentence
