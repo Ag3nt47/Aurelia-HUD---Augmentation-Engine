@@ -14,7 +14,7 @@ import logging
 import os
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -125,11 +125,16 @@ class Gate:
         return Verdict(LINE, "it was worth a line and could be read later")
 
     # -- what others of her said by themselves ------------------------------------------------------------------------
-    def was_said(self, sentence: str, why: str, *, aloud: bool = False, now: Optional[float] = None) -> None:
+    def was_aloud(self, because: str) -> None:
+        """What was just told as a line was spoken after all: the record says what happened, and not what was meant."""
+        if self.record and self.record[-1].verdict.what == LINE:
+            self.record[-1] = replace(self.record[-1], verdict=Verdict(ALOUD, because))
+
+    def was_said(self, sentence: str, why: str, *, aloud: bool = False, because: str = "", now: Optional[float] = None) -> None:
         """A part of her that does not ask here said something unasked: it uses up the hour's budget, and can be asked about."""
         now = time.monotonic() if now is None else now
         self._lines.append(now)
-        self.record.append(Entry(now, Candidate(f"other:{sentence}", sentence, why), Verdict(ALOUD if aloud else LINE, "it could not wait" if aloud else "it was worth a line and could be read later")))
+        self.record.append(Entry(now, Candidate(f"other:{sentence}", sentence, why), Verdict(ALOUD if aloud else LINE, because or "it could not wait" if aloud else "it was worth a line and could be read later")))
 
     # -- being answered ------------------------------------------------------------------------------------------------
     def last(self, within: float = 900.0, now: Optional[float] = None) -> Optional[Entry]:

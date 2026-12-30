@@ -1,5 +1,7 @@
 """What the person is doing, from a few facts; what sort of thing was copied; and the one line for a prompt."""
 
+import time
+
 import pytest
 
 from aurelia.mind import situation
@@ -81,3 +83,16 @@ def test_the_header_is_one_line_of_what_there_is():
 def test_a_private_window_is_only_that():
     now = Machine().feed(Facts("", "", private=True), 0)
     assert "private window" in header(now, 1) and situation.without_place(now).app == ""
+
+
+@pytest.mark.parametrize("text", ["x" + "\n" * 19000 + "y z", "name\r\n" + "\r\n" * 9000 + "end x", "at a(" * 4000, "at a()\n" * 2800 + "x", "TypeError" + " " * 19000 + "x", "<a " * 6000, "1 " * 9999, "password" + "\n" * 19000 + "x"])
+def test_no_copy_takes_long_to_look_at(text):
+    began = time.perf_counter()
+    kind_of_copy(text)
+    assert time.perf_counter() - began < 0.25
+
+
+def test_blank_lines_and_length_do_not_hide_what_it_is():
+    assert kind_of_copy("Error: x\r\n\r\n    at run (/a/b.js:3:4)\r\n\r\n    at main (/a/c.js:9:1)\r\n") == "a stack trace"
+    assert kind_of_copy("a line of a log\n" * 1100 + 'Traceback (most recent call last):\n  File "a.py", line 3\nTypeError: bad') == "a stack trace"
+    assert kind_of_copy("a word or two\n" * 1000 + "password: hunter22\n" + "more of it\n" * 100) == ""

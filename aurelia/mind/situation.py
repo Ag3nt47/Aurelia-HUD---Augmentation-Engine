@@ -140,9 +140,11 @@ def plain_address(address: str) -> str:
 
 
 # -- what was copied ---------------------------------------------------------------------------------------------
-_TRACE = re.compile(r"Traceback \(most recent call last\)|(?:^\s*at .+\(.*?(?::\d+)?\)\s*$\n?){2,}|(?:^\s*File \"[^\"]+\", line \d+.*$)|^goroutine \d+ \[|^thread '.*' panicked at", re.MULTILINE)
-_CODE = re.compile(r"^\s*(?:(?:async )?def \w+\(|class \w+[(:{ ]|import [\w.{]|from [\w.]+ import |#include\s*[<\"]|using [\w.]+;|(?:export )?(?:const|let|var) \w+ ?=|(?:public|private|static|async) .*[({]\s*$|function \w*\(|func \w+\(|fn \w+|SELECT .+ FROM |if ?\(.+\) ?\{|for ?\(.+\) ?\{|return .+;$|<\w+[^>]*>.*</\w+>)", re.MULTILINE)
+# Every part of these stays within its line and has a bound: they are tried at each line of whatever was copied.
+_TRACE = re.compile(r"Traceback \(most recent call last\)|(?:^[ \t]*at [^\n(]{1,200}\([^\n]{0,300}\)[ \t]*$\n?){2,}|(?:^[ \t]*File \"[^\"]+\", line \d+.*$)|^goroutine \d+ \[|^thread '.*' panicked at", re.MULTILINE)
+_CODE = re.compile(r"^[ \t]*(?:(?:async )?def \w+\(|class \w+[(:{ ]|import [\w.{]|from [\w.]+ import |#include\s*[<\"]|using [\w.]+;|(?:export )?(?:const|let|var) \w+ ?=|(?:public|private|static|async) [^\n]{0,300}[({][ \t]*$|function \w*\(|func \w+\(|fn \w+|SELECT .+ FROM |if ?\(.+\) ?\{|for ?\(.+\) ?\{|return .+;$|<\w+[^>\n]{0,200}>[^\n]{0,300}</\w+>)", re.MULTILINE)
 _NUMBER = re.compile(r"[-+]?[$€£¥]?\s?\d[\d,.\s]*\s?(?:%|[$€£¥]|[a-zA-Z]{1,3})?")
+_LOOKED_AT = 4000            # so much of the beginning and of the end tells what it is; a long log says what went wrong at its end
 _LINK = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 _MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
@@ -160,8 +162,11 @@ def kind_of_copy(text: str) -> str:
         return "a link"
     if _MAIL.fullmatch(text):
         return "a mail address"
-    if _NUMBER.fullmatch(text) and len(text) <= 24:
+    if len(text) <= 24 and _NUMBER.fullmatch(text):
         return "a number"
+    text = "\n".join(line.rstrip()[:1000] for line in text.splitlines() if line.strip())      # an empty column of a sheet is thousands of blank lines
+    if len(text) > 2 * _LOOKED_AT:
+        text = text[:_LOOKED_AT] + "\n" + text[-_LOOKED_AT:]
     if _TRACE.search(text):
         return "a stack trace"
     if len(_CODE.findall(text)) >= (1 if len(text) < 300 else 2):

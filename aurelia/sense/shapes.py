@@ -314,6 +314,7 @@ class WordReader:
 
     def __init__(self) -> None:
         self.kind: Optional[str] = None
+        self.failed = False                     # the last reading: that nothing is written there is not the same as not knowing
         self._engine = None
         if sys.platform == "win32":
             try:
@@ -327,12 +328,14 @@ class WordReader:
             self.kind = "tesseract"
 
     def read(self, patch: np.ndarray, origin: tuple[int, int]) -> list[Target]:
+        self.failed = False
         if not self.kind or patch.size == 0:
             return []
         try:
             words = self._windows(patch) if self.kind == "windows" else self._read_tesseract(patch)
         except Exception as error:  # a reader that fails must not take the reticle with it
             log.info("Reading the screen failed: %s", error)
+            self.failed = True
             return []
         return lines_of([(word, (rect[0] + origin[0], rect[1] + origin[1], rect[2], rect[3]), line) for word, rect, line in words])
 

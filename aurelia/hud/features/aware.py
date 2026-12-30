@@ -32,6 +32,7 @@ NET_EVERY_S = 300.0         # how often she sees how long the network takes to a
 NET_AFTER_S = 60.0          # not while she wakes up
 #: A public name server. Only a connection is opened, and closed at once: nothing is asked and nothing is sent.
 NET_AT = ("1.1.1.1", 443)
+TALKED_S = 20.0             # they said something to her so shortly ago that a line of hers would be spoken, and would cut in on that
 TYPING_S = 3.2              # a key was used since the last look
 
 
@@ -45,7 +46,40 @@ def reach(at: tuple[str, int] = NET_AT, timeout: float = 2.0) -> Optional[float]
         return None
 
 
-class Aware(Feature):
+class _Copies(Feature):
+    """What the two below have in common: they hear of a copy, and ask at that moment whether it is theirs to know of."""
+
+    def _listen(self) -> None:
+        self._front = open_front(self.hud.privacy, {os.getpid(), self.hud.senses.pid or 0})
+        self._board = QGuiApplication.clipboard()
+        self._board.dataChanged.connect(self._on_copy)
+
+    def _deaf(self) -> None:
+        if self._board is not None:
+            self._board.dataChanged.disconnect(self._on_copy)
+        self._board = self._front = None
+
+    def _private(self) -> bool:
+        """Whether a private window is in front now, or was at the last look: one goes to it and copies within the three
+        seconds between two looks, or copies there and goes on. Where the desktop does not say, what the pointer is on counts."""
+        front, last = self._front.now() if self._front is not None else None, getattr(self.hud.features.all.get("aware"), "_was", None)
+        return front is not None and front.private or last is not None and last.private or front is None and self.hud.beneath is not None and self.hud.beneath.private
+
+    def _may_know(self) -> bool:
+        hud = self.hud
+        return not (hud.ignoring or hud.prompted or hud.looks_away or hud.aside or self._private())
+
+    def _on_copy(self) -> None:
+        if self._board.ownsClipboard() or not self._may_know():
+            return                              # what she put there herself is no news, and what comes from a private window is not hers to know
+        holds = self._board.mimeData()
+        self.copy_made(situation.shape_of_copy(holds.formats()) if holds is not None else "")
+
+    def copy_made(self, shape: str) -> None:
+        """Something was copied: its shape as far as its formats say, "" when it asks to be left alone."""
+
+
+class Aware(_Copies):
     key, title, names = "aware", "Notice what I am doing", ("situation", "awareness", "noticing what i am doing")
     orders = (("now", r"what (?:am i|do you think (?:i am|i'm)) (?:doing|up to)(?: right)?(?: now)?|what do you (?:know|notice) about what i(?: am|'m) doing"),
               ("network", r"how(?:'s| is| fast is) (?:the|my) (?:network|internet|connection|wi-?fi)(?: doing)?|(?:check|test|measure) (?:the |my )?(?:network|internet|connection|latency|ping)|what(?:'s| is) (?:the|my) (?:latency|ping)"),
@@ -70,16 +104,13 @@ class Aware(Feature):
         return self.machine.now
 
     def start(self) -> None:
-        self._front = open_front(self.hud.privacy, {os.getpid(), self.hud.senses.pid or 0})
+        self._listen()
         self._person = person.open_person()
         self._net_at = time.monotonic() + NET_AFTER_S
-        self._board = QGuiApplication.clipboard()
-        self._board.dataChanged.connect(self._on_copy)
 
     def stop(self) -> None:
-        if self._board is not None:
-            self._board.dataChanged.disconnect(self._on_copy)
-        self._board = self._front = self._person = None
+        self._deaf()
+        self._person = None
         self._forget()
 
     def _forget(self) -> None:
@@ -120,17 +151,8 @@ class Aware(Feature):
         if took is None:                        # no network, or one that lets only a proxy out: that is not known, and seldom tried again
             self._net_at = time.monotonic() + 3 * NET_EVERY_S
 
-    # -- what was copied ------------------------------------------------------------------------------------------------
-    def _on_copy(self) -> None:
-        hud = self.hud
-        if self._board.ownsClipboard() or self._was.private or hud.ignoring or hud.prompted or hud.looks_away or hud.aside:
-            return                              # what she put there herself is no news, and what comes from a private window is not hers to know
-        holds = self._board.mimeData()
-        kind = situation.shape_of_copy(holds.formats()) if holds is not None else ""
-        self.copied = (kind, time.monotonic()) if kind else ("", 0.0)
-        reader = hud.features.all.get("copied")
-        if kind == "a text" and reader is not None and reader.on:
-            QTimer.singleShot(120, reader, reader.read)     # the app that copied has its hands free again
+    def copy_made(self, shape: str) -> None:
+        self.copied = (shape, time.monotonic()) if shape else ("", 0.0)
 
     # -- telling -------------------------------------------------------------------------------------------------------------
     def coming(self) -> str:
@@ -154,7 +176,7 @@ class Aware(Feature):
         """What matters for whether this is a good time to be told something."""
         hud, now = self.hud, self.now
         waits = hud.chat.offer is not None and hud.spoken_to(60)        # she asked something a moment ago: a yes belongs to that
-        return Moment(now.state, now.typing, bool(hud.on_call) or now.state == CALL, waits or not hud.guide.quiet_enough() or hud.steps.dictating, bool(hud.aside or hud.ignoring or hud.prompted or hud.looks_away))
+        return Moment(now.state, now.typing, bool(hud.on_call) or now.state == CALL, waits or hud.spoken_to(TALKED_S) or not hud.guide.quiet_enough() or hud.steps.dictating, bool(hud.aside or hud.ignoring or hud.prompted or hud.looks_away))
 
     # -- asked ----------------------------------------------------------------------------------------------------------------
     def obey(self, order: Command, typed: bool) -> bool:
@@ -191,28 +213,61 @@ class Aware(Feature):
         return " ".join([first, *(one[0].upper() + one[1:] for one in more)])
 
 
-class Copied(Feature):
-    """Reads what is copied, to tell a stack trace from an address. The text is looked at once and let go of."""
+class Copied(_Copies):
+    """Reads what is copied, to tell a stack trace from an address. The text is looked at once and let go of. It goes by itself,
+    also with "Notice what I am doing" switched off."""
 
     key, title, names = "copied", "Notice what I copy", ("noticing what i copy", "copy notice", "clipboard notice", "clipboard watch")
     on_by_default = False
+    orders = (("off", r"(?:stop (?:noticing|watching|looking at)|don'?t (?:notice|watch|look at)) what i copy"),)
     prompts = ("I look at what you copy now, only to see what it is. A short line shows what I took it for. Say “stop noticing what I copy” to end it.", "I no longer look at what you copy.")
 
     def setup(self) -> None:
         self.found: tuple[str, float] = ("", 0.0)       # for whoever offers something about it
+        self._front: Any = None
+        self._board: Any = None
+        self._number = 0                        # of the last copy: what was found out about an earlier one is no longer wanted
+
+    def start(self) -> None:
+        self._listen()
 
     def stop(self) -> None:
-        self.found = ("", 0.0)
+        self._deaf()
+        self._number += 1
+        self._note("")
+
+    def quieted(self, quiet: bool) -> None:
+        if quiet:
+            self._number += 1
+            self._note("")
+
+    def obey(self, order: Command, typed: bool) -> bool:
+        return self.hud.features.obey(Command("copied.-", ""), typed)
+
+    def _note(self, kind: str) -> None:
+        self.found = (kind, time.monotonic()) if kind else ("", 0.0)
         aware = self.hud.features.all.get("aware") if hasattr(self.hud, "features") else None
-        if aware is not None:
-            aware.copied = ("", 0.0)
+        if aware is not None and aware.on:
+            aware.copied = self.found
+
+    def copy_made(self, shape: str) -> None:
+        self._number += 1
+        if shape == "a text":
+            QTimer.singleShot(120, self, self.read)     # the app that copied has its hands free again
+        else:
+            self.found = ("", 0.0)
 
     def read(self) -> None:
-        hud, aware = self.hud, self.hud.features.all["aware"]
-        if not self.on or hud.ignoring or hud.prompted or hud.looks_away or hud.aside or aware._was.private:
+        """Takes the text and has it looked at on a thread; what comes back is a word for its kind."""
+        if not self.on or not self._may_know():
             return
-        text = QGuiApplication.clipboard().text()[:20_000]
-        kind = "" if situation.looks_secret(text.strip()) else situation.kind_of_copy(text)
-        self.found = aware.copied = (kind, time.monotonic()) if kind else ("", 0.0)
-        if kind and hud.guide.quiet_enough() and not hud.spoken_to(10):     # it shows that it looked
-            hud.manager.caption.say(f"You copied {kind}.", tag="COPIED", controls=False, linger_ms=1800)
+        text, number = QGuiApplication.clipboard().text()[:20_000], self._number
+
+        def told(kind: Optional[str]) -> None:
+            hud = self.hud
+            if number != self._number or not self._may_know():
+                return
+            self._note(kind or "")
+            if kind and hud.guide.quiet_enough() and not hud.spoken_to(10):     # it shows that it looked
+                hud.manager.caption.say(f"You copied {kind}.", tag="COPIED", controls=False, linger_ms=1800)
+        self.work(lambda: "" if situation.looks_secret(text.strip()) else situation.kind_of_copy(text), told)

@@ -50,6 +50,7 @@ class Desk:
 def lit(helper, monkeypatch):
     desk = Desk()
     monkeypatch.setattr(aware_file, "reach", lambda *a: 12.0)
+    monkeypatch.setattr(aware_file, "open_front", lambda *a: desk)
     helper.guide.keep = lambda name, value: None
     helper.features.close()
     helper.features = Features(helper, classes=[Aware, Copied, Hints])
@@ -145,13 +146,13 @@ def test_switched_on_she_tells_the_kind_and_keeps_no_text(app, lit, monkeypatch)
     lit.speaker.stop()
     lit.desk.words = TRACE.replace("password=hunter22", "")
     copied.read()
-    assert lit.aware.copied[0] == "a stack trace" and "operand" not in str(vars(copied)) + str(lit.aware.copied)
+    assert until(app, lambda: lit.aware.copied[0] == "a stack trace") and "operand" not in str(vars(copied)) + str(lit.aware.copied)
     assert ("COPIED", "You copied a stack trace.") in lit.remarks
     lit.features.tick(False)
     assert lines(lit)[-1] == "You copied a stack trace. Shall I look into it?"
     lit.desk.words = "hU7!kk29x"                            # a password: not even that there was one
     copied.read()
-    assert lit.aware.copied[0] == ""
+    assert until(app, lambda: lit.aware.copied[0] == "")
     lit.hear("stop noticing what I copy", typed=False)
     assert not copied.on and copied.found == ("", 0.0)
 
@@ -390,3 +391,88 @@ def test_the_helper_hands_over_what_is_in_use_and_nothing_while_paused():
         assert came.wait(3) and got == [(1, ("XTerm", "sh", "words")), (2, None)]
     finally:
         watch.stop()
+
+
+@pytest.fixture
+def board(lit, monkeypatch):
+    """The clipboard of the made-up desktop, in place of the real one, with "Notice what I copy" on."""
+    slots = []
+    lit.desk.dataChanged = SimpleNamespace(connect=slots.append, disconnect=slots.remove)
+    lit.features.switch("aware", False)
+    monkeypatch.setattr(aware_file, "QGuiApplication", SimpleNamespace(clipboard=lambda: lit.desk))
+    lit.features.switch("aware", True)
+    lit.aware._person = lit.desk
+    lit.features.switch("copied", True)
+    lit.features.tick(False)
+    lit.desk.words = "https://example.org/a"
+    lit.copy = lambda: [slot() for slot in list(slots)]
+    yield lit
+    lit.features.switch("aware", False)
+    lit.features.switch("copied", False)
+    assert slots == []
+
+
+def wait(app, seconds=0.25):
+    until(app, lambda: False, seconds)
+
+
+def test_a_copy_right_after_going_to_a_private_window_is_not_read(app, board):
+    board.desk.front = Front("", "", 9, private=True)               # and no tick since
+    board.copy()
+    wait(app)
+    assert board.desk.read == 0 and board.aware.copied[0] == board.features["copied"].found[0] == "" and lines(board) == []
+
+
+def test_a_private_window_that_comes_before_the_copy_is_read_stops_it(app, board):
+    board.copy()
+    board.desk.front = Front("", "", 9, private=True)
+    wait(app)
+    assert board.desk.read == 0 and lines(board) == []
+
+
+def test_where_the_desktop_does_not_say_the_pointer_tells_what_is_private(app, board):
+    board.desk.front = None
+    board.beneath = SimpleNamespace(private=True)
+    board.copy()
+    wait(app)
+    assert board.desk.read == 0 and board.aware.copied[0] == ""
+    board.beneath = None
+
+
+def test_copies_are_noticed_with_the_other_switch_off(app, board):
+    board.features.switch("aware", False)
+    board.copy()
+    assert until(app, lambda: board.features["copied"].found[0] == "a link") and ("COPIED", "You copied a link.") in board.remarks
+    board.hear("stop noticing what I copy", typed=False)
+    assert not board.features["copied"].on
+
+
+def test_a_copy_is_looked_at_off_the_drawing_thread(app, board, monkeypatch):
+    import threading
+    on = []
+    monkeypatch.setattr(aware_file.situation, "kind_of_copy", lambda text: on.append(threading.current_thread()) or "a link")
+    board.copy()
+    assert until(app, lambda: board.features["copied"].found[0] == "a link") and on[0] is not threading.main_thread()
+
+
+def test_right_after_talking_with_her_a_hint_waits_and_is_not_spoken(lit):
+    lit.talk.brain = None
+    lit.features.tick(False)
+    lit.hear("what am I doing?", typed=True)
+    lit.speaker.stop()
+    lit.guide.quiet_enough = lambda: True
+    before = list(lit.said)
+    stuck(lit)
+    assert lit.said == before and "been up" not in str(lit.remarks) and lit.hints.gate.held()[-1].verdict.because == "we were talking"
+    lit.heard = ()
+    lit.features.tick(False)
+    assert lit.said == before and lines(lit)[-1].startswith("The same TypeError")
+
+
+def test_why_tells_that_it_was_said_aloud_where_she_is_not_asked_to_be_quiet(lit):
+    lit.quiet = False
+    lit.features.tick(False)
+    stuck(lit)
+    assert "The same TypeError has been up for a while. Shall I look into it?" in lit.said
+    lit.hear("why did you tell me that?", typed=True)
+    assert "I said it aloud because you have me say what I notice" in lit.said[-1]

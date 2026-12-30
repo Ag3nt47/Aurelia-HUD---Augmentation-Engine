@@ -35,8 +35,10 @@ NOT_LOOKING = "I am not looking at the screen just now. Say look again, and ask 
 PRIVATE = "That window is private. I do not look at it."
 
 _ANY, _BARE = phrase(), phrase(bare=True)
-_CLICK = phrase((*CLICKED, "row", "line", "heading"))
-_PICK = phrase([kind for kind in CLICKED if kind])
+# "Switch to the next tab" is a key (Ctrl+Tab), and needs nothing found on the screen.
+_NOT_TABS = r"(?!(?:the|my|that) (?:next|previous) tab\b)"
+_CLICK = _NOT_TABS + phrase((*CLICKED, "row", "line", "heading"))
+_PICK = _NOT_TABS + phrase([kind for kind in CLICKED if kind])
 _READ = phrase([*sorted(LINES), "link", "button", "field", "tab", "item", ""])
 _SAYS = phrase(("line", "row", "column", "paragraph", "heading", "item"))
 _TO_ME = r"(?: (?:out loud|aloud|out|to me|for me))*"
@@ -66,8 +68,9 @@ def here(around: Around) -> Optional[tuple]:
 _reader = threading.local()     # what reads the picture is used by the thread that made it
 
 
-def written_there(look: Any) -> tuple[list[Target], Any]:
-    """The lines that can be read in a look, where they are on the screen, and its pixels. For a thread that may take its time."""
+def written_there(look: Any, closely: bool = True) -> tuple[list[Target], Any]:
+    """The lines that can be read in a look, where they are on the screen, and its pixels. For a thread that may
+    take its time. ``closely``: small letters too, where the reader misses them at their own size."""
     import numpy as np
     from PIL import Image
 
@@ -75,12 +78,18 @@ def written_there(look: Any) -> tuple[list[Target], Any]:
     pixels = np.asarray(Image.open(io.BytesIO(look.jpeg)).convert("RGB"))
     if getattr(_reader, "it", None) is None:
         _reader.it = WordReader()
-    twice = 2 if _reader.it.kind == "tesseract" and 500 <= max(pixels.shape[:2]) <= 2000 else 1        # it misses small letters, and enlarges only what is small itself
+    twice = 2 if closely and _reader.it.kind == "tesseract" and 500 <= max(pixels.shape[:2]) <= 2000 else 1        # it misses small letters, and enlarges only what is small itself
     enlarged = pixels if twice == 1 else np.asarray(Image.fromarray(pixels).resize((pixels.shape[1] * 2, pixels.shape[0] * 2), Image.Resampling.BICUBIC))
     size = look.scale / twice
     put = lambda t: Target(t.kind, (look.left + t.rect[0] * size, look.top + t.rect[1] * size, t.rect[2] * size, t.rect[3] * size),
                            label=t.label, role=t.role, source=t.source, text=t.text, extra=t.extra)
     return [put(t) for t in _reader.it.read(enlarged, (0, 0))], pixels
+
+
+def could_read() -> bool:
+    """Whether the last ``written_there`` of this thread did read: there is a reader, and it came to an end."""
+    reader = getattr(_reader, "it", None)
+    return reader is not None and reader.kind is not None and not reader.failed
 
 
 def colours_in(pixels: Any, look: Any, target: Target) -> list[str]:
@@ -133,12 +142,16 @@ class Pointing(Feature):
 
     def setup(self) -> None:
         self.last: Optional[Marked] = None
+        self._looking = False                   # the reticle shows that she is at it
 
     def start(self) -> None:
         place_now(self.hud)
 
     def stop(self) -> None:
         self.last = None
+        if self._looking:                       # what she finds will not come back any more
+            self._looking = False
+            self.hud.reticle.set_state("seek")
 
     def tick(self, now: float) -> None:
         place_now(self.hud)                     # a screen may have been plugged in
@@ -239,11 +252,13 @@ class Pointing(Feature):
         if name in ("click", "double", "right"):
             return self._click(words, around, {"click": "left"}.get(name, name))
         hud.reticle.set_state("think")
+        self._looking = True
         then: Callable = {"read": self._read, "copy": self._copy, "explain": lambda found: self._explain(words, found)}.get(name, self._tell)
         self.work(lambda: self.find(words, around), lambda found: self._arrived(found, around, then))
         return True
 
     def _arrived(self, found: Optional[Found], around: Around, then: Callable[[Found], None]) -> None:
+        self._looking = False
         self.hud.reticle.set_state("seek")
         if self._refused():
             return                              # she was asked not to look meanwhile

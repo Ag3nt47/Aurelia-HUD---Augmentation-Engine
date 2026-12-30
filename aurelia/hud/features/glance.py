@@ -2,7 +2,8 @@
 
 A model that sees gets one picture of two parts, all screens small and the piece around the reticle sharp. One that does not
 see gets what the senses can read. With no model at all she goes through what the senses list by rule. Private windows are
-painted out by the senses before a picture leaves them, and lines that hold a key or a password are painted out here.
+painted out by the senses before a picture leaves them. Then all of it is read at its own size, and lines that hold a key or a
+password are painted out here; where nothing can read them, no picture is made.
 Nothing is kept.
 """
 
@@ -21,11 +22,17 @@ from ...mind.commands import Command
 from ...sense.snap import Rect, distance
 from ...spatial.storyteller import Story
 from . import Feature, Offered, offered
-from .pointing import NOT_LOOKING, PRIVATE, here, place_now, written_there
+from .pointing import NOT_LOOKING, PRIVATE, could_read, here, place_now, written_there
 
 log = logging.getLogger("aurelia.hud")
 ABOUT_S = 30.0
+READ_S = 15.0               # a glance that takes longer to read than this is given up
+NO_READER = "There is no picture of the screens: there is nothing here that could read them through for passwords and keys first"
 NO_PICTURE = "There is no picture of the screens: they cannot be pictured just now, or it cannot be told which windows are private"
+
+
+class Unread(Exception):
+    """The screens could not be read through, so nobody knows what secrets the picture holds."""
 
 
 class Glance_(BaseModel):
@@ -40,12 +47,16 @@ class Glance(Feature):
 
     def setup(self) -> None:
         self._about: Optional[tuple[Rect, float]] = None        # what the next question is about, when it was pointed at with words
+        self._looking = False
 
     def start(self) -> None:
         place_now(self.hud)
 
     def stop(self) -> None:
         self._about = None
+        if self._looking:
+            self._looking = False
+            self.hud.reticle.set_state("seek")
 
     def about(self, rect: Rect) -> None:
         self._about = (rect, time.monotonic())
@@ -68,7 +79,8 @@ class Glance(Feature):
 
     # -- the picture, on a thread that may wait ----------------------------------------------------------------------------
     def take(self) -> Optional[tuple[bytes, str]]:
-        """The two looks as one picture with the words for it, or None when the screen cannot be pictured."""
+        """The two looks as one picture with the words for it, or None when the screen cannot be pictured. Raises
+        ``Unread`` when what is written on it could not be told."""
         hud = self.hud
         about, self._about = self._about, None
         rect = about[0] if about is not None and time.monotonic() - about[1] < ABOUT_S else None
@@ -80,16 +92,26 @@ class Glance(Feature):
         if screen is None:
             return None
         desktop = pointing.union(around.screens)
-        overview = hud.senses.look(None, glance.overview_size(desktop))
-        if overview is not None and not overview.windows and not overview.hidden:
+        look = hud.senses.look(None, round(max(desktop[2:])))
+        if look is None:
+            return None
+        if not look.windows and not look.hidden:
             log.info("No glance: the windows are not known here, so what is private could not be painted out")
             return None
         box = glance.sharp_box(at, screen, rect)
-        sharp = hud.senses.look(box, min(1200, max(box[2:]))) if overview else None
-        if overview is None or sharp is None:
-            return None
-        lines, _ = written_there(sharp)
-        jpeg, words = glance.compose(overview, sharp, at, glance.secret_lines(lines))
+        whole = glance.Whole.of(look)
+        overview, sharp = glance.piece(whole, desktop, glance.overview_size(desktop)), glance.piece(whole, box, 1200)
+        secrets, until = [], time.monotonic() + READ_S
+        for part in (box, *(tile for one in around.screens for tile in glance.tiles(one))):        # what is too small to be read at its own size cannot be read in the overview either
+            if time.monotonic() > until:
+                raise Unread("it took too long")
+            lines, _ = written_there(glance.piece(whole, part), closely=part is box)
+            if not could_read():
+                raise Unread("nothing reads here")
+            secrets += glance.secret_lines(lines)
+        if self.refusal():
+            return None                         # she was asked to look away while she read
+        jpeg, words = glance.compose(overview, sharp, at, secrets)
         brain = hud.talk.brain
         if brain is not None and brain.sees and not brain.local:
             hud._sent_picture = f"A picture of your screens went to {brain.name}"
@@ -99,7 +121,11 @@ class Glance(Feature):
         if not glance.wants(text) and self._about is None or self.refusal():
             return None
         if self.hud.talk.brain.sees:
-            return self.take() or (None, NO_PICTURE)
+            try:
+                return self.take() or (None, NO_PICTURE)
+            except Unread as why:
+                log.info("No glance: %s", why)
+                return None, f"{NO_READER}. {self._read()}"
         self._about = None
         return None, self._read()
 
@@ -124,7 +150,11 @@ class Glance(Feature):
         brain = self.hud.talk.brain
         if brain is None or not brain.sees:
             return self._read()
-        taken = self.take()
+        try:
+            taken = self.take()
+        except Unread as why:
+            log.info("No glance: %s", why)
+            return f"{NO_READER}. {self._read()}"
         if taken is None:
             return False, NO_PICTURE + "."
         # An Outcome is how a picture goes back to a model. Its view is not among the operator's: nothing can be aimed at it.
@@ -144,6 +174,7 @@ class Glance(Feature):
         if order.name == "explain" and self._explained():
             return True
         hud.reticle.set_state("think")
+        self._looking = True
         clashes = [hud.braid.say(c) for c in hud.braid.notable()[:2] if c.kind == "conflict"]
         around = place_now(hud)
         self.work(lambda: (order.name, self._overlooked(around, clashes)), self._tell)
@@ -170,6 +201,7 @@ class Glance(Feature):
 
     def _tell(self, given: Optional[tuple]) -> None:
         hud = self.hud
+        self._looking = False
         hud.reticle.set_state("seek")
         if given is None:
             self.say("I could not look at the screen just now.")

@@ -24,6 +24,7 @@ from ...spatial.paths import data_dir
 from ...spatial.storyteller import Story
 from ..startup import heaviest
 from . import Feature
+from .aware import TALKED_S
 
 READ_EVERY_S = 20.0         # how often the terminal or editor in front is asked what stands in it
 OFFER_S = 30.0              # a yes after this is about something else
@@ -92,12 +93,18 @@ class Hints(Feature):
                 if one.offer is not None:
                     self.hud.chat.offer = one.offer
             else:
+                if self._speaks():              # the line will be heard: the record says so, for "why did you tell me that?"
+                    self.gate.was_aloud("you have me say what I notice" if not self.hud.quiet else "you had just been talking with me")
                 self.note(one.sentence, one.tag, one.offer)
         finally:
             self._mine = ""
         if one.offer is not None:
             self._offered = (one.offer, one.kind, now)
         return True
+
+    def _speaks(self) -> bool:
+        """Whether a line of hers is said aloud just now, as ``Assistant.remark`` has it."""
+        return not self.hud.quiet or self.hud.spoken_to(TALKED_S)
 
     def _withdraw(self) -> None:
         """An offer nobody took is no longer what a yes is about."""
@@ -186,7 +193,7 @@ class Hints(Feature):
             return                              # her own line come round, or one that is kept for later and was not shown
         why = {"HEADS UP": "my watch over battery, memory and disk noticed it; I say such a thing once, and again only after it was well for a while",
                "URGENT": "my watch over battery, memory and disk noticed it", "AURELIA": "it belongs to what you were reading, or to what is coming up"}.get(tag, "I noticed it in what you were looking at")
-        self.gate.was_said(sentence, why, aloud=tag == "URGENT")
+        self.gate.was_said(sentence, why, aloud=tag == "URGENT" or self._speaks(), because="" if tag == "URGENT" or not self._speaks() else "you have me say what I notice" if not self.hud.quiet else "you had just been talking with me")
 
     def heard(self, text: str) -> None:
         order, (offer, kind, _) = understand(text), self._offered
@@ -244,13 +251,15 @@ class Hints(Feature):
             return True
         if what == "copied text":
             text = QGuiApplication.clipboard().text()[:20_000]
-            kind = "" if situation.looks_secret(text.strip()) else situation.kind_of_copy(text)
-            if kind == "an address":
-                return self.hud._obey(Command("map", " ".join(text.split())), typed)
-            if kind in ("a stack trace", "an error message"):
-                self._explain(text, "what I copied")
-            else:
-                self.say("What you copied is gone by now.")
+
+            def looked(kind: Optional[str]) -> None:
+                if kind == "an address":
+                    self.hud._obey(Command("map", " ".join(text.split())), typed)
+                elif kind in ("a stack trace", "an error message"):
+                    self._explain(text, "what I copied")
+                else:
+                    self.say("What you copied is gone by now.")
+            self.work(lambda: "" if situation.looks_secret(text.strip()) else situation.kind_of_copy(text), looked)
             return True
         about, aware = self._about, self.hud.features.all.get("aware")
         if about is None or about.kind != what:

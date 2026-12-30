@@ -1,6 +1,9 @@
 """Pointing words, a glance and short answers in the running HUD. The screen, the hands and the model are made up."""
 
 import io
+import shutil
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -13,13 +16,15 @@ from aurelia.hud.features import glance as glance_file, pointing as pointing_fil
 from aurelia.hud.features.brevity import Brevity, rows
 from aurelia.hud.features.glance import Glance
 from aurelia.hud.features.pointing import Pointing, colours_in
-from aurelia.mind import commands
+from aurelia.mind import commands, pointing
 from aurelia.mind.commands import understand
 from aurelia.sense.snap import Target
 from aurelia.sense.process import Look
+from aurelia.sense.shapes import WordReader
 from test_hud_assistant import app, helper, until  # noqa: F401 - fixtures
 
 WINDOW = (0, 0, 800, 600)
+READS = pointing_file.written_there, pointing_file.could_read         # the real ones
 
 
 def link(name, y, private=False):
@@ -83,8 +88,9 @@ def lit(helper, monkeypatch):
     helper.beneath = Target("window", WINDOW, label="Page", window="Page", app="browser")
     helper._on = None
     helper.operator = Hand()
-    monkeypatch.setattr(pointing_file, "written_there", lambda look: ([], None))
-    monkeypatch.setattr(glance_file, "written_there", lambda look: ([], None))
+    monkeypatch.setattr(pointing_file, "written_there", lambda look, closely=True: ([], None))
+    monkeypatch.setattr(glance_file, "written_there", lambda look, closely=True: ([], None))
+    monkeypatch.setattr(glance_file, "could_read", lambda: True)
     monkeypatch.setattr(pointing_file, "QCursor", SimpleNamespace(pos=lambda: QPoint(400, 400)))
     helper.spoken, helper.marked = [], []
     helper.say = lambda sentence, *a, **k: helper.spoken.append(sentence)
@@ -157,7 +163,7 @@ def test_a_glance_goes_only_to_a_model_that_sees(app, lit):  # noqa: F811
     glance = lit.features["glance"]
     lit.talk.brain = SimpleNamespace(sees=True, local=False, name="Far", stop=lambda: None)
     given = glance.picture("what am I missing here?")
-    assert given[0][:2] == b"\xff\xd8" and "Far" in lit._sent_picture and len(lit.made.looked) == 2
+    assert given[0][:2] == b"\xff\xd8" and "Far" in lit._sent_picture and len(lit.made.looked) == 1
     assert glance.picture("what is the time") is None
     out = glance._for_tool()
     assert out.ok and out.view.jpeg[:2] == b"\xff\xd8"
@@ -223,7 +229,6 @@ def test_colours_from_the_picture():
 
 
 def test_lines_are_read_off_a_real_picture():
-    import shutil
     if not shutil.which("tesseract"):
         pytest.skip("nothing that reads here")
     from aurelia.hud.features.pointing import written_there
@@ -244,3 +249,85 @@ def test_each_is_switched_off_by_word(app, lit):  # noqa: F811
         ask(lit, words)
         assert not lit.features[key].on
     assert lit.talk.rest is None
+
+
+def written(words, size=(1366, 768)):
+    """A screen with these lines on it, as the senses picture it."""
+    picture = Image.new("RGB", size, "white")
+    for x, y, text, large in words:
+        ImageDraw.Draw(picture).text((x, y), text, fill="black", font=ImageFont.load_default(large))
+    out = io.BytesIO()
+    picture.save(out, "JPEG", quality=85)
+    return lambda box=None, longest=0, *a, **k: Look(out.getvalue(), 0, 0, 1.0, *size, 0, (("a", "t", (0, 0, *size)),))
+
+
+def test_a_password_anywhere_on_the_screen_is_painted_out(app, lit, monkeypatch):  # noqa: F811
+    import numpy as np
+    if not shutil.which("tesseract"):
+        pytest.skip("nothing that reads here")
+    monkeypatch.setattr(glance_file, "written_there", READS[0])
+    monkeypatch.setattr(glance_file, "could_read", READS[1])
+    glance = lit.features["glance"]
+    monkeypatch.setattr(glance_file, "place_now", lambda hud: pointing.Around((1000, 600), ((0, 0, 1366, 768),)))
+    lit.senses.look = written([(30, 20, "password: hunter22Tiger", 22), (30, 80, "this line is harmless", 22), (900, 600, "api_key = Zx81kkPPqq77", 14), (900, 500, "words near the pointer", 22)])
+    jpeg, words = glance.take()
+    whole = Image.open(io.BytesIO(jpeg)).convert("RGB")
+    top = whole.crop((0, 0, 768, 120))
+    read = " ".join(t.label for picture in (top.resize((2304, 360), Image.Resampling.LANCZOS), whole) for t in WordReader().read(np.asarray(picture), (0, 0)))
+    assert "harmless" in read and "pointer" in read and "hunter" not in read and "Zx81" not in read and "private" in words
+
+
+def test_no_picture_leaves_where_nothing_can_read_it_first(app, lit, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(glance_file, "could_read", lambda: False)
+    lit.talk.brain = SimpleNamespace(sees=True, local=False, name="Far", stop=lambda: None)
+    glance = lit.features["glance"]
+    jpeg, words = glance.picture("what am I missing here?")
+    assert jpeg is None and glance_file.NO_READER in words and "Two" in words and not lit._sent_picture
+    assert isinstance(glance._for_tool(), str) and glance_file.NO_READER in glance._for_tool()
+    lit.talk.brain = None
+
+
+def test_a_reader_that_is_not_there_or_breaks_off_has_not_read(monkeypatch):
+    import numpy as np
+    reader = WordReader()
+    monkeypatch.setattr(pointing_file._reader, "it", reader, raising=False)
+    reader.kind, reader._read_tesseract = "tesseract", lambda patch: 1 / 0
+    assert reader.read(np.zeros((9, 9, 3), np.uint8), (0, 0)) == [] and not pointing_file.could_read()
+    reader._read_tesseract = lambda patch: []
+    assert reader.read(np.zeros((9, 9, 3), np.uint8), (0, 0)) == [] and pointing_file.could_read()
+    reader.kind = None
+    assert not pointing_file.could_read()
+
+
+def test_the_next_tab_stays_a_key(app, lit):  # noqa: F811
+    commands.also = None
+    before = {words: understand(words) for words in ("switch to the next tab", "switch to the previous tab", "click the next tab")}
+    commands.also = lit.features.understand
+    assert before["switch to the next tab"].name == "keys" and {words: understand(words) for words in before} == before
+    assert understand("switch to the second tab").name == "pointing.click"
+
+
+def test_the_next_tab_is_counted_along_the_row(app, lit):  # noqa: F811
+    lit.made.things = [Target("control", (20 + 100 * i, 10, 90, 20), label=f"Tab {i + 1}", role="page tab", source="access", window="Page", app="browser", states=("selected",) if i == 1 else ()) for i in range(4)]
+    ask(lit, "where is the next tab")
+    assert until(app, lambda: lit.spoken) and lit.spoken == ["Here: Tab 3."]
+    ask(lit, "where is the previous tab")
+    assert until(app, lambda: len(lit.spoken) == 2) and lit.spoken[-1] == "Here: Tab 1."
+    lit.made.things = [Target("control", (20 + 100 * i, 10, 90, 20), label=f"Tab {i + 1}", role="page tab", source="access", window="Page", app="browser") for i in range(4)]
+    ask(lit, "where is the next tab")
+    assert until(app, lambda: len(lit.spoken) == 3) and "cannot tell which tab" in lit.spoken[-1]
+
+
+@pytest.mark.parametrize("key, words", [("pointing", "where is the second link"), ("glance", "what am I missing here")])
+def test_switched_off_while_it_looks_the_reticle_goes_back(app, lit, key, words):  # noqa: F811
+    gate, old = threading.Event(), lit.senses.everything
+    lit.talk.brain = None
+    lit.senses.everything = lambda *a, **k: (gate.wait(3), old())[1]
+    ask(lit, words)
+    assert lit.reticle.state == "think"
+    lit.features.switch(key, False)
+    assert lit.reticle.state == "seek"
+    gate.set()
+    time.sleep(0.1)
+    app.processEvents()
+    assert lit.reticle.state == "seek" and lit.spoken == [] and lit.marked == []

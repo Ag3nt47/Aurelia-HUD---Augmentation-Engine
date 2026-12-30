@@ -184,11 +184,11 @@ class Conversation:
         self.hands.done = None
         asked = not isinstance(text, _Musing)
         self._open(text)
-        again, more = 0, []                     # more: what goes on a card at the end, and not into her voice
+        again, more, told = 0, [], False        # more: what goes on a card at the end, and not into her voice
         for step in range(MOST_STEPS):
             if asked:
                 self._tell("state", "thinking")
-            spoken = Spoken(lambda s: self._tell("say", s), speakable, allowance(self._now) if asked else (1, 40), working=step > 0, card=asked) if self.rest is not None else None
+            spoken = Spoken(lambda s: self._tell("say", s), speakable, allowance(self._now) if asked else (1, 40), working=step > 0, card=asked, asked=self._now if asked else "", already=told or not asked) if self.rest is not None else None
             kinds = {"say": Sentences(spoken.add, raw=True) if spoken is not None else Sentences(lambda s: speaks(s) and self._tell("say", s)), "note": Sentences(lambda s: self._tell("note", s))}
 
             def heard(piece: str, kind: str) -> None:
@@ -207,6 +207,7 @@ class Conversation:
             if spoken is not None:
                 spoken.end(over=reply.why != "tools" and (reply.why != "again" or again >= MOST_AGAIN))
                 more += spoken.more
+                told = told or spoken.said > 0
             if reply.why == "tools":
                 results = []
                 for call in reply.calls:  # a card that began to show and will not be finished goes again

@@ -500,6 +500,17 @@ def _taken(target: Target, everyone: list[Target], kind: str, sure: bool, why: s
 
 
 def _stepped(meant: Phrase, pool: list[Target], around: Around, kind: str, sure: bool, everyone: list[Target]) -> Found:
+    if kind in ("tab", "column") and re.search(r"\b(?:next|previous)\b", meant.said):       # they stand side by side: along the row, from the open one
+        rows = [pool] if kind == "column" else rows_of(pool)
+        x, y = around.at
+        row, on = next(((row, n) for row in rows for n, t in enumerate(row) if "selected" in t.states), None) or next(((row, n) for row in rows for n, t in enumerate(row) if distance(t.rect, x, y) == 0), (None, 0))
+        if row is None and kind == "column":
+            row, on = next(((pool, n) for n, t in enumerate(pool) if t.rect[0] <= x < t.rect[0] + t.rect[2]), (None, 0))
+        if row is None:
+            return Found(kind=kind, count=len(pool), why=f"I cannot tell which {kind} you are on. Rest the reticle on it, or say the second {kind}.")
+        if not 0 <= on + meant.steps < len(row):
+            return Found(kind=kind, count=len(pool), why=f"There is no {kind} {'after' if meant.steps > 0 else 'before'} this one.")
+        return _taken(row[on + meant.steps], everyone, kind, sure)
     x, y = _middle(around.it.rect) if around.it is not None and around.it.kind not in ("window", "panel") else around.at
     on = next((n for n, t in enumerate(pool) if distance(t.rect, x, y) == 0), None)
     if on is None:                              # between two of them

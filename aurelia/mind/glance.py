@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Iterable, Optional, Sequence
 
 from ..sense.privacy import redact
@@ -18,6 +18,7 @@ from . import reading, troubles
 from .understanding import _sentences, subject_of
 
 OVERVIEW, OVERVIEW_WIDE = 768, 1280             # the longest side of the overview, for one screen and for several: enough for what is where, too little to read by
+TILE, LAPS = (1400, 900), (400, 60)             # the screens are read in pieces of this size, which lap over so that no line is cut in every one
 SHARP = (1024, 640)                             # the piece around the reticle, as large as it is on the screen
 GAP = 10
 
@@ -55,13 +56,63 @@ def overview_size(desktop: Rect) -> int:
     return round(min(OVERVIEW_WIDE, max(OVERVIEW, OVERVIEW * desktop[2] / max(1.0, 1.9 * desktop[3]))))
 
 
+def tiles(screen: Rect) -> list[tuple[int, int, int, int]]:
+    """A screen as pieces small enough to be read in good time."""
+    def along(start: float, long: float, most: int, lap: int) -> list[tuple[float, float]]:
+        if long <= most * 1.2:                  # one piece somewhat larger is quicker than two
+            return [(start, long)]
+        count = -int(-(long - lap) // (most - lap))
+        step = (long - lap) / count
+        return [(start + n * step, step + lap) for n in range(count)]
+    return [(round(x), round(y), round(w), round(h)) for y, h in along(screen[1], screen[3], TILE[1], LAPS[1]) for x, w in along(screen[0], screen[2], TILE[0], LAPS[0])]
+
+
+def piece(whole: Any, box: Rect, longest: Optional[int] = None, quality: int = 90) -> Any:
+    """A part of a look as a look of its own, made smaller where it is longer than ``longest``. All of a glance comes from one
+    picture this way, so what was read in it is what is sent."""
+    from PIL import Image
+    x, y, w, h = ((v - corner) / whole.scale for v, corner in zip(box, (whole.left, whole.top, 0, 0)))
+    cut = whole.picture.crop((max(0, round(x)), max(0, round(y)), min(whole.picture.width, round(x + w)), min(whole.picture.height, round(y + h))))
+    smaller = max(1.0, max(cut.size) / longest) if longest else 1.0
+    if smaller > 1:
+        cut = cut.resize((max(1, round(cut.width / smaller)), max(1, round(cut.height / smaller))), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    cut.save(out, "JPEG", quality=quality)
+    return replace(whole, jpeg=out.getvalue(), left=whole.left + max(0, round(x)) * whole.scale, top=whole.top + max(0, round(y)) * whole.scale, scale=whole.scale * smaller, picture=None)
+
+
+@dataclass(frozen=True)
+class Whole:
+    """All screens at their own size, in memory for as long as a glance takes."""
+
+    picture: Any                    # of the imaging library
+    left: float
+    top: float
+    scale: float
+    hidden: int = 0
+    jpeg: bytes = b""
+
+    @classmethod
+    def of(cls, look: Any) -> "Whole":
+        from PIL import Image
+        return cls(Image.open(io.BytesIO(look.jpeg)).convert("RGB"), look.left, look.top, look.scale, getattr(look, "hidden", 0))
+
+
+#: A reader loses a sign that stands alone, as in "api_key = x1y2z3": what looks like a value right behind such a word is one.
+_KEEPS = re.compile(r"\b(?:password|passwd|pwd|passcode|secret|api[ _-]?key|access[ _-]?token)\b[ :=]*(?=\S*\d)(?=\S*[^\d\s]|\d{4,}\b)\S{4,}", re.IGNORECASE)
+_ASKS = re.compile(r"\b(?:password|passwd|pwd|passcode|secret|api[ _-]?key|access[ _-]?token)\s*[:=]\s*$", re.IGNORECASE)
+
+
 def secret_lines(read: Iterable[Target]) -> list[Rect]:
-    """Where a line stands that holds a key, a password or a card number. Of a private key written out, all lines of it."""
+    """Where a line stands that holds a key, a password or a card number. Of a private key written out, all lines of it. Behind
+    a "password:" with nothing that could be read after it, the space where one would stand."""
     out, within = [], False
     for t in sorted((t for t in read if t.kind in ("line", "word")), key=lambda t: t.rect[1]):
         within = within or re.search(r"BEGIN [A-Z ]*PRIVATE KEY", t.label) is not None
-        if within or redact(t.label) != t.label:
+        if within or redact(t.label) != t.label or _KEEPS.search(t.label):
             out.append(t.rect)
+        elif t.kind == "line" and _ASKS.search(t.label):
+            out.append((t.rect[0], t.rect[1], t.rect[2] + 25 * t.rect[3], t.rect[3]))
         if re.search(r"END [A-Z ]*PRIVATE KEY", t.label):
             within = False
     return out

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from aurelia.mind.glance import compose, listed, overlooked, overview_size, secret_lines, sharp_box, wants
+from aurelia.mind.glance import compose, listed, overlooked, overview_size, secret_lines, sharp_box, tiles, wants
 from aurelia.sense.snap import Target
 
 
@@ -57,3 +57,19 @@ def test_what_is_read_for_a_model_without_eyes_holds_no_secret():
     things = [Target("line", (0, 0, 100, 10), label="token: sk-abc123def456ghi789jkl012mno345"), Target("line", (0, 30, 100, 10), label="Hello there"), Target("field", (0, 60, 100, 10), label="PIN", text="1234", private=True)]
     text = listed(things, "")
     assert "Hello there" in text and "sk-abc123" not in text and "1234" not in text
+
+
+def test_a_password_is_known_where_the_reader_lost_a_sign_or_the_value():
+    line = lambda text: [Target("line", (10, 10, 100, 10), label=text)]
+    assert secret_lines(line("api_key Zx81kkPPqq77")) and secret_lines(line("password hunter22Tiger"))
+    assert secret_lines(line("Password:"))[0][2] > 300                      # where the value would stand
+    assert not secret_lines(line("Forgot your password")) and not secret_lines(line("The secret garden opens at 10")) and not secret_lines(line("password reset"))
+
+
+def test_the_screens_are_read_in_pieces_that_leave_nothing_out():
+    for screen in ((0, 0, 1366, 768), (1920, -200, 1920, 1080), (0, 0, 3840, 2160)):
+        pieces = tiles(screen)
+        assert all(w <= 1680 and h <= 1080 for _, _, w, h in pieces)
+        for x in range(screen[0], screen[0] + screen[2] - 300, 97):         # a line of 300 pixels stands whole in one of them
+            for y in range(screen[1], screen[1] + screen[3] - 40, 61):
+                assert any(a <= x and x + 300 <= a + w and b <= y and y + 40 <= b + h for a, b, w, h in pieces), (screen, x, y)
