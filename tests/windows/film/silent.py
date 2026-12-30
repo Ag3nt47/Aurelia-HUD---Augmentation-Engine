@@ -22,8 +22,9 @@ from take import AT, CREDITS, OUT, PORT, SITE, SPOTS, _reach, at, browse, click,
 VIDEOS = {
     "lisbon": ("Lisboa ~ Lisbon Trams, June 2018.webm", 15, 150, "Lisbon trams, Portugal - Video"),      # after the film's own title
     "funchal": ("Old Town Funchal, Madeira. Narrow Restaurant Street With Art On Doors -- Nice Walks.webm", 300, 150, "Old town of Funchal, Madeira - Video"),
-    "piran": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 392, 150, "A walk through Piran, Slovenia - Video"),
-    "walk": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 462, 80, "A walk by the sea, Piran, Slovenia - Video"),
+    # The film's own badges come over the picture from 470 s on, and its end card at 525 s: both stretches end before that.
+    "piran": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 400, 68, "A walk through Piran, Slovenia - Video"),
+    "walk": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 310, 78, "A walk by the sea, Piran, Slovenia - Video"),
     "shanghai": ("Walking China - A Short Stroll Along Nanjing Road, THE Most Famous Shopping Street in Shanghai.webm", 4, 120, "Nanjing Road, Shanghai - Video"),
 }
 MORE = {"tangier": ("Plane landing at Tangier airport over Sidi Kacem beach.webm", 30, 37, "Plane landing at Tangier, Morocco - Video")}
@@ -390,8 +391,8 @@ def hands_off():
         return
     move(1500, 880, 0.4)
     browse(f"http://127.0.0.1:{PORT}/walk.html", 4)
-    move(1720, 1062)                            # on the taskbar, away from the video, and left there
-    mark("parked", at=[1720, 1062])
+    move(300, 1064)                             # on an empty stretch of the taskbar, away from the video, and left there
+    mark("parked", at=[300, 1064])
     began = time.time()
     got = until(lambda: where().get("hands_off") and where().get("following"), 45)
     mark("hands off", found=bool(got), after=round(time.time() - began, 1), following=where().get("following"))

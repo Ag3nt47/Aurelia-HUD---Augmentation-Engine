@@ -12,11 +12,12 @@ compared twice a second or so, which costs far less than asking an app the same 
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 import zlib
 from dataclasses import dataclass, replace
-from typing import Callable, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from .motion import EACH_S, LOOKS, STILL_S as OVER_S, Motion, frame_of, same_place
 from .person import open_person
@@ -55,6 +56,18 @@ class Focus:
     keyboard: bool = False      # the keyboard led here, and the pointer is somewhere else
     gone: int = 0               # how often what was found in a picture went with it: another one is there now
     playing: Optional[tuple] = None     # a video that plays while nobody is at the pointer: its frame, window, app and process
+
+
+def _why(what: str, *facts: Any) -> None:
+    """For the one who looks into a fault: why a picture was taken to be gone. Said only where that was asked for."""
+    if os.environ.get("AURELIA_SENSE_NOTES"):
+        said = []
+        for fact in facts:
+            if isinstance(fact, tuple) and len(fact) == 2 and hasattr(fact[0], "shape"):
+                said.append(f"free {fact[1].mean():.2f} mean {fact[0][fact[1]].mean() if fact[1].any() else 0:.0f}")
+            else:
+                said.append(repr(fact))
+        log.warning("%s: %s", what, "; ".join(said))
 
 
 def _tell(words: str, error: Exception) -> None:
@@ -112,7 +125,8 @@ class Watch:
         self._pictured: tuple = (None, None)    # the picture the reticle is on, and how it looked when it came there
         self._turn, self._turned = 0, []        # how often another picture took the place of one, and when it last did
         self._stale, self._ask_anew, self._gone = True, False, 0
-        self._over_since = 0.0
+        self._over_since, self._given_at = 0.0, ()
+        self._on_picture: Optional[tuple] = None        # the picture the reticle was on at the last look
         self._motion = Motion()
         self._found: tuple = (None, 0.0, [])    # where it last looked, when, and what was there
         self._stared = 0.0                      # when it last looked several times in a row
@@ -551,32 +565,44 @@ class Watch:
     def _given_is_over(self, eyes) -> bool:
         if eyes is None or not self._stale and self._given_as is not None and not self._over_since:
             return False
-        now = self._looks_like(eyes, self._given[0])
         if self._given_as is None:              # they were found a moment ago, in what was there when the reticle came
-            self._given_as = self._pictured[1] if self._pictured[0] and self._pictured[1] and overlap(self._pictured[0], self._given[0]) > 0.85 else now
+            # Like is set against like: the same place of the screen both times. A photo full of small things looks
+            # like another one when its edge is taken a few pixels differently.
+            known = bool(self._pictured[0] and self._pictured[1] and overlap(self._pictured[0], self._given[0]) > 0.85)
+            self._given_at = tuple(self._pictured[0]) if known else tuple(self._given[0])
+            self._given_as = self._pictured[1] if known else self._looks_like(eyes, self._given_at)
+        now = self._looks_like(eyes, self._given_at)
         if not self._another(self._given_as, now):
             self._over_since = 0.0
             return False
         # Seen twice, some moments apart: her own brackets fading from the picture are not another picture.
         at = time.monotonic()
         self._over_since = self._over_since or at
-        return at - self._over_since >= GONE_FOR_S
+        if at - self._over_since >= GONE_FOR_S:
+            _why("what was found in a picture is over", self._given_at, self._given[0], self._pictured[0], self._given_as, now)
+            return True
+        return False
 
     def _with_turn(self, eyes, target: Optional[Target]) -> Optional[Target]:
         """A picture with a number that changes when another one is shown in its place. A video changes all the time, and
         is one picture for all that."""
         if eyes is None or target is None or target.private or target.extra.get("video") or target.kind not in ("image", "shape") or min(target.rect[2:]) < 60:
+            self._on_picture = None
             return target
         box = self._given[0] if "detail" in target.extra else target.extra.get("around") or target.rect
         if self._pictured[0] is not None and overlap(box, self._pictured[0]) > 0.85:
             box = self._pictured[0]             # its edge is found a little differently each time
+        # Coming to a picture from elsewhere, it is looked at afresh whether or not the screen was seen to change: the
+        # next photo of a row stands in the very place of the last one, and may have come while the pointer was away.
+        came, self._on_picture = self._on_picture != box, box
         if box != self._pictured[0]:
             self._pictured = (box, self._looks_like(eyes, box))
-        elif self._stale and self._another(self._pictured[1], now := self._looks_like(eyes, box)):
+        elif (self._stale or came) and self._another(self._pictured[1], now := self._looks_like(eyes, box)):
             at = time.monotonic()
             self._pictured, self._turned = (box, now), [*(t for t in self._turned if at - t < 6), at]
             if len(self._turned) < 3:
                 self._turn, self._gone = self._turn + 1, self._gone + 1
+                _why("another picture in its place", box, came, self._stale, None, None)
                 if "detail" in target.extra:        # it was found in the picture before this one
                     self._given, self._ask_anew = NOTHING_GIVEN, True
         return replace(target, extra={**target.extra, "turn": self._turn}) if self._turn else target

@@ -217,8 +217,13 @@ def test_with_nobody_at_the_pointer_a_video_is_followed_and_things_in_it_are_tak
         ambient.tick()
         assert ambient.thing is None and not locked                         # the pointer has only just come to rest
         ambient._rested = (5000, 5000, now - 10)
+        # A larger car right at the camera sweeps out of the picture: it would be gone before a word about it shows.
+        near = Track(3, (380, 150, 240, 200), now, score=0.9, hits=5, since=now - 5, speed=(260.0, 0.0))
+        near.names["car"], near.colours["red"] = 3, 3
+        tracker.tracks.append(near)
         ambient.tick()
         assert locked == ["1"] and ambient.thing == 1 and research.by_herself == 1
+        tracker.tracks.remove(near)
         research.scholar.standing = SimpleNamespace(track=1, story="aurelia-found-track-1")
         taken = []
         helper._back.connect(taken.append)

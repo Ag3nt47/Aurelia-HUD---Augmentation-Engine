@@ -28,6 +28,7 @@ THINGS_AFTER_S, THING_S = 3.0, 9.0       # nobody at the pointer for this long; 
 #: What is worth a look of its own, and how much. People are followed, and never looked into.
 WORTH = {"airplane": 9, "aeroplane": 9, "helicopter": 9, "boat": 6, "ship": 6, "train": 7, "tram": 7, "bus": 6, "truck": 5, "car": 4, "van": 4, "motorcycle": 5, "bicycle": 3,
          "dog": 8, "cat": 8, "horse": 8, "bird": 6, "cow": 7, "sheep": 7, "elephant": 9, "bear": 9, "zebra": 9, "giraffe": 9}
+STAYS_S = 2.5           # so long a thing must be going to stay in the picture, by the way it moves, to be taken up by herself
 UNSURE_S = 2.6          # how long a sign read once, and not well, waits to be read again before it is asked about
 SCROLL_AFTER_S = 2.2
 LINGER_S = 6.0                  # a sign the camera has walked past: what she found out about it is still read for this long
@@ -69,6 +70,16 @@ def named_in(title: str) -> list:
         if place is not None and place.name.lower() == said.lower() and place.people >= 100_000 and (place.lat or place.lon):
             return [place]
     return []
+
+
+def stays(track: Any, size: tuple) -> float:
+    """How many seconds its middle will still be in the picture, going as it goes now."""
+    x, y, w, h = track.box
+    left = float("inf")
+    for at, speed, most in ((x + w / 2, track.speed[0], size[0]), (y + h / 2, track.speed[1], size[1])):
+        if most and abs(speed) > 8:
+            left = min(left, ((most - at) if speed > 0 else at) / abs(speed))
+    return max(0.0, left)
 
 
 class Ambient(QObject):
@@ -217,7 +228,11 @@ class Ambient(QObject):
             return
         fresh = [t for t in tracker.shown if not t.lost and t.name.lower() in WORTH and now - self._things_done.get(t.number, -1e9) > AGAIN_S
                  and now - self._kinds_done.get(f"{t.colour} {t.name}".lower(), -1e9) > 25.0 and now - t.since > 1.2 and t.box[2] * t.box[3] > 1800]
-        one = max(fresh, key=lambda t: (WORTH[t.name.lower()], t.box[2] * t.box[3]), default=None)
+        # What will be there for a while yet comes before what is large: the nearest car of a row the camera walks along
+        # is the largest, and gone before a word about it can be shown.
+        size = (follower.area[2], follower.area[3]) if follower.area else (0, 0)
+        fresh = [t for t in fresh if stays(t, size) >= STAYS_S]
+        one = max(fresh, key=lambda t: (WORTH[t.name.lower()], min(stays(t, size), 6.0) // 1.5, t.box[2] * t.box[3]), default=None)
         if one is None:
             return
         self.research.by_herself = one.number

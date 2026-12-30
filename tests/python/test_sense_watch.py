@@ -249,6 +249,29 @@ def test_another_picture_in_the_same_place_is_another_picture(scene):
     assert until(lambda: seen[-1].target.extra.get("turn", 0) > first)
 
 
+def test_the_next_photo_in_the_same_place_is_known_when_the_pointer_comes_back_to_it(scene):
+    """A row of photos, each shown where the last one was while the pointer is elsewhere. What is found in the one that
+    is there now belongs to it: it is not taken for something found in the photo before."""
+    desk, watch, seen = scene
+    frame = Target("image", (20, 20, 560, 360), app="demo", source="access")
+    desk.picture, desk.at = a_photo(1), lambda x, y: [WINDOW, frame] if 20 <= x < 580 and 20 <= y < 380 else [WINDOW]
+    watch.point(300, 205)
+    assert until(lambda: seen and seen[-1].locked and seen[-1].target.kind == "image")
+    watch.point(590, 390)                                   # off the photo
+    assert until(lambda: seen[-1].target is None or seen[-1].target.kind != "image")
+    desk.picture = a_photo(2)                               # the next one comes
+    time.sleep(1.5)                                         # and the screen is known to be at rest again
+    watch.point(300, 205)
+    assert until(lambda: seen[-1].locked and seen[-1].target is not None and seen[-1].target.kind == "image")
+    time.sleep(0.6)
+    gone = seen[-1].gone
+    boat = Target("image", (250, 150, 120, 120), "boat", source="vision", extra={"detail": 0, "of": "one"})
+    watch.give((20, 20, 560, 360), [boat], seen[-1].target.extra.get("turn"))
+    assert until(lambda: seen[-1].target and seen[-1].target.label == "boat")
+    time.sleep(1.4)
+    assert seen[-1].target.label == "boat" and seen[-1].gone == gone, (seen[-1].target.label, seen[-1].gone, gone)
+
+
 def test_what_was_found_in_the_last_picture_is_not_put_into_the_next(scene):
     """She takes seconds to find the details of a picture, and by then another one may be there."""
     desk, watch, seen = scene
