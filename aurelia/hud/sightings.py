@@ -16,6 +16,7 @@ from typing import Any, Callable, Iterable, Optional
 from PySide6.QtCore import QObject, QPointF, Signal
 from PySide6.QtGui import QImage
 
+from .. import quiet
 from ..mind import closer, premises, registered, signs, tails, vehicles
 from ..mind import eyes as sight
 from ..mind.eyes import PEOPLE
@@ -23,6 +24,7 @@ from ..mind.lookup import COMPANY, PRIVATE, UNSHOWN
 from ..mind.nets import SURE
 from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat, garbled
 from ..mind.tongues import READER, SPOKEN, Translator
+from ..spatial.storyteller import Story
 from .scan import Row, ScanPanel
 
 log = logging.getLogger("aurelia.hud")
@@ -30,6 +32,8 @@ TITLE = "Seen on the way"
 VEHICLES = {"car", "truck", "bus", "train", "motorcycle", "boat", "airplane", "van", "tram", "helicopter"}
 LEAST_SIDE = 44                 # a vehicle smaller than this in the video's own pixels tells nothing
 ALOFT = {"airplane", "helicopter"}
+ROOM = 0.7                      # the kept pictures are gone through only while no more of the processor than this is in use
+AFTER_S = 180.0                 # and for so long after their video is over
 WIDEST_VIEW, WIDEST_ALOFT = 960, 1600       # a view is kept no larger than this: what is painted on an aircraft is small, and all there is of it is wanted
 
 
@@ -49,6 +53,8 @@ class Sightings(QObject):
         self._wake = threading.Condition()
         self.moments = closer.Moments()         # pictures of what went by, to be gone through closely
         self.closely_now = False
+        self._closer: Optional[threading.Thread] = None
+        self._video, self._ended = 0, 0.0       # which video, and since when it is over
         self._run = 0
         self._about: dict[str, Any] = {}        # what is known of a make of car: asked for once
         self._pictures: dict[int, tuple[float, QImage]] = {}
@@ -59,33 +65,66 @@ class Sightings(QObject):
         if not same:
             self.album.clear()
             self.moments.clear()
+            self._video += 1
             self._pictures.clear()
         self._run += 1
         for able in ((SIGN, CALLSIGN), (VEHICLE,)):
             threading.Thread(target=self._work, args=(self._run, able), name=f"aurelia-look-into-{able[0]}", daemon=True).start()
-        threading.Thread(target=self._go_through, args=(self._run,), name="aurelia-look-closely", daemon=True).start()
+        self._ended = 0.0
+        if self._closer is None or not self._closer.is_alive():
+            self._closer = threading.Thread(target=self._go_through, name="aurelia-look-closely", daemon=True)
+            self._closer.start()
 
-    def _go_through(self, run: int) -> None:
-        """The kept pictures one after the other, each closely, as long as this video is followed. What is found goes the same way as what the quick look finds."""
-        while run == self._run:
-            moment = None if self.host.ignoring or not self.research.abilities.has("reader") else self.moments.next()
+    def _may(self) -> bool:
+        """Whether she may go on with the kept pictures: while their video is followed, and for a while after."""
+        return not self.host.ignoring and (not self._ended or time.monotonic() - self._ended < AFTER_S)
+
+    def _room(self) -> bool:
+        """Waits until the processor has room. A video that plays, or a game, never waits for this: on a computer with four cores
+        and no graphics card that means she catches up when the video is paused or over."""
+        while self._may():
+            if quiet.busy() < ROOM:
+                return True
+            time.sleep(0.6)
+        return False
+
+    def _go_through(self) -> None:
+        """The kept pictures one after the other, each closely. What is found goes the same way as what the quick look finds."""
+        while not self._ended or self._may() and len(self.moments):
+            moment = self.moments.next() if self._may() and self.research.abilities.has("reader") else None
             if moment is None:
                 with self._wake:
                     self._wake.wait(0.8)
                 continue
-            self.closely_now, began = True, time.monotonic()
+            video, began, self.closely_now = self._video, time.monotonic(), True
             self.changed.emit()
             try:
                 picture = moment.picture()
-                for written in closer.pieces(self.research.nets, picture, self.letters(), lambda: run == self._run and not self.host.ignoring):
+                for written in closer.pieces(self.research.nets, picture, self.letters(), lambda: video == self._video and self._room()):
                     written = [one for one in written if moment.theirs is None or not moment.theirs(one)]
-                    if written and run == self._run:
+                    if written and video == self._video:
                         self.read(written, {}, picture, moment.at, moment.flying)
             except Exception:
                 log.exception("A kept picture could not be gone through")
             log.debug("a kept picture took %.1f s; %d more to read, %d let go; %d signs so far", time.monotonic() - began, len(self.moments), self.moments.dropped, len(self.album.known(SIGN)))
             self.closely_now = False
             self.changed.emit()
+        self.moments.clear()
+
+    def tell(self) -> None:
+        """What signs did you see: all of them, and what she has not gone through yet."""
+        found = [one for one in self.album.known(SIGN) if one.sure and one.text]
+        left = self.to_read
+        still = f" I still have {left} picture{'s' if left != 1 else ''} to go through closely, so there may be more." if left else ""
+        if not found:
+            return self.host.say("No signs so far." + still)
+        many = f"{len(found)} sign{'s' if len(found) != 1 else ''}"
+        story = Story("aurelia-signs", "Signs in this video", ttl_seconds=600)
+        story.card("signs", "table", f"{many} in this video", {"columns": ["It says", "In English, or what it is"],
+                   "rows": [[one.text[:80], (one.english or getattr(one.found, "kind", "") or everyday(one.text) or "")[:90]] for one in found[-30:]]}, slot="primary_left")
+        self.host._scene.emit(story.build())
+        self.host.say(f"{many}.{still}")
+
 
     @property
     def to_read(self) -> int:
@@ -94,7 +133,8 @@ class Sightings(QObject):
 
     def end(self) -> None:
         self._run += 1
-        self.moments.clear()
+        self.moments.settle()
+        self._ended = time.monotonic()
         with self._wake:
             self._wake.notify_all()
         self.panel.clear()

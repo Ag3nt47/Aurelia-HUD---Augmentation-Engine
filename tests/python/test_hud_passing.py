@@ -158,3 +158,43 @@ def test_what_the_quick_look_missed_is_found_in_the_kept_picture(app, work, monk
         assert work.to_read == 0
     finally:
         work.end()
+
+
+def test_the_close_look_waits_for_room_and_goes_on_after_the_video(app, work, monkeypatch):
+    from aurelia.mind.nets import Written
+    from test_hud_follow import until
+    use, parts = [0.95], []
+
+    def pieces(nets, picture, letters, go_on):
+        if go_on():
+            parts.append(1)
+            yield [Written("O PIANO", 0.95, (400.0, 200.0), (180.0, 40.0), 0.0)]
+    monkeypatch.setattr(module.closer, "pieces", pieces)
+    monkeypatch.setattr(module.quiet, "busy", lambda *_: use[0])
+    said = []
+    monkeypatch.setattr(work.host, "say", lambda text, *a, **k: said.append(text))
+    work.research.nets = SimpleNamespace(threads=1, line=lambda *_, **__: ("", 0.0), writing=lambda *_, **__: [])
+    work.begin("a street", False)
+    work.read([], {}, np.random.default_rng(1).integers(0, 255, (720, 1280, 3), np.uint8), time.monotonic())
+    work.end()                                          # the video is over before the moment was
+    assert until(app, lambda: work.closely_now, 3.0)
+    until(app, lambda: False, 0.8)
+    assert not parts and work.to_read == 1              # everything is busy: she waits, and knows what is left
+    work.tell()
+    assert "1 picture to go through" in said[-1]
+    use[0] = 0.2
+    assert until(app, lambda: any(one.text == "O PIANO" for one in work.album.known("sign")), 4.0)
+    assert until(app, lambda: work.to_read == 0, 3.0)
+    work.tell()
+    assert said[-1] == "1 sign."
+
+
+def test_how_busy_the_processor_is():
+    from aurelia import quiet
+    assert 0.0 <= quiet.busy(0.05) <= 1.0
+
+
+@pytest.mark.parametrize("said", ["what signs did you see", "which signs have you read so far?", "show me all the signs", "how many signs did you catch in this video", "did you miss any signs"])
+def test_she_is_asked_for_the_signs(said):
+    from aurelia.mind.commands import understand
+    assert understand(said).name == "signs_seen"

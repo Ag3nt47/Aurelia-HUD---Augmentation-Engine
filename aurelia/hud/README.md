@@ -254,11 +254,17 @@ a walk along parked cars 6 to 10 plates were marked where there were none before
 car was out of the picture, and none in a wrong place. One look takes about a tenth of a second on two processor cores, more than twice
 what the look at the lettering took: while cars are that near, her finder looks about three times a second instead of four.
 
+**Which plates are read.** Tried on eight photos of cars from eight countries, all eight plates were read right, the smallest 70 pixels
+wide. Of eight plates from a street video, slanted and smeared by the video itself, none was read; a person can make out one or two of
+them. Those get the box and no text: she does not guess.
+
 **Nothing readable is let go by.** The quick look has to keep up with the video, and misses what is small, slanted or dim. So she keeps
-the sharpest picture of every second and a half, and goes through each from near when there is time: the whole of it, then six parts,
+the sharpest picture of nearly every second, and goes through each from near when there is time: the whole of it, then six parts,
 enlarged. Signs found that way are translated and looked up like the others, also when the street has long gone by. The title of the list
 says how many pictures she still has to read, so you know what she may have missed so far. The pictures are in memory only, and go
-with the video. This is slow on a computer without a strong processor, and never holds the video up.
+with the video. It never holds the video up: she does
+it only while less than 70 % of the processor is in use. On four cores without a graphics card that is when the video is paused, or
+in the three minutes after it. Ask *what signs did you see* for all of them, and for how many pictures she still has to read.
 
 **The video comes first.** While she follows one, her networks take turns instead of all working at once, she stands level with other
 programs instead of ahead of them, and only the pieces of the screen where a box moved are painted again. Between two of her pictures
@@ -419,6 +425,7 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 | Translating signs | OPUS-MT, Helsinki-NLP, University of Helsinki, Apache-2.0 or CC BY 4.0, as ONNX by Xenova; one language at a time | about 110 MB each |
 | Following in videos | D-FINE small, trained on COCO, Apache-2.0 | 42 MB |
 | Working on the graphics card | ONNX Runtime with DirectML, Microsoft, MIT; on Windows | 25 MB |
+| Reading number plates | PP-OCRv5 English reader by PaddlePaddle, Apache-2.0 | 8 MB |
 | Finding number plates | D-FINE nano plate detector by tinylens, trained on Open Images, Apache-2.0. It says where a plate is; the reader for signs reads it | 18 MB |
 | An eye for places | GeoCLIP with CLIP ViT-L/14, MIT | 347 MB |
 | Clearing pictures | Real-ESRGAN, BSD-3-Clause | 5 MB |

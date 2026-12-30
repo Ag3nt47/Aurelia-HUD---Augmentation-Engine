@@ -15,8 +15,8 @@ from typing import Any, Callable, Iterator, Optional
 
 import numpy as np
 
-EVERY_S = 0.45          # the best picture of so long is kept: while somebody walks a sign is plain for less than a second
-MOST = 120              # and no more than these: some fifty megabytes
+EVERY_S = 0.8           # the best picture of so long is kept: while somebody walks a sign is plain for less than a second
+MOST = 90               # and no more than these: some thirty megabytes
 LEAST_TALL = 9          # letters lower than this say nothing, even enlarged
 CHANGED = 5.0           # a picture that differs less than this from the one before shows nothing new
 COLUMNS, ROWS, OVER = 3, 2, 0.3

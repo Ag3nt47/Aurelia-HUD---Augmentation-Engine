@@ -81,8 +81,12 @@ CATALOGUE: tuple[Ability, ...] = (
             called=r"(difficult|hard|ornate|slanted|hazy) (letter\w*|signs?|writing)|(better|larger|second|fine) reader", folder="abilities/reader_fine",
             files={"what.onnx": (HF + "PaddlePaddle/PP-OCRv5_server_rec_onnx/resolve/b70df217f4fd99d14f970bad092cebe7d74cc4d1/inference.onnx", 84503027, "d9dc333c9c7b042c6dffb8e33d72b6f65c9c1d463d0a3c2f78174fea55e94752"),
                    "signs.yml": (HF + "PaddlePaddle/PP-OCRv5_server_rec_onnx/resolve/b70df217f4fd99d14f970bad092cebe7d74cc4d1/inference.yml", 148345, "2c719dba044c4e2228aef8ff92f5f575394d75d24c16de096a33b7cfd902f66d")}),
+    Ability("reader_plates", "Reading number plates", "read a number plate, which is small and has only letters and figures", "a car in a video shows its plate", "PP-OCRv5 English reader, PaddlePaddle", "Apache-2.0",
+            called=r"plate reader|reading (number |licen[cs]e )?plates", folder="abilities/reader_plates",
+            files={"what.onnx": (HF + "PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/resolve/3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b/inference.onnx", 7848423, "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f"),
+                   "signs.yml": (HF + "PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/resolve/3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b/inference.yml", 3964, "27e91d0582f40168aa218303c76e184bc78fa7a5d105aad0cfbad8458b441067")}),
     # It says where a plate is and cannot read one. It stands after the reader, which keeps the words "number plates" for itself.
-    Ability("plates", "Finding number plates", "mark, but never read, the number plate on a car in a video", "a car in a video is large enough to show its plate",
+    Ability("plates", "Finding number plates", "find the number plate on a car in a video", "a car in a video is large enough to show its plate",
             "D-FINE nano plate detector, tinylens, trained on Open Images", "Apache-2.0", called=r"((number|licen[cs]e) )?plate (finder|marker|spotter|detector)|(finding|marking|spotting) (number |licen[cs]e )?plates", folder="abilities/plates",
             files={"plates.onnx": (HF + "tinylens/license-plate-detector-small/resolve/1b6f82f3be16c1fa1214576807721202275357e7/onnx/model.onnx", 17973932, "c30c931be34b0ac05ef02595030b6a5a2877a8adecb7c062a703457e2145a2f0")}),
     Ability("places", "An eye for places", "work out where in the world a picture was taken", "you ask where a picture was taken", "GeoCLIP, Vicente Vivanco Cepeda and others, with CLIP, OpenAI", "MIT",

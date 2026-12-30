@@ -12,7 +12,8 @@ import logging
 import os
 import sys
 import threading
-from typing import Any, Callable, Iterator, TypeVar
+import time
+from typing import Any, Callable, Iterator, Optional, TypeVar
 
 log = logging.getLogger("aurelia.quiet")
 _T = TypeVar("_T")
@@ -103,6 +104,32 @@ def workers(make: Callable[[], _T], level: int = LOWEST) -> _T:
         except OSError as error:
             log.info("The threads of a network could not be put back: %s", error)
         return made
+
+
+def _times() -> Optional[tuple[float, float]]:
+    """How long all cores together have been idle, and how long there was in all."""
+    if sys.platform == "win32":
+        import ctypes
+        idle, kernel, user = ctypes.c_uint64(), ctypes.c_uint64(), ctypes.c_uint64()
+        if not ctypes.WinDLL("kernel32").GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        return float(idle.value), float(kernel.value + user.value)         # Windows counts the idle time as the kernel's
+    try:
+        with open("/proc/stat", encoding="ascii") as file:
+            spent = [float(v) for v in file.readline().split()[1:9]]
+        return spent[3] + spent[4], sum(spent)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def busy(over_s: float = 0.4) -> float:
+    """How much of the processor is in use by everything together, 0 to 1, over so long. 0 where it cannot be told."""
+    before = _times()
+    time.sleep(over_s)
+    after = _times()
+    if before is None or after is None or after[1] <= before[1]:
+        return 0.0
+    return min(1.0, max(0.0, 1 - (after[0] - before[0]) / (after[1] - before[1])))
 
 
 class Turns:

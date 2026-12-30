@@ -85,3 +85,10 @@ def test_she_stops_in_the_middle_of_a_picture_when_the_video_is_gone():
                                                  ("Velhinho", 0.8, "Velhinho"), ("Reslaurante", 0.99, "Reslaurante"), ("ATM", 0.7, "ATM"), ("O PIANO", 0.7, "O PIANO"), ("Martinez", 0.8, "Martinez")])
 def test_a_word_every_street_knows_is_mended_and_a_name_is_left_alone(read, score, stands):
     assert closer.mended(read, score) == stands
+
+
+def test_a_board_that_goes_on_outside_the_picture_is_kept_when_it_says_something():
+    from aurelia.mind.sightings import Album
+    album, view = Album(), np.zeros((30, 90, 3), np.uint8)
+    assert album.sign(["iyeshExp nmat"], [], view, 1.0, 0.9, 12.0, cut=True) is None
+    assert album.sign(["Espada com banana e molho de"], [], view, 1.0, 0.9, 12.0, cut=True) is not None

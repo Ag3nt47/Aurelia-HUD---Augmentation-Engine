@@ -64,6 +64,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("pin", r"(lock( on)?( to)?( (this|that|it|here))?|pin (this|that|it)|hold (this|that|it))"),
     ("follow_off", r"(stop|quit|end) (following|tracking)( (it|that|this|them|everything|the .{2,40}))?|unfollow( (it|that|this|them))?"),
     ("follow", r"(follow|track|watch) (everything|all( of (it|them))?|the video|this video|what( i)?s (moving|going on))|(start|turn on) (tracking|following)"),
+    ("signs_seen", r"(?:(what|which|how many) (signs?|words|lettering|writing) (have|did|do|could|can) you (see|seen|read|catch|caught|find|found|spot|spotted|get)( so far)?( in (this|the|that) (video|film|clip))?|(show|list|give)( me)? (all )?(the|your) signs( you (saw|have seen|read|found))?|did you (miss|get|catch|read) (any|every|all)( of)?( the)? signs?)"),
     ("passed", r"(what|who|how many( \w+){1,2}) (have|has|did|came|went|was|were)( (you|we))?( (see|seen|come|gone|go))?( (by|past|there))?( so far)?( in (this|the|that) (video|film|clip))?"),
     ("for_sale", r"((find|show|get|look for|search for)( me| us)? )?(one|it|this|that|this one|that one|another|the (car|same)|(this|that) (car|truck|van|bike|motorcycle|plane|boat))( like (this|that|it))? for sale( near me| online)?|(is (it|this|that)|where can i buy (one|it|this|that|this one|that one))( for sale)?"),
     ("unpin", r"(unlock|unpin|let go|release( (this|that|it))?)( (this|that|it))?"),

@@ -1295,7 +1295,7 @@ class Follower(QObject):
                 self._plate_seen[number] = (times + 1, time.monotonic(), waits, box[2])
         if spot is not None and number in self.plates and run == self._run:
             px, py, pw, ph = (v / size for v in spot[:4])
-            side = 0.06 * ph
+            side = 0.12 * ph                        # with a little round it: it may stand aslant
             self._read_plate(number, full[max(0, int(py - side)):int(py + ph + side) + 1, max(0, int(px - side)):int(px + pw + side) + 1, ::-1].copy())
         return time.monotonic() - began
 

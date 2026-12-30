@@ -177,8 +177,8 @@ class Album:
             one = of or next((s for s in reversed(self.all) if s.kind == kind and at - s.last < SAME_S and (keys & s.keys and at - s.last < 4.0 or alike(s.text, text)
                         or any(alike(a, b) and len(flat(a)) >= 5 for a in lines for b in s.lines))), None)
             if one is None:
-                if cut:
-                    return None
+                if cut and len(re.findall(r"[^\W\d_]{3,}", text)) < 3:
+                    return None                     # but a line of several words says something, though it goes on outside the picture
                 one = self._new(kind, at)
             one.keys |= keys
             one.last = max(one.last, at)

@@ -128,6 +128,8 @@ def main():
     finally:
         app.kill()
     log = (OUT / "app.log").read_text(encoding="utf-8", errors="replace")
+    if "Traceback" in log:                  # what went wrong, the first time
+        print("LOG first", log[log.index("Traceback"):][:1500], flush=True)
     for what in ("a picture took", "a look took", "a reading took", "a kept picture took", "found and drawn", "Traceback"):
         lines = [line for line in log.splitlines() if what in line]
         print("LOG", what, len(lines), *(re.sub(r"^\S+ \S+ ", "", line)[:170] for line in lines[-8:]), sep="\n   ", flush=True)

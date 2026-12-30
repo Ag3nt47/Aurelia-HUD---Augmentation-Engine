@@ -799,6 +799,8 @@ class Research(QObject):
             return self._read_file(name == "all_tools")
         elif name == "seek":
             return self._seek(text)
+        elif name == "signs_seen":
+            self.sightings.tell()
         elif name == "track_flight":
             self.radar.follow(text)
         elif name == "overhead":
@@ -1065,7 +1067,11 @@ class Research(QObject):
 
     def _read_plate(self, strip: Any) -> tuple[str, float, str]:
         """What a plate says. It is shown beside the car while its video is followed, and goes nowhere else."""
-        return registered.read(self.nets, strip, self.sightings.letters()) if self.abilities.want("reader") else ("", 0.0, "")
+        if not self.abilities.want("reader"):
+            return "", 0.0, ""
+        self.abilities.want("reader_plates", "to read number plates")       # until it is there the reader for signs does it
+        letters = self.sightings.letters()
+        return registered.read(self.nets, strip, letters if letters == "arabic" else "plates")
 
     def _find_closely(self, picture: Any) -> list:
         """The thorough one, for what was asked for and is not seen."""
@@ -1167,7 +1173,7 @@ class Research(QObject):
                 return True                        # a page or the desktop, seen beside the video or over it
             if typed and (said := re.findall(r"[a-z]+", one.text.lower())) and all(word in typed for word in said):
                 return True                        # what the person just typed into her bar, caught in the picture
-            if one.size[1] < 12 or _OWN_TAG.search(one.text) or _own_note(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
+            if one.size[1] < closer.LEAST_TALL or _OWN_TAG.search(one.text) or _own_note(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
                 return True
             if self._own_label(one.text) or self._own_words(one, area):
                 return True                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
@@ -1178,7 +1184,7 @@ class Research(QObject):
             if area and self._video_root and (over := window_at(area[0] + one.middle[0], area[1] + one.middle[1]))[0] not in (0, self._video_root) and over[1] != own_process:
                 covered = True
                 continue                        # another program's window lies over that part of the video: what it says is no sign of the street
-            if not_the_streets(one):
+            if one.size[1] < 12 or not_the_streets(one):
                 continue
             if one.score < 0.85:
                 street.append(one)
