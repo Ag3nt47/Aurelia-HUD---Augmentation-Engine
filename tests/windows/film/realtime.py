@@ -132,7 +132,7 @@ def main():
         lines = log[log.index("Traceback"):].splitlines()
         ends = next((n for n, line in enumerate(lines[1:], 1) if line and not line.startswith(" ")), len(lines) - 1)
         print("LOG first", *lines[max(0, ends - 5):ends + 3], sep="\n   ", flush=True)
-    for what in ("a picture took", "a look took", "a reading took", "a kept picture took", "found and drawn", "Traceback"):
+    for what in ("a picture took", "The model could not", "a look took", "a reading took", "a kept picture took", "found and drawn", "Traceback"):
         lines = [line for line in log.splitlines() if what in line]
         print("LOG", what, len(lines), *(re.sub(r"^\S+ \S+ ", "", line)[:170] for line in lines[-8:]), sep="\n   ", flush=True)
 

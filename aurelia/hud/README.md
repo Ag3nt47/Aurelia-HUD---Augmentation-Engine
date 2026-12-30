@@ -259,7 +259,7 @@ wide. Of eight plates from a street video, slanted and smeared by the video itse
 them. Those get the box and no text: she does not guess.
 
 **Nothing readable is let go by.** The quick look has to keep up with the video, and misses what is small, slanted or dim. So she keeps
-the sharpest picture of nearly every second, and goes through each from near when there is time: the whole of it, then six parts,
+the sharpest picture of every half second, and goes through each from near when there is time: the whole of it, then six parts,
 enlarged. Signs found that way are translated and looked up like the others, also when the street has long gone by. The title of the list
 says how many pictures she still has to read, so you know what she may have missed so far. The pictures are in memory only, and go
 with the video. It never holds the video up: she does

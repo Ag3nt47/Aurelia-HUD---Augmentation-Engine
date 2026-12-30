@@ -45,7 +45,19 @@ def test_when_there_are_too_many_every_stretch_keeps_one(monkeypatch):
         moments.settle()
     assert len(moments) == 6 and moments.dropped == 8
     times = [moments.next().at for _ in range(6)]
-    assert times == sorted(times, reverse=True) and times[0] == 13.0 and times[-1] == 0.0       # the latest is read first
+    assert times[0] == 13.0 and times[1] == 0.0 and 4.0 <= times[2] <= 9.0       # the latest is read first, and then what is furthest from it
+    assert len(set(times)) == 6
+
+
+def test_a_sharp_picture_is_kept_after_a_smear_of_the_same():
+    moments = closer.Moments()
+    moments.offer(street(blur=6), 0.0)
+    moments.settle()
+    moments.offer(street(), 0.5)
+    moments.settle()
+    moments.offer(street(blur=6), 1.0)
+    moments.settle()
+    assert len(moments) == 2 and moments.next().at == 0.5
 
 
 def test_what_the_edge_of_a_part_cuts_is_taken_from_the_part_that_has_all_of_it():

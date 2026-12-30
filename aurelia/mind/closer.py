@@ -15,8 +15,9 @@ from typing import Any, Callable, Iterator, Optional
 
 import numpy as np
 
-EVERY_S = 0.8           # the best picture of so long is kept: while somebody walks a sign is plain for less than a second
-MOST = 90               # and no more than these: some thirty megabytes
+EVERY_S = 0.4           # the best picture of so long is kept: while somebody walks a sign is plain for less than half a second
+MOST = 150              # and no more than these: some fifty megabytes
+CRISPER = 1.25          # so much sharper than the one before, a picture is kept though it shows the same
 LEAST_TALL = 9          # letters lower than this say nothing, even enlarged
 CHANGED = 5.0           # a picture that differs less than this from the one before shows nothing new
 COLUMNS, ROWS, OVER = 3, 2, 0.3
@@ -44,12 +45,16 @@ class Moments:
         self._best: Optional[tuple] = None          # crispness, when, the picture, a small one, what flies, what is not the street's
         self._since = 0.0
         self._last: Any = None
+        self._last_crisp = 0.0
+        self._gone: list[float] = []                # when those that were gone through were taken
         self.dropped = 0
 
     def clear(self) -> None:
         with self._lock:
             self._kept.clear()
             self._best, self._last, self._since, self.dropped = None, None, 0.0, 0
+            self._last_crisp = 0.0
+            self._gone.clear()
 
     def __len__(self) -> int:
         with self._lock:
@@ -74,9 +79,9 @@ class Moments:
         import cv2
         with self._lock:
             best, self._best = self._best, None
-            if best is None or self._last is not None and float(np.abs(best[3].astype(np.int16) - self._last).mean()) < CHANGED:
+            if best is None or self._last is not None and float(np.abs(best[3].astype(np.int16) - self._last).mean()) < CHANGED and best[0] < CRISPER * self._last_crisp:
                 return
-            self._last = best[3].astype(np.int16)
+            self._last, self._last_crisp = best[3].astype(np.int16), best[0]
         ok, jpeg = cv2.imencode(".jpg", best[2], [cv2.IMWRITE_JPEG_QUALITY, 93])
         if not ok:
             return
@@ -88,9 +93,16 @@ class Moments:
                 self.dropped += 1
 
     def next(self) -> Optional[Moment]:
-        """The latest first: what it says is still wanted then."""
+        """The latest, then always the one furthest in time from all that were gone through: a slow computer gets round the whole
+        video too, and a quick one fills in what lies between."""
         with self._lock:
-            return self._kept.pop() if self._kept else None
+            if not self._kept:
+                return None
+            n = max(range(len(self._kept)), key=lambda n: (min((abs(self._kept[n].at - at) for at in self._gone), default=0.0), self._kept[n].at))
+            one = self._kept[n]
+            del self._kept[n]
+            self._gone.append(one.at)
+            return one
 
 
 def pieces(nets: Any, picture: Any, letters: str = "", go_on: Callable[[], bool] = lambda: True) -> Iterator[list]:
