@@ -288,23 +288,40 @@ def place(name, most=40):
     return True
 
 
+def globe_window():
+    """The globe's own window, in front or not: she sets it beside the video without taking the keys away from it."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def each(handle, _):
+        if user.IsWindowVisible(handle) and user.GetWindowTextLengthW(handle):
+            title = ctypes.create_unicode_buffer(200)
+            user.GetWindowTextW(handle, title, 200)
+            if "god's eye view" in title.value.lower().replace("\u2019", "'"):
+                found.append(handle)
+        return True
+    user.EnumWindows(each, 0)
+    return found[0] if found else None
+
+
 def globe_drawn():
-    """Whether the globe's window shows more than its dark start screen: a good part of it is lit."""
+    """Whether the globe's window shows land and not its dark start screen or the plain disc before the pictures come:
+    a good part of it is lit, and what is lit is not all one shade."""
     import mss
     import numpy
-    box = wintypes.RECT()
-    front_window = user.GetForegroundWindow()
-    title = ctypes.create_unicode_buffer(200)
-    user.GetWindowTextW(front_window, title, 200)
-    if "god" not in title.value.lower():
+    window = globe_window()
+    if window is None:
         return False
-    user.GetWindowRect(front_window, ctypes.byref(box))
+    box = wintypes.RECT()
+    user.GetWindowRect(window, ctypes.byref(box))
     left, top, wide, tall = max(0, box.left) + 20, max(0, box.top) + 110, box.right - max(0, box.left) - 40, box.bottom - max(0, box.top) - 160
     if wide < 200 or tall < 200:
         return False
     with mss.mss() as eye:
-        seen = numpy.asarray(eye.grab({"left": left, "top": top, "width": wide, "height": tall}))[:, :, :3]
-    return float((seen.max(axis=2) > 70).mean()) > 0.3
+        seen = numpy.asarray(eye.grab({"left": left, "top": top, "width": wide, "height": tall}))[::4, ::4, :3]
+    grey = seen.max(axis=2).astype(numpy.int16)
+    lit = grey > 70
+    return float(lit.mean()) > 0.3 and float(grey[lit].std()) > 22
 
 
 def globe(name, long=22.0):
@@ -318,17 +335,25 @@ def globe(name, long=22.0):
     time.sleep(8.0)
     began = time.time()
     drew = until(globe_drawn, 200)
-    mark("globe drawn", drew=bool(drew), after=round(time.time() - began, 1))
-    time.sleep(long if drew else 2.0)
+    mark("globe drawn", drew=bool(drew), after=round(time.time() - began, 1), window=bool(globe_window()))
+    if not drew:
+        time.sleep(2.0)
+        shot(f"globe-{name}")
+        return True
+    time.sleep(3.0)
     shot(f"globe-{name}")
-    move(900, 520)
-    wheel(2, 0.5)
-    time.sleep(6.0)
+    # The hand goes over the globe as a person's would: she takes up what it rests on there, as on any picture
+    window = globe_window()
+    if window is None:
+        return True
+    box = wintypes.RECT()
+    user.GetWindowRect(window, ctypes.byref(box))
+    middle = ((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+    stroll((middle[0] - 180, middle[1] - 120), (middle[0] + 120, middle[1] + 40), pause=(0.2, 0.4))
+    rest(f"globe {name}", middle[0] + 60, middle[1] + 30, 10, then=max(4.0, long - 8.0))
     shot(f"globe-{name}-near")
-    keys("ctrl", "w")
-    time.sleep(1.5)
-    front()
-    time.sleep(1.0)
+    off(((1300, 860), (1500, 900)))
+    time.sleep(3.0)
     return True
 
 
