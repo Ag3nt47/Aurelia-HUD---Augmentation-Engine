@@ -22,6 +22,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Optional
 from urllib.parse import quote, quote_plus
 
@@ -147,6 +148,15 @@ def same_story(one: str, other: str) -> bool:
 def _sky(code: Any) -> str:
     """The weather services' number for the sky, in words."""
     return next(said for least, said in ((95, "thunderstorms"), (85, "snow showers"), (80, "showers"), (71, "snow"), (61, "rain"), (51, "drizzle"), (45, "fog"), (3, "overcast"), (2, "partly cloudy"), (0, "clear")) if (code or 0) >= least)
+
+
+def off_route(spots: list[dict]) -> bool:
+    """Whether the first spot, where an aircraft is, lies nowhere near the way between the two airports after it: west of Jamaica, from
+    London to Munich. Some way round is flown every day, for the wind or a closed sky."""
+    if len(spots) < 3:
+        return False
+    now, origin, goal = (SimpleNamespace(lat=s["lat"], lon=s["lon"]) for s in spots[:3])
+    return distance_km(origin, now) + distance_km(now, goal) > 1.4 * distance_km(origin, goal) + 500
 
 
 class Lookup:
@@ -619,6 +629,11 @@ class Lookup:
         if AIRLINE.fullmatch(now.call):                  # an airline's flight, not somebody's own
             found.facts["Flight"] = now.call
             self._try(lambda: self._route_into(found, now.call))
+            if off_route(found.spots):              # airlines give a call sign to another flight, and the list has the one before
+                found.spots = found.spots[:1]
+                for label in ("From", "To"):
+                    found.facts.pop(label, None)
+                    found.origins.pop(label, None)
         found.says(now.who)
         if now.who not in found.sources:
             found.sources.append(now.who)

@@ -126,7 +126,7 @@ def test_only_an_aircraft_that_may_be_followed_is_asked_for_at_the_globe(work, o
     asked, research = [], work.research
     research.scholar.online = True
     research.scholar.lookup = SimpleNamespace(aircraft=lambda number: SimpleNamespace(facts={"Type": "Airbus A300", "Owner": owner, "Now": now}, code="3c0001", spots=[]))
-    research.proof.earth.aircraft = lambda code: asked.append(code) or ("9,000 m up", (51.4, 12.2), "http://localhost:4173/x")
+    research.proof.earth.aircraft = lambda code, at=None: asked.append(code) or ("9,000 m up", (51.4, 12.2), "http://localhost:4173/x")
     one = work.album.callsign("D-AEAA", "tail", np.zeros((40, 90, 3), np.uint8), 1.0, 1.0)
     work._callsign(one)
     assert asked == (["3c0001"] if followed else [])

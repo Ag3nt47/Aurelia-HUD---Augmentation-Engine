@@ -135,6 +135,42 @@ for _word in _WORDS:
     _BY_LENGTH.setdefault(len(_word), []).append(_word)
 
 
+def joined(readings: list[tuple[str, int, float]], least: int = 3) -> str:
+    """One line out of several hazy readings of it, each with how often and how well it was read. A smear spoils another letter
+    in every picture: "HILLS TRAMO TOUR", "HILLS TIIMCAR TOUR" and "HILLS TRAMCAE TOUN" have the whole of it between them.
+    "" where there are too few of them, or they are not of the same line."""
+    def like(a: str, b: str) -> float:
+        return SequenceMatcher(None, a.lower(), b.lower(), autojunk=False).ratio()
+    readings = [(text.strip(), times, good) for text, times, good in readings if len(text.strip()) >= 4 and good >= 0.5]
+    if len(readings) < least:
+        return ""
+    middle = max(readings, key=lambda one: sum(like(one[0], other[0]) * other[2] for other in readings))[0]
+    near = [one for one in readings if like(one[0], middle) >= 0.6]
+    if len(near) < least:
+        return ""
+    votes: list[dict[str, float]] = [{} for _ in middle]             # what stands in the place of each letter of the middle one
+    between: list[dict[str, float]] = [{} for _ in range(len(middle) + 1)]
+    for text, times, good in near:
+        weight = min(times, 3) * good
+        filled = [False] * (len(middle) + 1)
+        for what, a, b, c, d in SequenceMatcher(None, middle.lower(), text.lower(), autojunk=False).get_opcodes():
+            for n in range(a, b):
+                mine = text[c + n - a] if c + n - a < d else ""
+                votes[n][mine] = votes[n].get(mine, 0.0) + weight
+            if d - c > b - a:                       # it has more letters here than the middle one
+                between[b][text[c + b - a:d]] = between[b].get(text[c + b - a:d], 0.0) + weight
+                filled[b] = True
+        for n, has in enumerate(filled):
+            if not has:
+                between[n][""] = between[n].get("", 0.0) + weight
+    out = []
+    for n in range(len(middle) + 1):
+        out.append(max(between[n], key=lambda letters: between[n][letters]))
+        if n < len(middle):
+            out.append(max(votes[n], key=lambda letter: (votes[n][letter], letter == middle[n])))
+    return " ".join("".join(out).split())
+
+
 def mended(text: str, score: float) -> str:
     """"Reslaurante" is "Restaurante": only for words of six letters or more that were not read plainly, and off by one or two letters."""
     if score >= 0.97:

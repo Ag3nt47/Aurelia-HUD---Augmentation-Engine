@@ -92,3 +92,20 @@ def test_a_board_that_goes_on_outside_the_picture_is_kept_when_it_says_something
     album, view = Album(), np.zeros((30, 90, 3), np.uint8)
     assert album.sign(["iyeshExp nmat"], [], view, 1.0, 0.9, 12.0, cut=True) is None
     assert album.sign(["Espada com banana e molho de"], [], view, 1.0, 0.9, 12.0, cut=True) is not None
+
+
+def test_several_hazy_readings_have_the_whole_of_a_sign_between_them():
+    from aurelia.mind.closer import joined
+    assert joined([("HILLS TRAMO TOUR", 1, 0.76), ("HILLS TIIMCAR TOUR", 1, 0.66), ("HILLS TRAMCAR TOUN", 1, 0.72)]) == "HILLS TRAMCAR TOUR"
+    assert joined([("CAFE CENTPAL", 1, 0.7), ("CAFE CENTRAL", 1, 0.7), ("CAFF CENTRAL", 1, 0.7)]) == "CAFE CENTRAL"
+    assert joined([("Bank", 1, 0.7), ("Menu", 1, 0.7), ("Hotel", 1, 0.7)]) == ""          # not of one sign
+    assert joined([("CAFE CENTPAL", 1, 0.7), ("CAFE CENTRAL", 1, 0.7)]) == ""             # one against one tells nothing
+
+
+def test_a_sign_never_read_plainly_says_what_its_readings_share():
+    from aurelia.mind.sightings import Album
+    album, view = Album(), np.zeros((30, 90, 3), np.uint8)
+    for n, text in enumerate(("CAFE CENTPAL", "CAFE CENTRAL", "CAFF CENTRAL")):
+        one = album.sign([text], [], view, 1.0 + n, 0.7, 12.0)
+    assert one.text == "CAFE CENTRAL"
+    assert album.sign(["CAFE CENTRAL 1905"], [], view, 5.0, 0.97, 30.0).text == "CAFE CENTRAL 1905"      # nearer, and plain

@@ -140,3 +140,13 @@ def test_an_aircraft_is_asked_for_at_the_globe_by_its_code(monkeypatch):
     assert asked[0] == ("find_aircraft", {"icao24": "abc123"}) and asked[1][1]["follow"] == {"kind": "aircraft", "id": "abc123"}
     monkeypatch.setattr(world, "call", lambda tool, given=None: ("No aircraft", {"total": 0, "rows": []}))
     assert world.aircraft("abc123") == ("not in the air, or not heard there", None, "")
+    monkeypatch.setattr(world, "call", lambda tool, given=None: ("", {"rows": []} if tool == "find_aircraft" else {"url": "http://localhost:4173/?there"}))
+    words, spot, url = world.aircraft("abc123", (15.5, -76.9))              # another tracker hears it over the sea
+    assert "other tracker" in words and spot == (15.5, -76.9) and url.endswith("?there")
+
+
+def test_a_route_that_cannot_be_right_is_not_told():
+    from aurelia.mind.lookup import off_route
+    lhr, muc, jfk = {"lat": 51.47, "lon": -0.46}, {"lat": 48.35, "lon": 11.79}, {"lat": 40.64, "lon": -73.78}
+    assert off_route([{"lat": 15.5, "lon": -76.9}, lhr, muc])               # near Jamaica, from London to Munich
+    assert not off_route([{"lat": 50.0, "lon": 6.0}, lhr, muc]) and not off_route([{"lat": 60.0, "lon": -30.0}, lhr, jfk]) and not off_route([lhr])

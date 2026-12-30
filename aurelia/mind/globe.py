@@ -370,12 +370,17 @@ class Globe:
         _, data = self.call("show_in_gods_eye_view", {"camera": camera, "annotations": marks, **({"street_level": {"provider": "panoramax", "lat": lat, "lon": lon}} if street else {})})
         return str(data.get("url", ""))
 
-    def aircraft(self, code: str) -> tuple[str, Optional[tuple[float, float]], str]:
+    def aircraft(self, code: str, at: Optional[tuple[float, float]] = None) -> tuple[str, Optional[tuple[float, float]], str]:
         """Where the aircraft with this transponder code is by the globe's own source: in words, the spot, and the address that follows
-        it. It knows civil aircraft by that code only, and not by the number painted on them."""
+        it. It knows civil aircraft by that code only, and not by the number painted on them. ``at``: where another tracker hears it,
+        for when this one does not: over the sea each has receivers the other has not."""
         words, data = self.call("find_aircraft", {"icao24": code.lower()})
         row = next((r for r in data.get("aircraft") or data.get("rows") or data.get("results") or next((v for v in data.values() if isinstance(v, list) and v and isinstance(v[0], dict) and "lat" in v[0]), [])
                     if str(r.get("id", "")).lower() == code.lower()), None)
+        if row is None and at is not None:
+            _, shown = self.call("show_in_gods_eye_view", {"camera": {"lat": at[0], "lon": at[1], "altitude_m": 40000, "pitch_deg": -60}, "layers": ["flights"],
+                                                           "annotations": [{"type": "pin", "latitude": at[0], "longitude": at[1], "label": "Last heard here", "color": "cyan"}]})
+            return "not heard by its own source; shown where the other tracker hears it", at, str(shown.get("url", ""))
         if row is None:
             return "not in the air, or not heard there", None, ""
         spot = (float(row["lat"]), float(row["lon"])) if isinstance(row.get("lat"), (int, float)) and isinstance(row.get("lon"), (int, float)) else None

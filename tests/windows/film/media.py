@@ -42,7 +42,9 @@ def show(name, picture):
 
 
 #: Pieces of films without anything of hers over them: how many of the signs in them are found is counted on these.
-CLIPS = ()
+CLIPS = (("funchal_hd", "Old Town Funchal, Madeira. Narrow Restaurant Street With Art On Doors -- Nice Walks.webm", 300, 60),
+         ("lisbon_hd", "Lisboa ~ Lisbon Trams, June 2018.webm", 25, 20),
+         ("market_hd", "20251106 213507 Shengli night market walk (temp).webm", 20, 20))
 
 
 def clips():
@@ -52,15 +54,15 @@ def clips():
     for name, title, start, long in CLIPS:
         got = json.loads(get(API, {"action": "query", "format": "json", "formatversion": 2, "titles": f"File:{title}", "prop": "videoinfo", "viprop": "url|size|derivatives"}))
         info = (got["query"]["pages"][0].get("videoinfo") or [{}])[0]
-        sizes = [d for d in info.get("derivatives") or [] if (d.get("height") or 0) in (720, 1080)]
+        sizes = [d for d in info.get("derivatives") or [] if (d.get("height") or 0) in (1080, 1440)]
         src = min(sizes, key=lambda d: d["height"])["src"] if sizes else info.get("url")
         if not src:
             print("MEDIA no clip", title, flush=True)
             continue
         open("whole", "wb").write(get(src, most=400_000_000))      # all of it: it is not served from the middle
         done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-y", "-ss", str(start), "-i", "whole", "-t", str(long), "-an",
-                               "-vf", "scale=1280:-2,fps=25", "-c:v", "libx264", "-crf", "26", "-preset", "medium", f"{name}.mp4"], capture_output=True, text=True, timeout=400)
-        print("MEDIA clip", name, src, done.stderr[-300:], flush=True)
+                               "-vf", "scale=1920:-2,fps=25", "-c:v", "libx264", "-crf", "24", "-preset", "medium", f"{name}.mp4"], capture_output=True, text=True, timeout=400)
+        print("MEDIA clip", name, src, info.get("width"), info.get("height"), done.stderr[-300:], flush=True)
         if done.returncode == 0:
             data = base64.b64encode(open(f"{name}.mp4", "rb").read()).decode()
             print("\n".join(f"PIC {name}.mp4 {data[i:i + 16000]}" for i in range(0, len(data), 16000)), flush=True)
@@ -71,6 +73,8 @@ try:
     clips()
 except Exception as error:
     print("MEDIA clips failed", repr(error)[:300], flush=True)
+if CLIPS:
+    raise SystemExit
 n = 0
 seen = set()
 for words in VIDEOS:

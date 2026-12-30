@@ -16,6 +16,8 @@ from typing import Any, Iterable, Optional
 
 import numpy as np
 
+from . import closer
+
 SIGN, VEHICLE, CALLSIGN = "sign", "vehicle", "aircraft number"
 VIEWS, MOST = 3, 160            # views kept of each; and how many are kept in all
 READ_AFTER_S = 0.7              # a sign is given this long to come nearer and be read once more, unless it is gone before
@@ -187,6 +189,8 @@ class Album:
             # Read as most often; of those what says most, and then what was read best. A reading of more lines is the whole board.
             before = one.lines
             one.lines = max(one.said, key=lambda said: (min(one.said[said][0], 3) + (len(said) > 1) + 2 * (one.said[said][1] - 0.8), len("".join(said)), one.said[said][1]))
+            if of is None and not one.fixed and len(one.said) >= 3 and max(good for _, good in one.said.values()) < 0.9:
+                one.lines = self._between(one)
             if of is not None:
                 one.fixed = lines
             elif one.fixed and score >= 0.95 and len(flat(text)) > len(flat("".join(one.fixed))):
@@ -199,6 +203,15 @@ class Album:
             if one.done and one.found is None and one.tries < 3 and one.lines != before and not alike(" ".join(before), one.text):
                 one.done, one.english, one.language = False, "", ""       # it says something else than was looked up
             return one
+
+    @staticmethod
+    def _between(one: Sighting) -> tuple[str, ...]:
+        """No picture had it plainly: what its readings have in common, line by line."""
+        found = []
+        for line in one.lines:
+            same = [(other, times, good) for said, (times, good) in one.said.items() for other in said if SequenceMatcher(None, flat(line), flat(other), autojunk=False).ratio() >= 0.55]
+            found.append(closer.mended(closer.joined(same), 0.0) or line)
+        return tuple(found)
 
     def forget_marks(self, marks: Iterable[str]) -> None:
         """What turned out to be laid over the video, and no part of the street: it came along from one scene into the next. The

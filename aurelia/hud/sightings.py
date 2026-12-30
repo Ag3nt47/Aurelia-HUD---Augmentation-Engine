@@ -288,7 +288,7 @@ class Sightings(QObject):
                 self._known_by_number(one, found.facts)
             if found.facts.get("Owner") not in (None, PRIVATE, COMPANY) and found.facts.get("Now") != UNSHOWN and found.code:       # those who may be followed, as everywhere
                 one.spot = next(((s["lat"], s["lon"]) for s in found.spots if s.get("label") == one.text), None)
-                there = self.research.proof.earth.aircraft(found.code)
+                there = self.research.proof.earth.aircraft(found.code, one.spot)
                 if there is not None:
                     one.spot, one.globe = there[1] or one.spot, there[2]
                     one.rows = {**one.rows, "God's Eye View": there[0]}

@@ -50,7 +50,7 @@ from aurelia.mind.lookup import Lookup
 for number in ("G-ZBKA", "D-AIXA"):
     try:
         found = Lookup().aircraft(number)
-        print("TAIL", number, found.facts, "code", found.code, found.spots, "| globe:", mine.aircraft(found.code) if found.code else "", flush=True)
+        print("TAIL", number, found.facts, "code", found.code, found.spots, "| globe:", mine.aircraft(found.code, next(((s["lat"], s["lon"]) for s in found.spots if s.get("label") == number), None)) if found.code else "", flush=True)
     except Exception as error:
         print("TAIL", number, repr(error)[:300], flush=True)
 for tool, given in (("get_terrain_height", {"points": [{"lat": SPOT[0], "lon": SPOT[1]}]}), ("get_map_features", {"location": {"lat": SPOT[0], "lon": SPOT[1]}, "kind": "administrative_areas"}),
