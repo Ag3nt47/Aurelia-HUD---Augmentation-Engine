@@ -121,9 +121,9 @@ def by_table(text: str) -> str:
         if form in known:
             return known[form]
     if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f]", text):         # written without gaps: what sort of place it is stands at the end
-        flat = re.sub(r"\s", "", plain(text))
+        flat, price = re.fullmatch(r"(.*?)(\d*)", re.sub(r"\s", "", plain(text)), re.S).groups()       # "大份50": a price stands behind it
         long = max((key for key in known if len(key) >= 2 and flat.endswith(key) and not key.isascii()), key=len, default="")
-        return known[long] if long else ""
+        return f"{known[long]} {price}".strip() if long else ""
     words = bare(text).split()
     for many in range(min(4, len(words) - 1), 0, -1):
         for part, rest in ((words[:many], words[many:]), (words[-many:], words[:-many])):

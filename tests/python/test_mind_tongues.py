@@ -62,3 +62,10 @@ def test_nothing_is_made_of_what_was_read_badly_or_is_english_already(monkeypatc
     monkeypatch.setattr(t, "_translate", lambda key, text: ("Delhi with Mur", -0.1))
     assert t.english("Delhi com Mur", "PT") is None                    # the same words again are no translation
     assert t.english("Farmácia", "PT", read=0.7).english == "Pharmacy"  # the table needs no sentence
+
+
+def test_what_the_stalls_of_a_night_market_sell():
+    """The translator makes nothing of most dishes, or "The octopus"."""
+    for text, english in (("豆乳雞塊", "Fried chicken in fermented tofu"), ("章魚小丸子", "Octopus balls"), ("現炸排骨酥", "Fried pork ribs"), ("綠豆沙牛乳", "Mung bean milk"),
+                          ("大份50", "Large portion 50"), ("小份 35", "Small portion 35"), ("ワソマン", "Driver only"), ("石板烤香腸", "Sausage")):
+        assert tongues.by_table(text) == english, text

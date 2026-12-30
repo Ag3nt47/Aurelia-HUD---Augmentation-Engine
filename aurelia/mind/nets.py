@@ -211,14 +211,16 @@ class Nets:
     def street(self, picture: np.ndarray, turn: int, least: float = 0.6, known: Optional[Callable[[Box], bool]] = None, both: bool = True, **more: Any) -> list[Written]:
         """One of the looks at a street that goes by: the whole picture, and by turns its left or its right part from nearer. What is
         small, far away or in the dark is found only there. What the first look read well is not read again in the second.
-        Without ``both`` it is one or the other, for a slow computer."""
+        Every third turn the second look is from afar instead, for the largest boards. Without ``both`` it is one or the other, for a slow computer."""
         height, width = picture.shape[:2]
         found: list[Written] = []
         if both or turn % 2 == 0:
             found = self.writing(clearer(picture), least, longest=1600 if max(height, width) >= 1500 else 1280, known=known, **more)
             if not both:
                 return found
-        x0, x1, y1 = STREET[(turn if both else turn // 2) % len(STREET)]
+        step = (turn if both else turn // 2) % (len(STREET) + 1)
+        from_afar = step == len(STREET)         # letters a hand high are taken for shapes, unless the picture is looked at small
+        x0, x1, y1 = (0.0, 1.0, 1.0) if from_afar else STREET[step]
         left, right, bottom = round(x0 * width), round(x1 * width), round(y1 * height)
         there = [one.box for one in found if one.score >= 0.9]
 
@@ -226,7 +228,7 @@ class Nets:
             box = (box[0] + left, *box[1:])
             return any(_shared(box, other) > 0.4 for other in there) or known is not None and known(box)
         # What the cut through the picture goes through is half a word, and read whole at another turn.
-        near = [replace(one, middle=(one.middle[0] + left, one.middle[1])) for one in self.writing(clearer(picture[:bottom, left:right]), least, longest=1280, known=seen, **more)
+        near = [replace(one, middle=(one.middle[0] + left, one.middle[1])) for one in self.writing(clearer(picture[:bottom, left:right]), least, longest=800 if from_afar else 1280, known=seen, **more)
                 if (left == 0 or one.box[0] > 6) and (right == width or one.box[0] + one.box[2] < right - left - 6) and one.box[1] + one.box[3] < bottom - 4]
         better = [one for one in near if all(one.score >= other.score or _shared(one.box, other.box) < 0.3 for other in found)]
         return [one for one in found if all(_shared(one.box, other.box) < 0.3 for other in better)] + better
