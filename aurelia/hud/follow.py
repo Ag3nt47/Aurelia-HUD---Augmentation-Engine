@@ -400,6 +400,7 @@ class Follower(QObject):
         self._newest: Optional[tuple[float, Any, Any]] = None        # when, the picture for finding, the same as sharp as it is
         self._threads: list[threading.Thread] = []
         self._met: set[int] = set()
+        self._trams: set[int] = set()                       # those that were counted anew as what they are
         self._last: dict[int, tuple] = {}                   # of each one that was counted: its name, box, speed and when it was last seen
         self._run, self._scale = 0, 1.0
         self._pid, self._beneath = 0, None                  # the program it plays in, and what tells whose window is where
@@ -439,7 +440,7 @@ class Follower(QObject):
         self.looks = self.frames = 0
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
         self._rounds, self._came = Rounds(), []
-        self._met, self._names, self.refused, self._left_alone, self._last = set(), {}, {}, None, {}
+        self._met, self._trams, self._names, self.refused, self._left_alone, self._last = set(), set(), {}, {}, None, {}
         self.finds, self.plates, self._plate_seen, self._plate_kept, self._plate_by, self._grey = Finds(), {}, {}, {}, {}, None
         if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
             self.counted = before[0]
@@ -569,6 +570,21 @@ class Follower(QObject):
             self.refused.setdefault(number, set()).add(wrong.lower())
             large = self._names.get(number, ("", 0, 0.0, 0))[2]
             self._names[number] = (name, max(chance, 50) if name else 0, max(large, 1e9 if name else 0.0), 3 if name else 0)
+
+    def settled(self, number: int, name: str, chance: int) -> None:
+        """What its best views together showed, looked at in peace: that goes before every quick look, and none comes after it. What was
+        said of it by the person stays."""
+        with self._lock:
+            known = self._names.get(number, ("", 0, 0.0, 0))
+            if name.lower() in self.refused.get(number, set()) or known[2] >= 1e9 and known[0]:
+                return
+            self._names[number] = (name, max(chance, 50), max(known[2], 1.0), 3)
+            track = self.tracker.track(number)
+            if name.lower() == "tram" and track is not None and number in self._met and number not in self._trams and self.counted[track.name] > 0:
+                self._trams.add(number)             # it was counted as a bus or a train
+                self.counted[track.name] -= 1
+                self.counted["Tram"] += 1
+                self.counted += Counter()           # none that is at nought
 
     def right(self, number: int, name: str, chance: int) -> None:
         with self._lock:
@@ -973,6 +989,8 @@ class Follower(QObject):
         name, chance = self._name(piece.copy(), kind, frozenset(self.refused.get(number, ())))
         if run == self._run:
             before = self._names.get(number, ("", 0, 0.0, 0))
+            if before[3] >= 3:
+                return time.monotonic() - began         # its best views were gone through in the meantime: they know better
             best = (name, chance) if chance >= before[1] else before[:2]
             self._names[number] = (*best, box[2] * box[3], before[3] + 1)
         return time.monotonic() - began
