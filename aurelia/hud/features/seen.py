@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from ...mind import moments, sidebyside
 from ...mind.articles import _list
 from ...mind.code import error_in
-from ...mind.commands import Command
+from ...mind.commands import Command, hers
 from ...mind.recollection import LEAST_TEXT, SORTS, Belongs, Page, Recollection, Rules, asked_for, bare
 from ...mind.understanding import subject_of
 from ...spatial.paths import data_dir
@@ -40,6 +40,11 @@ PICTURE_EVERY_S = 120.0         # and no more often than this
 AWAY_S = 120.0                  # nobody has moved for so long: the time no longer counts as looked at
 
 _SIGN = r"\bi (?:had|saw|read|was (?:reading|looking at|working on|writing|watching|on)|looked at|opened|visited|wrote|worked on|watched)\b"
+#: What a sentence that states something begins with: a short name. No order, no question, no thought about it: those are for others.
+_THING = (r"(?!(?:what|who|whose|which|this|that|these|those|it|he|she|they|we|you|i|there|here|where|how|when|why|if|whether|because|and|but|or|so|not|no|yes|maybe|perhaps|does|do|did|is|are|was|were|has|have|can|could|will|would|should|shall|may|might|let|please|"
+          r"everything|nothing|anything|something|everybody|everyone|nobody|somebody|someone|all|none|"
+          r"type|write|say|tell|remind|remember|note|ask|find|check|think|guess|suppose|believe|know|hope|show|search|look|open|read|copy|send|add|put|forget|explain|translate|draft|make|call|replace|delete|imagine|assume|pretend|prove|see|save|create|give|get)\b)"
+          r"(?!.*\b(?:not|never|no longer|still|also|only|really|probably|maybe) (?:belongs?|is)\b)(?:(?:the|my|our) )?[\w.'’&-]+(?: [\w.'’&-]+){0,3}?")
 _OFF = "I keep no memory of the screen. To start one, type “turn on screen memory”, or use the menu."
 
 
@@ -67,6 +72,7 @@ class Seen(Follows):
     prompts = ("From now on I remember what is on the screen, on this computer only. The mark at the lower left shows it. “Forget the last hour” takes it back.",
                "The memory of the screen is off, and all it held is deleted.")
     when_off = {name: _OFF for name in ("recall", "compare", "forget", "pause", "resume", "status")}
+    by_name = ("pause", "resume", "status")
     orders = (
         ("compare", rf"((?:compare|put|lay|hold) (?!.*\b(?:articles?|stories|story|pictures?|photos?)\b)(?=.*(?:{_SIGN}|{moments.WORDS})).{{2,80}}? (?:with|to|against|beside|next to) .{{2,120}}?)"),
         ("recall", rf"((?:(?:pull|bring|dig|call) (?:back )?up|bring back|find|show me|get(?: me)?(?: back)?|where (?:is|was)|what was|open) (?=.*{_SIGN}).{{3,160}}?"
@@ -74,7 +80,7 @@ class Seen(Follows):
                    rf"|what (?:was|were) (?:i|we) (?:just |last )?(?:reading|looking at|working on|doing|writing|watching)\b.{{0,140}}?"
                    rf"|what (?:did i (?:read|see|look at|have open|work on)|had i open)\b.{{0,140}}?"
                    rf"|when did i (?:last )?(?:see|read|look at|open|visit|work on) .{{2,120}}?)"),
-        ("belongs", r"(?:what|who) (?:all )?(?:belongs|goes with|is (?:tied|connected|linked|related)|goes together)(?: (?:to|with))? (?!(?:me|you|us|this|that|it)\b)(.{2,80}?)"),
+        ("belongs", r"(?:(?:tell|show) me )?(?:what|who) (?:all )?(?:belongs|goes with|is (?:tied|connected|linked|related)|goes together)(?: (?:to|with))? (?!(?:me|you|us|this|that|it)\b)(.{2,80}?)"),
         ("forget", rf"forget ((?:about )?(?:the |my )?{moments.WORDS}(?: .{{2,30}}?)?|(?:absolutely )?everything(?: (?:on|from) (?:the|my) screen| you(?:'ve| have)? (?:saw|seen|kept|remembered?)(?: .{{2,30}}?)?)?"
                    r"|(?:all )?(?:the|your) (?:screen )?memory(?: of the screen)?|this (?:window|page|app|program|site|document|tab)|what (?:i|you) (?:just )?(?:did|saw|looked at|read|was (?:doing|reading|looking at)) .{3,40}?)"),
         ("never", r"(?:never|do not|don'?t|stop) (?:remember|remembering|keep|keeping) (?:anything (?:from|of|in) )?(this (?:window|page|app|program|site|website|document|tab)|(?:\w[\w .-]{1,30}\.[a-z]{2,8}))"),
@@ -82,8 +88,8 @@ class Seen(Follows):
         ("resume", r"(?:start|resume|go on|keep|continue)(?: on)? remembering(?: (?:the |my )?(?:screen|again|things|what i (?:do|see|read)|what you see))?|remember (?:the|my) screen(?: again)?"),
         ("status", r"(?:what|how much|how long) do you (?:remember|keep) (?:of|from) (?:the|my) screen|(?:what|how much) is in (?:the|your) screen memory|(?:are you|do you) (?:remembering|remember|recording|keeping) (?:the|my) screen"),
         ("days", rf"(?:remember|keep) (?:the screen|my screen|what (?:you|i) (?:see|saw|do)|screen memory|memories) (?:for )?({moments.N} (?:days?|weeks?|months?))"),
-        ("tie", r"((?!(?:what|who|which|this|that|it|he|she|they|does|do|how|why|where|when|everything|all)\b)\S.{0,60}? belongs? to (?!(?:me|you|us|him|her|them|it|this|that)\b).{2,60}?)"),
-        ("is", rf"((?!(?:what|who|which|this|that|it|he|she|there|here|where|how|when|why|everything|nothing)\b)\w[\w .'’-]{{1,40}}? is (?:(?:my|our|one of my) (?:{'|'.join(SORTS)})s?|a (?:{'|'.join(SORTS)}) of (?:mine|ours)|a project))"),
+        ("tie", rf"({_THING} belongs? to (?!(?:me|you|us|him|her|them|it|this|that)\b)(?:(?:the|my|our) )?[\w.'’&-]+(?: [\w.'’&-]+){{0,3}}?)(?!.*\?)"),
+        ("is", rf"({_THING} is (?:(?:my|our|one of my) (?:{'|'.join(SORTS)})s?|a (?:{'|'.join(SORTS)}) of (?:mine|ours)|a project))(?!.*\?)"),
     )
 
     def setup(self) -> None:
@@ -123,6 +129,9 @@ class Seen(Follows):
         """All of it goes with the switch, and the windows that show some of it. The rules stay: what is never to be kept is not kept the next time either."""
         for name in ("found", "belongs", "beside"):
             self.take_back(name)
+        if self.rules is not None and self.rules.paused:        # switched on again it begins, and does not stand still
+            self.rules.paused = False
+            self.rules.save()
         (self.store or Recollection(self.folder())).erase()
 
     def _state(self) -> str:
@@ -204,6 +213,25 @@ class Seen(Follows):
             self.note("I cannot write down what is on the screen any more. The disk may be full.")
 
     # -- what is asked ----------------------------------------------------------------------------------------------------
+    def minds(self, order: Command) -> bool:
+        """What sounds like a fact may be an order of hers: "remind me that Tom is my client"."""
+        return order.name not in ("tie", "is") or hers(order.text) is None
+
+    def parting(self, typed: bool) -> bool:
+        """Heard, and not typed: nothing more is kept from this moment, and what there is goes only after a yes."""
+        if typed:
+            return False
+        self._pause(True)
+        self.say("I remember nothing more. Switching it off also deletes all I kept from the screen. Shall I?")
+        self.hud.chat.offer = self.order("off")
+        return True
+
+    def _pause(self, paused: bool) -> None:
+        self.rules.paused = paused
+        self.rules.save()
+        self.stay = None
+        self._light()
+
     def obey(self, order: Command, typed: bool) -> bool:
         name, text = order.name, order.text
         if name == "recall":
@@ -220,11 +248,11 @@ class Seen(Follows):
             self._with(lambda store: store.forget(), lambda _: self.say("Everything I kept from the screen is gone."))
         elif name == "never":
             self._never(text)
+        elif name == "off":                     # a yes to the question when it was switched off by voice
+            self.hud.features.switch(self.key, False)
+            self.say(self.prompts[1])
         elif name in ("pause", "resume"):
-            self.rules.paused = name == "pause"
-            self.rules.save()
-            self.stay = None
-            self._light()
+            self._pause(name == "pause")
             self.say("I remember nothing more. What I have stays until you say forget everything." if name == "pause" else "I am remembering the screen.")
         elif name == "status":
             self._with(lambda store: (*store.size(), store.bytes()), self._how_much)
@@ -237,7 +265,7 @@ class Seen(Follows):
             self.say(f"I keep what was on the screen for {self.rules.days} day{'s' if self.rules.days != 1 else ''}.")
         elif name in ("tie", "is"):
             thing, to = re.split(r"\s+belongs? to\s+" if name == "tie" else r"\s+is\s+", text, maxsplit=1, flags=re.IGNORECASE)
-            strip = lambda words: re.sub(r"^(?:note that|remember that|the|my|our)\s+", "", words.strip(" .!"), flags=re.IGNORECASE)
+            strip = lambda words: re.sub(r"^(?:the|my|our)\s+", "", words.strip(" .!"), flags=re.IGNORECASE)
             if name == "is":
                 sort = next(SORTS[word] for word in re.findall(r"\w+", to.lower()) for word in (word, word.rstrip("s")) if word in SORTS)
                 self._with(lambda store: store.tell(strip(thing), kind=sort, at=time.time()))
@@ -363,9 +391,9 @@ class Seen(Follows):
             self._drop_stay()
             self._with(lambda store: store.forget(**which), self._forgotten)
             return
-        stretch, _ = moments.read(text)
-        if stretch is None:
-            self.say("I did not understand which time. Say “forget the last hour”, or “forget yesterday”.")
+        stretch, rest = moments.read(text, wide=True)
+        if stretch is None or moments.UNREAD.search(rest):          # part of a time that was not understood: the wrong day would go
+            self.say("I did not understand which time, so nothing is deleted. Say “forget the last hour”, or “forget yesterday”.")
             return
         self._epoch += 1                        # what is on its way in is of that time too
         now = time.time()
@@ -463,8 +491,7 @@ class Seen(Follows):
             pages = [page for page in pages if bare(page.subject) != mine or page.app != app]
             if not pages or other:
                 return "nothing then", None, None
-            best = max(((sidebyside.compare(page.text, texts[-1]), page) for page in pages[:6]), key=lambda one: one[0].matched)
-            return "ok", *best
+            return "ok", *sidebyside.nearest([(page.text, page) for page in pages[:6]], texts[-1])
         self.work(look, lambda found: self._show_beside(found, title, app, then))
         return True
 

@@ -66,7 +66,7 @@ class WorkAhead(Follows):
     names = ("working ahead", "work ahead", "preparing", "preparing things", "drafting ahead")
     on_by_default = False
     holds = Latest
-    prompts = ("I prepare things ahead now: replies, errors, pull requests, bookings and forms. I send nothing and press nothing. Where online look-ups are on, I may look up a public pull request, or an error without the names in it. The mark at the lower left shows it.",
+    prompts = ("I prepare things ahead now: replies, errors, pull requests, bookings and forms. I send nothing and press nothing. Where online look-ups are on, I may look up a public pull request, or an error by its kind and the common words in it. The mark at the lower left shows it.",
                "I prepare nothing ahead any more, and what was ready is gone.")
     when_off = {name: _OFF for name in ("got", "doing")}
     orders = (

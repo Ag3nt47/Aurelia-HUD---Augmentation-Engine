@@ -9,7 +9,7 @@ import pytest
 from aurelia.mind import drafts
 from aurelia.mind.agenda import Agenda, Event
 from aurelia.mind.ahead import Halted, Turn
-from aurelia.mind.code import searchable
+from aurelia.mind.code import common_words, searchable
 from aurelia.mind.drafts import Means, Window, any_reply, failure_in, gone_well, look_for, prepare
 
 NOW = datetime(2027, 1, 4, 9, 0).astimezone()       # a Monday
@@ -190,10 +190,10 @@ def test_the_internet_is_asked_only_where_no_rule_fits_and_hears_no_names():
         return {"items": [{"title": "Widget &amp; frobnication", "link": "https://stackoverflow.com/questions/5/a"}, {"title": "x", "link": "https://evil.example/"}]}
     made(shell(TRACE), web=web)
     assert asked == []
-    ready = made(shell(TRACE.replace("json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)", "WidgetError: cannot frobnicate the widget 'falcon' for alex@corp.example in falcon_core.py at C:\\Users\\alex\\x")), web=web)
+    ready = made(shell(TRACE.replace("json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)", "WidgetError: cannot open the shared memory segment 'falcon' for alex@corp.example in falcon_core.py at C:\\Users\\alex\\x")), web=web)
     assert ready.links == (("Widget & frobnication", "https://stackoverflow.com/questions/5/a"),)
     said = asked[0][1]["q"]
-    assert "frobnicate the widget" in said and not any(word in said.lower() for word in ("falcon", "alex", "corp", "users"))
+    assert said.startswith("cannot open the shared memory segment") and not any(word in said.lower() for word in ("widget", "falcon", "alex", "corp", "users"))
 
     def down(*a, **k):
         raise OSError("no")
@@ -201,7 +201,51 @@ def test_the_internet_is_asked_only_where_no_rule_fits_and_hears_no_names():
 
 
 def test_a_search_by_hand_keeps_more_than_one_nobody_asked_for():
-    assert "'pandas'" in searchable("ModuleNotFoundError", "No module named 'pandas'") and "pandas" not in searchable("ModuleNotFoundError", "No module named 'pandas'", strict=True)
+    assert "'pandas'" in searchable("ModuleNotFoundError", "No module named 'pandas'") and "pandas" not in common_words("ModuleNotFoundError", "No module named 'pandas'")
+
+
+@pytest.mark.parametrize("line, asked", [
+    ("RuntimeError: login failed for alex with token Zebra-9x", "RuntimeError login failed for with token"),
+    ("OperationalError: connection to server at 10.2.3.4 failed for user bob", "OperationalError connection to server at failed for user"),
+    ("ERROR: Project Falcon Merger budget exceeded", None), ("LookupError: Account Lopez not found", "LookupError account not found"),
+    ("FalconMergerError: cannot open the shared file", "cannot open the shared file"), ("ValueError: Lopez", None)])
+def test_a_look_up_nobody_asked_for_says_nothing_but_common_words(line, asked):
+    sent = []
+    prepare("build", shell(TRACE.replace("json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)", line)), Means(diary(), web=lambda url, params=None, **more: sent.append(params["q"]) or {}), Turn())
+    assert sent == ([asked] if asked else [])
+
+
+#: As it was reported: a Wednesday, half past three.
+THEN = datetime(2026, 12, 30, 15, 30).astimezone()
+
+
+@pytest.mark.parametrize("words, day, hours", [
+    ("Are you free on 12.01.2027 at 10:00 for a call?", "2027-01-12", "10:00-11:00"),
+    ("Are you free on 13/01/2027 at 10:00 for a call?", "2027-01-13", "10:00-11:00"),
+    ("Are you free on Tuesday 12/01/2027 at 10:00 for a call?", "2027-01-12", "10:00-11:00"),        # the weekday settles which way round it is
+    ("Are you free on the 12th at 10:00 for a call?", "2027-01-12", "10:00-11:00"),
+    ("Party on Saturday 2 January 2027 from 19:00 until 1am, would you like to come over?", "2027-01-02", "19:00-01:00"),
+    ("Instead of Friday at 10, could we meet on Monday at 11?", "2027-01-04", "11:00-12:00"),
+    ("Could we meet on Monday at 11 instead of Friday at 10?", "2027-01-04", "11:00-12:00"),
+    ("We moved our meeting from Friday at 10 to Monday at 11, does that work for you?", "2027-01-04", "11:00-12:00"),
+    ("I can't make Friday at 10, how about Monday at 11 for the call?", "2027-01-04", "11:00-12:00"),
+    ("Can we meet the day after tomorrow at 10?", "2027-01-01", "10:00-11:00"), ("Can we meet tonight at 8?", "2026-12-30", "20:00-21:00"), ("Can we meet on Friday at 10.30?", "2027-01-01", "10:30-11:30"),
+    ("Why don't we meet on Friday at 10?", "2027-01-01", "10:00-11:00")])
+def test_the_day_that_was_proposed_is_the_one_accepted(words, day, hours):
+    agenda = Agenda(clock_now=lambda: THEN)
+    event = prepare("invitation", mail(words), Means(agenda), Turn()).event
+    assert (f"{event.start:%Y-%m-%d}", f"{event.start:%H:%M}-{event.end:%H:%M}") == (day, hours)
+
+
+@pytest.mark.parametrize("words", [
+    "Are you free on 12/01/2027 at 10:00 for a call?", "Are you free on 1/12 at 10am for a call?", "Are you free in two weeks at 10:00 for a call?", "Can we meet on Monday the 12th at 10:00?", "Would 3pm work for you?",
+    "Can we meet before Friday?", "Can we meet 5-6 January?", "No need to meet on Friday at 10 any more, let's talk next week.", "Sorry, the call on Friday at 10 is cancelled. Let's talk another day.",
+    "The call, Friday at 10, is cancelled. Would you like to meet another time?", "The call on Friday, 8 January, at 10:00 is cancelled, shall we find another time to meet?", "Can we move our call from Friday at 10?"])
+def test_a_day_that_is_not_certain_is_asked_for_and_never_accepted(words):
+    agenda = Agenda(clock_now=lambda: THEN)
+    ready = prepare("invitation", mail(words), Means(agenda), Turn())
+    assert ready.event is None and "works for me" not in ready.text and "suits me" not in ready.text and ready.text.endswith("?") and "free then" not in ready.said
+    assert prepare("invitation", mail("Are you free on Friday at 10?", title="Cancelled: Falcon review - Mozilla Thunderbird"), Means(agenda), Turn()) is None
 
 
 # -- pull requests

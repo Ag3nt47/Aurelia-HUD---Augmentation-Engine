@@ -3,12 +3,14 @@
 import dataclasses
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from aurelia.hud.features import servers as feature_file
 from aurelia.hud.features.servers import _arguments
+from aurelia.control import toolwire
 from aurelia.control.toolhub import given
 from aurelia.mind.brain import Call, ClaudeBrain, OpenBrain, Reply, ScriptedBrain, Tool
 from aurelia.mind.commands import understand
@@ -273,6 +275,21 @@ def test_switched_off_its_programs_end_and_its_tools_go(app, hud):
     assert process.poll() is not None and hud.noted.names == [] or until(app, lambda: process.poll() is not None)
     assert "mcp__notes__wipe" not in hud.features.offers() and run(hud, "mcp__notes__wipe").failed
     assert understand("list the tool servers") is None or not understand("list the tool servers").name.startswith("servers.")
+
+
+def test_switching_off_holds_nobody_up_and_leaves_no_program_behind(app, hud, monkeypatch):
+    started, real = [], toolwire.subprocess.Popen
+    monkeypatch.setattr(toolwire.subprocess, "Popen", lambda *a, **k: started.append(real(*a, **k)) or started[-1])
+    (hud.folder / "mcp.json").write_text(json.dumps({"mcpServers": {f"s{n}": {"command": sys.executable, "args": [SERVER, "deaf"]} for n in range(3)}}))
+    for n in range(6):
+        hud.features.switch("servers", False)
+        hud.features.switch("servers", True)
+        until(app, lambda: False, 0.03 * n)
+    assert until(app, lambda: len(started) >= 3 and len(hud.feature.hub.servers) == 3 and all(s.line is not None and s.line.pid for s in hud.feature.hub.servers.values()))
+    began = time.monotonic()
+    hud.features.switch("servers", False)
+    assert time.monotonic() - began < 0.5
+    assert until(app, lambda: all(process.poll() is not None for process in started), 12.0)
 
 
 def test_nothing_is_started_under_a_game(app, hud):

@@ -60,7 +60,7 @@ ledger, as everything she does, without keys. A model may read or write these fi
 
 ## How to switch it off
 
-"Turn off tool servers", or the menu. The programs end and their tools are gone. The files stay.
+"Turn off tool servers", or the menu. Their tools are gone at once, and the programs end by themselves within a few seconds, in the background. The files stay.
 
 ## What it does not do
 

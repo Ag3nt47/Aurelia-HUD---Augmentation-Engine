@@ -1,6 +1,7 @@
 """The memory of the screen in the HUD: what is kept while it is on, what never is, and what it answers."""
 
 import time
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -69,11 +70,70 @@ def test_off_it_keeps_nothing_and_says_how_to_begin(helper, seen):  # noqa: F811
     helper._on_focus(on("tides.txt", TIDES))
     helper.features.tick(False)
     assert seen.stay is None and not seen.folder().exists()
-    helper.hear("what was I reading about tides", typed=True)
+    helper.hear("stop remembering", typed=True)
     assert "turn on screen memory" in helper.said[-1]
+    helper.talk.brain, helper.brain_choice = None, "none"
+    helper.hear("what was I reading about tides", typed=True)
+    assert len(helper.said) == 2 and "turn on screen memory" in helper.said[-1]
     helper.hear("turn on screen memory", typed=False)           # a voice in the room does not begin it
     assert not seen.on and "type it" in helper.said[-1]
     assert understand("Maria belongs to Falcon") is None and "recall_screen" not in helper.features.offers()
+
+
+def test_off_it_takes_nothing_from_her_other_orders_and_from_a_model(app, helper, seen):  # noqa: F811
+    assert [understand(text).name for text in ("compare this with the price I had yesterday", "where is the restaurant I visited", "open the file I was working on")] == ["side_by_side", "map", "open_app"]
+    for text in ("what was I doing wrong", "find the bug I was working on this morning in the code", "when did I open my bakery"):
+        assert understand(text) is None, text
+    helper.talk.start()
+    helper.hear("what was I working on yesterday?", typed=True)
+    assert until(app, lambda: "It is due Friday." in helper.said) and "yesterday" in str(helper.brain.heard)
+
+
+@pytest.mark.parametrize("text, name", [("remind me that Tom is my client", "remind"), ("type this belongs to Anna", "type"), ("remember that Tom is my client", "remember"), ("Tell me what belongs to Falcon", "seen.belongs"), ("the red folder belongs to Falcon", "seen.tie"), ("Tom Berg is my client.", "seen.is")])
+def test_a_statement_is_a_short_name_and_her_orders_come_first(lit, text, name):
+    assert understand(text).name == name
+
+
+def test_what_only_sounds_like_a_statement_is_noted_nowhere(lit):
+    for text in ("Tell me if Greenland belongs to Denmark", "Greenland belongs to Denmark, right?", "Maria belongs to Falcon?", "I think this car belongs to my neighbour, can you check the plate", "nobody is my friend",
+                 "Greenland no longer belongs to Denmark", "the man that I met at the station is my client"):
+        assert understand(text) is None, text
+
+
+def test_switched_off_by_voice_it_stops_at_once_and_deletes_after_a_yes(app, helper, lit):  # noqa: F811
+    look(helper, lit, on("tides.txt", TIDES))
+    assert count(app, lit, 1)
+    helper.hear("turn off memory", typed=False)
+    assert lit.on and lit.rules.paused and helper.said[-1].endswith("Shall I?") and len(pages(lit)) == 1
+    look(helper, lit, on("other.txt", OLD))
+    helper.hear("no", typed=False)
+    assert lit.stay is None and len(pages(lit)) == 1
+    helper.hear("turn off memory", typed=False)
+    helper.hear("yes", typed=False)
+    assert not lit.on and not (lit.folder() / "seen.sqlite3").exists() and "deleted" in helper.said[-1]
+    helper.hear("turn on screen memory", typed=True)
+    assert lit.on and not lit.rules.paused
+
+
+def test_only_the_day_that_was_named_is_forgotten(app, helper, lit):  # noqa: F811
+    midnight = datetime.combine(datetime.now().date(), datetime.min.time())
+    if (datetime.now() - midnight).seconds < 1900:
+        pytest.skip("just after midnight there is no such time today")
+    for name, at in (("today.txt", midnight + timedelta(minutes=10)), ("yesterday.txt", midnight - timedelta(hours=23, minutes=50))):
+        lit._now(lambda store: store.add("Editor", name, f"{TIDES} {name}", at.timestamp(), at.timestamp() + 60))
+    helper.hear("forget yesterday between 0:05 and 0:30", typed=False)
+    assert until(app, lambda: helper.said and helper.said[-1] == "Forgotten.") and [page.title for page in pages(lit)] == ["today.txt"]
+    helper.hear("forget last week between 9 and 11", typed=False)
+    assert "nothing is deleted" in helper.said[-1] and len(pages(lit)) == 1
+    helper.hear("forget the last week", typed=False)
+    assert until(app, lambda: pages(lit) == [])
+
+
+def test_the_same_page_in_a_private_window_is_not_read(helper, lit):  # noqa: F811
+    helper._on_focus(on("Doctor notes - Google Chrome", TIDES, app="Google Chrome"))
+    assert lit.stay.text and not lit.stay.spoilt
+    helper._on_focus(on("Doctor notes - Google Chrome (Incognito)", "The secret words of the other window, and many of them.", app="Google Chrome"))
+    assert lit.stay.spoilt and "secret" not in lit.stay.text
 
 
 def test_a_window_stayed_on_is_kept_and_found_again(app, helper, lit):  # noqa: F811
@@ -132,7 +192,7 @@ def test_that_it_is_on_shows_also_without_the_instruments(helper, lit):  # noqa:
     helper._redraw()
     assert any(lit.lamp.width() <= box[2] + 1 and box[3] >= 17 for box in helper._edges)        # her senses are told: she does not read it as the screen's
     lamp = lit.lamp
-    helper.hear("turn off screen memory", typed=False)
+    helper.hear("turn off screen memory", typed=True)
     assert lit.lamp is None and lamp not in helper.visor.pieces
 
 

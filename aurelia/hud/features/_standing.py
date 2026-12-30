@@ -35,6 +35,7 @@ class Stay:
     last: float = 0.0                           # when somebody was last there
     spoilt: bool = False                        # a password was asked for here, or it was just forgotten: nothing of it is kept
     pictured: bool = False
+    shown: str = ""                             # the title as it was last looked at: that of a private window may differ by a word
 
     @property
     def key(self) -> tuple[str, str]:
@@ -119,7 +120,11 @@ class Follows(Feature):
             self._leave()
             spared = self.hud.privacy.private(app, title) or self.hud.privacy.private(app, address) or self.spares(app, title, address)
             self.stay = self.holds(app, title, now, spoilt=spared)
+        elif title != self.stay.shown and self.hud.privacy.private(app, title):     # the same page in a private window
+            self._leave()
+            self.stay = self.holds(app, title, now, spoilt=True)
         stay = self.stay
+        stay.shown = title
         stay.last, stay.address = now, address or stay.address
         if stay.spoilt:
             return

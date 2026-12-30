@@ -1,8 +1,12 @@
 """The rows two texts have in common, and where their numbers differ."""
 
+import random
+import string
+import time
+
 import pytest
 
-from aurelia.mind.sidebyside import compare, number_of, rows_of, table_text
+from aurelia.mind.sidebyside import compare, nearest, number_of, rows_of, table_text
 
 
 @pytest.mark.parametrize("text, value", [("1,200", 1200), ("1.200,50", 1200.5), ("1,200.50", 1200.5), ("3,5", 3.5), ("0,125", 0.125), ("12 400", 12400), ("1.234.567", 1234567), ("7", 7)])
@@ -47,3 +51,35 @@ def test_words_on_the_screen_become_lines_and_cells_again():
     text = table_text([((300, 10, 40, 16), "1,200"), ((10, 10, 40, 16), "Rent"), ((10, 40, 40, 16), "Food"), ((55, 40, 50, 16), "and drink"), ((300, 41, 40, 16), "300")])
     assert text == "Rent\t1,200\nFood and drink\t300"
     assert [r.numbers for r in rows_of(text)] == [(1200.0,), (300.0,)]
+
+
+@pytest.mark.parametrize("left, right", [("Rent $1,200\nFood $300", "Rent €1,200\nFood €300"), ("Item\tPrice ($)\nRent\t1,200\nFood\t300", "Item\tPrice (€)\nRent\t1,200\nFood\t300")])
+def test_the_same_figure_in_another_money_is_not_the_same(left, right):
+    found = compare(left, right)
+    assert [(p.name, p.change, p.by) for p in found.pairs] == [("Rent", "changed", None), ("Food", "changed", None)]
+    assert "$" in found.pairs[0].left and "€" in found.pairs[0].right
+    assert compare(left, left).of("changed") == []
+
+
+def test_columns_are_matched_by_what_they_are_called():
+    assert [p.change for p in compare("Name\tJan\tFeb\nRent\t100\t200", "Name\tFeb\tJan\nRent\t200\t100").pairs] == ["same"]
+    assert [(p.name, p.left, p.right) for p in compare("Name\tJan\tFeb\nRent\t100\t200", "Name\tFeb\tMar\tJan\nRent\t250\t7\t100").pairs] == [("Rent · Feb", "200", "250")]
+
+
+def test_a_quarter_a_year_and_a_month_are_names_of_rows():
+    found = compare("Q1 2024 100\nQ2 2024 200\nQ3 2024 300", "Q1 2024 100\nQ2 2024 250\nQ4 2024 300")
+    assert [(p.name, p.left, p.right, p.change) for p in found.pairs] == [("Q2 2024", "200", "250", "changed"), ("Q3 2024", "300", None, "removed"), ("Q4 2024", None, "300", "added"), ("Q1 2024", "100", "100", "same")]
+    assert [(r.name, r.numbers) for r in rows_of("2023\t100\t5\nMarch 2024: 12\n2026-12-30 12:04 started\nBudget 2026")] == [("2023", (100.0, 5.0)), ("March 2024", (12.0,))]
+
+
+def test_long_lists_take_no_time_and_the_best_of_several_is_found():
+    dice = random.Random(1)
+    word = lambda: "".join(dice.choice(string.ascii_lowercase) for _ in range(dice.randint(4, 9)))
+    table = lambda count: "\n".join(f"{word()} {word()} {word()}\t{dice.randint(1, 999)}" for _ in range(count))
+    pages = [table(400) for _ in range(5)] + ["Rent\t100\nFood\t5"]
+    began = time.perf_counter()
+    found, which = nearest([(page, n) for n, page in enumerate(pages)], table(398) + "\nRent\t120\nFood\t5")
+    assert which == 5 and found.matched == 2 and time.perf_counter() - began < 2.0
+    compare(table(100), table(100))
+    assert time.perf_counter() - began < 3.0
+    assert nearest([("Tents\t1", "a"), ("Office supplies\t40", "b")], "Office supply\t45")[1] == "b"

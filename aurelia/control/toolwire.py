@@ -161,6 +161,7 @@ class Program(Line):
         self._process: Optional[subprocess.Popen] = None
         self._waiting: dict[int, tuple[threading.Event, list]] = {}
         self._lock, self._writing = threading.Lock(), threading.Lock()
+        self._opening = threading.Lock()        # held while it is being started: whoever ends it waits for that, so that none is started unseen
         self._why = ""                          # why it is gone
         self._ending: Optional[threading.Thread] = None
         self._last = b""                        # the end of what it said beside its answers
@@ -184,13 +185,21 @@ class Program(Line):
         found = shutil.which(self._command, path=env.get("PATH"))
         if found is None:
             raise Trouble(f"There is no program called {os.path.basename(self._command)[:60]} on this computer.")
-        try:
-            self._process = subprocess.Popen([found, *self._args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, env=env,
-                                             cwd=self._folder or None, **_APART)
-        except (OSError, ValueError) as error:
-            raise Trouble(f"It could not be started: {getattr(error, 'strerror', None) or 'its command is not one'}.") from None
-        threading.Thread(target=self._read, args=(self._process,), name="aurelia-server-read", daemon=True).start()
-        threading.Thread(target=self._read_complaints, args=(self._process,), name="aurelia-server-told", daemon=True).start()
+        with self._opening:
+            if self._why:                       # it was ended before it began
+                raise Trouble(self._why)
+            try:
+                process = subprocess.Popen([found, *self._args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, env=env,
+                                           cwd=self._folder or None, **_APART)
+            except (OSError, ValueError) as error:
+                raise Trouble(f"It could not be started: {getattr(error, 'strerror', None) or 'its command is not one'}.") from None
+            with self._lock:
+                self._process, ended = process, self._why
+            if ended:                           # and here while it was being started: nobody else knew of a program to end
+                self._gone(ended)
+                raise Trouble(ended)
+        threading.Thread(target=self._read, args=(process,), name="aurelia-server-read", daemon=True).start()
+        threading.Thread(target=self._read_complaints, args=(process,), name="aurelia-server-told", daemon=True).start()
 
     def _read(self, process: subprocess.Popen) -> None:
         lines = io.BufferedReader(process.stdout, 1 << 16)
@@ -248,7 +257,9 @@ class Program(Line):
         with self._lock:
             self._why = self._why or why
             waiting, self._waiting = list(self._waiting.values()), {}
-            first, self._ending = self._ending is None, self._ending or threading.Thread(target=self._end, name="aurelia-server-end")    # no daemon: she does not go before it has
+            first = self._ending is None and self._process is not None      # the one thread that ends it is not spent while there is nothing to end
+            if first:
+                self._ending = threading.Thread(target=self._end, name="aurelia-server-end")    # no daemon: she does not go before it has
             ending = self._ending
         for event, _ in waiting:
             event.set()
@@ -332,6 +343,8 @@ class Program(Line):
 
     def close(self) -> None:
         self.hang_up()
+        with self._opening:                     # one that is just being started is there after this, or never
+            pass
         self._gone("I ended it.")
         if self._process is not None and self._ending is not None and self._ending.ident and self._ending is not threading.current_thread():
             self._ending.join(4 * GRACE_S)

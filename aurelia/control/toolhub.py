@@ -508,8 +508,9 @@ class Hub:
         except Trouble as error:
             log.info("The tool server %s did not say what it has now: %s", server.entry.name, error)
 
-    def close(self) -> None:
-        """Ends them all, together."""
+    def close(self, wait: bool = True) -> None:
+        """Ends them all, together. Without ``wait`` the threads do it by themselves, which takes seconds with one that does not
+        listen. They are no daemons: the program does not go before its servers have."""
         self._closed = True
         servers, self.servers = list(self.servers.values()), {}
         lines = []
@@ -520,7 +521,7 @@ class Hub:
                 lines.append(threading.Thread(target=server.line.close, name="aurelia-server-close"))
         for thread in lines:
             thread.start()
-        for thread in lines:
+        for thread in lines if wait else ():
             thread.join(5.0)
 
     # -- its tools

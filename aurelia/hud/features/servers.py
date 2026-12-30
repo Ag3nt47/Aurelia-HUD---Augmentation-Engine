@@ -78,7 +78,7 @@ class ToolServers(Feature):
     def stop(self) -> None:
         hub, self.hub, self._up = self.hub, None, ""
         if hub is not None:
-            hub.close()
+            hub.close(wait=False)               # not on the window's thread; when she closes, the program waits for them at its end
 
     def erase(self) -> None:
         for name in ("one", "all", "answer"):

@@ -4,7 +4,7 @@ from datetime import datetime
 
 import pytest
 
-from aurelia.mind.moments import WORDS, read, said
+from aurelia.mind.moments import UNREAD, WORDS, read, said
 
 NOW = datetime(2026, 12, 30, 15, 20)            # a Wednesday
 
@@ -34,6 +34,18 @@ NOW = datetime(2026, 12, 30, 15, 20)            # a Wednesday
     ("at 3pm on Monday", "2026-12-28 14:15", "2026-12-28 15:45"),
     ("around 10", "2026-12-30 09:15", "2026-12-30 10:45"),
     ("between 9 and 11", "2026-12-30 09:00", "2026-12-30 11:00"),
+    ("yesterday between 9 and 11", "2026-12-29 09:00", "2026-12-29 11:00"),                 # the day named, and not today
+    ("between 9 and 11 yesterday", "2026-12-29 09:00", "2026-12-29 11:00"),
+    ("on Monday from 9am to 1pm", "2026-12-28 09:00", "2026-12-28 13:00"),
+    ("yesterday evening between 9 and 11", "2026-12-29 21:00", "2026-12-29 23:00"),
+    ("last night between 1 and 3", "2026-12-30 01:00", "2026-12-30 03:00"),
+    ("yesterday between 10pm and 1am", "2026-12-29 22:00", "2026-12-30 01:00"),
+    ("yesterday evening at 9", "2026-12-29 20:15", "2026-12-29 21:45"),
+    ("the last week", "2026-12-23 15:20", "2026-12-30 15:20"),                              # up to now
+    ("in the last week", "2026-12-23 15:20", "2026-12-30 15:20"),
+    ("the past week", "2026-12-23 15:20", "2026-12-30 15:20"),
+    ("the last month", "2026-11-30 15:20", "2026-12-30 15:20"),
+    ("on Tuesday last week", "2026-12-22 00:00", "2026-12-23 00:00"),
     ("since Monday", "2026-12-28 00:00", "2026-12-30 15:20"),
     ("this evening", None, None),                                                           # it is ahead
     ("the Tuesday market in Leeds", "2026-12-29 00:00", "2026-12-30 00:00"),
@@ -53,6 +65,16 @@ def test_the_time_words_are_taken_out_and_the_rest_stays():
     assert read("the budget sheet from yesterday afternoon", NOW)[1] == "the budget sheet"
     assert read("tax rules", NOW) == (None, "tax rules")
     assert read("on Tuesday", NOW)[0].words == "on Tuesday" and read("before lunch", NOW)[0].words == "before lunch"
+
+
+def test_what_was_not_understood_of_a_time_is_seen_in_the_rest():
+    assert UNREAD.search(read("last week between 9 and 11", NOW)[1]) and UNREAD.search(read("yesterday and Monday", NOW)[1])
+    assert not UNREAD.search(read("the budget sheet from yesterday afternoon", NOW)[1])
+
+
+def test_for_forgetting_the_longer_reading_is_taken():
+    assert read("the last week", NOW, wide=True)[0].since == datetime(2026, 12, 21) and read("the last month", NOW, wide=True)[0].since == datetime(2026, 11, 1)
+    assert read("last week", NOW, wide=True) == read("last week", NOW)
 
 
 def test_the_small_hours_belong_to_the_evening_before():

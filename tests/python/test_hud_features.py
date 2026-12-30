@@ -1,5 +1,6 @@
 """What plugs into the HUD: one class, and it has its orders, tools, switch, tick, buttons and a line in every prompt."""
 
+import re
 import time
 
 import pytest
@@ -127,8 +128,21 @@ def test_what_is_off_can_say_how_to_have_it(plugged, monkeypatch):
     monkeypatch.setattr(Lamp, "when_off", {"glow": "The lamp is off."})
     plugged.features.switch("lamp", False)
     plugged.hear("make it glow blue", typed=False)
+    assert plugged.said[-1:] != ["The lamp is off."]                 # a model is there: it may know the answer
+    plugged.talk.brain, plugged.brain_choice = None, "none"
+    plugged.hear("make it glow blue", typed=False)
     assert plugged.said[-1] == "The lamp is off." and ("glow", "blue") not in plugged.features["lamp"].log
     assert understand("tell me about the lamp") is None
+
+
+def test_what_is_off_leaves_words_to_all_who_know_them(plugged, monkeypatch):
+    patterns = [("lamp", "time", re.compile("what time is it")), ("lamp", "name", re.compile("is the lamp there")), *plugged.features._patterns]
+    monkeypatch.setattr(plugged.features, "_patterns", patterns)
+    monkeypatch.setattr(Lamp, "when_off", {"time": "Off.", "name": "Off."})
+    monkeypatch.setattr(Lamp, "by_name", ("time", "name"))
+    plugged.features.switch("lamp", False)
+    assert understand("what time is it").name == "time"             # one of her own orders
+    assert understand("is the lamp there").name == "lamp.name"      # it speaks of the feature, so also with a model
 
 
 def test_a_choice_made_before_comes_back(helper):

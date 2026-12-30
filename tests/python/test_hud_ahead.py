@@ -90,11 +90,18 @@ def test_off_it_does_nothing_and_a_voice_does_not_switch_it_on(helper, off):  # 
     helper._on_focus(MAIL())
     helper.features.tick(False)
     assert off.stay is None and not prepare_ahead(helper, "x", lambda turn: "x")
+    helper.talk.brain, helper.brain_choice = None, "none"
     helper.hear("what have you got", typed=True)
     assert "turn on work ahead" in helper.said[-1]
     helper.hear("turn on work ahead", typed=False)
     assert not off.on
     assert understand("what is going on").name == "brief" and "prepared_work" not in helper.features.offers()
+
+
+def test_off_it_leaves_questions_to_a_model(app, helper, off):  # noqa: F811
+    helper.talk.start()
+    helper.hear("what do you have there?", typed=True)
+    assert until(app, lambda: "It is due Friday." in helper.said) and "what do you have there?" in str(helper.brain.heard)
 
 
 def test_an_invitation_a_silent_line_a_yes_and_the_draft_is_there(app, helper, work):  # noqa: F811

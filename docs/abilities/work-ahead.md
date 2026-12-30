@@ -10,7 +10,7 @@ While it is on, a small mark at the lower left says WORKS AHEAD, PREPARING or ho
 
 | On the screen | What you get |
 | --- | --- |
-| A mail or message that asks you to meet | The time, checked against the calendars and dates she knows, and a reply that accepts it or offers a free time. Accept, another time and decline are one press apart, and you can change the words before you copy them. The reply never says what else you have on. |
+| A mail or message that asks you to meet | The time, checked against the calendars and dates she knows, and a reply that accepts it or offers a free time. Accept, another time and decline are one press apart, and you can change the words before you copy them. The reply never says what else you have on. Where the day is not certain (12/01, "in two weeks", only an hour, or a meeting that is called off or moved), the reply asks and accepts nothing. |
 | An error or a failed build in a terminal or editor | The line and the file that are yours, a likely cause, the lines around it if the file is on this computer, and a command where one helps. Goes away by itself when the same window reports success. |
 | A pull request | What it changes, how large it is, new and removed functions, new packages, and what deserves a look, such as code without a test. |
 | A flight, train or hotel booking | When and where, and what of yours is at the same time. The booking code is not taken over. |
@@ -40,7 +40,7 @@ checked, and where it changes a time or adds a link the template is used. A mode
 
 - The results are held in memory only: at most 12, for four hours. Closing the program or switching it off ends them.
 - Private windows, windows with a password field and those on your never-list for the screen memory are left alone. Passwords and keys are struck out of what she reads.
-- Only where online look-ups are allowed: a public pull request on GitHub is asked for by its address, without a login; and an error that no rule explains is looked up on Stack Overflow, without the names, paths and addresses in it.
+- Only where online look-ups are allowed: a public pull request on GitHub is asked for by its address, without a login; and an error that no rule explains is looked up on Stack Overflow. Only the kind of error and words from a fixed list of common program words are sent; names, numbers, paths and addresses are not on it. If too little is left, nothing is sent.
 
 ## How to switch it off
 

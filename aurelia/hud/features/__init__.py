@@ -22,7 +22,7 @@ from typing import Any, Callable, Optional
 from PySide6.QtCore import QObject, Signal
 
 from ...mind.brain import Tool
-from ...mind.commands import Command
+from ...mind.commands import Command, hers
 from ...mind.tools import _schema
 
 log = logging.getLogger("aurelia.hud")
@@ -52,7 +52,8 @@ class Feature(QObject):
     on_by_default = True                        # False for all that remembers the screen or uses the camera or the microphone anew
     orders: tuple[tuple[str, str], ...] = ()    # (name, pattern): all that is said must fit; the first group is the order's text
     prompts = ("", "")                          # what she says when it is switched on, and off, by word
-    when_off: dict[str, str] = {}               # by an order's name: what she answers to it while it is off. Any other is no order then
+    when_off: dict[str, str] = {}               # by an order's name: what she answers to it while it is off, when none of her own orders knows the words
+    by_name: tuple[str, ...] = ()               # those of them that speak of the feature itself. The others are said only where no model is there to answer
 
     _done = Signal(object, object)
 
@@ -89,6 +90,10 @@ class Feature(QObject):
 
     def obey(self, order: Command, typed: bool) -> bool:
         """One of its orders; ``order.name`` comes without the key. False: it was not meant for it after all."""
+        return False
+
+    def parting(self, typed: bool) -> bool:
+        """It is about to be switched off by word. True when it sees to that itself, as when a word heard in the room would delete much."""
         return False
 
     def tools(self) -> list[Offered]:
@@ -263,7 +268,7 @@ class Features:
     # -- what is said and pressed ---------------------------------------------------------------------------------
     def understand(self, text: str) -> Optional[Command]:
         for key, name, pattern in self._patterns:
-            if (self.all[key].on or name in self.all[key].when_off) and (fits := pattern.fullmatch(text)):
+            if self.all[key].on and (fits := pattern.fullmatch(text)):
                 said = next((part for part in fits.groups() if part), "").strip()
                 if self._ask(self.all[key], "minds", Command(name, said), otherwise=False):
                     return Command(f"{key}.{name}", said)
@@ -272,6 +277,10 @@ class Features:
             for key, feature in self.all.items():
                 if feature.title and called in [re.sub("^(?:the|your) ", "", name.lower()) for name in (feature.title, *feature.names)]:
                     return Command(f"{key}.{'+' if on else '-'}")
+        for key, name, pattern in self._patterns:       # what is off comes last: it can only say how to have it
+            feature = self.all[key]
+            if not feature.on and name in feature.when_off and (name in feature.by_name or self.hud.talk.brain is None) and pattern.fullmatch(text) and hers(text) is None:
+                return Command(f"{key}.{name}")
         return None
 
     def obey(self, order: Command, typed: bool) -> bool:
@@ -282,6 +291,8 @@ class Features:
         if name in ("+", "-"):
             if name == "+" and not feature.on_by_default and not typed:     # a voice on the radio must not open an eye or an ear of hers
                 self.hud.say("To switch that on, type it or use the menu.")
+                return True
+            if name == "-" and feature.on and self._ask(feature, "parting", typed, otherwise=False):
                 return True
             self.switch(key, name == "+")
             self.hud.say(feature.prompts[0 if name == "+" else 1] or f"{feature.title} is {'on' if name == '+' else 'off'}.")

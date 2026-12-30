@@ -258,6 +258,11 @@ def _understand(text: str) -> Optional[Command]:
     text = spoken.numbers(called(text)[1])
     if also is not None and (theirs := also(text)) is not None:
         return theirs
+    return hers(text)
+
+
+def hers(text: str) -> Optional[Command]:
+    """The same among her own orders only."""
     if (first := spoken.understand(text)) and first[0] not in ("click_on", "quit", "by_words", "visit", "take_me"):
         return Command(*first)
     for name, pattern in _COMPILED:

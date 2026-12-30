@@ -266,6 +266,30 @@ def test_one_that_did_not_come_up_is_tried_again(house):
     assert house.up("notes") and house.news == [("failed", "notes")]
 
 
+def test_one_that_was_ended_before_it_began_is_not_started(tmp_path):
+    line = Program(sys.executable, [SERVER, "deaf"], {})
+    line.close()
+    with pytest.raises(Trouble):
+        line.greet(5)
+    line.close()
+    assert line.pid == 0
+
+
+def test_one_that_is_ended_while_it_is_being_started_goes_all_the_same(monkeypatch):
+    line, started, real = Program(sys.executable, [SERVER, "deaf"], {}), [], subprocess.Popen
+
+    def slowly(*a, **k):
+        process = real(*a, **k)
+        started.append(process.pid)
+        line.hang_up()                          # just now, from another thread
+        line._gone("I ended it.")
+        return process
+    monkeypatch.setattr(toolwire.subprocess, "Popen", slowly)
+    with pytest.raises(Trouble):
+        line.greet(5)
+    assert len(started) == 1 and until(lambda: not alive(started[0]))
+
+
 def test_programs_end_with_her(tmp_path):
     (tmp_path / "mcp.json").write_text(json.dumps({"mcpServers": {"notes": entry(), "deaf": entry("deaf")}}))
     code = textwrap.dedent("""

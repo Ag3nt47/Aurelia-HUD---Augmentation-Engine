@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import zlib
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from datetime import time as clock
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -21,10 +21,10 @@ from urllib.parse import urlsplit
 from ..sense.files import SECRET, _near
 from ..sense.privacy import redact
 from . import reading
-from .agenda import DAYS, Agenda, Event, read_events, read_span, read_when
+from .agenda import DAYS, MONTHS, Agenda, Event, read_events, read_span, read_when
 from .ahead import Ready, Turn
 from .articles import _list
-from .code import _PARTS, LANGUAGES, MEANS, searchable
+from .code import _PARTS, LANGUAGES, MEANS, common_words
 from .recollection import KINDS
 from .understanding import subject_of
 
@@ -84,7 +84,7 @@ def _s(count: int, word: str) -> str:
 #: What asks for a meeting whatever else it says, and what asks for one only when the sentence is about meeting: "can you send me the report by Friday" is none.
 _ASKS_OUT = re.compile(r"\b(?:are you (?:free|available|around)|(?:does|do|would|is) .{2,60}? (?:work|suit|good|okay|ok|fine)(?: for)? you|invit(?:e|ed|ation|ing)\b|(?:please |to )join (?:us|me)|rsvp|meeting request|"
                        r"(?:want|like|love) to (?:meet|invite|see you|have you)|hop(?:e|ing) you can (?:come|make it|join)|can you make it|let['’]?s (?:meet|catch up|get together|talk|have (?:a |lunch|dinner|coffee)))\b", re.IGNORECASE)
-_ASKS_SOFTLY = re.compile(r"\b(?:would you (?:like|be|have|want)|(?:could|can|may) (?:we|you|i)|do you have (?:time|a (?:moment|minute|slot))|shall we|let['’]?s|how about|what about|(?:does|do|would) .{2,60}? work|(?:want|like|love) to schedule|fancy)\b", re.IGNORECASE)
+_ASKS_SOFTLY = re.compile(r"\b(?:would you (?:like|be|have|want)|(?:could|can|may) (?:we|you|i)|do you have (?:time|a (?:moment|minute|slot))|shall we|why don['’]?t we|let['’]?s|how about|what about|(?:does|do|would) .{2,60}? work|(?:want|like|love) to schedule|fancy)\b", re.IGNORECASE)
 _MEETS = re.compile(r"\b(?:meet(?:ing)?|call|talk|chat|coffee|lunch|dinner|breakfast|brunch|drinks?|join|catch[- ]?up|come (?:over|by|round|along|to)|see you|visit|get together|sync|interview|session|appointment|zoom|go over|sit down)\b", re.IGNORECASE)
 _BULK = re.compile(r"\bunsubscribe\b|\bno-?reply\b|\bview (?:this email |it )?in (?:your )?browser\b|\bmanage (?:your )?preferences\b|\bsponsored\b", re.IGNORECASE)
 _MINE = re.compile(r"^(?:\W*)(?:new message|compose|write:|sent\b|drafts?\b|outbox\b|draft)", re.IGNORECASE)
@@ -220,34 +220,176 @@ def _on_clock(start: datetime, timed: bool, zone: str) -> str:
     return f"{day} at {start:%H:%M}{f' {zone}' if zone else ''}" if timed else day
 
 
-def _both_halves(found: re.Match) -> str:
-    """"3 to 4 pm" is "3 pm to 4 pm", and "11 to 1 pm" begins in the morning."""
-    first, last, half = int(found[1]), int(found[3]), found[5].lower()
-    begins = half if first == 12 or first <= last and last != 12 else {"am": "pm", "pm": "am"}[half]
-    return f"{found[1]}{found[2] or ''} {begins} to {found[3]}{found[4] or ''} {half}"
+# What is proposed is read strictly: a reply that accepts a day nobody named is worse than one that asks. Every date is first
+# written the one plain way, then what is called off, moved away from or ruled out is taken out, and what is left of a date
+# after reading means that it was not understood.
+_WEEKDAY = "|".join(DAYS)
+_MON = r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+_BEFORE_DATE = rf"(?:\b(?P<w>{_WEEKDAY}),?\s+)?(?:(?:on|the)\s+)*"
+_WRITTEN = re.compile(rf"{_BEFORE_DATE}(?:\b(?P<d>\d{{1,2}})(?:st|nd|rd|th)?(?: of)? (?P<m>{_MON})\b\.?|\b(?P<m2>{_MON})\.? (?:the )?(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\b(?!:))(?:,? (?P<y>20\d\d)\b)?(?:,(?=\s*(?:at|from|\d)))?", re.IGNORECASE)
+_FIGURES = re.compile(rf"{_BEFORE_DATE}(?<![\d.:/-])(?P<a>\d{{1,2}})(?P<s>[./])(?P<b>\d{{1,2}})(?:(?P=s)(?P<y>20\d\d|\d\d)\b|(?P<dot>\.))?(?![\d:%]|[./]\d)(?! ?(?:am|pm|hours?|days?|h)\b)(?:,(?=\s*(?:at|from|\d)))?", re.IGNORECASE)
+_NTH = re.compile(rf"(?:\b(?P<w>{_WEEKDAY}),?\s+(?:(?:on\s+)?the\s+)?|\b(?:on\s+)?the\s+|\bon\s+)(?P<d>\d{{1,2}})(?:st|nd|rd|th)\b(?! (?:of|floor|street|avenue|time|anniversary|birthday|grade|edition|century))(?:,(?=\s*(?:at|from|\d)))?", re.IGNORECASE)
+_ISO = r"\d{4}-\d\d-\d\d"
+_DAY = rf"(?:{_WEEKDAY}|today|tonight|tomorrow|{_ISO}|in (?:\d{{1,3}}|an?|half an) (?:min(?:ute)?s?|hours?|days?))"
+_HOUR = r"(?:\d{1,2}(?::\d\d)?\s?(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}[:h]\d\d|at \d{1,2}|noon|midday|midnight)"
+_RAW = rf"(?:\b\d{{1,2}}/\d{{1,2}}\b|\bon \d{{1,2}}\.\d{{1,2}}\b|\b\d{{1,2}}\.\d{{1,2}}\.(?:\d{{2,4}})?|\b\d{{1,2}}(?:st|nd|rd|th)\b(?! (?:floor|street|avenue|time|anniversary|birthday|grade|edition|century))|\b\d{{1,2}} (?:{_MON})\b|\b(?:{_MON}) \d{{1,2}}\b|(?<!this )\b(?:weeks?|months?|fortnight)\b)"
+#: What stands in a sentence and was not read as a day, or rules one out.
+_LEFT = re.compile(rf"{_RAW}|\b(?:before|after|by|until|till|since|past|except|other than|apart from|later than|earlier than|any day but)\s+(?:on |next |this )?{_DAY}\b|\bbefore {_HOUR}", re.IGNORECASE)
+_DAYS_IN, _MOMENT = re.compile(rf"\b{_DAY}\b", re.IGNORECASE), re.compile(rf"\b{_DAY}\b|\b{_HOUR}|{_RAW}", re.IGNORECASE)
+_CANCELLED = re.compile(r"\bcancel(?:l?ed|l?ing|lation|s)?\b|\bcall(?:ed|ing)? off\b", re.IGNORECASE)
+_NOT_THEN = re.compile(rf"{_CANCELLED.pattern}|\bno need\b|\bneed not\b|\bno longer\b|\bany ?more\b|(?<!why )\b(?:can't|cannot|can not|won't|will not|couldn't|could not|don't|do not)\b(?! wait| hesitate| forget| know| mind| worry| think of)|\bunable\b|\bimpossible\b|"
+                       r"\b(?:doesn't|does not|didn't|did not|isn't|is not|wasn't|not going to|not be able|not (?:possible|available|free|on|good|ideal))\b|\bfell through\b|\brather not\b|\bbusy\b|\bfully booked\b", re.IGNORECASE)
+_IF = re.compile(r"\b(?:if|unless|in case)\b", re.IGNORECASE)
+_MOVED = re.compile(r"\b(?:mov(?:e|ed|ing)|reschedul\w+|shift(?:ed|ing)?|push(?:ed|ing)?|postpon\w+|delay\w*|chang(?:e|ed|ing)|(?:bring|brought|put) (?:\w+ ){0,3}?(?:forward|off))\b", re.IGNORECASE)
+_NOT_THIS = re.compile(rf"\b(?:instead of|rather than|in place of)\b[^,;?!]*?(?=[,;?!]|$|\b(?:could|can|shall|would|how|let|maybe)\b)|\bnot\s+(?:on\s+)?{_DAY}(?:\s+at\s+\S+)?|\blast (?:{_WEEKDAY})\b", re.IGNORECASE)
+_RANGE = re.compile(r"(?P<lead>\b(?:from|between|at)\s+)?(?<![\d:/.-])(?P<h>\d{1,2})(?::(?P<m>\d\d))?\s*(?P<p>am|pm|a\.m\.|p\.m\.)?\s*(?:-|–|—|\bto\b|\buntil\b|\btill\b|(?P<and>\band\b))\s*(?P<h2>\d{1,2})(?::(?P<m2>\d\d))?(?![\d:/-])\s*(?P<p2>am\b|pm\b|a\.m\.|p\.m\.)?(?!\s*(?:people|persons|days?|weeks?|months?|hours?|min(?:ute)?s?|items|times|of us)\b)", re.IGNORECASE)
+_PROPOSES = re.compile(r"\b(?:free|availab\w+|works?|suits?|when|time|date|how about|what about|could|would|slots?|options?|either|propos\w+|suggest\w*)\b", re.IGNORECASE)
+_FEW = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "ten": 10}
 
 
-def options(sentence: str, now: datetime) -> list[Option]:
-    """The moments a sentence proposes: "Thursday at 15:00 or Friday at 10" are two."""
-    sentence = re.sub(r"\b(1[0-2]|[1-9])(:\d\d)?\s*(?:-|–|—|to|until|till)\s*(1[0-2]|[1-9])(:\d\d)?\s*(am|pm)\b", _both_halves, sentence, flags=re.IGNORECASE)
+def _dated_plainly(sentence: str, now: datetime) -> str:
+    """Every date in it as 2027-01-08, where it is certain which one is meant: "the 12th", "Friday, 8 January", "12.01.2027".
+    One that could be two days, as 12/01 can, or whose weekday is another, stays as it stands and is found again as not read."""
+    today = now.date()
+
+    def coming(day: int, month: int, year: Optional[str], weekday: Optional[str]) -> Optional[date]:
+        try:
+            made = date((int(year) + (2000 if int(year) < 100 else 0)) if year else today.year, month, day)
+            if not year and (today - made).days > 90:       # "14 January" said in December is the next one
+                made = made.replace(year=made.year + 1)
+        except ValueError:
+            return None
+        return made if weekday is None or made.weekday() == DAYS.index(weekday.lower()) else None
+
+    def written(found: re.Match) -> str:
+        made = coming(int(found["d"] or found["d2"]), MONTHS.index((found["m"] or found["m2"])[:3].lower()) + 1, found["y"], found["w"])
+        return f" {made.isoformat()} " if made else found.group()
+
+    def figures(found: re.Match) -> str:
+        a, b = int(found["a"]), int(found["b"])
+        if found["s"] == ".":
+            if not (found["y"] or found["w"] or found["dot"] and found.end() < len(found.string) and re.match(r"\s+(?:at|from|\d)", found.string[found.end():])):
+                return found.group()                # a number, or the end of a sentence
+            made = {coming(a, b, found["y"], found["w"])}
+        else:                                       # the day first or the month first: only one of them may fit
+            if (a, b) == (24, 7):
+                return found.group()
+            made = {coming(a, b, found["y"], found["w"]), coming(b, a, found["y"], found["w"])}
+        made.discard(None)
+        return f" {made.pop().isoformat()} " if len(made) == 1 else found.group()
+
+    def nth(found: re.Match) -> str:
+        for ahead in range(4):                      # the next one there is
+            month = today.month - 1 + ahead
+            try:
+                made = date(today.year + month // 12, month % 12 + 1, int(found["d"]))
+            except ValueError:
+                continue
+            if made >= today:
+                return f" {made.isoformat()} " if found["w"] is None or made.weekday() == DAYS.index(found["w"].lower()) else found.group()
+        return found.group()
+
+    for pattern, how in ((re.compile(r"\b(at|from|until|till|to|and|between) (\d{1,2})\.([0-5]\d)\b(?!\.?\d|\.\s*(?:at|from)\b)", re.IGNORECASE), r"\1 \2:\3"),
+                         (re.compile(r"\b(?:on )?the day after tomorrow\b", re.IGNORECASE), f" {(today + timedelta(days=2)).isoformat()} "),
+                         (_WRITTEN, written), (_FIGURES, figures), (_NTH, nth),
+                         (re.compile(rf"\bnext week,? (?:on )?({_WEEKDAY})\b", re.IGNORECASE), r"\1 next week"),
+                         (re.compile(r"\bin (%s) days\b" % "|".join(_FEW), re.IGNORECASE), lambda m: f"in {_FEW[m[1].lower()]} days"),
+                         (re.compile(r"\bin (?:\d{1,2}|an?|[a-z]+) (weeks?|months?)\b", re.IGNORECASE), r"\1 from now"),       # which day of that week is anybody's guess
+                         (re.compile(r"\bthis (?:morning|afternoon|evening)\b", re.IGNORECASE), "today")):
+        sentence = pattern.sub(how, sentence)
+    return " ".join(sentence.split())
+
+
+def _hours_plainly(found: re.Match) -> str:
+    """"3 to 4 pm", "from 19:00 until 1am" and "11 to 1 pm" on the clock of 24 hours."""
+    first, last = int(found["h"]), int(found["h2"])
+    p, p2 = ((found[name] or "")[:1].lower() for name in ("p", "p2"))
+    if not (p or p2 or found["m"] or found["m2"] or found["lead"]) or found["and"] and not (found["lead"] or "").lower().startswith("between") or first > 23 or last > 23 or max(int(found["m"] or 0), int(found["m2"] or 0)) > 59:
+        return found.group()                        # "2 to 3 people", "at 3 and 4"
+    halved = lambda hour, half: hour % 12 + (12 if half == "p" else 0)
+    begins, ends = first * 60 + int(found["m"] or 0), last * 60 + int(found["m2"] or 0)
+    if p:
+        begins = halved(first, p) * 60 + int(found["m"] or 0)
+    elif p2 and 0 < first <= 12:                    # "3 to 4 pm" is in one half of the day, "11 to 1 pm" is not
+        half = p2 if first == 12 or first <= last and last != 12 else {"a": "p", "p": "a"}[p2]
+        begins = halved(first, half) * 60 + int(found["m"] or 0)
+    elif not p2 and first < 8 and found["m"] is None:
+        begins += 12 * 60                           # "from 3 to 4" is in the afternoon
+    if p2:
+        ends = halved(last, p2) * 60 + int(found["m2"] or 0)
+    elif ends <= begins < ends + 12 * 60 and last < 12:
+        ends += 12 * 60
+    return f" at {begins // 60:02}:{begins % 60:02} - {ends // 60 % 24:02}:{ends % 60:02} "
+
+
+def _still_meant(sentence: str) -> tuple[str, bool]:
+    """The sentence without the moments that are called off, moved away from or ruled out, and whether that left it in doubt."""
+    sentence, gone, doubt, moved = _NOT_THIS.sub(" ", sentence), False, False, False
+    kept = []
+    for part in re.split(r"(?<=[,;?!])\s+|\s+(?=(?:but|so)\b)", sentence):
+        at = _MOMENT.search(part)
+        no = _NOT_THEN.search(part)
+        if at and no and not _IF.search(part[:no.start()]):
+            gone = True
+            continue
+        if at and (move := _MOVED.search(part)):
+            to = next((m for m in reversed(list(re.finditer(r"\b(?:to|until|till)\b", part[move.end():], re.IGNORECASE))) if _MOMENT.search(part, move.end() + m.end())), None)
+            aim = part[move.end() + to.end():] if to else ""
+            if aim and not (_DAYS_IN.search(aim) or re.search(_RAW, aim, re.IGNORECASE)):       # "from Friday at 10 to 11": the day stays
+                days = _DAYS_IN.findall(part[:move.end() + to.start()])
+                aim = f"{days[-1]} at {re.sub(r'^ *at ', '', aim)}" if len(set(days)) == 1 else ""
+            moved, doubt, part = True, doubt or not aim, aim
+        kept.append(part)
+    left = " ".join(kept)
+    if gone and not _asks(left):                    # what is left of it asks nothing: it only tells what is off
+        return "", True
+    if not moved and _MOVED.search(left) and len(_DAYS_IN.findall(left)) > 1:
+        return "", True
+    return left, doubt
+
+
+def moments_in(sentence: str, now: datetime) -> tuple[list[Option], str]:
+    """The moments a sentence proposes: "Thursday at 15:00 or Friday at 10" are two. And whether it names one whose day cannot
+    be told for certain: "day" when a day stands there that was not understood, "hour" when only a time of day does."""
+    sentence, doubt = sentence.replace("’", "'"), ""
+    if read_span(sentence, now):
+        return [], "day"
+    sentence = _dated_plainly(sentence, now)
+    sentence, unsure = _still_meant(_RANGE.sub(_hours_plainly, sentence))
+    doubt = "day" if unsure else ""
     out: list[Option] = []
     hour: Optional[clock] = None
-    for piece in re.split(r"\s+or\s+|;", sentence):
+    for piece in re.split(rf"\s+or\s+|;|,\s+(?=(?:on )?(?:{_DAY})\b)", sentence, flags=re.IGNORECASE):
         found = read_when(piece, now)
         if found is None:
+            doubt = "day" if _LEFT.search(piece) else doubt
             continue
         start, timed, spots = found
+        left = piece
+        for begins, ends in spots:
+            left = f"{left[:begins]}{' ' * (ends - begins)}{left[ends:]}"
+        others = {day.lower() for day in re.findall(rf"\b({_WEEKDAY}|tomorrow)\b", left, re.IGNORECASE)}
+        if _LEFT.search(left) or _LEFT.search(piece) and not re.search(_RAW, piece, re.IGNORECASE) or others - {DAYS[start.weekday()], "tomorrow" if start.date() == now.date() + timedelta(days=1) else ""}:
+            doubt = "day"
+            continue
+        if not _DAYS_IN.search(piece):
+            if not out:                                 # "at three": today, or the day they spoke of
+                doubt = doubt or "hour"
+                continue
+            start = datetime.combine(out[-1].start.date(), start.timetz().replace(tzinfo=None)).astimezone()     # "at three or at five"
+        if timed and 5 <= start.hour < 12 and re.search(r"\b(?:tonight|evening|dinner|drinks)\b", sentence, re.IGNORECASE) and not re.search(r"\bam\b|\ba\.m\.|\bmorning\b|\b0?\d{1,2}:\d\d\b|\bin \w+ (?:min|hour)", piece, re.IGNORECASE):
+            start += timedelta(hours=12)                # "tonight at 8"
         if out and not timed and hour is not None:      # "Tuesday or Wednesday at ten" the other way round: the hour goes for both
             start, timed = datetime.combine(start.date(), hour).astimezone(), True
-        if out and timed and not re.search(r"\b(?:%s|today|tomorrow|\d{1,2} \w{3})" % "|".join(DAYS), piece, re.IGNORECASE):
-            start = datetime.combine(out[-1].start.date(), start.timetz().replace(tzinfo=None)).astimezone()     # "at three or at five"
         end, zone, length = start + LONG, "", _LONG.search(sentence)
         if timed:
             tail = piece[max(end for _, end in spots):]
             until = _UNTIL.match(tail)
             if until and int(until[1]) < 24 and int(until[2] or 0) < 60 and (until[2] or until[3] or start.minute == 0):
-                last = int(until[1]) % 12 + 12 if (until[3] or "").lower() == "pm" or int(until[1]) < start.hour and start.hour >= 12 and int(until[1]) < 12 else int(until[1])
+                last = int(until[1]) % 12 + 12 if (until[3] or "").lower() == "pm" or not until[2] and int(until[1]) < start.hour and start.hour >= 12 and int(until[1]) < 12 else int(until[1])
                 until_at = start.replace(hour=min(last, 23), minute=int(until[2] or 0))
+                if until_at <= start and start - until_at >= timedelta(hours=12):       # past midnight
+                    until_at += timedelta(days=1)
                 end = until_at if until_at > start else end
                 tail = tail[until.end():]
             elif length:
@@ -268,25 +410,30 @@ def options(sentence: str, now: datetime) -> list[Option]:
     if len(out) > 1 and out[-1].timed:                  # "Thursday or Friday at ten"
         last = out[-1]
         out = [o if o.timed else replace(o, start=(s := datetime.combine(o.start.date(), last.start.timetz().replace(tzinfo=None)).astimezone()), timed=True, end=s + (last.end - last.start), said=_on_clock(s, True, "")) for o in out]
-    return [o for o in dict.fromkeys(out) if (o.start if o.timed else o.start + timedelta(days=1)) > now][:4]
+    return [o for o in dict.fromkeys(out) if (o.start if o.timed else o.start + timedelta(days=1)) > now][:4], doubt
 
 
-def invitation_in(window: Window, now: datetime) -> Optional[tuple[str, list[Option]]]:
-    """The sentence that asks, and the moments it proposes; none when it names no time yet. None when nobody is asking."""
+def invitation_in(window: Window, now: datetime) -> Optional[tuple[str, list[Option], bool]]:
+    """The sentence that asks, and the moments it proposes; none when it names no time yet, or, by the last of the three, one
+    that cannot be told for certain. None when nobody is asking, or the whole thing is called off."""
     text = newest(window.text)
     lines = _pieces(text)
     asking = [n for n, line in enumerate(lines) if len(line) < 400 and _asks(line)]
-    if not asking:
+    if not asking or re.match(r"(?:\w{1,3}:\s*)*cancel(?:l?ed|lation)\b", window.subject, re.IGNORECASE):
         return None
     for n in asking:
-        if found := options(lines[n], now):
-            return lines[n], found
-    for n in asking:                            # "Can we talk about it? I am free on Thursday at 15:00." or "When: Thursday 15:00"
-        for near in (n + 1, n - 1, n + 2, n - 2, n + 3):
-            if 0 <= near < len(lines) and not re.match(r"(?:sent|date|received)\s*:", lines[near], re.IGNORECASE) and (found := options(lines[near], now)):
-                return lines[n], found
+        found, doubt = moments_in(lines[n], now)
+        if found or doubt:
+            return lines[n], found, not found
+    if not any(_CANCELLED.search(line) and not _IF.search(line) for line in lines):
+        for n in asking:                        # "Can we talk about it? I am free on Thursday at 15:00." or "When: Thursday 15:00"
+            for near in (n + 1, n - 1, n + 2, n - 2, n + 3):
+                if 0 <= near < len(lines) and not re.match(r"(?:sent|date|received)\s*:", lines[near], re.IGNORECASE) and (_PROPOSES.search(lines[near]) or len(lines[near].split()) <= 7):
+                    found, doubt = moments_in(lines[near], now)
+                    if found or doubt == "day":
+                        return lines[n], found, not found
     meets = next((lines[n] for n in asking if _MEETS.search(lines[n])), "")
-    return (meets, []) if meets else None
+    return (meets, [], False) if meets else None
 
 
 def _firm(agenda: Agenda) -> list[Event]:
@@ -337,7 +484,7 @@ def reply_to(window: Window, means: Means, turn: Turn) -> Optional[Ready]:
     found = invitation_in(window, now)
     if found is None:
         return None
-    sentence, given = found
+    sentence, given, unsure = found
     who, about = writer(newest(window.text)), _about(window, sentence, not KINDS["mail"][1].search(f"{window.app} | {window.title}") and not _MAIL_HOSTS.search(window.host))
     knows = bool(agenda.calendars) or bool(_firm(agenda))
     hello, rows = f"Hi {who},\n\n" if who else "Hi,\n\n", {}
@@ -345,7 +492,11 @@ def reply_to(window: Window, means: Means, turn: Turn) -> Optional[Ready]:
         rows["From"] = who
     rows |= {"About": about, "They ask": _line(sentence, 220)}
     event = None
-    if not given:
+    if unsure:
+        rows["When"] = "I cannot tell for certain, so I ask"
+        texts = {"yes": f"{hello}Gladly. Just to be sure: which day and time do you have in mind?", "no": f"{hello}Thank you for asking. I cannot make it at the moment."}
+        kind, said, line = "yes", f"{who or 'Somebody'} asks to meet, and I cannot tell for certain which day is meant. I drafted a reply that asks.", "I took the liberty of drafting a reply. Want it?"
+    elif not given:
         texts = {"yes": f"{hello}Gladly. When would suit you?", "no": f"{hello}Thank you for asking. I cannot make it at the moment."}
         kind, said, line = "yes", f"{who or 'Somebody'} asks to meet, and names no time. I drafted a reply that asks for one.", "I took the liberty of drafting a reply. Want it?"
     else:
@@ -592,10 +743,10 @@ def around(path: Path, line: int, by: int = 4) -> str:
 
 
 def others_had_it(web: Callable[..., Any], failed: Failure) -> list[tuple[str, str]]:
-    """Questions others asked about it. Only the kind of error and the words of the program go out, with every name struck."""
+    """Questions others asked about it. Only the kind of error goes out, and of its words those every programmer uses; where that says too little, nothing does."""
     import html
-    asked = searchable(failed.kind, failed.says, strict=True)
-    if len(re.findall(r"[A-Za-z]{3,}", asked)) < 3:
+    asked = common_words(failed.kind, failed.says)
+    if not asked:
         return []
     found = web("https://api.stackexchange.com/2.3/search/advanced", {"order": "desc", "sort": "relevance", "accepted": "True", "site": "stackoverflow", "pagesize": 3, "q": asked}, timeout=8.0, pause=1.0)
     return [(_line(html.unescape(str(item.get("title", ""))), 120), str(item["link"])) for item in (found.get("items") or [])[:3] if str(item.get("link", "")).startswith("https://stackoverflow.com/questions/")]
