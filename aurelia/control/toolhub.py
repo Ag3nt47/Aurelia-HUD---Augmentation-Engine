@@ -372,10 +372,12 @@ class Hub:
                 self._changed()
                 return
             first, self._first = self._first, False
-            for name in [name for name, server in self.servers.items() if name not in entries or entries[name].raw != server.entry.raw or entries[name].wrong != server.entry.wrong]:
-                self._end(self.servers.pop(name))
-            fresh = [name for name in entries if name not in self.servers]
-            self.servers = {name: self.servers.get(name) or Server(entry) for name, entry in entries.items()}
+            was_there = self.servers
+            stay = {name for name, server in was_there.items() if name in entries and entries[name].raw == server.entry.raw and entries[name].wrong == server.entry.wrong}
+            fresh = [name for name in entries if name not in stay]
+            self.servers = {name: was_there[name] if name in stay else Server(entry) for name, entry in entries.items()}     # at once: nobody finds one missing
+            for name in was_there.keys() - stay:
+                self._end(was_there[name])
             for name in fresh:
                 server = self.servers[name]
                 if server.state == "starting":

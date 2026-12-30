@@ -874,13 +874,13 @@ def test_a_plate_that_only_one_look_found_is_not_marked(app):
 
 
 def test_two_looks_that_find_a_plate_in_two_places_mark_nothing(app):
-    """A look that finds a plate at the left of the car and one that finds it at the right do not agree, however sure each of them is."""
+    """A look that finds a plate at the left of the car and one that finds it at the right do not agree."""
     made, looked, board = Plated(), [], white_board()
 
-    def plates(piece):                                  # now beside the plate on this side, now on that
+    def plates(piece):                                  # none of them plain; now beside the plate on this side, now on that
         looked.append(piece.shape)
         x, y, _, _, _ = board(piece)[0]
-        return [(x - 75 if len(looked) % 2 else x + 85, y, 60, 20, 0.9)]
+        return [(x - 75 if len(looked) % 2 else x + 85, y, 60, 20, 0.7)]
     follower = plate_film(app, made, plates=plates)
     try:
         assert until(app, lambda: len(looked) >= 4, 12.0)

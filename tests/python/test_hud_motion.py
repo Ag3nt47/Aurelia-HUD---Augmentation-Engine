@@ -323,7 +323,8 @@ def test_no_line_without_motion_over_private_things_or_over_nothing(bench):
     assert set(scan_seen(one, 100)) == {None}
 
 
-def test_where_no_picture_can_hold_the_line_nobody_is_told_of_it(bench):
+def test_where_no_picture_can_hold_the_line_nobody_is_told_of_it(bench, monkeypatch):
+    monkeypatch.setattr("aurelia.reticle.window.keep_out_of_captures", lambda piece: getattr(piece, "kept_out", False))   # asked whenever it comes up
     one, told = bench(), []
     one.on(Target("image", (100, 100, 400, 300)))
     one.run(120)
@@ -375,7 +376,7 @@ def test_talking_with_her_is_no_analysis_and_an_order_about_a_picture_is(app, hu
     look, proof = Look(target, ("k",), 0.0, state="ready"), hud.research.proof
     waiting = []
     hud.research._on_scholar = waiting.append
-    proof.subject = lambda: Subject("a lake", np.zeros((9, 9, 3), np.uint8), look)
+    proof.subject = lambda of=None: Subject("a lake", np.zeros((9, 9, 3), np.uint8), look)
     proof._whole = lambda subject: subject
     hud.hear("is this real?", typed=True)
     assert waiting and hud.reticle._scans is not None

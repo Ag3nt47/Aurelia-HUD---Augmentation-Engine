@@ -21,7 +21,7 @@ import io
 import itertools
 import json
 import logging
-import math
+import re
 import sys
 import threading
 from contextlib import contextmanager
@@ -768,6 +768,16 @@ def _digest(action: Action, view: Optional[View], point) -> str:
     return hashlib.sha256(json.dumps(whole, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
+def _in_words(what: str) -> str:
+    """A web address by its site, as one would say it. What a yes covers shows it in full (`_command`)."""
+    hit = re.match(r"https?://(?:www\.)?([^/?#:]+)(:\d+)?([^\s]*)", what)
+    if not hit:
+        return what[:80]
+    if hit[1] in ("localhost", "127.0.0.1"):
+        return "God's Eye View" if "#v=" in hit[3] else "a page on this computer"
+    return hit[1][:80]
+
+
 def _title(action: Action) -> str:
     what, args = action.label or action.role or "this place", action.args
     text = " ".join(str(args.get("text", "")).split())
@@ -776,7 +786,7 @@ def _title(action: Action) -> str:
     return {
         "click": lambda: f"Click “{what[:60]}”", "scroll": lambda: f"Scroll {args['direction']}", "drag": lambda: f"Drag “{what[:60]}”",
         "type": lambda: f"Type “{redact(text)[:60]}{'…' if len(text) > 60 else ''}”", "keys": lambda: f"Press {'+'.join(args['keys'])}",
-        "run": lambda: f"Run {redact(args['command'])[:80]}", "open": lambda: f"Open {args['what'][:80]}", "focus": lambda: f"Bring “{action.window[:60]}” forward",
+        "run": lambda: f"Run {redact(args['command'])[:80]}", "open": lambda: f"Open {_in_words(args['what'])}", "focus": lambda: f"Bring “{action.window[:60]}” forward",
         "read_file": lambda: f"Read {args['path']}", "write_file": lambda: f"Write {args['path']}"}[action.kind]()
 
 

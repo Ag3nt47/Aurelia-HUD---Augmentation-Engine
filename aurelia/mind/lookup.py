@@ -736,12 +736,19 @@ def shop_links(thing: str) -> list[tuple[str, str]]:
 _ADDRESS = re.compile(r"[@/](-?\d{1,2}\.\d{2,}),(-?\d{1,3}\.\d{2,})(?:,([\d.]+)([azm]))?|#map=(\d+)/(-?\d{1,2}\.\d+)/(-?\d{1,3}\.\d+)")
 
 
+#: God's Eye View runs on this computer, and writes the view behind the "#".
+_GLOBE = re.compile(r"(?:https?://)?(?:localhost|127\.0\.0\.1):\d+/(?:\?[^#]*)?#v=\d+&lat=(-?\d+(?:\.\d+)?)&lon=(-?\d+(?:\.\d+)?)")
+
+
 def _short(title: str) -> str:
     return title.split(" (")[0][:40]
 
 
 def spot_in_address(address: str) -> Optional[tuple[float, float]]:
-    """Where a map in the browser is looking: Google Earth, Google Maps and OpenStreetMap write it in the address."""
+    """Where a map in the browser is looking: Google Earth, Google Maps, OpenStreetMap and God's Eye View write it in the address."""
+    if globe := _GLOBE.match(address):
+        lat, lon = float(globe[1]), float(globe[2])
+        return (lat, lon) if abs(lat) <= 90 and abs(lon) <= 180 else None
     if not re.search(r"(?:earth\.google|google\.[a-z.]+/maps|maps\.google|openstreetmap\.org|bing\.com/maps)", address):
         return None
     hit = _ADDRESS.search(address)

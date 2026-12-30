@@ -114,6 +114,8 @@ def test_a_private_owner_is_neither_named_nor_followed():
 def test_the_address_of_a_map_is_a_place():
     assert spot_in_address("https://earth.google.com/web/@35.0116,135.7681,50a,3000d") == (35.0116, 135.7681)
     assert spot_in_address("https://www.openstreetmap.org/#map=12/48.85/2.35") == (48.85, 2.35)
+    assert spot_in_address("http://localhost:4173/#v=2&lat=38.7251&lon=-9.1498&alt=9000&heading=0") == (38.7251, -9.1498)      # God's Eye View
+    assert spot_in_address("https://example.com/#v=2&lat=38.7251&lon=-9.1498") is None
     assert spot_in_address("https://example.com/@35.0116,135.7681,50a") is None
 
 
