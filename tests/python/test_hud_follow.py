@@ -292,8 +292,7 @@ def test_the_shops_are_asked_for_what_is_certain(app, helper, monkeypatch):
     opened = []
     helper.guide._open = lambda pages: opened.extend(pages)
     helper.research._study_one(track(), [PAINT])
-    helper.research.scholar.standing.links = [("Where to buy", "https://example.org/taxi")]
-    assert helper.research.scholar.standing.chance <= 60
+    assert helper.research.scholar.standing.name == "car"
     helper.hear("find one for sale", typed=True)
     assert "white+car+for+sale" in opened[0]
 
@@ -313,7 +312,7 @@ def test_a_closer_name_is_taken_only_when_it_clearly_leads(app, helper, monkeypa
     look = work.scholar.standing
     assert (look.name, look.sort, look.rows["Colour"]) == ("car", "vehicle", "grey") and asked == ["car"]
     assert work._name_moving(piece, "Car") == ("", 0)
-    work.eyes = StillEyes(Guess("taxi", "vehicle", 0.104 + research.LEADS_BY), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))
+    work.eyes = StillEyes(Guess("taxi", "vehicle", 0.126), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))
     work._study_one(track(colour="grey"), [piece])
     assert work.scholar.standing.name == "taxi" and asked == ["car", "taxi"]
     assert work._name_moving(piece, "Car")[0] == "taxi"
@@ -377,6 +376,8 @@ def test_an_advert_that_moves_does_not_make_a_page_a_video(app, helper):
     research.nets = reader(lambda picture, least, **more: page)
     news, street = Target("image", (0, 0, 640, 360), window="News - Browser"), Target("image", (0, 0, 640, 360), window="Street - Browser")
     research._follow(news.rect, news)
+    research._read_signs(np.zeros((360, 640, 3), np.uint8))
+    assert not research._no_video[0]                        # once may be a timetable that fills the picture
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
     assert not research._still_there() and not research._passed
     research._follow(news.rect, news)
@@ -1303,6 +1304,7 @@ def test_a_market_full_of_signs_is_no_page(app, helper):
     research.follower.area = (0, 0, 1300, 400)
     research._video = SimpleNamespace(window="Night market - Video", pid=0)
     research._read_signs(np.zeros((400, 1300, 3), np.uint8))
+    research._read_signs(np.zeros((400, 1300, 3), np.uint8))
     assert research._no_video[0] == "Night market - Video"          # nobody there: a page
     research._no_video, research._scenery = ("", 0.0), False
     research.follower.tracker = SimpleNamespace(shown=[SimpleNamespace(stays=True, lost=False, name="person", box=(10, 390, 5, 5), number=n) for n in range(3)], locked=None)
@@ -1342,3 +1344,22 @@ def test_a_closed_video_is_not_followed_on_the_desktop(app, helper):
     assert research._still_there()                                  # not asked again within the half second
     research._window_at = 0.0
     assert not research._still_there()
+
+
+def test_a_video_is_taken_up_again_when_the_browser_answers_again(app, helper, monkeypatch):
+    """The browser did not answer for two seconds. Another process seemed to lie over the video, she let go, and never came back to it."""
+    from types import SimpleNamespace
+    from aurelia.hud import research as research_module
+    research, begun = helper.research, []
+    monkeypatch.setattr(research, "_follow", lambda area, target: begun.append(area))
+    research._video, research._area, research._video_root = SimpleNamespace(window="A street - Video", pid=7), (0, 0, 640, 360), 11
+    research.scholar.point = (300, 200, 0.0)
+    monkeypatch.setattr(research_module, "window_at", lambda x, y: (22, 9))
+    research._take_up_again(2)
+    assert not begun                                                # something else lies there
+    monkeypatch.setattr(research_module, "window_at", lambda x, y: (11, 7))
+    research._take_up_again(0)
+    assert begun == [(0, 0, 640, 360)]
+    research.scholar.point = (900, 200, 0.0)
+    research._take_up_again(0)
+    assert len(begun) == 1                                          # the pointer has left it

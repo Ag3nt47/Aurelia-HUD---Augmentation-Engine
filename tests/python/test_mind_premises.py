@@ -23,3 +23,9 @@ def test_a_name_is(sign, theirs):
         assert found is not None            # "less" is no word of any door: this is its name
     else:
         assert found is not None and found.name == theirs
+
+
+def test_a_platform_is_not_the_restaurant_with_a_number_to_its_name():
+    from aurelia.mind.premises import _alike, says_whose
+    assert not says_whose("人民 Peoples 2 8".split()[1])
+    assert not _alike("Velhinho", "Velhinho 7") and _alike("Velhinho", "Restaurante Velhinho") and _alike("Bar 52", "Bar 52")

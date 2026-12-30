@@ -70,6 +70,11 @@ def long_one(seen: Sight, but: Iterable[str] = ()) -> tuple[str, float]:
     return (first, best[first] - max(best[second], LIKELY - AHEAD)) if best[first] else ("", 0.0)
 
 
+#: What is said only when it is plain to see: a car that is called one of these and is none is a mistake everybody notices.
+ON_DUTY = {"police car", "police van", "ambulance", "fire truck", "fire engine", "taxi", "cab", "hearse", "limousine"}
+DUTY_CHANCE = 70
+
+
 def judge(eyes: Any, pictures: Sequence[Any], kind: str, but: Iterable[str] = ()) -> Judged:
     """What the views of one thing show together, with every name left out that they are not good enough for. ``but``: what it was said not to be."""
     kind, but = kind.lower(), {name.lower() for name in but}
@@ -93,6 +98,8 @@ def judge(eyes: Any, pictures: Sequence[Any], kind: str, but: Iterable[str] = ()
     good = [crisp(view) for view in views]
     if max(good, default=0.0) < FAIR and kind in ("car", "airplane", "boat", "motorcycle"):
         return Judged(replace(seen, guesses=()), kind, there >= LEAST)              # a smear: a car, and that is all anybody could say
+    if seen.best is not None and seen.best.name.lower() in ON_DUTY and seen.chance < DUTY_CHANCE:
+        return Judged(replace(seen, guesses=()), kind, there >= LEAST)              # headlights at night are no blue light: a car is all that is sure
     make = next((g for g in seen.guesses if exact(g.name)), None)
     if make is not None and not _sure_of(make, seen, eyes, looks, good, views, kind, but):
         plain = tuple(g for g in seen.guesses if not exact(g.name) or g.sort == "own")

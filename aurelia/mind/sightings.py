@@ -125,6 +125,8 @@ def sharp(picture: np.ndarray) -> float:
 
 def garbled(text: str) -> bool:
     """Whether a reading of several words is mostly bits of words: "-Jgl SL Soutn shExp West"."""
+    if re.search(r"\w\.html?\b|:\d{4}/|^https?:", text):
+        return True                             # the address of a page, read off the browser
     words = re.findall(r"[A-Za-z]{2,}", text)
     odd = [w for w in words if re.search(r"[a-z][A-Z]", w) and not re.match(r"(?:Mc|Mac|De|La|Le)[A-Z]", w) or len(w) > 2 and not w.isupper() and not re.search(r"[aeiouyAEIOUY]", w) and w.lower() not in ("str", "blvd", "rd", "mrs", "ltd")]
     return len(words) >= 3 and len(odd) >= 0.4 * len(words)

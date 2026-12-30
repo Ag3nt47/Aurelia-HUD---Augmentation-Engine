@@ -73,6 +73,7 @@ _ANYBODYS = set("""tickets ticket billets bilhetes bilhete biglietti entradas ka
     souvenir souvenirs gifts gift hotel hostel rooms restaurant restaurante ristorante cafe café coffee bar pub pizza pizzeria kebab grill food drinks ice cream gelato gelati bakery pharmacy farmacia
     farmácia pharmacie apotheke bank atm exchange cambio câmbio shop store market supermarket museum museu museo gallery parking garage taxi bus tram metro station train rent rental bikes bike car cars
     sale sales outlet open closed entrance exit inside outside menu wifi free new best the a of and for to in de do da dos das la le les el il di du here now today toilets wc casa beer wine tapas sushi
+    people peoples line exit platform street road
     hair barber salon nails tattoo laundry books toys shoes fashion police hospital church school""".split())
 
 
@@ -84,7 +85,11 @@ def says_whose(name: str) -> bool:
 def _alike(name: str, theirs: str) -> bool:
     plain = lambda text: re.sub(r"[\W_]+", "", text.lower())
     a, b = plain(name), plain(theirs)
-    return bool(a) and bool(b) and (a == b or len(a) >= 5 and (a in b or b in a))
+    if not a or not b or a == b:
+        return bool(a) and a == b
+    short, long = sorted((a, b), key=len)
+    # "Peoples" on a platform is not the restaurant "Peoples 7": with nothing but a number between them they are two places.
+    return len(a) >= 5 and short in long and not long.replace(short, "", 1).isdigit()
 
 
 def _read(found: dict, name: str) -> Optional[Premises]:

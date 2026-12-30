@@ -109,6 +109,14 @@ def window_at(x: float, y: float) -> tuple[int, int]:
             return False                        # from the front backwards: the first one there is the one that is seen
 
         user.EnumWindows(each, 0)
+        kind = ctypes.create_unicode_buffer(16)
+        user.GetClassNameW(wintypes.HWND(found[0]), kind, 16)
+        if kind.value == "Ghost":                   # the program does not answer just now, and this stands in for its window
+            user.HungWindowFromGhostWindow.restype = wintypes.HWND
+            if real := user.HungWindowFromGhostWindow(wintypes.HWND(found[0])):
+                process = wintypes.DWORD(0)
+                user.GetWindowThreadProcessId(wintypes.HWND(real), ctypes.byref(process))
+                return int(real), int(process.value)
         return found[0], found[1]
     except Exception:       # no such call here, or no window there
         return 0, 0
@@ -249,6 +257,9 @@ class Research(QObject):
         self._video: Any = None                 # the window it plays in
         self._gone_since = 0.0
         self._window_at, self._window_gone = 0.0, False      # when it was last asked whether the window with the video is there still
+        self._pages = 0                         # how many readings in a row looked like a page of text
+        self._area: tuple = ()                 # where the video was that she followed last
+        self.follower._over.connect(self._dropped)
         self._scenery, self._no_video = False, ("", 0.0)      # whether it was seen to be more than text; and the window that only seemed to play one
         self.hands_off = False                  # a video is followed with nobody at the pointer
         self._video_root = 0                    # the window that video is in, where the system says
@@ -1013,12 +1024,13 @@ class Research(QObject):
                 and held[0] <= area[0] + 4 and held[1] <= area[1] + 4 and area[0] + area[2] <= held[0] + held[2] + 4 and area[1] + area[3] <= held[1] + held[3] + 4):
             return                              # a part of the video she follows already: the whole of it stays
         if self._video is None or self._video.window != target.window:
-            self._passed, self._scenery = {}, False
+            self._passed, self._scenery, self._pages = {}, False, 0
         self._video, self._gone_since, self._pointed_out = target, 0.0, set()
         # The window the video is in, to tell later what another window lays over a part of it.
         root, _ = window_at(area[0] + area[2] / 2, area[1] + area[3] / 2)
         self._video_root = root         # whatever process the browser gives for the page: the window that is seen at the video's middle is the video's
         self.follower.start(tuple(round(v) for v in area), target.pid)
+        self._area = tuple(area)
         self._figures = {}
         self._listing.start()
         self.sightings.begin(target.window or "", target.window == self.ambient.title)
@@ -1106,10 +1118,12 @@ class Research(QObject):
         walks = sum(track.stays and not track.lost for track in list(self.follower.tracker.shown)) >= 2
         if len(written) > (90 if walks else 24) or sum(len(one.text.split()) > 5 for one in written) >= (12 if walks else 4):
             self._read_just_now = {}
-            if not self._scenery and self._video is not None:
+            self._pages += 1
+            if not self._scenery and self._video is not None and self._pages >= 2:      # one reading alone may be a train's timetable filling the picture
+                log.info("%d pieces of writing, twice: a page to read, no video", len(written))
                 self._no_video = self._video.window, time.monotonic()       # it never was anything else: it is read, not followed
             return                              # sentences, and many: a page of text lies there, no street
-        self._scenery = True
+        self._scenery, self._pages = True, 0
         # What was read a moment ago is taken now that the video is known to be there still: it may have been a page that came over it.
         for key, (sign, (sx, sy)) in self._read_just_now.items():
             if any(x - 4 <= sx <= x + w + 4 and y - 4 <= sy <= y + h + 4 for (x, y, w, h), _ in self._own_lately):
@@ -1230,6 +1244,25 @@ class Research(QObject):
             if held is not None:
                 self.host.remark(f"That sign points to {town}. {brief(held.subject)} speaks of it.")
 
+    def _dropped(self, run: int = 0, tries: int = 0) -> None:
+        """The following ended by itself. A moment later: is the same window there after all, with the pointer on it? A
+        browser that did not answer for two seconds looks as if another program had come over it."""
+        QTimer.singleShot(1500 * 2 ** tries, lambda: self._take_up_again(tries))
+
+    def _take_up_again(self, tries: int) -> None:
+        host, video, area = self.host, self._video, self._area
+        if self.follower.on or video is None or not area or host.ignoring or host._away or host.aside or not (video.pid or self._video_root):
+            return
+        x, y, _ = self.scholar.point
+        if not (area[0] <= x <= area[0] + area[2] and area[1] <= y <= area[1] + area[3]):
+            return
+        root, _ = window_at(area[0] + area[2] / 2, area[1] + area[3] / 2)
+        if root and root == self._video_root:
+            log.info("The video is there still: following it again")
+            self._follow(area, video)
+        elif tries < 2:
+            self._dropped(tries=tries + 1)
+
     def _still_there(self) -> bool:
         """Whether the video is still what is seen there. On the follower's thread."""
         host, area = self.host, self.follower.area
@@ -1238,12 +1271,15 @@ class Research(QObject):
         x, y, _ = self.scholar.point
         inside = area[0] <= x <= area[0] + area[2] and area[1] <= y <= area[1] + area[3]
         under = host.beneath
-        if inside and under is not None and self._video is not None and self._video.pid and under.pid and under.pid != self._video.pid:
+        if inside and under is not None and self._video is not None and self._video.pid and under.pid and under.pid != self._video.pid \
+                and under.app.lower() != "dwm":         # what stands in for a program that does not answer just now
+            log.info("Another program's window lies over the video: %s", under.app)
             return False                        # another program's window lies over it
         if time.monotonic() - self._window_at > 0.5:        # asks for every window there is: twice a second is soon enough
             its_own, self._window_at = self.follower.place_check(), time.monotonic()
             self._window_gone = its_own is not None and not any(its_own(across * area[2], down * area[3]) for across in (0.12, 0.5, 0.88) for down in (0.2, 0.5, 0.8))
         if self._window_gone:
+            log.info("The video's window is gone")
             return False                        # the video was closed or put away: what is there now is the desktop
         if inside or self.hands_off or self.follower.tracker.locked is not None and self.follower.tracker.locked != self.by_herself:
             self._gone_since = 0.0

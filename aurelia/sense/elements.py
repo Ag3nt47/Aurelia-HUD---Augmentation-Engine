@@ -504,9 +504,21 @@ class _Desktop:
         hidden = self._w.DWORD()        # a store app put to sleep, or a window on another desktop
         return self._dwm.DwmGetWindowAttribute(handle, 14, self._c.byref(hidden), 4) != 0 or not hidden.value
 
+    def real(self, handle: int) -> int:
+        """While a program does not answer, Windows shows a stand-in for its window, "(Not Responding)", which belongs to
+        the system. The window it stands for; any other is itself."""
+        if self.kind(handle) != "Ghost":
+            return handle
+        try:
+            asked = self.user.HungWindowFromGhostWindow     # not in the books either
+            asked.argtypes, asked.restype = (self._w.HWND,), self._w.HWND
+            return int(asked(handle) or handle)
+        except AttributeError:
+            return handle
+
     def pid(self, handle: int) -> int:
         pid = self._w.DWORD()
-        self.user.GetWindowThreadProcessId(handle, self._c.byref(pid))
+        self.user.GetWindowThreadProcessId(self.real(handle), self._c.byref(pid))
         return pid.value
 
     def rect(self, handle: int) -> Rect:
@@ -518,7 +530,7 @@ class _Desktop:
 
     def title(self, handle: int) -> str:
         text = self._c.create_unicode_buffer(512)
-        self.user.GetWindowTextW(handle, text, 512)
+        self.user.GetWindowTextW(self.real(handle), text, 512)
         return text.value
 
     def kind(self, handle: int) -> str:
