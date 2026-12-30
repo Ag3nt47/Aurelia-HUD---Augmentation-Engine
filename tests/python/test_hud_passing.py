@@ -3,6 +3,7 @@
 import time
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from aurelia.hud import sightings as module
@@ -102,13 +103,31 @@ def test_lettering_on_an_aircraft_is_no_sign(work):
     assert [one.text for one in work.album.known("sign")] == ["Harbour Cafe"]
 
 
-def test_only_the_country_of_a_plate_is_told(work, monkeypatch):
+def test_a_plate_is_shown_beside_its_car_and_goes_into_no_file(work, monkeypatch):
     research, kept = work.research, []
     research.abilities.has = lambda key: True
     research.record.add = lambda what, **more: kept.append((what, more))
     _, one = comes_by(work, "Car", colour="grey")
     research.eyes = Eyes([Guess("station wagon", "car", 0.14)])
-    research.nets = SimpleNamespace(plates=lambda picture, least=0.3: [(40, 40, 120, 30, 0.9)], line=lambda strip, turned=True: ("XX00XXX", 0.99))
+    research.nets = SimpleNamespace(plates=lambda picture, least=0.3: [(40, 40, 120, 30, 0.9)], line=lambda strip, turned=True, letters="": ("XX00XXX", 0.99))
     work._finish(one)
     assert one.title == "grey station wagon" and work._row(one).line == "Plate: United Kingdom"
-    assert "XX00" not in repr(kept) + repr(one)
+    follower, number = research.follower, int(next(iter(one.keys))[1:])
+    follower._plate_said = {number: {"XX00XXX": [0.99]}}
+    follower.plate_lands, follower.plate_views = {number: "United Kingdom"}, {number: np.full((20, 90, 3), 200, np.uint8)}
+    row = work._row(one)
+    assert row.line == "Plate XX00XXX · United Kingdom" and row.name == "Grey station wagon"
+    assert "XX00" not in repr(kept) + repr(one) + repr(module.rows_of(one))            # not in the record, and not in a window that may be kept
+
+
+@pytest.mark.parametrize("owner, now, followed", [("Lufthansa", "over Leipzig", True), ("privately owned", "not followed: it belongs to a person", False),
+                                                  ("held by a company", "not followed", False), ("Lufthansa", "its owner asked not to be shown", False)])
+def test_only_an_aircraft_that_may_be_followed_is_asked_for_at_the_globe(work, owner, now, followed):
+    asked, research = [], work.research
+    research.scholar.online = True
+    research.scholar.lookup = SimpleNamespace(aircraft=lambda number: SimpleNamespace(facts={"Type": "Airbus A300", "Owner": owner, "Now": now}, code="3c0001", spots=[]))
+    research.proof.earth.aircraft = lambda code: asked.append(code) or ("9,000 m up", (51.4, 12.2), "http://localhost:4173/x")
+    one = work.album.callsign("D-AEAA", "tail", np.zeros((40, 90, 3), np.uint8), 1.0, 1.0)
+    work._callsign(one)
+    assert asked == (["3c0001"] if followed else [])
+    assert (one.spot, one.globe) == (((51.4, 12.2), "http://localhost:4173/x") if followed else (None, "")) and ("God's Eye View" in one.rows) == followed

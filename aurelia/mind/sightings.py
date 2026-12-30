@@ -55,6 +55,8 @@ class Sighting:
     nothing: bool = False                       # no vehicle at all: a sun shade that was taken for a bus
     airline: str = ""                           # what is painted on an aircraft
     tail: str = ""
+    spot: Optional[tuple[float, float]] = None      # where the aircraft of that number is now
+    globe: str = ""                             # the address that follows it on the globe
     newest: Any = field(default=None, repr=False)
     taken: float = 0.0                          # when its newest view was taken
     rows: dict[str, str] = field(default_factory=dict)

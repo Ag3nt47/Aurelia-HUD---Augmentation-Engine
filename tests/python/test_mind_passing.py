@@ -108,13 +108,35 @@ def test_the_country_of_a_plate_comes_from_how_it_is_made():
     assert made("00-XX-00", False, False) == made("00-XX-00", True, True).replace("Netherlands", "") == made("AURELIA", True, False) == made("AURELIA", False, True) == ""
 
 
-def test_what_a_plate_says_comes_out_nowhere():
+def test_a_plate_is_read_and_its_country_told_by_its_make():
     view = np.full((200, 400, 3), 40, np.uint8)
     view[100:130, 100:220] = 230
     view[100:130, 98:112] = (200, 60, 0)
-    reader = SimpleNamespace(plates=lambda picture, least: [(98, 100, 122, 30, 0.9)], line=lambda strip, turned=True: ("AURELIA", 0.99))
+    reader = SimpleNamespace(plates=lambda picture, least: [(98, 100, 122, 30, 0.9)], line=lambda strip, turned=True, letters="": ("AURELIA", 0.99))
     assert registered.country(reader, view) == ""
-    reader.line = lambda strip, turned=True: ("00-XX-00", 0.99)
+    reader.line = lambda strip, turned=True, letters="": ("00-XX-00", 0.99)
+    assert registered.read(reader, view[100:130, 98:220]) == ("00-XX-00", 0.99, "Portugal")
     assert registered.country(reader, view) == "Portugal"
     reader.plates = lambda picture, least: [(98, 100, 40, 12, 0.9)]
     assert registered.country(reader, view) == ""           # too small to say
+
+
+@pytest.mark.parametrize("said, text", [("ab·12·cd", "AB-12-CD"), ("  7ABC 123 ", "7ABC 123"), ("TAXI", ""), ("www.example.com", ""), ("2019", "2019"), ("A1", ""), ("DELIVERIES 24", "")])
+def test_what_can_be_a_plate(said, text):
+    assert registered.tidy(said) == text
+
+
+def test_an_aircraft_is_asked_for_at_the_globe_by_its_code(monkeypatch):
+    from aurelia.mind.globe import Globe
+    asked, world = [], Globe()
+
+    def call(tool, given=None):
+        asked.append((tool, given))
+        if tool == "find_aircraft":
+            return "Found 1 aircraft", {"total": 1, "rows": [{"id": "abc123", "lat": 51.5, "lon": -0.5, "altitude_m": 10972, "on_ground": False, "speed_mps": 240.0}]}
+        return "", {"url": "http://localhost:4173/?follow"}
+    monkeypatch.setattr(world, "call", call)
+    assert world.aircraft("ABC123") == ("10,972 m up, 864 km/h, at 51.50, -0.50", (51.5, -0.5), "http://localhost:4173/?follow")
+    assert asked[0] == ("find_aircraft", {"icao24": "abc123"}) and asked[1][1]["follow"] == {"kind": "aircraft", "id": "abc123"}
+    monkeypatch.setattr(world, "call", lambda tool, given=None: ("No aircraft", {"total": 0, "rows": []}))
+    assert world.aircraft("abc123") == ("not in the air, or not heard there", None, "")

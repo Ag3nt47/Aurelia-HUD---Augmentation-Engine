@@ -370,6 +370,24 @@ class Globe:
         _, data = self.call("show_in_gods_eye_view", {"camera": camera, "annotations": marks, **({"street_level": {"provider": "panoramax", "lat": lat, "lon": lon}} if street else {})})
         return str(data.get("url", ""))
 
+    def aircraft(self, code: str) -> tuple[str, Optional[tuple[float, float]], str]:
+        """Where the aircraft with this transponder code is by the globe's own source: in words, the spot, and the address that follows
+        it. It knows civil aircraft by that code only, and not by the number painted on them."""
+        words, data = self.call("find_aircraft", {"icao24": code.lower()})
+        row = next((r for r in data.get("aircraft") or data.get("rows") or data.get("results") or next((v for v in data.values() if isinstance(v, list) and v and isinstance(v[0], dict) and "lat" in v[0]), [])
+                    if str(r.get("id", "")).lower() == code.lower()), None)
+        if row is None:
+            return "not in the air, or not heard there", None, ""
+        spot = (float(row["lat"]), float(row["lon"])) if isinstance(row.get("lat"), (int, float)) and isinstance(row.get("lon"), (int, float)) else None
+        said = ["on the ground"] if row.get("on_ground") else [f"{row['altitude_m']:,.0f} m up"] if isinstance(row.get("altitude_m"), (int, float)) else []
+        if isinstance(row.get("speed_mps"), (int, float)) and not row.get("on_ground"):
+            said.append(f"{row['speed_mps'] * 3.6:,.0f} km/h")
+        if spot:
+            said.append(f"at {spot[0]:.2f}, {spot[1]:.2f}")
+            _, shown = self.call("show_in_gods_eye_view", {"camera": {"lat": spot[0], "lon": spot[1], "altitude_m": 40000, "pitch_deg": -60}, "layers": ["flights"], "follow": {"kind": "aircraft", "id": code.lower()}})
+            return ", ".join(said), spot, str(shown.get("url", ""))
+        return ", ".join(said) or words[:100], None, ""
+
     def around(self, lat: float, lon: float) -> dict[str, str]:
         """What the globe's sources say of a spot: how high it lies, what it belongs to, and what is named nearby.
         Whatever is not answered is left out: the two map questions are answered only where the person has set up a map

@@ -48,6 +48,7 @@ log = logging.getLogger("aurelia.mind")
 TAIL = re.compile(r"\b(N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}|(?:G|D|F|I)-[A-Z]{4}|(?:C-[FG][A-Z]{3})|(?:VH|EC|EI|PH|OO|OE|HB|LN|SE|OY|OH|TC|SU|9V|HS|VT|JA|HL|A6|A7|HZ|ZK|ZS|XA|PP|PR|PT|LV|CC)(?:-[A-Z0-9]{3,5}|(?=[A-Z]*\d)[A-Z0-9]{3,5})|B-(?:[A-Z]{3}|\d{4}|\d{3}[A-Z]))\b")
 _PUBLIC = re.compile(r"\b(air ?lines?|airways|air force|air ambulance|cargo|university|college|police|sheriff|coast guard|coastguard|navy|army|marine corps|government|ministry|state of|county of|city of|department of|nasa|federal|hospital|red cross|fire service|forest service|museum|foundation|air methods|lufthansa|klm)\b", re.IGNORECASE)
 PRIVATE, COMPANY = "privately owned", "held by a company"
+UNSHOWN = "its owner asked not to be shown"
 _COMPANY = re.compile(r"\b(llc|inc|ltd|limited|corp(?:oration)?|company|gmbh|ag|sa|plc|bank|trust(?:ee)?|leasing|holdings?|group|partners|lp|llp)\b", re.IGNORECASE)
 
 
@@ -606,7 +607,7 @@ class Lookup:
             found.origins.pop(label, None)
         now, answered = self.skies.one(number, found.code)
         if now is None or now.shown is False:
-            found.facts["Now"] = "its owner asked not to be shown" if now is not None else "not in the air, or out of reach of the receivers" if answered else "no tracker answered"
+            found.facts["Now"] = UNSHOWN if now is not None else "not in the air, or out of reach of the receivers" if answered else "no tracker answered"
             found.says("adsb.lol")
             return
         found.code = found.code or now.hex

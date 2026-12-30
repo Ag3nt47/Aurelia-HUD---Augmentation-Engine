@@ -19,6 +19,7 @@ from PySide6.QtGui import QImage
 from ..mind import premises, registered, signs, tails, vehicles
 from ..mind import eyes as sight
 from ..mind.eyes import PEOPLE
+from ..mind.lookup import COMPANY, PRIVATE, UNSHOWN
 from ..mind.nets import SURE
 from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat, garbled
 from ..mind.tongues import READER, SPOKEN, Translator
@@ -209,6 +210,12 @@ class Sightings(QObject):
                 one.name = found.facts.get("Type", "")
                 one.rows = dict(list(found.facts.items())[:6])
                 self._known_by_number(one, found.facts)
+            if found.facts.get("Owner") not in (None, PRIVATE, COMPANY) and found.facts.get("Now") != UNSHOWN and found.code:       # those who may be followed, as everywhere
+                one.spot = next(((s["lat"], s["lon"]) for s in found.spots if s.get("label") == one.text), None)
+                there = self.research.proof.earth.aircraft(found.code)
+                if there is not None:
+                    one.spot, one.globe = there[1] or one.spot, there[2]
+                    one.rows = {**one.rows, "God's Eye View": there[0]}
         return False
 
     def _known_by_number(self, one: Sighting, facts: dict[str, str]) -> None:
@@ -246,8 +253,8 @@ class Sightings(QObject):
         if now in ALOFT:
             strip = self._painted(one, views, rows)
         elif now in ("car", "truck", "bus", "van") and research.abilities.has("plates") and research.abilities.has("reader"):
-            land = next(filter(None, (registered.country(research.nets, view) for view in views[:2])), "")      # what the plate says stays in there
-            rows |= {"Plate": land} if land else {}
+            land = next(filter(None, (registered.country(research.nets, view) for view in views[:2])), "")
+            rows |= {"Plate": land} if land else {}             # only the country goes with the rest of what is known of the car: a window may be kept
         if one.name and vehicles.exact(one.name) and research.scholar.online:
             if one.name not in self._about:
                 self._about[one.name] = research.scholar.lookup.about(one.name, best.sort if best is not None else "vehicle", news=False)
@@ -295,19 +302,19 @@ class Sightings(QObject):
         sheet = self.research.follower.sheet
         self.panel.show_rows(TITLE, rows, QPointF(sheet.geometry().center()) if sheet is not None else QPointF())
 
-    @staticmethod
-    def _apart(vehicles: Iterable[Sighting]) -> list[Sighting]:
-        """One of each sort: ten grey cars are one line, with the best picture of them."""
+    def _apart(self, vehicles: Iterable[Sighting]) -> list[Sighting]:
+        """One of each sort: ten grey cars are one line, with the best picture of them. One whose plate was read is a line of its own."""
         out: dict[str, Sighting] = {}
         for one in vehicles:
-            name = one.tail or ("aircraft" if any(word in one.title.lower() for word in ("plane", "aircraft", "jet")) else one.title.lower())      # one plane is white in the sun and grey against it
+            name = one.tail or self.plate(one)[0] or ("aircraft" if any(word in one.title.lower() for word in ("plane", "aircraft", "jet")) else one.title.lower())      # one plane is white in the sun and grey against it
             held = out.pop(name, None)
             out[name] = held if held is not None and len(held.rows) >= len(one.rows) and held.views[0][0] > one.views[0][0] else one
         return list(out.values())
 
     def _row(self, one: Sighting) -> Row:
         if one.kind == VEHICLE:
-            line = vehicle_line(one)
+            plate, _, land = self.plate(one)
+            line = " · ".join(filter(None, (f"Plate {plate}" if plate else "", land if plate else "", vehicle_line(one, bool(plate)))))
             title = one.title
         else:
             title = one.title
@@ -316,10 +323,26 @@ class Sightings(QObject):
             line = " · ".join(dict.fromkeys(filter(None, (f"“{one.english}”" if one.english else "", what))))
         return Row({VEHICLE: "▣", CALLSIGN: "✈"}.get(one.kind, "≡"), title[:1].upper() + title[1:80], line[:110], self._picture(one), "" if one.kind == VEHICLE else "read")
 
+    def plate(self, one: Sighting) -> tuple[str, Any, str]:
+        """What the plate of a car says, the piece of the picture with it, and its country. The follower has them only as long as the video is followed."""
+        follower = self.research.follower
+        for key in one.keys if one.kind == VEHICLE else ():
+            number = int(key[1:])
+            if text := follower.plate_text(number):
+                return text, follower.plate_views.get(number), follower.plate_lands.get(number, "")
+        return "", None, ""
+
     def _picture(self, one: Sighting) -> Optional[QImage]:
         if not one.views:
             return None
         good, view = one.views[0]
+        strip = self.plate(one)[1]
+        if strip is not None:                   # the car, and its plate below it as large as there is room
+            import cv2
+            import numpy as np
+            wide = view.shape[1]
+            tall = max(1, round(strip.shape[0] * wide / strip.shape[1]))
+            good, view = good + strip.shape[1] / 1e4, np.vstack([view, cv2.resize(strip, (wide, min(tall, round(0.6 * view.shape[0]))), interpolation=cv2.INTER_CUBIC)])
         held = self._pictures.get(one.number)
         if held is None or held[0] != good:
             import cv2
@@ -361,11 +384,11 @@ def makers_mark(text: str, across: float, down: float, tall: float) -> bool:
     return tall < 0.06 and (across < 0.28 or across > 0.72) and (down < 0.2 or down > 0.8) and bool(_ADDRESS.search(text))
 
 
-def vehicle_line(one: Sighting) -> str:
+def vehicle_line(one: Sighting, plated: bool = False) -> str:
     """What stands below a vehicle's name: its number and whose it is, what is known of the make, or the country its plate is from."""
     known = [one.rows.get("Number", ""), f"Flight {one.rows['Flight']}" if "Flight" in one.rows else "", one.rows.get("Owner", ""),
-             one.rows.get("What it is", ""), f"Plate: {one.rows['Plate']}" if "Plate" in one.rows else ""]
-    return " · ".join(filter(None, known)) or ("" if one.done else "looking closer")
+             one.rows.get("What it is", ""), f"Plate: {one.rows['Plate']}" if "Plate" in one.rows and not plated else ""]
+    return " · ".join(filter(None, known)) or ("" if one.done or plated else "looking closer")
 
 
 def aircraft_line(one: Sighting) -> str:

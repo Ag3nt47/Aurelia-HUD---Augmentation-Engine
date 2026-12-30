@@ -75,6 +75,10 @@ PLATE_SIZES, PLATE_ALIKE = (0.6, 1.7), 0.4
 #: A car on which three looks found no plate is looked at again when it has come a good deal nearer, or after so many seconds: a plate
 #: that someone stood in front of shows again, and most cars in a street show none at all.
 PLATE_REST_S = 5.0
+#: A plate is read each time it is seen until it was read so well. It is shown from one good reading on, or from two that agree.
+PLATE_READ, PLATE_GOOD, PLATE_TWICE = 0.97, 0.88, 0.6
+#: In a street these are boxed by themselves, and signs. All else only when the pointer is on it or it was asked for.
+FOCUS = {"car", "truck", "bus", "train", "tram", "van", "motorcycle", "airplane", "aeroplane", "helicopter", "boat"}
 SAME_S = 9.0                    # one that is lost and found again this soon, where it would be by now, is the same one
 REST = 0.25                     # of the time a picture took, this much is left to the video at least. Six pictures a second keep 200 of 316 people and cars boxed, four 171
 GLIDE_S = 0.35                  # so far ahead a box is moved by its own speed until the next picture tells better
@@ -228,7 +232,7 @@ class _Sheet(QWidget):
             painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
             over.append(tag.translated(corner).adjusted(-2, -2, 2, 2))      # "25 white car  ANALYZING" is hers as much as what stands under a sign
         for key, kind, text, rect, held in self.marks:
-            if kind == PLATE:                       # only marked: a light box round it. What it says is nobody's business
+            if kind == PLATE:                       # a light box round it, and what it says beside it
                 painter.fillRect(rect, paint.color(amber, 0.22))
                 painter.setPen(QPen(paint.color(self.tokens["backing"], 0.8), 3.0))
                 painter.drawRect(rect)
@@ -238,7 +242,7 @@ class _Sheet(QWidget):
                 tone = paint.color(amber if held else accent, 1.0 if held else 0.8)
                 paint.brackets(painter, rect.adjusted(-3, -3, 3, 3), QPen(paint.color(self.tokens["backing"], 0.8), 4.0 if held else 3.0), min(12, rect.height() / 2))
                 paint.brackets(painter, rect.adjusted(-3, -3, 3, 3), QPen(tone, 2.6 if held else 1.8), min(12, rect.height() / 2))
-            if kind == PLATE and rect.width() < 40:
+            if kind == PLATE and text == "PLATE" and rect.width() < 40:
                 continue                            # too small for a word beside it
             words = text if kind == PLATE or held else "≡"
             tag = QRectF(rect.left() - 3, rect.bottom() + 4, small.horizontalAdvance(words) + 10, small.height() + 2)
@@ -432,13 +436,17 @@ class Follower(QObject):
         self._checked: dict[int, tuple[str, Optional[bool], int, float, float]] = {}      # number -> what was asked, what came of it, how often, when, and how large it was
         self._close = close                     # the thorough finder, for a piece of the picture at a time
         self._lettering = lettering             # where something is written on a piece of the picture, and not what
-        self._plates = plates                   # where number plates are on a piece of the picture, and how sure: never what one says. None from it: she has no plate finder
+        self._plates = plates                   # where number plates are on a piece of the picture, and how sure. None from it: she has no plate finder
         self.finds = Finds()                    # the signs it goes by, carried from picture to picture
         self.plates: dict[int, tuple] = {}      # number of the car it was found on -> where a number plate is in the picture, carried along from each to the next. Never what it says
         # For each car: how many looks it has had since two last agreed on its plate, when the last one was, the one find that waits for a second look to agree (carried along too), and how wide the car was then.
         self._plate_seen: dict[int, tuple[int, float, Optional[tuple], float]] = {}
         # For each plate that is marked, as the last look saw it: what it looked like, where it was, and how far from the edges of its car's box (None where that was not known).
         self._plate_kept: dict[int, tuple[Any, tuple, Optional[tuple]]] = {}
+        self.reads: Optional[Callable[[Any], tuple[str, float, str]]] = None     # what stands on a plate that was cut out, how well it was read, and its country
+        self._plate_said: dict[int, dict[str, list[float]]] = {}        # of each car the readings of its plate and how good each was. In memory only, and gone with the video
+        self.plate_views: dict[int, Any] = {}   # and the best piece of the picture with the plate on it
+        self.plate_lands: dict[int, str] = {}
         self._plate_by: dict[int, int] = {}     # a car whose plate is marked already, found on the car beside it: its number -> that car's. Only as long as that mark is there
         self._grey: Any = None
         self.riding = True                      # whether the reticle takes hold of what moves
@@ -514,6 +522,7 @@ class Follower(QObject):
         self._met, self._trams, self._names, self.refused, self._left_alone, self._last = set(), set(), {}, {}, None, {}
         self._taken_at = None
         self.finds, self.plates, self._plate_seen, self._plate_kept, self._plate_by, self._grey = Finds(), {}, {}, {}, {}, None
+        self._plate_said, self.plate_views, self.plate_lands = {}, {}, {}
         if (before := self._kept.get(area)) and time.monotonic() - before[1] < AGAIN_S:      # something lay over it for a while: it is the same video
             self.counted = before[0]
         self._checked = {}
@@ -540,6 +549,7 @@ class Follower(QObject):
         self._run += 1
         if self.area is not None and self.counted:
             self._kept = {**{k: v for k, v in self._kept.items() if time.monotonic() - v[1] < AGAIN_S}, self.area: (self.counted, time.monotonic())}
+        self._plate_said, self.plate_views, self.plate_lands = {}, {}, {}
         if self.area is not None:
             quiet.turns.beside_video(False)
             self.playing.emit(False)
@@ -744,11 +754,11 @@ class Follower(QObject):
                         self.tracker.locked = self.ball.number      # another scene, but the ball is what was asked for
                     self.frames += 1
                     ball = self._fly(picture, began)
-                    shown = [(t.number, self.words(t), t.box, t.speed) for t in self.tracker.shown]
+                    shown = [(t.number, self.words(t), t.box, t.speed) for t in self.tracker.shown if self._boxed(t)]
                     self._grey = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
                     self.finds.next(self._grey, began)
                     marks = [(one.key, one.kind, describe(one), one.box, one.held, one.speed) for one in self.finds.shown]
-                    marks += [(f"plate{number}", PLATE, "PLATE", box, False, next((t.speed for t in self.tracker.tracks if t.number == number), (0.0, 0.0))) for number, box in self.plates.items()]
+                    marks += [(f"plate{number}", PLATE, self.plate_text(number) or "PLATE", box, False, next((t.speed for t in self.tracker.tracks if t.number == number), (0.0, 0.0))) for number, box in self.plates.items()]
                     locked = self.tracker.locked
                 hidden = getattr(screen, "unseen", None) if self._beneath is not None else None
                 view = (hidden is not None, sharpness(self._grey), began, full, hidden)
@@ -1104,6 +1114,35 @@ class Follower(QObject):
         rested = now - max(since, self.began + 1.0) >= REST_S
         return one if rested or one.name.lower() in PEOPLE and now - self._with[1] >= WITH_S else None
 
+    def _boxed(self, track: Track) -> bool:
+        """Whether it gets a box. In a street that is what drives or flies; everybody and everything else only where the pointer is,
+        or when it was asked for. Where nothing drives and nothing is written, as in a film of animals, what moves gets one too, but nobody."""
+        name = track.name.lower()
+        if track.number == self.tracker.locked or name in FOCUS or self.ball is not None and track.number == self.ball.number or (words := self._looked_for) and fits(words, track.name):
+            return True
+        if self._pointer is not None and self.area is not None and self._is_on(track):
+            return True
+        return name not in PEOPLE and name not in SCENERY and not self.finds.all and not any(self.counted[kind] for kind in self.counted if kind.lower() in FOCUS)
+
+    def plate_text(self, number: int) -> str:
+        """What the plate of that car says, once it was read well or twice alike."""
+        said = self._plate_said.get(number) or {}
+        text, marks = max(said.items(), key=lambda one: sum(one[1]), default=("", [0.0]))
+        return text if max(marks) >= PLATE_GOOD or len([m for m in marks if m >= PLATE_TWICE]) > 1 else ""
+
+    def _read_plate(self, number: int, strip: Any) -> None:
+        """What was just seen of a car's plate, blue-green-red."""
+        if self.reads is None or strip.shape[0] < 8 or strip.shape[1] < 36 or max((m for marks in self._plate_said.get(number, {}).values() for m in marks), default=0.0) >= PLATE_READ:
+            return
+        text, score, land = self.reads(strip)
+        with self._lock:
+            if text:
+                self._plate_said.setdefault(number, {}).setdefault(text, []).append(score)
+            if land:
+                self.plate_lands[number] = land
+            if (held := self.plate_views.get(number)) is None or strip.shape[1] > held.shape[1]:
+                self.plate_views[number] = strip
+
     def _is_on(self, track: Track) -> bool:
         """Whether the pointer is on it."""
         assert self._pointer is not None and self.area is not None
@@ -1213,7 +1252,7 @@ class Follower(QObject):
             return 0.0
         _, was_marked, _, _, number, box, before = max(waiting, key=lambda one: one[:4])
         x, y, w, h = (v / size for v in box)
-        began, boxes, spots, fresh, clear = time.monotonic(), None, [], None, False           # what this look saw, in the pixels the cars are followed in; and the plate it found by itself
+        began, boxes, spots, fresh, clear, spot = time.monotonic(), None, [], None, False, None           # what this look saw, in the pixels the cars are followed in; and the plate it found by itself
         if self._plates is not None:            # in a square around the car: squashed to the car's own box, the plate finder misses most
             there = ((before[0] + before[2] / 2) / size, (before[1] + before[3] / 2) / size) if before is not None else None      # the second look is at that place, wherever the car's box has gone
             left, top, wide, tall = plate_view((x, y, w, h), full.shape[1], full.shape[0], middle=there)
@@ -1254,6 +1293,10 @@ class Follower(QObject):
                 if was_marked and not still and number in self.plates:
                     self.plates = {other: its for other, its in self.plates.items() if other != number}
                 self._plate_seen[number] = (times + 1, time.monotonic(), waits, box[2])
+        if spot is not None and number in self.plates and run == self._run:
+            px, py, pw, ph = (v / size for v in spot[:4])
+            side = 0.06 * ph
+            self._read_plate(number, full[max(0, int(py - side)):int(py + ph + side) + 1, max(0, int(px - side)):int(px + pw + side) + 1, ::-1].copy())
         return time.monotonic() - began
 
     def _carry_plates(self, picture: Any) -> None:

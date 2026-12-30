@@ -4,7 +4,7 @@ Reading a picture takes a second or more, so lettering is read now and then, and
 along from picture to picture by how it looks. When it cannot be found any more, or has gone out of the picture, it is gone,
 and whoever showed something about it takes that down.
 
-A number plate is only ever marked. What it says is not kept here, and nothing looks up whose car it is."""
+What a number plate says is not kept here, and nothing looks up whose car it is."""
 
 from __future__ import annotations
 

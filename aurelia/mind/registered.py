@@ -1,7 +1,8 @@
-"""Which country a car is registered in, from how its number plate is made. Nothing else about a plate is ever told.
+"""What a number plate on the screen says, and which country it is from by how it is made.
 
-The order of letters and figures, the blue strip at the left and the colour say it for a few countries, and only those are named. What
-the plate says is looked at in passing inside ``country`` and is gone when that returns: it is not kept, logged, shown or looked up.
+The order of letters and figures, the blue strip at the left and the colour say the country for a few, and only those are named.
+What a plate says is shown beside the car as long as its video is followed. It is never looked up, and goes into no file: not the
+record, not the log, not what she knows.
 """
 
 from __future__ import annotations
@@ -36,19 +37,37 @@ def _made_like(said: str, blue: bool, yellow: bool) -> str:
 
 def country(nets: Any, view: np.ndarray) -> str:
     """The country, from a view of the car, blue-green-red. "" when that is not plain, as it is for most."""
-    import cv2
     height, width = view.shape[:2]
     plate = max(nets.plates(view, 0.5), key=lambda one: one[2] * one[4], default=None)
     if plate is None or plate[2] < LEAST_WIDE:
         return ""
     x, y, w, h = plate[:4]
-    strip = view[max(0, y - 2):min(height, y + h + 2), max(0, x - 2):min(width, x + w + 2)]
+    return read(nets, view[max(0, y - 2):min(height, y + h + 2), max(0, x - 2):min(width, x + w + 2)])[2]
+
+
+def tidy(said: str) -> str:
+    """A reading as a plate is written, or nothing where it cannot be one: a firm's name, a web address, a year."""
+    said = re.sub(r"\s+", " ", re.sub(r"[^\w -]", " ", re.sub(r"[.:·•]", "-", said.upper().replace("_", " ")))).strip(" -")
+    bare = re.sub(r"\W", "", said)
+    return said if 4 <= len(bare) <= 10 and sum(c.isdigit() for c in bare) >= 2 else ""
+
+
+def read(nets: Any, strip: np.ndarray, letters: str = "") -> tuple[str, float, str]:
+    """What stands on a plate that was cut out, blue-green-red, how well it was read, and the country where its make says it."""
+    import cv2
+    if strip.shape[0] < 6 or strip.shape[1] < 24:
+        return "", 0.0, ""
+    if strip.shape[0] < 48:
+        strip = cv2.resize(strip, None, fx=48 / strip.shape[0], fy=48 / strip.shape[0], interpolation=cv2.INTER_CUBIC)
     hue, strong, light = cv2.split(cv2.cvtColor(strip, cv2.COLOR_BGR2HSV))
     coloured, edge, middle = (strong > 90) & (light > 50), slice(0, max(3, round(0.09 * strip.shape[1]))), slice(round(0.2 * strip.shape[1]), round(0.9 * strip.shape[1]))
     blue = float((coloured & (hue > 95) & (hue < 130))[:, edge].mean()) > 0.35 and float((coloured & (hue > 95) & (hue < 130))[:, middle].mean()) < 0.2
     yellow = float((coloured & (hue > 10) & (hue < 35))[:, middle].mean()) > 0.4
-    for piece in (strip, strip[:, round(0.1 * strip.shape[1]):]) if blue else (strip,):        # the letter on the blue strip is no part of it
-        said, score = nets.line(piece, turned=False)
-        if score >= READ_WELL and (found := _made_like(said, blue, yellow)):
-            return found
-    return ""
+    best, land = ("", 0.0), ""
+    for piece in (strip[:, round(0.1 * strip.shape[1]):], strip) if blue else (strip,):        # the letter on the blue strip is no part of it
+        said, score = nets.line(piece, turned=False, letters=letters)
+        if (text := tidy(said)) and score > best[1] + 0.03:
+            best = (text, score)
+        if not land and score >= READ_WELL:
+            land = _made_like(said, blue, yellow)
+    return (*best, land)

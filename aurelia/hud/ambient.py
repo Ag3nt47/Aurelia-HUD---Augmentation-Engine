@@ -5,7 +5,7 @@ scroll, and when the sign has gone out of the picture she lets go and takes the 
 where the street is, from the page's own title, the names she read and how the place looks, and puts up a map of it, the news
 from there, and what is in the air over it now.
 
-Number plates are marked on the cars and nothing more. People are followed as "person" and never named. What
+Number plates are read and shown beside the cars, and looked up nowhere. People get no box unless the pointer is on one, and are never named. What
 somebody wears is looked at only when the pointer rests on them (``wardrobe``)."""
 
 from __future__ import annotations
@@ -485,6 +485,11 @@ class Ambient(QObject):
         if found is not None and found.site:
             self.links = {"link0": found.site}
             story.actions("do", "GO FURTHER", {"link0": "Its site"}, slot="secondary_right")
+        if one.spot is not None:                # an aircraft that may be followed: where it is now
+            story.map("spot", "WHERE IT IS NOW", [{"id": "p0", "lat": one.spot[0], "lon": one.spot[1], "label": one.text, "severity": "info"}], slot="secondary_right")
+            if one.globe:
+                self.links = {"link0": one.globe}
+                story.actions("do", "GO FURTHER", {"link0": "Follow it in God's Eye View"}, slot="secondary_right")
         self.host._on_scene(story.build())
         self.host.manager.open_all(SIGN_STORY)
         self.host.sounds.play("found")

@@ -62,8 +62,8 @@ def film(app):
 
 
 def test_each_thing_gets_its_number_and_its_name(app, film):
-    assert until(app, lambda: film.sheet and len(film.sheet.things) == 3)
-    assert {text for _, text, _ in film.sheet.things} == {"white car", "red car", "person"}      # of a person no colour is told
+    assert until(app, lambda: film.sheet and len(film.sheet.things) == 2 and len(film.tracker.shown) == 3)
+    assert {text for _, text, _ in film.sheet.things} == {"white car", "red car"}       # who walks there is followed and counted, and gets no box
     assert until(app, lambda: film.summary() == "2 cars and 1 person")
     film.stop()
     assert film.sheet is None and not film.on
@@ -200,7 +200,7 @@ def test_the_pointer_alone_locks_on_and_each_gets_a_closer_name(app):
     follower = Follower(themes.resolve(None), app, find=made.find, study=lambda *_: None, profile="full", screen=lambda: made, pointer=pointer, name=lambda picture, kind, but: ("Honda Civic", 88))
     follower.start((0, 0, 640, 360))
     assert until(app, lambda: follower.locked is not None and follower.locked.colour == "red")
-    assert until(app, lambda: {text for _, text, _ in follower.sheet.things} == {"white Honda Civic", "red Honda Civic", "person"})
+    assert until(app, lambda: {text for _, text, _ in follower.sheet.things} == {"white Honda Civic", "red Honda Civic"})
     follower.unlock()
     time.sleep(0.4)
     assert follower.locked is None              # let go of on purpose
@@ -496,7 +496,7 @@ def test_the_reticle_takes_hold_of_what_the_pointer_is_on(app, film, monkeypatch
     at, told = [QPoint(5, 5)], []
     monkeypatch.setattr(follow.QCursor, "pos", staticmethod(lambda: at[0]))
     film.held.connect(lambda number, rect, words: told.append((number, rect, words)))
-    assert until(app, lambda: film.sheet and len(film.sheet.things) == 3)
+    assert until(app, lambda: film.sheet and len(film.sheet.things) == 2)
     assert not told
     def on_white():
         car = next((t for t in film.sheet.things if t[1] == "white car"), None)
@@ -842,6 +842,27 @@ def white_board(looked=None, sure=0.7):
     return plates
 
 
+def test_somebody_gets_a_box_when_the_pointer_is_on_them(app):
+    made, at = Film(), [600.0, 10.0]
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda *_: None, profile="full", screen=lambda: made, pointer=lambda: (at[0], at[1], time.monotonic()))
+    follower.start((0, 0, 640, 360))
+    try:
+        assert until(app, lambda: any(t.name.lower() == "person" and t.shown for t in follower.tracker.tracks))
+        until(app, lambda: False, 0.3)
+        assert "person" not in {text for _, text, _ in follower.sheet.things}
+
+        def on_them():
+            one = next((t for t in list(follower.tracker.shown) if t.name.lower() == "person"), None)
+            if one:
+                at[:] = [one.middle[0], one.middle[1]]
+            return "person" in {text for _, text, _ in follower.sheet.things}
+        assert until(app, on_them)
+        at[:] = [600.0, 10.0]
+        assert until(app, lambda: "person" not in {text for _, text, _ in follower.sheet.things})
+    finally:
+        follower.close()
+
+
 def plate_film(app, made, **how):
     follower = Follower(themes.resolve(None), app, find=made.find, study=lambda track, pictures: None, profile="full", screen=lambda: made, **how)
     follower.start((0, 0, 640, 360))
@@ -850,7 +871,7 @@ def plate_film(app, made, **how):
 
 def test_a_plate_is_marked_when_two_looks_of_the_plate_finder_agree(app):
     """With the plate finder she has: it is handed a square around the car, and the plate it finds is marked when a second look has
-    found it in the same place. The mark is a box in the picture and the word PLATE. What stands on the plate is nowhere."""
+    found it in the same place. The mark is a box in the picture and the word PLATE, as long as it has not been read."""
     from aurelia.mind.finds import PLATE
     made, looked = Plated(), []
     follower = plate_film(app, made, plates=white_board(looked))
@@ -872,6 +893,27 @@ def test_a_plain_find_is_marked_at_the_first_look(app):
         assert until(app, lambda: bool(follower.plates), 8.0) and len(looked) == 1
     finally:
         follower.close()
+
+
+def test_a_plate_is_read_and_shown_and_gone_with_the_video(app, caplog):
+    from aurelia.mind.finds import PLATE
+    caplog.set_level("DEBUG")
+    made, strips, says = Plated(), [], [("AURELIA 1", 0.7, "")]
+    follower = plate_film(app, made, plates=white_board([]))
+    follower.reads = lambda strip: strips.append(strip.shape) or says[0]
+    try:
+        assert until(app, lambda: bool(strips), 8.0)
+        number = next(iter(follower._plate_said))
+        assert strips[0][1] > 2 * strips[0][0] and follower.plate_text(number) == ""       # read once, and not well: that is not shown
+        says[0] = ("AURELIA 1", 0.8, "Portugal")
+        assert until(app, lambda: follower.plate_text(number) == "AURELIA 1", 6.0)          # twice alike
+        assert until(app, lambda: [text for _, kind, text, _, _ in follower.sheet.marks if kind == PLATE] == ["AURELIA 1"], 3.0)
+        assert follower.plate_lands[number] == "Portugal" and follower.plate_views[number] is not None
+        follower.stop()
+        assert not follower._plate_said and not follower.plate_views and not follower.plate_lands and follower.plate_text(number) == ""
+    finally:
+        follower.close()
+    assert "AURELIA" not in caplog.text
 
 
 def test_a_plate_that_only_one_look_found_is_not_marked(app):

@@ -133,6 +133,20 @@ class Earth:
         self.host.guide._open([url])
         self.research._say.emit(f"On the globe: {label}" + (f", looking {deduce.wind(heading)}." if heading is not None else "."))
 
+    def aircraft(self, code: str) -> Optional[tuple[str, Optional[tuple[float, float]], str]]:
+        """Where an aircraft is, by the globe's source: words, the spot and the address that follows it. Only for one that may be
+        followed, which whoever asks has made sure of. None when there is no globe yet: she fetches it for the next time."""
+        if not self._have(False):
+            return None
+        try:
+            with self._busy:
+                there = self.globe.aircraft(code)
+        except globe.GlobeError as error:
+            log.info("The globe was not asked about an aircraft: %s", error)
+            return None
+        self.research.record.add("globe", tool="find_aircraft", found=there[1] is not None)
+        return there
+
     def about(self, place: Optional[Place] = None, quiet: bool = False) -> dict[str, str]:
         """What the globe's sources say of the place, on a card. ``quiet``: in passing, after she worked a place out."""
         label = place.name if place else ""

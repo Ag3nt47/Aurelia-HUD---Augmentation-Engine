@@ -21,7 +21,7 @@ from urllib.parse import quote_plus
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
-from ..mind import card, eyes as sight, fetch, games, mood, natural, signs, vehicles
+from ..mind import card, eyes as sight, fetch, games, mood, natural, registered, signs, vehicles
 from ..mind.abilities import BY_KEY, Abilities, megabytes
 from ..mind.dive import Diver, View
 from ..mind.nets import Nets
@@ -275,6 +275,7 @@ class Research(QObject):
         self._named.connect(self.follower.called)
         self.scholar.followed = lambda: self.follower.on
         self.follower.met.connect(self._came_by)
+        self.follower.reads = self._read_plate
         self.follower.playing.connect(lambda on: host.priority.beside_video(on) if getattr(host, "priority", None) else None)
         self.follower.held.connect(self._holds)
         self.follower.rested.connect(self._rested_on)
@@ -1058,9 +1059,13 @@ class Research(QObject):
         return self.nets.things(picture, 0.3) if self.abilities.has("finder") else []
 
     def _find_plates(self, picture: Any) -> Optional[list]:
-        """On the finder's thread: where number plates are on a piece of the video, and never what one says. Nothing as long as she
-        has not got what finds them, which she fetches the first time a car is large enough to show one."""
-        return self.nets.plates(picture) if self.abilities.want("plates", "to mark the number plate on a car") else None
+        """On the finder's thread: where number plates are on a piece of the video. Nothing as long as she has not got what finds
+        them, which she fetches the first time a car is large enough to show one."""
+        return self.nets.plates(picture) if self.abilities.want("plates", "to find the number plate on a car") else None
+
+    def _read_plate(self, strip: Any) -> tuple[str, float, str]:
+        """What a plate says. It is shown beside the car while its video is followed, and goes nowhere else."""
+        return registered.read(self.nets, strip, self.sightings.letters()) if self.abilities.want("reader") else ("", 0.0, "")
 
     def _find_closely(self, picture: Any) -> list:
         """The thorough one, for what was asked for and is not seen."""
