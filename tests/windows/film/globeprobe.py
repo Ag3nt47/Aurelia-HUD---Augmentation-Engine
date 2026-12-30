@@ -36,6 +36,23 @@ print(len(tools), "tools:", ", ".join(t["name"] for t in tools), flush=True)
 began = time.monotonic()
 print("AROUND", mine.around(*SPOT[:2]), f"{time.monotonic() - began:.1f} s", flush=True)
 print("VIEW", mine.view(*SPOT, "Highway 180, near Orange Cove", 320.0, street=True), flush=True)
+# Where an airliner is: one that flies now, asked for by its code, and two by the number on their tails.
+try:
+    _, up = mine.call("aircraft_in_area", {"area": {"place": "Germany"}, "airborne_only": True, "limit": 20})
+    rows = next((v for v in up.values() if isinstance(v, list) and v and isinstance(v[0], dict) and "callsign" in v[0]), [])
+    one = next((r for r in rows if (r.get("callsign") or "")[:3] in ("DLH", "RYR", "EWG", "BAW", "KLM", "AFR", "UPS", "BCS", "FDX")), None)
+    print("AIRCRAFT in the air over Germany:", len(rows), "| asked for", one and one["callsign"], flush=True)
+    if one:
+        print("AIRCRAFT", mine.aircraft(one["id"]), flush=True)
+except globe.GlobeError as error:
+    print("AIRCRAFT refused:", str(error)[:300], flush=True)
+from aurelia.mind.lookup import Lookup
+for number in ("G-ZBKA", "D-AIXA"):
+    try:
+        found = Lookup().aircraft(number)
+        print("TAIL", number, found.facts, "code", found.code, found.spots, "| globe:", mine.aircraft(found.code) if found.code else "", flush=True)
+    except Exception as error:
+        print("TAIL", number, repr(error)[:300], flush=True)
 for tool, given in (("get_terrain_height", {"points": [{"lat": SPOT[0], "lon": SPOT[1]}]}), ("get_map_features", {"location": {"lat": SPOT[0], "lon": SPOT[1]}, "kind": "administrative_areas"}),
                     ("get_earthquakes", {"min_magnitude": 5}), ("aircraft_in_area", {"area": {"lat": 51.47, "lon": -0.45, "radius_km": 40}}), ("satellites_overhead", {"location": {"lat": SPOT[0], "lon": SPOT[1]}}),
                     ("get_air_quality", {"location": {"lat": SPOT[0], "lon": SPOT[1]}}), ("get_weather_map", {"map": "radar", "area": {"lat": SPOT[0], "lon": SPOT[1], "radius_km": 200}})):
