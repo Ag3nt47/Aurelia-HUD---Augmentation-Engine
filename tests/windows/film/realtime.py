@@ -18,7 +18,7 @@ VIDEO = sys.argv[2] if len(sys.argv) > 2 else "metro"
 sys.argv = [sys.argv[0], sys.argv[1], "d"]
 import silent  # noqa: E402
 import take  # noqa: E402
-from take import HOME, OUT, PORT, SITE  # noqa: E402
+from take import HOME, OUT, SITE  # noqa: E402
 
 COUNT = """<script>const v=document.querySelector('video');let shown=0,late=[],last=0;
 const step=(now,m)=>{shown++;if(last)late.push(now-last);last=now;v.requestVideoFrameCallback(step)};v.requestVideoFrameCallback(step);
@@ -100,7 +100,7 @@ def main():
     time.sleep(25)
     told("the video alone", began, time.time())
     errors = open(OUT / "app.log", "w", encoding="utf-8")
-    app = subprocess.Popen([sys.executable, str(take.HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--no-updates", "--voice", "off", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
+    app = subprocess.Popen([sys.executable, str(take.HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--no-updates", "--voice", "system", "--no-sounds", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
     try:
         ends = time.time() + 60
         while time.time() < ends and not (OUT / "where.json").is_file():
