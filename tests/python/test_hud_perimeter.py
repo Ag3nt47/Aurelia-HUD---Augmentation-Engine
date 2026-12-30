@@ -105,6 +105,18 @@ def test_one_silent_line_with_one_offer_and_then_quiet_for_a_while(app, watch, h
     assert not any(word in " ".join(watch.lines).lower() for word in ("attack", "threat", "percent"))
 
 
+def test_more_of_the_same_takes_its_place_without_a_line_or_a_new_entry(app, watch, helper):
+    helper.heard = ()
+    watch._looked([finding("ports game", "Game went out to port 20000.")])
+    watch._looked([finding("ports game", "Game went out to several ports.", more=True)])
+    assert [one.what for one in watch._waiting] == [one.what for one in watch.findings] == ["Game went out to several ports."]
+    watch._tell(time.monotonic())
+    helper.hear("that's mine", typed=True)
+    assert watch.level() == CALM
+    watch._looked([finding("ports game", "Game went out to several ports.", more=True)])
+    assert watch.level() == CALM and not watch._waiting
+
+
 def test_the_perimeter_shows_what_there_is_what_shows_it_and_what_cannot_be_seen(app, watch, helper):
     watch.sentinel.state = State(out={f"program{n}": {"1.2.3.4"} for n in range(40)}, listening=[("sshd", 22), ("", 8000), ("x", 50000)], nameless=True, camera=[], logins="the log of sign-ins is for administrators", starts=[("Chat", "x")])
     watch._looked([finding(f"out {n}", f"Tool{n} went out. " + "x" * 400) for n in range(5)])

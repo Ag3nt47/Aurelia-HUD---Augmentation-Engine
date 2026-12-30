@@ -12,7 +12,8 @@ containers.
 
 **New at the edges.**
 
-- a program that goes out to the internet and never did before, or goes to a port that is neither common nor usual for it
+- a program that goes out to the internet and never did before, or goes to a port that is neither common nor usual for it (one line for a program, however many ports it
+  begins to use that day; a program from a folder that is named by chance, such as an AppImage, is known by the rest of the name)
 - a port that is newly open to the network
 - three or more sign-ins from outside (SSH, on Windows also remote desktop) that failed within a few minutes
 - a program that uses the microphone or the camera for the first time

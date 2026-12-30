@@ -95,11 +95,40 @@ def test_an_odd_port_is_told_and_a_program_that_uses_any_port_soon_is_not():
     made = watched(system)
     system.out(10, port=6667)
     assert [one.what for one in look(made)] == ["chrome went out to port 6667, which is not a common one and new for it."]
-    told = 0
+    told = []
     for n in range(20):
         system.out(10, port=20000 + n)
-        told += len(look(made, n + 2))
-    assert told < 8
+        told += look(made, n + 2)
+    assert told and len(told) < 8 and all(one.more for one in told)          # no second line about it that day
+
+
+def test_many_odd_ports_at_once_are_one_finding():
+    system = System()
+    system.out(10)
+    made = watched(system)
+    for n in range(30):
+        system.out(10, port=20000 + 977 * n % 12000, mine=50000 + n)
+    found = look(made)
+    assert [one.what for one in found] == ["chrome went out to several ports that are not common ones and new for it."] and not found[0].more
+    assert "port 20000" in dict(found[0].evidence)["To"] and "port 20977" in dict(found[0].evidence)["To"]
+    assert look(made, 2) == []
+
+
+@pytest.mark.parametrize("first, then, same", [
+    ("/tmp/.mount_ObsidiAaBbCc/obsidian", "/tmp/.mount_ObsidiXy12Qq/obsidian", True),
+    ("/tmp/.mount_ObsidiAaBbCc/obsidian", "/tmp/.mount_OtherAXy12Qq/obsidian", False),
+    ("/tmp/_MEI1a2b3c/tool", "/tmp/_MEIzYxWvU/tool", True),
+    ("/nix/store/" + "a1b2" * 8 + "-firefox-121.0/bin/firefox", "/nix/store/" + "z9y8" * 8 + "-firefox-122.0/bin/firefox", True),
+    ("/nix/store/" + "a1b2" * 8 + "-firefox-121.0/bin/x", "/nix/store/" + "z9y8" * 8 + "-other-122.0/bin/x", False),
+    (r"C:\\T\{0a1b2c3d-1111-2222-3333-444455556666}\x.exe", r"C:\\T\{ffffffff-1111-2222-3333-444455556666}\x.exe", True),
+    ("/opt/one/tool", "/opt/two/tool", False)])
+def test_a_folder_named_by_chance_makes_no_other_program(first, then, same):
+    system = System()
+    system.names = {10: ("tool", first), 11: ("tool", then)}
+    system.out(10)
+    made = watched(system)
+    system.out(11, mine=50001)
+    assert bool(look(made)) is not same
 
 
 def test_her_own_the_near_ones_and_what_comes_in_are_not_outgoing():

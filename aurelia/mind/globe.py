@@ -172,6 +172,7 @@ def _get_source(home: Path, told: Callable[[str], None]) -> None:
     try:
         with urllib.request.urlopen(urllib.request.Request(SOURCE, headers={"User-Agent": "Aurelia"}), timeout=60) as reply, open(part, "wb") as out:
             while block := reply.read(1 << 18):
+                fetch.may_ask()
                 got += len(block)
                 if got > SOURCE_MOST:
                     raise GlobeError("What came is far larger than the program is.")
@@ -208,6 +209,7 @@ def install(told: Callable[[str], None] = lambda step: None, home: Optional[Path
     runs = _get_node(home, told)
     if not (_app(home) / "package-lock.json").is_file() or hashlib.sha256((_app(home) / "package-lock.json").read_bytes()).hexdigest() != LOCK:
         _get_source(home, told)
+    fetch.may_ask()
     told("the packages its lock file names")
     env = _clean({"PATH": str(runs.parent) + os.pathsep + os.environ.get("PATH", "")})
     try:        # "ci" installs what the lock file names and nothing else; no package gets to run a script of its own

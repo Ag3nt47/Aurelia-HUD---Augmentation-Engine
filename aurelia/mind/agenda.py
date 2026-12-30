@@ -447,6 +447,7 @@ def _fetch(source: str) -> bytes:
             reply.raise_for_status()
             whole = b""
             for piece in reply.iter_bytes():
+                may_ask()
                 whole += piece
                 if len(whole) > MOST_BYTES:
                     raise ValueError("too large")

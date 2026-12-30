@@ -1,6 +1,8 @@
 """What is seen and heard when the line drops, in the HUD itself, against servers on this computer that die and refuse."""
 
+import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,7 +22,7 @@ from test_mind_armour import far, server  # noqa: F401 - fixtures
 @pytest.fixture
 def hud(app, helper, monkeypatch):
     """With the armour, a chosen model elsewhere, and whatever ``hud.here`` is as the one on this computer."""
-    monkeypatch.setattr(fetch, "_lost", {"hosts": set(), "at": -1e9, "answered": -1e9})
+    monkeypatch.setattr(fetch, "_lost", {"hosts": set(), "at": -1e9, "answered": -1e9, "refused": -1e9})
     monkeypatch.setattr(fetch, "_ask", lambda *a: (_ for _ in ()).throw(OSError("no network in tests")))
     kept = {}
     helper.guide.keep = kept.__setitem__
@@ -243,6 +245,77 @@ def test_what_only_sounds_like_it(hud, said):
     hud.features.start()
     found = understand(said)
     assert found is None or not found.name.startswith("armour.")
+
+
+def test_switched_off_during_a_look_it_looks_again_when_it_is_back(app, hud, server):
+    main, near, gate = server("Main."), server("Near."), threading.Event()
+    hud.here = Spare("near:4b", near.url)
+    hud.think_with(far(main.url))
+    guard = hud.armour.armour
+    guard.why, guard._asked, guard._falls = "line", -1e9, [time.monotonic()]
+    hud.armour.reach = lambda address: gate.wait(5)
+    hud.features.tick(False)
+    assert hud.armour._looking
+    hud.features.switch("armour", False)
+    gate.set()
+    until(app, lambda: False, 0.3)                      # what it found comes back to a feature that is off
+    hud.features.switch("armour", True)
+    hud.armour.reach = lambda address: True
+    guard = hud.armour.armour
+    guard.why, guard._falls = "line", [time.monotonic()]
+    for _ in range(4):
+        guard._asked = -1e9
+        hud.features.tick(False)
+        assert until(app, lambda: not hud.armour._looking)
+    assert not guard.why
+
+
+def test_switched_off_working_offline_is_over_for_good_but_closing_keeps_it(app, hud, server):
+    hud.think_with(far(server("Main.").url))
+    hud.hear("work offline", typed=True)
+    assert until(app, lambda: hud.said) and hud.kept["offline"]
+    hud.features.close()
+    assert hud.kept["offline"] is True and not fetch.held
+    hud.features.start()
+    assert fetch.held
+    hud.hear("turn off the offline armour", typed=True)
+    assert hud.kept["offline"] is False and not fetch.held
+    hud.hear("turn on the offline armour", typed=True)
+    assert not fetch.held and hud.features.tag() == ""
+
+
+def test_one_silent_weather_service_is_not_told_as_the_line(app, hud, monkeypatch):
+    hud.features.start()
+
+    def ask(url, *_):
+        if "meteo" in url:
+            raise OSError("no route")
+        return b"{}"
+    monkeypatch.setattr(fetch, "_ask", ask)
+    hud.guide._weather(SimpleNamespace(name="Paris", lat=48.9, lon=2.4))
+    assert until(app, lambda: hud.said) and hud.said[-1] == "I cannot get the weather for Paris just now."
+
+
+def test_ears_that_do_not_load_close_the_microphone_and_say_so_once(app, helper):
+    there, noted = [None], []
+    helper.hearing._make = lambda: (time.sleep(0.1), there[0])[1]
+    helper.microphone = SimpleNamespace(on=False, open=lambda: setattr(helper.microphone, "on", True), close=lambda: setattr(helper.microphone, "on", False))
+    helper.remark = lambda sentence, tag="": noted.append(sentence)
+    helper.listen = "hold"
+    helper.bar.open("", helper._listening(True))
+    assert helper.bar.listening and helper.microphone.on                    # still loading: it may well hear
+    assert until(app, lambda: helper.hearing.mode == "off")
+    assert not helper.microphone.on and not helper.bar.listening and len(noted) == 1 and "hearing" in noted[0]
+    assert helper._listening(True) is False and not helper.microphone.on    # known by now, and tried again behind it
+    assert until(app, lambda: helper.hearing._thread is None)
+    app.processEvents()
+    assert len(noted) == 1
+    there[0] = object()
+    assert helper._listening(True) is False
+    assert until(app, lambda: helper.hearing.mode == "open")                # it came while the bar was still open
+    assert helper.microphone.on and helper.bar.listening and helper.hearing.problem == ""
+    helper.bar.dismiss()
+    assert not helper.microphone.on and helper._listening(True)
 
 
 def test_no_street_map_and_no_update_is_asked_for_offline(app, tmp_path):

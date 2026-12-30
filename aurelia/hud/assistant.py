@@ -110,6 +110,7 @@ class Assistant(QObject):
     _heard = Signal(str, bool)
     _began = Signal()
     _level = Signal(float)
+    _ears = Signal(str)
     _warp = Signal(int, int)
     _back = Signal(str)
     _scanned = Signal(object, str)
@@ -175,7 +176,7 @@ class Assistant(QObject):
         self.voice_choice, self._fetching = "natural" if natural_voice else "system", False
         self._voice_here.connect(self._take_voice)
         self.speaker = Speaker(self, started=self._speaking, quiet=self._fell_silent)
-        self.hearing = Hearing(lambda: open_ear(self.profile.hearing_model, self.profile.threads), heard=self._heard.emit, began=self._began.emit, level=self._level.emit)
+        self.hearing = Hearing(lambda: open_ear(self.profile.hearing_model, self.profile.threads), heard=self._heard.emit, began=self._began.emit, level=self._level.emit, ready=self._ears.emit)
         self.listen = listen
         self.microphone: Optional[Microphone] = None
         self.keys = Hotkeys() if hotkeys else None
@@ -259,6 +260,8 @@ class Assistant(QObject):
         self.hearing.names = self._names_at_hand
         self._began.connect(self._on_began)
         self._level.connect(self._on_level)
+        self._ears.connect(self._on_ears)
+        self._deaf = ""                         # why she cannot hear, once she said so
         self._warp.connect(lambda x, y: QCursor.setPos(space.from_pixels((x, y, 0, 0)).topLeft().toPoint()))
         self.reticle.moved.connect(self._on_moved)
         self.reticle.placed.connect(self._drawn)
@@ -590,6 +593,18 @@ class Assistant(QObject):
         self.say(sentence)
 
     # -- hearing ----------------------------------------------------------------------------------------------
+    def _on_ears(self, problem: str) -> None:
+        """Her hearing was loaded, or could not be: then the microphone is not left open for nothing."""
+        if problem:
+            self.hearing.mode, self.hearing.holding, self.bar.listening = "off", False, False
+            if self.microphone:
+                self.microphone.close()
+            if problem != self._deaf:
+                self.remark(problem, "HEARING")
+        elif self.hearing.mode == "off" and (self.listen == "open" or self.bar.isVisible()):       # it failed before, and she was asked to listen meanwhile
+            self.bar.listening = self._listening(True)
+        self._deaf = problem
+
     def _on_level(self, level: float) -> None:
         self.reticle.set_level(level if self.hearing.detector.speaking else 0.0)
         if self.bar.isVisible():

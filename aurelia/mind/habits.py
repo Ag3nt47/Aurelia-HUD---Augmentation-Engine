@@ -159,6 +159,12 @@ class Lasting:
         self._seen: dict[str, float] = {}
         self.told: set[str] = set()
 
+    def over(self, name: str) -> None:
+        """It has ended for certain: nothing to wait for."""
+        for kept in (self._since, self._well, self._seen):
+            kept.pop(name, None)
+        self.told.discard(name)
+
     def look(self, name: str, bad: bool, now: float) -> bool:
         """True at the moment it is worth telling."""
         if now - self._seen.get(name, now) > self.gap_s:        # not watched in between: it starts over

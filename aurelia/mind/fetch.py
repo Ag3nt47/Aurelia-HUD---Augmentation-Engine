@@ -27,8 +27,9 @@ _shut: dict[str, float] = {}
 _http: Any = None
 #: The person works offline: nothing here asks the internet for anything until they say so.
 held = False
-_lost: dict[str, Any] = {"hosts": set(), "at": -1e9, "answered": -1e9}       # who could not be reached since the last time somebody answered
+_lost: dict[str, Any] = {"hosts": set(), "at": -1e9, "answered": -1e9, "refused": -1e9}       # who could not be reached since the last time somebody answered
 AGAIN_S = 10.0
+SECOND = ("https://en.wikipedia.org/w/api.php?action=query&format=json", "https://api.open-meteo.com/")      # asked when one place alone does not answer: the first of another host than that one
 
 
 class Offline(OSError):
@@ -42,8 +43,20 @@ def may_ask() -> None:
 
 
 def unreached(since: float) -> bool:
-    """Whether the internet is out of reach: held off by the person, or somebody was asked since then (``time.monotonic``) and nobody answered."""
-    return held or _lost["at"] >= since > _lost["answered"]
+    """Whether the internet is out of reach: held off by the person, or somebody was asked since then (``time.monotonic``) and nobody
+    answered. One place alone that is silent may be out by itself, so another one is asked first: not for the window's thread."""
+    if held:
+        return True
+    if not max(_lost["at"], _lost["refused"]) >= since > _lost["answered"]:
+        return False
+    if len(_lost["hosts"]) < 2:
+        try:
+            get(next(url for url in SECOND if urllib.parse.urlsplit(url).hostname not in _lost["hosts"]), timeout=4.0)
+        except urllib.error.HTTPError:          # a refusal is an answer too
+            return False
+        except (OSError, ValueError):
+            pass
+    return held or len(_lost["hosts"]) > 1 and since > _lost["answered"]
 
 
 def cannot(what: str) -> str:
@@ -52,10 +65,11 @@ def cannot(what: str) -> str:
 
 
 def _heard_of(host: str, there: bool) -> None:
+    now = time.monotonic()
     if there:
-        _lost.update(hosts=set(), answered=time.monotonic())
-    else:
-        _lost.update(hosts=_lost["hosts"] | {host}, at=time.monotonic())
+        _lost.update(hosts=set(), answered=now)
+    else:                                   # what was silent long ago says nothing about now
+        _lost.update(hosts=(_lost["hosts"] if now - _lost["at"] < 60 else set()) | {host}, at=now)
 
 
 def _client() -> Any:
@@ -144,6 +158,7 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
     if (left := _shut.get(host, 0.0) - time.monotonic()) > 0:
         raise OSError(f"{host} asked for {left:.0f} s of quiet")
     if len(_lost["hosts"]) > 2 and time.monotonic() - _lost["at"] < AGAIN_S:       # three places in a row did not answer: a fourth would only make the person wait
+        _lost["refused"] = time.monotonic()
         raise Offline("the line is down")
     if pause:
         with _turn:

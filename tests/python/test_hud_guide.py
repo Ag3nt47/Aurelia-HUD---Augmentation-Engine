@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication
 from aurelia.hud import priority, update, update_helper
 from aurelia.hud.cards import Cards, Written
 from aurelia.hud.visor import Blip, Mark, Readings, Visor
+from aurelia.mind import fetch
 from aurelia.mind.braid import Braid
 from aurelia.spatial.scene_manager import SceneManager
 from aurelia.spatial.schema import accept
@@ -495,6 +496,15 @@ def test_a_release_is_fetched_checked_and_staged_once(releases):
     assert "9.0.0" in (Path(found.staged) / "__init__.py").read_text()
     source.look(seen.append)
     assert seen == ["9.0.0"] and state["asked"].count("/latest") == 2 and len(state["asked"]) == 3
+
+
+def test_working_offline_stops_an_update_that_is_coming_in(releases, monkeypatch):
+    _, source = releases
+    monkeypatch.setattr(fetch, "held", False)
+    with pytest.raises(fetch.Offline):
+        source.look(lambda version: setattr(fetch, "held", True))
+    fetch.held = False
+    assert source.look(lambda _: None).version == "9.0.0"           # and it comes whole the next time
 
 
 def test_a_release_that_is_not_what_it_should_be_is_left(releases, tmp_path):

@@ -37,7 +37,8 @@ class OfflineArmour(Feature):
     def setup(self) -> None:
         self.armour: Optional[Armour] = None
         self._other: Optional[Spare] = None         # a model on this computer that "auto" does not know of by itself
-        self._looking = self._quiet = False
+        self._quiet = False
+        self._looking: Optional[Armour] = None      # the one whose line is being looked at just now
         self._searched = -1e9
         self._waits = ""                            # a line that is shown once nothing else is
         self.reach, self.find = reaches, find_spare
@@ -51,7 +52,9 @@ class OfflineArmour(Feature):
 
     def stop(self) -> None:
         armour, self.armour = self.armour, None
-        fetch.held = False
+        fetch.held, self._looking = False, None     # what is still being looked at comes back to nobody
+        if not self.hud.features._stored(f"feature_{self.key}", self.on_by_default):      # switched off, not closed: this ends working offline for good
+            self.hud.guide.keep("offline", False)
         self._waits, self.hud.talk.without = "", ""
         if armour is not None and self.hud.talk.brain in (armour, None):
             self.hud.talk.brain = armour.undone()
@@ -134,12 +137,13 @@ class OfflineArmour(Feature):
             self._search(now)
 
     def _look(self, armour: Armour) -> None:
-        if self._looking:
+        if self._looking is armour:
             return
-        self._looking = True
+        self._looking = armour
 
         def looked(found: Optional[str]) -> None:
-            self._looking = False
+            if self._looking is armour:
+                self._looking = None
             if armour is not self.armour or not found:
                 return
             self._think_with(armour)

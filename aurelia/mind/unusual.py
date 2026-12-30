@@ -61,6 +61,8 @@ class Unusual:
                 self.now["drain"] = -60 * rate
         else:
             self._drain.clear()
+            if vitals.get("charging"):
+                self.lasting.over("drain")
         fresh = self.programs.step()
         #: name -> how many times the usual, and by how much at least, before it is unusual; from which value on it matters at all; whether the Watchman spoke of it
         rules = {"memory": (1.0, 15.0, 60.0, {"memory", "filling"}), "vram": (1.0, 25.0, 60.0, {"card"}), "disk": (4.0, 25.0, 25.0, set()), "drain": (1.6, 8.0, 0.0, {"draining", "battery", "empty"})}
@@ -71,6 +73,8 @@ class Unusual:
             if self.lasting.look(name, bad, now):
                 told.append(getattr(self, f"_say_{name}")(value, usual, at, wall))
             self.habits.add(name, value, at)
+        for name in self.lasting.told - set(self.now):          # it can no longer be read: what nobody sees is not told as going on
+            self.lasting.look(name, False, now)
         if fresh:
             told += self._programs(at, now, wall)
         for key in set(self._told) - self.active:

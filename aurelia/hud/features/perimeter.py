@@ -12,6 +12,7 @@ import re
 import sys
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Optional
 
@@ -183,6 +184,10 @@ class Perimeter(Feature):
 
     def _keep(self, found: list[Finding]) -> None:
         for finding in found:
+            if finding.more:                        # one line and one entry for it were enough
+                self.findings = [replace(finding, at=one.at) if one.key == finding.key else one for one in self.findings]
+                self._waiting = [replace(finding, at=one.at) if one.key == finding.key else one for one in self._waiting]
+                continue
             self._fine.discard(finding.key)
             self.findings = [*(one for one in self.findings if one.key != finding.key), finding][-KEPT:]
             self._waiting.append(finding)

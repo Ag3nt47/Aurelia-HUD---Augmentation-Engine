@@ -140,6 +140,18 @@ def test_a_program_that_is_not_the_version_she_knows_is_left_alone(tmp_path, mon
     assert not (tmp_path / "app").exists() and not (tmp_path / "unpacked").exists() and not (tmp_path / "source.zip").exists()
 
 
+def test_working_offline_stops_a_download_that_is_running(tmp_path, monkeypatch):
+    class Slow(io.BytesIO):
+        def read(self, size=-1):
+            globe.fetch.held = True                 # they say it while it comes in
+            return super().read(1000)
+    monkeypatch.setattr(globe.fetch, "held", False)
+    monkeypatch.setattr(globe.urllib.request, "urlopen", lambda request, timeout=0: Slow(bytes(5000)))
+    with pytest.raises(globe.fetch.Offline):
+        globe._get_source(tmp_path, lambda step: None)
+    assert not (tmp_path / "source.zip").exists() and not (tmp_path / "app").exists()
+
+
 def test_an_archive_cannot_write_outside_its_folder(tmp_path):
     bad = tmp_path / "bad.zip"
     with zipfile.ZipFile(bad, "w") as box:

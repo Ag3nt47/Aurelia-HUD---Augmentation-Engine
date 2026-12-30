@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import types
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -457,7 +458,7 @@ def test_a_server_is_there_when_it_answers_anything(server):
 # -- what asks the internet ------------------------------------------------------------------------------------------------
 @pytest.fixture
 def web(monkeypatch):
-    monkeypatch.setattr(fetch, "_lost", {"hosts": set(), "at": -1e9, "answered": -1e9})
+    monkeypatch.setattr(fetch, "_lost", {"hosts": set(), "at": -1e9, "answered": -1e9, "refused": -1e9})
     monkeypatch.setattr(fetch, "_shut", {})
     asked = []
 
@@ -488,6 +489,48 @@ def test_after_three_places_that_do_not_answer_no_fourth_is_waited_for(web, monk
     fetch._lost["at"] -= 11
     monkeypatch.setattr(fetch, "_ask", lambda *a: b"here")
     assert fetch.get("https://h9.example/") == b"here" and not fetch.unreached(began)
+
+
+def test_one_place_that_is_silent_is_not_the_whole_internet(web, monkeypatch):
+    def only_that_one(url, most, timeout):
+        web.append(url)
+        if "service" in url:
+            raise OSError("no route")
+        return b"{}"
+    monkeypatch.setattr(fetch, "_ask", only_that_one)
+    began = time.monotonic()
+    with pytest.raises(OSError):
+        fetch.get("https://one-service.example/x")
+    assert not fetch.unreached(began) and len(web) == 2             # another place was asked, and it answered
+    with pytest.raises(OSError):
+        fetch.get("https://one-service.example/x")
+    monkeypatch.setattr(fetch, "_ask", lambda url, *a: (_ for _ in ()).throw(urllib.error.HTTPError(url, 404, "no", {}, None)))
+    assert not fetch.unreached(began)                               # a refusal is an answer too
+
+
+def test_when_a_second_place_is_silent_too_it_is_the_line(web):
+    for url in ("https://one-service.example/x", "https://en.wikipedia.org/w/api.php"):
+        fetch._lost.update(hosts=set(), at=-1e9, answered=-1e9)
+        web.clear()
+        began = time.monotonic()
+        with pytest.raises(OSError):
+            fetch.get(url)
+        assert fetch.unreached(began) and len(web) == 2 and web[0].split("/")[2] != web[1].split("/")[2]
+    with pytest.raises(OSError):
+        fetch.get("https://third.example/")
+    later = time.monotonic()
+    with pytest.raises(fetch.Offline):
+        fetch.get("https://fourth.example/")
+    assert fetch.unreached(later)                                   # not even asked, as the line is known to be down
+
+
+def test_a_silence_of_long_ago_does_not_count(web):
+    with pytest.raises(OSError):
+        fetch.get("https://one.example/")
+    fetch._lost["at"] -= 3600
+    with pytest.raises(OSError):
+        fetch.get("https://two.example/")
+    assert fetch._lost["hosts"] == {"two.example"}
 
 
 # -- the ears --------------------------------------------------------------------------------------------------------------------
@@ -529,6 +572,11 @@ def test_working_offline_the_ears_fetch_nothing_and_are_tried_again_later(monkey
         time.sleep(0.01)
     assert "hearing" in ears.problem and ears._thread is None
     there[0] = object()
+    told = []
+    ears._ready = told.append
     ears.start()                                        # the line is back, and the model came
-    assert ears.problem == "" and ears._thread is not None
+    end = time.monotonic() + 3
+    while not told and time.monotonic() < end:
+        time.sleep(0.01)
+    assert told == [""] and ears.problem == "" and ears._thread is not None
     ears.stop()

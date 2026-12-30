@@ -194,10 +194,12 @@ def is_echo(heard: str, spoken: list[str]) -> bool:
 
 class Hearing:
     """``feed`` takes sound from any source. ``heard(text, addressed)`` comes from a thread of its
-    own with what was said; ``began()`` at once when someone starts to speak."""
+    own with what was said; ``began()`` at once when someone starts to speak; ``ready(problem)`` once
+    the ear is loaded, with nothing, or with why there is none."""
 
-    def __init__(self, ear: Callable[[], object], *, heard: Callable[[str, bool], None], began: Callable[[], None] = lambda: None, level: Callable[[float], None] = lambda v: None) -> None:
-        self._make, self._heard, self._began, self._level = ear, heard, began, level
+    def __init__(self, ear: Callable[[], object], *, heard: Callable[[str, bool], None], began: Callable[[], None] = lambda: None, level: Callable[[float], None] = lambda v: None,
+                 ready: Callable[[str], None] = lambda problem: None) -> None:
+        self._make, self._heard, self._began, self._level, self._ready = ear, heard, began, level, ready
         self.mode = "off"            # off, hold (while the key is down), open (call it by name)
         self.holding = False
         self.detector = Detector()
@@ -207,12 +209,13 @@ class Hearing:
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self.ear = None
-        self.problem = ""
+        self.problem = ""            # why the last try to get an ear failed; stands until one succeeds
         self.names: Callable[[], str] = lambda: ""      # what may be spoken of just now
 
     def start(self) -> None:
         if self._thread is None:
-            self.problem = ""
+            while not self._speech.empty():     # what was said to deaf ears is not answered minutes later
+                self._speech.get_nowait()
             self._thread = threading.Thread(target=self._run, name="aurelia-ear", daemon=True)
             self._thread.start()
 
@@ -254,14 +257,21 @@ class Hearing:
             except queue.Full:
                 log.info("Too much is being said at once; one piece was left out.")
 
+    def _tell_ready(self) -> None:
+        try:
+            self._ready(self.problem)
+        except RuntimeError:                    # she was closed while it was loading
+            pass
+
     def _run(self) -> None:
         self.ear = self._make()
         if self.ear is None:
             self.problem = "Nothing here can turn speech into words. Install Aurelia with the assistant extra, or, if it is there, let me fetch my hearing once while the line is up."
-            while not self._speech.empty():     # what was said meanwhile is not answered minutes later
-                self._speech.get_nowait()
             self._thread = None                 # tried again the next time she is to listen: the line may be back by then
+            self._tell_ready()
             return
+        self.problem = ""
+        self._tell_ready()
         from .commands import called
         while (item := self._speech.get()) is not None:
             sound, addressed = item

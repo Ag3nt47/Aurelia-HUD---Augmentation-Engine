@@ -35,7 +35,8 @@ what needs thinking has to wait.
 
 All of it runs on this computer once its files are here. Her hearing (faster-whisper) is fetched the first time she listens,
 and her own voice when it is chosen: before that, with no line, she has the rough hearing of PocketSphinx if it is installed,
-or none, and the computer's voice, or captions. Her name is found in what she heard, so it works wherever hearing does. There
+or none, and the computer's voice, or captions. If she cannot hear, she closes the microphone again and says why once; it is
+tried anew each time you call her. Her name is found in what she heard, so it works wherever hearing does. There
 is no separate wake word.
 
 ## Looking things up
@@ -53,13 +54,19 @@ uses anyway, with a request that has no content.
 
 ## Switching it off
 
-Menu, Abilities, "Carry on when the line drops", or "turn off the offline armour". That also ends working offline.
+Menu, Abilities, "Carry on when the line drops", or "turn off the offline armour". That also ends working offline, for
+good. Closing her does not.
 
 ## Limits, and what was never tried for real
 
 - Tested against small servers on one computer that die, hang, break off a reply and answer 429 and 503. Never tried with a
   real Ollama, a real LM Studio, a real outage of a service, or on a GTX 1060.
 - LM Studio's list of loaded models is read as its documentation describes it.
+- One service that is silent is not called a lost line: she then asks a second address (the encyclopedia, or the weather
+  service without a place) before she says that the internet is out of reach.
+- "Work offline" also stops the downloads she is in the middle of. What she has handed to another program already runs to its
+  end: the package manager while the globe is being installed, git where she runs from a clone, and the package that fetches
+  her hearing model.
 - "Work offline" binds Aurelia. It does not bind other programs: a page she opens in your browser at your word, a command she
   runs for you, a tool of another provider, or a globe that is already running.
 - If you change to a different service in the menu, what was said before is not passed to it.

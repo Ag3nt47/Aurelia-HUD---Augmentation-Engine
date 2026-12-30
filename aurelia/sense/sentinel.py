@@ -52,6 +52,7 @@ class Finding:
     step: tuple[str, str] = ("", "")        # an order that helps, and what it is about
     ask: str = ""                           # the question that offers it
     lasts: bool = False                     # it goes on, and is over by itself; otherwise it happened once
+    more: bool = False                      # more of what was told already today: it takes the place of that, without a new line
 
 
 @dataclass
@@ -80,9 +81,19 @@ def where(address: str) -> str:
     return "here" if ip.is_loopback else "out" if ip.is_global else "near"
 
 
+#: Folders that get another name at every start or build: AppImages, unpacked one-file programs, Nix and Guix, long sums, and random identifiers.
+_PASSING = re.compile(r"(?<=[\\/]\.mount_)(?P<mount>[^\\/]*?)[A-Za-z0-9]{6}(?=[\\/]|$)|(?<=[\\/]_MEI)[A-Za-z0-9]+(?=[\\/]|$)|(?<=/store/)[a-z0-9]{32}(?=-)|"
+                      r"(?<=[\\/])\{?[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}?(?=[\\/]|$)|(?<=[\\/])[0-9a-f]{32,64}(?=[\\/]|$)")
+
+
+def _steady(path: str) -> str:
+    """A path without what is made up anew each time."""
+    return _PASSING.sub(lambda found: found["mount"] or "", path)
+
+
 def fold(path: str) -> str:
-    """A program's folder without its version, so that an update is no other program."""
-    return re.sub(r"\d+(?:[._]\d+)*", "#", re.sub(r"[\\/][^\\/]*$", "", path)).lower()
+    """A program's folder without its version and without a name by chance, so that an update or another start is no other program."""
+    return re.sub(r"\d+(?:[._]\d+)*", "#", _steady(re.sub(r"[\\/][^\\/]*$", "", path))).lower()
 
 
 def _known_as(name: str, path: str) -> str:
@@ -386,6 +397,7 @@ class Sentinel:
         self._due = {name: 0.0 for name in self.EVERY}
         self._failures: list[tuple[float, str]] = []
         self._told_failures = -1e9
+        self._odd: dict[str, tuple[int, dict[int, str]]] = {}       # program -> the day, and the ports new for it that were told on it, with an address for each
         self.changed = False
         self._fresh()
         self._read()
@@ -427,7 +439,7 @@ class Sentinel:
             return []
         out, listens = self.lines.read()
         state, told = State(), []
-        new_ports: dict[str, set[int]] = {}
+        new_ports: dict[str, tuple[str, str, dict[int, str]]] = {}
         for pid, address, port in out:
             name, path = self.lines.who(pid)
             if where(address) == "near":
@@ -447,13 +459,19 @@ class Sentinel:
                                         "what it sends, and whose address that is", at=wall))
             elif known["last"] != today:
                 known["last"], self.changed = today, True
-            if port not in COMMON and port not in known["ports"] and port not in new_ports.get(key, ()) and len(known["ports"]) < MANY_PORTS:
+            if port not in COMMON and port not in known["ports"] and len(known["ports"]) < MANY_PORTS:
                 known["ports"].append(port)
                 self.changed = True
-                new_ports.setdefault(key, set()).add(port)
                 if not self.learning and not any(one.key == f"out {key}" for one in told):
-                    told.append(Finding(f"port {key} {port}", f"{name} went out to port {port}, which is not a common one and new for it.", (("Program", name), ("Its file", _short(path)), ("To", f"{address}, port {port}"), ("Seen", _clock(wall))),
-                                        "what it sends. Games, calls and file sharing use such ports too", at=wall))
+                    new_ports.setdefault(key, (name, path, {}))[2][port] = address
+        self._odd = {key: one for key, one in self._odd.items() if one[0] == today}
+        for key, (name, path, fresh) in new_ports.items():          # one finding for a program, however many ports it uses
+            before = self._odd.get(key, (today, {}))[1]
+            ports = {**before, **fresh}
+            self._odd[key] = today, ports
+            went = f"port {next(iter(ports))}, which is not a common one and new for it" if len(ports) == 1 else "several ports that are not common ones and new for it"
+            told.append(Finding(f"ports {key}", f"{name} went out to {went}.", (("Program", name), ("Its file", _short(path)), ("To", "; ".join(f"{address}, port {port}" for port, address in ports.items())[:300]), ("Seen", _clock(wall))),
+                                "what it sends. Games, calls and file sharing use such ports too", at=wall, more=bool(before)))
         for pid, address, port in listens:
             name, path = self.lines.who(pid)
             state.nameless = state.nameless or not name
@@ -509,7 +527,7 @@ class Sentinel:
             return []
         self.state.starts = sorted((name, entry.split(":")[0]) for entry, (name, _) in found.items())
         # Without the numbers, so that an update of a program is no other entry; as a sum, since a command may hold what is nobody's business.
-        sums = {entry: hashlib.sha256(re.sub(r"\d+", "#", does).encode()).hexdigest()[:8] for entry, (_, does) in found.items()}
+        sums = {entry: hashlib.sha256(re.sub(r"\d+", "#", _steady(does)).encode()).hexdigest()[:8] for entry, (_, does) in found.items()}
         before, self.begins = self.begins, sums
         self.changed = self.changed or before != sums
         if before is None:                      # the first look ever: this is how it is here
@@ -547,7 +565,7 @@ class Sentinel:
 
     def forget(self) -> None:
         self._fresh()
-        self._failures, self.logins.place, self.changed = [], {}, False
+        self._failures, self.logins.place, self._odd, self.changed = [], {}, {}, False
         if self.path is not None:
             self.path.unlink(missing_ok=True)
 

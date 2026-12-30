@@ -213,6 +213,7 @@ class Package:
         with web.stream("GET", url) as reply, open(wheel, "wb") as out:
             reply.raise_for_status()
             for piece in reply.iter_bytes():
+                may_ask()
                 size += len(piece)
                 if size > MOST_BYTES:
                     raise UpdateError("The update is far larger than it should be, so I leave it.")

@@ -144,7 +144,16 @@ def test_a_battery_that_goes_faster_than_it_does():
         told += unusual.look(now, (DAY + timedelta(seconds=now)).timestamp(), {"battery": float(int(90 - now / 3600 * 40)), "charging": 0.0})
     assert len(told) == 1 and "faster than it usually does. Game works the hardest" in told[0].what
     unusual.look(now + 6, DAY.timestamp(), {"battery": 80.0, "charging": 1.0})
-    assert "drain" not in unusual.now
+    assert "drain" not in unusual.now and not unusual.active         # it charges: over at once
+
+
+def test_what_can_no_longer_be_read_is_over_after_a_while():
+    unusual = Unusual(taught(vram=20), Walk(trainer=(1, 0)), lambda: [(100, int(5 * GB))])
+    assert run(unusual, 400, {"vram": 90}) and unusual.active == {"vram"}
+    run(unusual, 60, {}, 400)
+    assert unusual.active == {"vram"}                               # one reading missed says nothing
+    run(unusual, 400, {}, 460)
+    assert not unusual.active
 
 
 def test_the_graphics_card_says_who_only_where_the_driver_does():
