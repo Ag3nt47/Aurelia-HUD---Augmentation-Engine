@@ -13,8 +13,8 @@ import numpy as np
 
 AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
 API = "https://commons.wikimedia.org/w/api.php"
-VIDEOS = ("old town walk", "walking street", "city walk 4K", "Altstadt", "pedestrian zone", "promenade walk", "Ljubljana street", "Vienna tram street", "Amsterdam bicycles",
-          "Rome street traffic", "Paris street", "plane landing", "aircraft approach", "planespotting", "dog running", "ducks pond", "cows", "sheep road")
+VIDEOS = ("restaurant street walk", "shopping street walk", "Istanbul street", "Athens walk", "Prague walk", "Berlin Straße", "Tokyo street walk", "Seoul street", "Roma via passeggiata",
+          "Barcelona walk", "Paris rue promenade", "Nice Walks", "market street walk 4K", "airport planes taxiing")
 PHOTOS = ()
 
 
@@ -41,6 +41,37 @@ def show(name, picture):
     print("\n".join(f"PIC {name} {data[i:i + 16000]}" for i in range(0, len(data), 16000)), flush=True)
 
 
+#: Pieces of films without anything of hers over them: how many of the signs in them are found is counted on these.
+CLIPS = (("lisbon", "Lisboa ~ Lisbon Trams, June 2018.webm", 15, 50),
+         ("funchal", "Old Town Funchal, Madeira. Narrow Restaurant Street With Art On Doors -- Nice Walks.webm", 300, 60),
+         ("shanghai", "Walking China - A Short Stroll Along Nanjing Road, THE Most Famous Shopping Street in Shanghai.webm", 4, 50))
+
+
+def clips():
+    import subprocess
+
+    import imageio_ffmpeg
+    for name, title, start, long in CLIPS:
+        got = json.loads(get(API, {"action": "query", "format": "json", "formatversion": 2, "titles": f"File:{title}", "prop": "videoinfo", "viprop": "url|size|derivatives"}))
+        info = (got["query"]["pages"][0].get("videoinfo") or [{}])[0]
+        sizes = [d for d in info.get("derivatives") or [] if "webm" in d.get("type", "") and 600 <= (d.get("height") or 0) <= 800] or info.get("derivatives") or []
+        if not sizes:
+            print("MEDIA no clip", title, flush=True)
+            continue
+        src = max(sizes, key=lambda d: d.get("height") or 0)["src"]
+        done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-y", "-user_agent", AGENT["User-Agent"], "-ss", str(start), "-i", src, "-t", str(long), "-an",
+                               "-vf", "scale=1280:-2,fps=25", "-c:v", "libx264", "-crf", "27", "-preset", "slow", f"{name}.mp4"], capture_output=True, text=True, timeout=400)
+        print("MEDIA clip", name, src, done.stderr[-300:], flush=True)
+        if done.returncode == 0:
+            data = base64.b64encode(open(f"{name}.mp4", "rb").read()).decode()
+            print("\n".join(f"PIC {name}.mp4 {data[i:i + 16000]}" for i in range(0, len(data), 16000)), flush=True)
+        time.sleep(5)
+
+
+try:
+    clips()
+except Exception as error:
+    print("MEDIA clips failed", repr(error)[:300], flush=True)
 n = 0
 seen = set()
 for words in VIDEOS:
