@@ -1270,7 +1270,7 @@ class Assistant(QObject):
             if self.visor.on:
                 QTimer.singleShot(0, self.visor, self.visor.sync)   # an instrument makes way, or has its place back
         self._marked = self.marks.boxes() + self.research.closeups.boxes() + self.sweep.boxes()
-        self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in self.visor.visible() if not getattr(piece, "kept_out", False)]
+        self._edges = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in (*self.visor.visible(), *self.features.pieces()) if not getattr(piece, "kept_out", False)]
         self._boxes = self._solid + self.reticle.boxes() + self._marked + self._edges
 
     def _columns(self) -> list[QRect]:
@@ -2173,6 +2173,7 @@ class Assistant(QObject):
 
     def clear_windows(self) -> None:
         """Every window of hers goes, whatever it is about, and nothing opens them again by itself. A question that waits for a yes is no card, and stays."""
+        self.manager.freeze(False)
         up = [story for story, there in self.manager.stories.items() if there.state == "open"]
         for story in up:
             self.manager.take_back(story)

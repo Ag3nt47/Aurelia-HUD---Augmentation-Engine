@@ -84,6 +84,11 @@ CATALOGUE: tuple[Ability, ...] = (
                    "geoclip.whl": ("https://files.pythonhosted.org/packages/1c/07/d2253a204731ef8d1b2f9d6acdeb66ae7a0ea2fee8b274626b2b29f73119/geoclip-1.3.0-py3-none-any.whl", 40292198, "08a93791166a279d52b95c466a952c75f17f654cc61bdf6ab20355325b564dec")}),
     Ability("sharpener", "Clearing pictures", "clear up a small or hazy picture", "a number or a detail is not clear", "Real-ESRGAN general x4 v3, Xintao Wang", "BSD-3-Clause", called=r"sharp\w*|enhanc\w*|clear\w*|upscal\w*|image tools?|video tools?|picture tools?", folder="abilities/sharpener",
             files={"sharpener.onnx": (HF + "CoderViking/realesr-general-x4v3-onnx/resolve/c6a971706797c7502945a2b4c4274fce4900d4ab/realesr-general-x4v3.onnx", 4866417, "1940a93ee08283a0a7286183186357b1688fe9fa8ede74604b424586aaddf112")}),
+    # Its two networks say where the joints of a hand are, and nothing about whose hand it is.
+    Ability("hands", "Following hands", "move my own windows by your hands in the air", "you switch on the hand gestures",
+            "MediaPipe palm detector and hand landmarks, Google, as ONNX by OpenCV Zoo", "Apache-2.0", called=r"hands?|hand (tracker|tracking|gestures?)|gestures?", folder="abilities/hands",
+            files={"palm.onnx": (HF + "opencv/palm_detection_mediapipe/resolve/233e619dcea1759bf6de707b9b904fe30881ea55/palm_detection_mediapipe_2023feb.onnx", 3905734, "78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38427c6848254cdaba57fcce7c"),
+                   "hand.onnx": (HF + "opencv/handpose_estimation_mediapipe/resolve/4b2a0b446e5cf2f11fb6b2c7251091c035d2c1f7/handpose_estimation_mediapipe_2023feb.onnx", 4099621, "db0898ae717b76b075d9bf563af315b29562e11f8df5027a1ef07b02bef6d81c")}),
     Ability("globe", globe.NAME, "show a place on a live 3D globe and ask what flies, sails and lies there", "a place is worked out, or you ask for the globe", "God's Eye View by Bilawal Sidhu, and Node.js",
             "MIT; some of its data is for non-commercial use", called=r"(the )?(3d |live )?globe|god'?s eye( view)?|earth view", folder="globe", program=True, megabytes=globe.MEGABYTES),
 )

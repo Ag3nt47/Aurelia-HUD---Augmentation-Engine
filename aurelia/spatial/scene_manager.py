@@ -138,6 +138,8 @@ class SceneManager(QObject):
         self._room: dict[int, tuple] = {}       # the room a guest of a column keeps while windows stand under it, and on which screen
         self._room_side: dict[int, str] = {}
         self._pointer_was: Optional[tuple] = None       # where the pointer was when the windows were last put in order
+        self.frozen = False                     # asked to hold all windows as they are: see ``freeze``
+        self._back_later: set[str] = set()
         self._settling = QTimer(self)
         self._settling.setSingleShot(True)
         self._settling.setInterval(260)         # when one has folded away, the others close the gap
@@ -178,6 +180,7 @@ class SceneManager(QObject):
     # -- opening and updating -----------------------------------------------------------------
     def _spawn(self, scene: SceneSpawn, narrate: bool = True) -> None:
         story = self.stories.get(scene.storyline_id)
+        self._back_later.discard(scene.storyline_id)
         if story and story.state == "open":
             self._update(story, scene)
             return
@@ -317,7 +320,7 @@ class SceneManager(QObject):
                 if frame.by_hand:
                     keep = [*keep, frame.geometry().getRect()]
                     continue
-                if not free and window.id in story.under_pointer and frame.isVisible() and frame.height() > 1:
+                if not free and (self.frozen or window.id in story.under_pointer) and frame.isVisible() and frame.height() > 1:
                     keep, self._waits = [*keep, frame.geometry().getRect()], True
                     continue
                 # A hand is in this column or coming to it: what stands there stands still, whatever comes or goes
@@ -713,6 +716,8 @@ class SceneManager(QObject):
     def unroll(self, storyline_id: str, window_id: str) -> None:
         """Opens one that is rolled up; what matters less makes room."""
         if story := self.stories.get(storyline_id):
+            if (frame := story.frames.get(window_id)) is not None and frame.rolled:
+                frame.by_hand = False           # folded where it stood: it opens in its column
             story.unrolled = {window_id}
             for other in self.stories.values():
                 if other is not story:
@@ -746,12 +751,27 @@ class SceneManager(QObject):
     def take_back(self, storyline_id: str) -> None:
         """The app that showed this takes it away again, with no pill left and nobody told."""
         if storyline_id in self.stories:
-            if self.stories[storyline_id].state == "resolved":
+            if self.frozen and self.stories[storyline_id].state == "open" and not self.stories[storyline_id].under_pointer:
+                self._back_later.add(storyline_id)
+            elif self.stories[storyline_id].state == "resolved":
                 self.dock.remove(storyline_id)
                 self._forget(self.stories[storyline_id])
             else:
                 self._resolve(storyline_id, "", "agent", pill=False, tell=False)
             self.changed.emit()
+
+    def freeze(self, on: bool) -> None:
+        """Every window stays as it is and where it is: none moves up, runs out or is taken back by who showed it. The
+        person's own hand still closes them. What was to go meanwhile goes when they are let go again."""
+        if on == self.frozen:
+            return
+        self.frozen = on
+        if on:
+            return
+        waiting, self._back_later = self._back_later, set()
+        for storyline_id in waiting:
+            self.take_back(storyline_id)
+        self.tidy()
 
     def _drop_focus(self, storyline_id: str, window_id: Optional[str] = None) -> None:
         for layer in [layer for layer, focus in self._focus.items() if focus[0] == storyline_id and window_id in (None, focus[1])]:
@@ -776,7 +796,7 @@ class SceneManager(QObject):
             return
         # Not while it is being read or told: a storyline never closes under the pointer.
         locked = self._focus.get("lock", ("",))[0] == story.scene.storyline_id
-        if story.under_pointer or self.director.storyline == story.scene.storyline_id or locked:
+        if self.frozen or story.under_pointer or self.director.storyline == story.scene.storyline_id or locked:
             story.timer.start(TTL_RETRY_MS)
             return
         self._resolve(story.scene.storyline_id, "", "ttl", pill=True, tell=True)

@@ -135,6 +135,10 @@ class Feature(QObject):
     def quieted(self, quiet: bool) -> None:
         """The screen is ignored, given to a full-screen app or to an admin prompt; or she is back."""
 
+    def pieces(self) -> list[Any]:
+        """Small windows of its own that are up now, beside her cards: her senses are told, and do not take them for the screen's."""
+        return []
+
     # -- what a feature may use ------------------------------------------------------------------------------
     def story_id(self, name: str = "") -> str:
         return f"aurelia-{self.key}" + (f"-{name}" if name else "")
@@ -314,6 +318,9 @@ class Features:
         """``focused``, ``heard``, ``remarked`` or ``noticed``, to everyone."""
         for feature in self._each():
             self._ask(feature, what, *given)
+
+    def pieces(self) -> list[Any]:
+        return [piece for feature in self._each() for piece in self._ask(feature, "pieces", otherwise=[]) or []]
 
     # -- for a model ------------------------------------------------------------------------------------------------
     def offers(self) -> dict[str, Offered]:
