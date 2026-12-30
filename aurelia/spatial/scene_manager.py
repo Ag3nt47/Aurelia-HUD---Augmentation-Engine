@@ -207,6 +207,11 @@ class SceneManager(QObject):
             return action_deck.height_for(len(spec.data().actions), bool(spec.data().prompt), wide) + HEADER + 14
         return round(min(460, 40 + (height - 40) * min(1.5, max(1.0, width / wide))))
 
+    def _pointer_on(self, story: _Story, window_id: str, inside: bool) -> None:
+        (story.under_pointer.add if inside else story.under_pointer.discard)(window_id)
+        if not inside and getattr(self, "_waits", False):
+            self._settling.start()              # it was left where it stood for the hand's sake: now it takes its place
+
     def _settle(self) -> None:
         """The others close the gap that one left. Not while the pointer is on one of them: a button does not slide away
         under the hand that is about to press it. They close up once it has left."""
@@ -215,11 +220,15 @@ class SceneManager(QObject):
             return
         self.tidy()
 
-    def tidy(self) -> None:
-        """Every window into its column at the edge. One that was dragged somewhere stays there, and the others leave it room."""
+    def tidy(self, free: bool = False) -> None:
+        """Every window into its column at the edge. One that was dragged somewhere stays there, and the others leave it room.
+        So does the one the pointer is on: more may be found while a hand is on its way to a button, and the button is
+        still there when it arrives. It goes to its place once the pointer has left. ``free``: that one too, because it
+        was asked to open."""
         self._settling.stop()
         if self._over:
             return
+        self._waits = False
         keep, subject = self.room()
         columns: dict[tuple, list[tuple[rails.Piece, Any]]] = {}
         widths: dict[tuple, int] = {}
@@ -239,6 +248,9 @@ class SceneManager(QObject):
                     continue
                 if frame.by_hand:
                     keep = [*keep, frame.geometry().getRect()]
+                    continue
+                if not free and window.id in story.under_pointer and frame.isVisible() and frame.height() > 1:
+                    keep, self._waits = [*keep, frame.geometry().getRect()], True
                     continue
                 wish = {"primary_left": "left", "secondary_right": "right"}.get(window.slot, "")
                 piece = rails.Piece((story.scene.storyline_id, window.id), self._height(window, across(screen)), story.sides.get(window.id, ""), wish,
@@ -313,7 +325,7 @@ class SceneManager(QObject):
         frame.unrolled.connect(lambda window_id: self.unroll(storyline_id, window_id))
         frame.acknowledged.connect(lambda _window_id: self.acknowledge(storyline_id))
         frame.moved.connect(lambda _window_id: self._render_focus())
-        frame.entered.connect(lambda window_id, inside: (story.under_pointer.add if inside else story.under_pointer.discard)(window_id))
+        frame.entered.connect(lambda window_id, inside: self._pointer_on(story, window_id, inside))
 
     def _open(self, story: _Story, *, speak: bool, earlier=None, narrate: bool = True) -> None:
         scene = story.scene
@@ -608,7 +620,7 @@ class SceneManager(QObject):
             for other in self.stories.values():
                 if other is not story:
                     other.unrolled = set()
-            self.tidy()
+            self.tidy(free=True)
 
     def close_window(self, storyline_id: str, window_id: str) -> None:
         story = self.stories.get(storyline_id)

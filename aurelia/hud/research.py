@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -69,6 +70,25 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 _OWN_TAG = re.compile(rf"analy[sz]ing|\b\w*gle chrome\b|\bchrome$|full ?screen|press (?:and hold )?esc|press and hold|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
 _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
+
+
+def window_at(x: float, y: float) -> tuple[int, int]:
+    """The top window at a point of the screen, and whose it is: its handle and its process. (0, 0) where that cannot be
+    told, which is everywhere but on Windows. Her own click-through drawings are not in the way of this."""
+    if sys.platform != "win32":
+        return 0, 0
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user = ctypes.windll.user32
+        user.WindowFromPoint.restype, user.WindowFromPoint.argtypes = wintypes.HWND, [wintypes.POINT]
+        user.GetAncestor.restype, user.GetAncestor.argtypes = wintypes.HWND, [wintypes.HWND, wintypes.UINT]
+        root = user.GetAncestor(user.WindowFromPoint(wintypes.POINT(int(x), int(y))), 2)
+        process = wintypes.DWORD(0)
+        user.GetWindowThreadProcessId(root, ctypes.byref(process))
+        return int(root or 0), int(process.value)
+    except Exception:       # no such call here, or no window there
+        return 0, 0
 
 
 def glimpse(jpeg: bytes) -> Any:
@@ -149,6 +169,7 @@ class Research(QObject):
         self._gone_since = 0.0
         self._scenery, self._no_video = False, ("", 0.0)      # whether it was seen to be more than text; and the window that only seemed to play one
         self.hands_off = False                  # a video is followed with nobody at the pointer
+        self._video_root = 0                    # the window that video is in, where the system says
         self.by_herself: Optional[int] = None   # the thing in it she locked on to unasked
         self._named.connect(self.follower.called)
         self.scholar.followed = lambda: self.follower.on
@@ -863,6 +884,9 @@ class Research(QObject):
         if self._video is None or self._video.window != target.window:
             self._passed, self._scenery = {}, False
         self._video, self._gone_since, self._pointed_out = target, 0.0, set()
+        # The window the video is in, to tell later what another window lays over a part of it.
+        root, process = window_at(area[0] + area[2] / 2, area[1] + area[3] / 2)
+        self._video_root = root if root and (not target.pid or process == target.pid) else 0
         self.follower.start(tuple(round(v) for v in area), target.pid)
         self._figures = {}
         self._listing.start()
@@ -927,7 +951,14 @@ class Research(QObject):
         typed = {word for text, at in getattr(self.host, "heard", ()) if time.monotonic() - at < 90 for word in re.findall(r"[a-z]+", text.lower())}
         # A window of hers that opened while the picture was taken is known by now.
         hers = [box for box, _ in self._own_lately] + [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
+        title, pointer = re.sub(r"\W", "", (self._video.window if self._video else "").lower()), self.scholar.point
+        own_process = os.getpid()
         for one in written:
+            flat = re.sub(r"\W", "", one.text.lower())
+            if area and self._video_root and (over := window_at(area[0] + one.middle[0], area[1] + one.middle[1]))[0] not in (0, self._video_root) and over[1] != own_process:
+                continue                        # another program's window lies over that part of the video: what it says is no sign of the street
+            if area and len(flat) >= 5 and flat in title and abs(area[0] + one.middle[0] - pointer[0]) < 460 and abs(area[1] + one.middle[1] - pointer[1]) < 60:
+                continue                        # the tag at her reticle, which says what window it is in and moves with the hand
             if area and any(x - 6 <= area[0] + one.middle[0] <= x + w + 6 and y - 6 <= area[1] + one.middle[1] <= y + h + 6 for x, y, w, h in hers):
                 continue                        # her own card, read back
             if its_own is not None and not its_own(*one.middle):

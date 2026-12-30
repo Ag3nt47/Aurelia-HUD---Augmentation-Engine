@@ -20,9 +20,10 @@ from take import AT, CREDITS, OUT, PORT, SITE, SPOTS, _reach, at, browse, click,
 # name -> the file on Wikimedia Commons, where the piece that is shown begins, how long it is, and the title of the page it
 # plays on. The town is in the title, as it is in the title of a video on any site: she is given nothing else.
 VIDEOS = {
-    "lisbon": ("Lisboa ~ Lisbon Trams, June 2018.webm", 0, 150, "Lisbon trams, Portugal - Video"),
+    "lisbon": ("Lisboa ~ Lisbon Trams, June 2018.webm", 7, 150, "Lisbon trams, Portugal - Video"),      # after the film's own title
     "funchal": ("Old Town Funchal, Madeira. Narrow Restaurant Street With Art On Doors -- Nice Walks.webm", 300, 150, "Old town of Funchal, Madeira - Video"),
     "piran": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 392, 150, "A walk through Piran, Slovenia - Video"),
+    "walk": ("A Walk Through Top Piran Beach, Slovenia - Stunning Adriatic Coastal Views in 4K.webm", 462, 80, "A walk by the sea, Piran, Slovenia - Video"),
     "shanghai": ("Walking China - A Short Stroll Along Nanjing Road, THE Most Famous Shopping Street in Shanghai.webm", 4, 120, "Nanjing Road, Shanghai - Video"),
 }
 MORE = {"tangier": ("Plane landing at Tangier airport over Sidi Kacem beach.webm", 30, 37, "Plane landing at Tangier, Morocco - Video")}
@@ -41,7 +42,7 @@ def pictures():
     return {}
 
 
-IN = {"a": ("lisbon",), "b": ("funchal",), "d": ("piran",), "e": ("shanghai", *MORE), "g": ("lisbon",)}
+IN = {"a": ("lisbon",), "b": ("funchal",), "d": ("piran",), "e": ("shanghai", *MORE), "g": ("lisbon",), "h": ("walk",)}
 
 
 def videos():
@@ -272,14 +273,38 @@ def place(name, most=40):
     return True
 
 
+def globe_drawn():
+    """Whether the globe's window shows more than its dark start screen: a good part of it is lit."""
+    import mss
+    import numpy
+    box = wintypes.RECT()
+    front_window = user.GetForegroundWindow()
+    title = ctypes.create_unicode_buffer(200)
+    user.GetWindowTextW(front_window, title, 200)
+    if "god" not in title.value.lower():
+        return False
+    user.GetWindowRect(front_window, ctypes.byref(box))
+    left, top, wide, tall = max(0, box.left) + 20, max(0, box.top) + 110, box.right - max(0, box.left) - 40, box.bottom - max(0, box.top) - 160
+    if wide < 200 or tall < 200:
+        return False
+    with mss.mss() as eye:
+        seen = numpy.asarray(eye.grab({"left": left, "top": top, "width": wide, "height": tall}))[:, :, :3]
+    return float((seen.max(axis=2) > 70).mean()) > 0.3
+
+
 def globe(name, long=22.0):
     """The button under her map: the globe, over where the video is."""
     if not GLOBE:
         return mark("no globe")
     if not press("aurelia-video-place", "go", "globe"):
         return False
-    time.sleep(long)                            # its window stays the size it opens in: drawn without a graphics card, a
-                                                # globe as large as the screen is more than a test computer can draw
+    # Each time it opens, the globe loads afresh. Drawn without a graphics card that takes a test computer over a minute:
+    # the film waits until land shows where the dark start screen was, and runs the wait fast.
+    time.sleep(8.0)
+    began = time.time()
+    drew = until(globe_drawn, 200)
+    mark("globe drawn", drew=bool(drew), after=round(time.time() - began, 1))
+    time.sleep(long if drew else 2.0)
     shot(f"globe-{name}")
     move(900, 520)
     wheel(2, 0.5)
@@ -351,6 +376,45 @@ def click_at(x, y):
     click()
 
 
+def hands_off():
+    """Nobody at the mouse. A video plays in a window, the pointer is parked on the taskbar, and she takes the video up by
+    herself: brackets on what moves, the signs in turn, and one car after another with its window."""
+    if not (SITE / "walk.mp4").is_file():
+        mark("no video", name="walk")
+        return
+    move(1500, 880, 0.4)
+    browse(f"http://127.0.0.1:{PORT}/walk.html", 4)
+    move(1720, 1062)                            # on the taskbar, away from the video, and left there
+    mark("parked", at=[1720, 1062])
+    began = time.time()
+    got = until(lambda: where().get("hands_off") and where().get("following"), 45)
+    mark("hands off", found=bool(got), after=round(time.time() - began, 1), following=where().get("following"))
+    shot("hands-off")
+    seen, ends, shots = [], time.time() + 85, 0
+    while time.time() < ends:
+        time.sleep(0.4)
+        at = where()
+        thing = at.get("thing")
+        held = next((t[0] for t in at.get("things") or [] if t[4]), "")
+        up = sorted({k.split("/")[0] for k in at if "/" in k and "#" not in k and "track" in k})
+        now = (thing, held, bool(up))
+        if not seen or seen[-1] != now:
+            seen.append(now)
+            mark("by herself", thing=thing, held=held, windows=up, signs=[s[1] for s in at.get("signs") or [] if s[6]][:3])
+            if thing is not None and up and shots < 3:
+                time.sleep(1.2)
+                shots += 1
+                shot(f"hands-off-{shots}")
+    mark("hands off over", things=len({t for t, _, _ in seen if t is not None}), with_windows=len({t for t, _, w in seen if t is not None and w}))
+    move(1300, 600)                             # somebody is at the mouse again: on the video, and it goes on as ever
+    time.sleep(4.0)
+    keys("ctrl", "shift", "w")
+    time.sleep(1.0)
+    move(1300, 700)
+    gone = until(lambda: not [k for k in where() if "/" in k and "#" not in k and k.startswith("aurelia-video")], 25)
+    mark("left", gone=bool(gone), up=[k for k in where() if "/" in k and "#" not in k][:8])
+
+
 def over_lisbon():
     """The globe over where the video is, by the button under her map."""
     if not play("lisbon"):
@@ -358,7 +422,7 @@ def over_lisbon():
     watched("lisbon")
     time.sleep(4.0)
     place("lisbon")
-    globe("lisbon", 75.0)
+    globe("lisbon", 14.0)
     leave()
 
 
@@ -465,7 +529,7 @@ def square():
 
 
 # One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
-take.PARTS = {"a": [trams], "b": [funchal], "c": [tram, street_sign, fox, harbour, square], "d": [piran], "e": [shanghai, more], "g": [over_lisbon]}
+take.PARTS = {"a": [trams], "b": [funchal], "c": [tram, street_sign, fox, harbour, square], "d": [piran], "e": [shanghai, more], "g": [over_lisbon], "h": [hands_off]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself

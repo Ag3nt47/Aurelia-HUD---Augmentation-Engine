@@ -135,6 +135,7 @@ def started(self, *a, **k):
             at["hands"], at["hand went"] = HANDS
             follower = self.research.follower
             at["following"] = len(follower.tracker.shown) + bool(follower.ball) if follower.area else 0
+            at["hands_off"], at["thing"] = bool(self.research.hands_off), self.research.ambient.thing
             up, area = 1 / (follower._scale or 1), follower.area
             at["things"] = [[follower.words(t), float(area[0] + (t.box[0] + t.box[2] / 2) * up), float(area[1] + (t.box[1] + t.box[3] / 2) * up), float(t.box[2] * up), t.number == follower.tracker.locked] for t in list(follower.tracker.shown)] if area else []
             # The signs and plates she carries along in a video: what each says, where it is on the screen, and whether she is on it.

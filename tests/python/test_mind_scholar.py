@@ -203,8 +203,11 @@ def test_a_photo_taken_out_of_doors_can_be_asked_where_with_one_press():
     look.sort = "thing"
     look.deeper = {"Where": "a kitchen, by the look of it"}
     assert not photo_of_a_place(look)
-    look.deeper, look.whole = {"Where": "a city street, by the look of it"}, look
-    assert not photo_of_a_place(look)                                   # the wheel of a car in it is asked nothing of the kind
+    look.deeper = {"Where": "a city street, by the look of it"}
+    part = SimpleNamespace(about="picture", whole=look, picture=np.zeros((40, 60, 3), np.uint8), deeper={})
+    assert photo_of_a_place(part)                                       # on the wheel of a car in it, the question is about the photo
+    look.deeper = {"Where": "a kitchen, by the look of it"}
+    assert not photo_of_a_place(part)
     look.whole, look.picture = None, np.zeros((120, 400, 3), np.uint8)
     assert not photo_of_a_place(look)                                   # nor is a thumbnail
 
@@ -1285,3 +1288,6 @@ def test_a_storm_over_a_cathedral_is_a_cathedral_and_a_tram_in_a_street_can_be_a
     look.sight = Sight((Guess("cat", "cat", 0.13), Guess("kitchen", "scene", 0.1)))
     assert not photo_of_a_place(look)
     assert photo_of_a_place(SimpleNamespace(about="sign", whole=None, picture=None, deeper={}))       # the plaque of a street, locked by its lettering
+    assert list(_weather_behind(kept(("dome", "thing", 0.097), ("thunderstorm", "sky", 0.096), ("cathedral", "place", 0.093))))[:2] == ["dome", "cathedral"]   # nor the "or"
+    look.sight = Sight((Guess("tram", "vehicle", 0.126), Guess("street", "place", 0.085)))
+    assert photo_of_a_place(SimpleNamespace(about="picture", whole=look, picture=np.zeros((40, 60, 3), np.uint8), deeper={}))       # a billboard in that photo

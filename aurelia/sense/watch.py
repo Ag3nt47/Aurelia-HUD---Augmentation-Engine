@@ -372,7 +372,8 @@ class Watch:
             self._wide_first = None
             return False
         frames = [t.rect for t in found if t.kind in ("image", "panel", "window") or t.source == "access" and t.area >= LARGE]
-        frame = frame_of(moving, frames, x, y) or moving
+        # A browser says where a video is, and calls it a picture: then that is its frame, however little of it moves.
+        frame = self._wide.changes(t.rect for t in found if t.kind == "image" and t.source == "access") or frame_of(moving, frames, x, y) or moving
         self._playing = (tuple(int(v) for v in frame), (inside.window or inside.label) if inside else "", inside.app if inside else "", inside.pid if inside else 0)
         return True
 

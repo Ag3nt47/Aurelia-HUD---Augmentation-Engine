@@ -156,7 +156,9 @@ def photo_of_a_place(look: "Look") -> bool:
     """A photo that was taken somewhere out of doors, as far as she can tell: one that can be asked where."""
     if look.about == "sign":
         return True                             # a street's or a road's sign in a photo: that was taken somewhere
-    if look.about != "picture" or look.whole is not None or look.picture is None or min(look.picture.shape[:2]) < 240:
+    if getattr(look, "whole", None) is not None:
+        return photo_of_a_place(look.whole)     # on a billboard in a street: the question is about the photo it is in
+    if look.about != "picture" or look.picture is None or min(look.picture.shape[:2]) < 240:
         return False
     from .dive import OUTSIDE
     where = str(look.deeper.get("Where", "")).replace(", by the look of it", "")

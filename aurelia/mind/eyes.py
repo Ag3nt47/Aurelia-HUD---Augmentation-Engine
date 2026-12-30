@@ -75,12 +75,12 @@ WEATHER = {"thunderstorm", "lightning", "storm clouds", "clouds", "cloud", "fog"
 def _weather_behind(kept: dict) -> dict:
     """A storm over a cathedral is a cathedral under a storm: weather names a picture only where it stands clear of what is under it."""
     ranked = list(kept.items())
-    if len(ranked) < 2 or ranked[0][1].name.lower() not in WEATHER:
+    under = next((guess for _, guess in ranked[:6] if guess.name.lower() not in WEATHER and guess.sort != "sky"), None)
+    if len(ranked) < 2 or under is None:
         return kept
-    under = next(((key, guess) for key, guess in ranked[1:5] if guess.name.lower() not in WEATHER and guess.sort != "sky"), None)
-    if under is None or ranked[0][1].score - under[1].score >= 0.02:
-        return kept
-    return {under[0]: under[1], **{key: guess for key, guess in ranked if key != under[0]}}
+    # Weather that does not stand clear of the thing goes behind everything else: it is neither the name nor the "or".
+    behind = [key for key, guess in ranked if guess.name.lower() in WEATHER and guess.score - under.score < 0.02]
+    return {**{key: guess for key, guess in ranked if key not in behind}, **{key: kept[key] for key in behind}} if behind else kept
 
 
 def _no_thin_landmarks(kept: dict) -> dict:

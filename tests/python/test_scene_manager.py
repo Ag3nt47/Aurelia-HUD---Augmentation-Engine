@@ -466,3 +466,20 @@ def test_a_window_does_not_slide_away_under_the_pointer_when_another_closes(hud)
     opened.under_pointer.clear()
     hud._settle(); settle()
     assert opened.frames[below].geometry() != was       # the hand has left: the gap is closed
+
+
+def test_the_window_under_the_pointer_stays_where_it_is_when_the_story_grows(hud):
+    hud.handle(load("scene-spawn.json")); hud.director.stop(); hud.open_all("story_9042"); settle()
+    opened = story(hud)
+    shown = sorted((w for w in opened.frames if opened.frames[w].isVisible()), key=lambda w: opened.frames[w].y())
+    pairs = [(a, b) for a in shown for b in shown if opened.sides.get(a) == opened.sides.get(b) and opened.frames[a].y() < opened.frames[b].y()]
+    above, below = pairs[0]
+    was = opened.frames[below].geometry()
+    hud._pointer_on(opened, below, True)                # a hand is on the one below
+    hud.close_window("story_9042", above)               # what stood over it goes
+    hud.tidy(); settle()                                # and the rest is put in order at once, as when more was found
+    assert opened.frames[below].geometry() == was       # the button is where the hand is going
+    hud._pointer_on(opened, below, False)
+    assert hud._settling.isActive()                     # it takes its place once the hand has left
+    hud._settle(); settle()
+    assert opened.frames[below].geometry() != was

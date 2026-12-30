@@ -590,7 +590,29 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
     assert not seen[0][20:80, 410:590].any() and seen[0][200:].all() and seen[0][:, :390].all()      # the panel is blank, the street is not
     research.nets.writing = lambda picture, least: [Written(t, 0.95, (50, 20 * n), (60, 14), 0.0) for n, t in enumerate(("white", "car", "ANALYZING", "Police"))]
     assert research._written_on([np.zeros((80, 160, 3), np.uint8)]) == {"Written on it": "Police"}
-    research.follower.area = None
+    # The tag at her reticle says what window it is in, and moves with the hand: a piece of it, read near the pointer, is no sign.
+    # The same words on a wall across the picture are one.
+    found, helper._boxes = [], []
+    research.follower.found = lambda kind, text, box, picture, shot, score: (found.append(text), None)[1]
+    research.follower.laid_over = lambda box: False
+    research.follower.place_check = lambda: None
+    research._video, research._gone_since, research._own_lately = SimpleNamespace(window="Hotel Union, Ljubljana - Video", app="chrome"), 0.0, []
+    research.scholar.point = (400, 250, 0.0)
+    research.nets.writing = lambda picture, least: [Written("tel Union, Ljub", 0.95, (330, 196), (120, 16), 0.0), Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)]
+    research._read_signs(np.full((360, 640, 3), 200, np.uint8))
+    assert found == ["HOTEL UNION"], found
+    # Another program's window lies over the left of the video: what it says there is no sign either.
+    from aurelia.hud import research as research_module
+    found.clear()
+    research._video_root, kept = 11, research_module.window_at
+    research_module.window_at = lambda x, y: (22, 5) if x < 400 else (11, 4)
+    try:
+        research.nets.writing = lambda picture, least: [Written("GRAND CAFE", 0.95, (100, 60), (160, 30), 0.0), Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)]
+        research._read_signs(np.full((360, 640, 3), 200, np.uint8))
+        assert found == ["HOTEL UNION"], found
+    finally:
+        research_module.window_at, research._video_root = kept, 0
+    research.follower.area, research._video = None, None
 
 
 def test_a_ball_that_is_gone_is_not_pinned_to_where_it_was():
