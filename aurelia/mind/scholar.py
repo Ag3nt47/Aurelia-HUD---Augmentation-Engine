@@ -156,6 +156,8 @@ def photo_of_a_place(look: "Look") -> bool:
         return False
     from .dive import OUTSIDE
     where = str(look.deeper.get("Where", "")).replace(", by the look of it", "")
+    if getattr(look, "sort", "") == "place" and getattr(look, "sure", "") != "no":
+        return True                             # a harbour, a square, a street: what she takes it for is a place already
     return where in OUTSIDE or any(look.deeper.get(row) for row in ("Place", "Street sign", "Road sign", "Sign", "Named places in sight"))
 
 

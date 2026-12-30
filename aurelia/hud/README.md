@@ -200,7 +200,7 @@ Rest the pointer on a video of a street, and she works through it by herself and
 
 | What goes by | What she does |
 |---|---|
-| A sign on a shop, a café, a hotel; a street name | Takes hold of it with amber brackets that go along with it, writes what it is beside it, and puts a card at the edge away from it: what the place is, its address, when it is open, its site. After a few seconds the card scrolls; when the sign leaves the picture, or the next one waits, she lets go and the card goes |
+| A sign on a shop, a café, a hotel; a street name | Takes hold of it with amber brackets that go along with it, writes what it is beside it, and puts a card at the edge away from it: what the place is, its address, when it is open, its site. After a few seconds the card scrolls; when the sign leaves the picture, or the next one waits, she lets go and the card goes When the camera has walked past the sign before the map has answered, the card still comes, is read down for about six seconds and then goes. |
 | People, cars, animals | Each gets brackets and a number, and stands in the list at the edge. People are "person", and nothing more |
 | A car that is large enough in the picture | Its number plate gets a light amber box that goes along with the car. That is all: what the plate says is not read out, not kept and not looked up |
 | The street itself | A map of where it is, once she knows: from the page's title, or from a name on a sign that stands in one place only. With it the news from that town, and, when aircraft were seen in the video, what flies over that town now (now, and not when it was filmed) |
@@ -244,6 +244,12 @@ How far to trust them, measured on pictures she had never seen:
   get past her. It is a sign, never a proof.
 - **Standing in it twice:** 57 of 90 pasted pieces found. Patterns that repeat by themselves were taken for one in 4 of 90.
 - **What differs** between two versions of a photo: 27 of 27 changes found, none invented.
+
+What she takes a picture for is said carefully:
+
+- **A place with a name of its own** (the Kremlin, the Eiffel Tower) is said only when it stands clear of everything else the picture looks like. A square with a cathedral that looks a little more like one famous place than another is "a cathedral".
+- **A photo that is mostly lettering**, and that she cannot name by its looks, is read: the plaque of a street is that street, and can be asked where it is.
+- **A plain name the encyclopedia has nothing clear for** ("fox" is a family, a studio and a river) is asked again as the more exact thing she all but saw ("red fox"). The box then shows *Asked as*.
 
 ## Where a photo was taken
 

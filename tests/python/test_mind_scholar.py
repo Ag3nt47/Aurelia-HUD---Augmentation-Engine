@@ -198,6 +198,9 @@ def test_a_photo_taken_out_of_doors_can_be_asked_where_with_one_press():
     assert photo_of_a_place(look)
     look.deeper = {"Street sign": "Avenue des Champs-Élysées"}          # a sign she read in it will do as well
     assert photo_of_a_place(look)
+    look.deeper, look.sort, look.sure = {}, "place", "sure"             # and so will a harbour that she named as one
+    assert photo_of_a_place(look)
+    look.sort = "thing"
     look.deeper = {"Where": "a kitchen, by the look of it"}
     assert not photo_of_a_place(look)
     look.deeper, look.whole = {"Where": "a city street, by the look of it"}, look
