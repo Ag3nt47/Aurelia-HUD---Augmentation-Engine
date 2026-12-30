@@ -1,8 +1,8 @@
-"""The three-phase reveal, and its reverse.
+"""How a window comes, and how it goes.
 
     line sweep     a leader line runs out from the anchor to where the window will be
-    box expand     the window opens from a line: across, then down
-    content        what is inside arrives, a chart drawing its line and a list row by row
+    box expand     the window opens: its title across, then down over what is inside, which arrives
+                   with it, a chart drawing its line and a list row by row. It is never an empty box
 
 A window leaves the same way backwards, toward the dock, so the person sees where it went.
 With motion off (the person's setting, or the system's reduce-motion) each phase jumps to its end.
@@ -18,8 +18,7 @@ from .link_overlay import LinkOverlay, Sweep
 from .widgets import BaseFrame
 
 SWEEP_MS = 130
-EXPAND_MS = 150
-POPULATE_MS = 220               # all its lines are there within a quarter of a second
+POPULATE_MS = 220               # open, with all its lines, within a quarter of a second
 RETRACT_MS = 140
 GLIDE_MS = 170
 
@@ -91,18 +90,21 @@ class Animator(QObject):
         return key in self._running
 
     def reveal(self, key: str, frame: BaseFrame, origin: QPointF, done: Optional[Callable[[], None]] = None) -> None:
-        """Sweep, expand, populate. ``key`` names the window so a second call replaces the first."""
+        """Sweep, then open with what it holds. ``key`` names the window so a second call replaces the first."""
         frame.set_expand(0.0)
         frame.content.set_populate(0.0)
         target = QRect(frame.geometry())
 
-        def populate() -> None:
-            self.overlay.set_sweep(key, None)
-            self._run(key, POPULATE_MS, frame.content.set_populate, done)
+        def opened(amount: float) -> None:
+            # Both at once. The box is never further down than its lines: where the computer stands still for a second in the
+            # middle of this, and it does when a video plays, there is a small window with something in it.
+            frame.content.set_populate(amount)
+            frame.set_expand(amount)
 
         def expand() -> None:
+            self.overlay.set_sweep(key, None)
             frame.show()
-            self._run(key, EXPAND_MS, frame.set_expand, populate)
+            self._run(key, POPULATE_MS, opened, done)
 
         def sweep(amount: float) -> None:
             self.overlay.set_sweep(key, Sweep(origin, target, amount))

@@ -18,7 +18,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QTimer, Sign
 from PySide6.QtGui import QCursor, QGuiApplication
 
 from . import rails, themes
-from .animator import POPULATE_MS, Animator
+from .animator import Animator
 from .briefing import BriefingPolicy, recap, script_for
 from .dock import CaptionBar, EdgeDock, Pill
 from .journal import Journal
@@ -481,17 +481,17 @@ class SceneManager(QObject):
             old = story.frames.pop(window_id)
             rect, was_shown, rolled, by_hand = old.geometry(), window_id in story.revealed, old.rolled, old.by_hand
             self.animator.cancel(f"{scene.storyline_id}/{window_id}")
-            old.hide()
-            old.deleteLater()
             frame = self._build(scene, scene.window(window_id))
             frame.roll(rolled)
             frame.by_hand = by_hand
             frame.place(rect)
             self._connect(story, frame)
             story.frames[window_id] = frame
-            if was_shown:
+            if was_shown:                       # it is read already: the newer one lies over it with all it holds before the older goes
                 frame.show()
-                self.animator._run(f"{scene.storyline_id}/{window_id}", POPULATE_MS, frame.content.set_populate)
+                frame.repaint()
+            old.hide()
+            old.deleteLater()
         if fresh:
             self._make_frames(story, fresh)
         elif changed:
