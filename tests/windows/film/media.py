@@ -13,8 +13,9 @@ import numpy as np
 
 AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
 API = "https://commons.wikimedia.org/w/api.php"
-VIDEOS = ()
-PHOTOS = ()
+VIDEOS = ("4K walk city street shops", "walking tour old town", "walking downtown", "night market walk", "Walking China", "Kowloon street walk", "Osaka street", "Bangkok street walk", "Hanoi street",
+          "paseo centro calle", "calle peatonal", "Einkaufsstraße", "Fußgängerzone", "rue commerçante", "Istiklal Avenue", "Buenos Aires calle Florida", "Mexico City street walk")
+PHOTOS = ("people street fashion crossing", "shop front street people")
 
 
 def get(url, params=None, most=70_000_000):
@@ -41,11 +42,7 @@ def show(name, picture):
 
 
 #: Pieces of films without anything of hers over them: how many of the signs in them are found is counted on these.
-CLIPS = (("lisbon", "Lisboa ~ Lisbon Trams, June 2018.webm", 15, 50),
-         ("funchal", "Old Town Funchal, Madeira. Narrow Restaurant Street With Art On Doors -- Nice Walks.webm", 300, 60),
-         ("shanghai", "Walking China - A Short Stroll Along Nanjing Road, THE Most Famous Shopping Street in Shanghai.webm", 4, 50),
-         ("istanbul", "One Day in Istanbul 4K.webm", 60, 60),
-         ("tehran", "Tehran Morning Drive in Nowrooz, Seoul Street, Chamran & Sadr Highway.webm", 60, 50))
+CLIPS = ()
 
 
 def clips():
