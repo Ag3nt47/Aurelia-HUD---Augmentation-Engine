@@ -113,7 +113,7 @@ class SceneManager(QObject):
         self._settling = QTimer(self)
         self._settling.setSingleShot(True)
         self._settling.setInterval(260)         # when one has folded away, the others close the gap
-        self._settling.timeout.connect(self.tidy)
+        self._settling.timeout.connect(self._settle)
         self.director.beat.connect(self._on_beat)
         self.director.finished.connect(self._on_briefed)
         self.director.changed.connect(self._sync_caption)
@@ -206,6 +206,14 @@ class SceneManager(QObject):
         if spec.component == "action_deck":
             return action_deck.height_for(len(spec.data().actions), bool(spec.data().prompt), wide) + HEADER + 14
         return round(min(460, 40 + (height - 40) * min(1.5, max(1.0, width / wide))))
+
+    def _settle(self) -> None:
+        """The others close the gap that one left. Not while the pointer is on one of them: a button does not slide away
+        under the hand that is about to press it. They close up once it has left."""
+        if any(story.under_pointer for story in self.stories.values() if story.state == "open"):
+            self._settling.start()
+            return
+        self.tidy()
 
     def tidy(self) -> None:
         """Every window into its column at the edge. One that was dragged somewhere stays there, and the others leave it room."""

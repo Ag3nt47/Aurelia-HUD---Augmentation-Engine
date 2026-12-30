@@ -82,22 +82,29 @@ def hand():
             frame = manager.stories["aurelia-found-77"].frames["do"]
             point = frame.content.mapToGlobal(frame.content.regions["where_taken"].center().toPoint())
             spot.append((point.x(), point.y(), frame.geometry().getRect(), int(frame.winId()), frame.rolled, frame.isVisible()))
-            shot = frame.screen().grabWindow(0, point.x() - 1, point.y() - 1, 3, 3).toImage().pixelColor(1, 1)
-            print("FRAME expand", round(frame.expand, 2), "populate", round(frame.content.populate, 2), "opacity", frame.windowOpacity(), "ratio", frame.devicePixelRatioF(),
-                  "screen pixel at the button", shot.getRgb()[:3], "enabled", frame.isEnabled(), flush=True)
-        QTimer.singleShot(0, app, find)
-        time.sleep(0.5)
-        x, y, rect, window, rolled, visible = spot[0]
-        print("BUTTON at", (x, y), "in", rect, "window", window, "rolled", rolled, "visible", visible, flush=True)
-        for step in range(1, 13):                       # the way a hand goes there: not in one jump
-            user.SetCursorPos(round(400 + (x - 400) * step / 12), round(500 + (y - 500) * step / 12))
-            time.sleep(0.04)
-        time.sleep(0.8)
+
+        def now():
+            spot.clear()
+            QTimer.singleShot(0, app, find)
+            time.sleep(0.4)
+            return spot[0]
+        # Her windows settle into their column, and move up when one above them goes: the button is pressed where it stands
+        # once it stands still, as a person would. With the pointer over it, it does not move any more.
+        for attempt in range(6):
+            x, y, rect, window, rolled, visible = now()
+            if now()[:3] != (x, y, rect):
+                continue
+            for step in range(1, 13):                   # the way a hand goes there: not in one jump
+                user.SetCursorPos(round(400 + (x - 400) * step / 12), round(500 + (y - 500) * step / 12))
+                time.sleep(0.04)
+            time.sleep(0.8)
+            if now()[:3] == (x, y, rect):
+                break
+        print("BUTTON at", (x, y), "in", rect, "window", window, "rolled", rolled, "visible", visible, "tries", attempt + 1, flush=True)
         place = wintypes.POINT()
         user.GetCursorPos(ctypes.byref(place))
         print("POINTER at", (place.x, place.y), "UNDER IT", under(x, y), flush=True)
         print("STACK", *stack(x, y), sep="\n      ", flush=True)
-        print("TITLE", under(rect[0] + 60, rect[1] + 12), flush=True)
         user.mouse_event(2, 0, 0, 0, 0)
         time.sleep(0.07)
         user.mouse_event(4, 0, 0, 0, 0)
