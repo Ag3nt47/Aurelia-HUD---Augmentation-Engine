@@ -77,6 +77,11 @@ class Feature(QObject):
 
     always = False                              # tick in the quiet states too
 
+    def minds(self, order: Command) -> bool:
+        """Whether words that fit one of its orders are meant for it as things stand, as "close that" is only while something of
+        its own is up. False leaves them to all the others who might know them. Asked often: look at what is known, and change nothing."""
+        return True
+
     def obey(self, order: Command, typed: bool) -> bool:
         """One of its orders; ``order.name`` comes without the key. False: it was not meant for it after all."""
         return False
@@ -238,7 +243,9 @@ class Features:
     def understand(self, text: str) -> Optional[Command]:
         for key, name, pattern in self._patterns:
             if self.all[key].on and (fits := pattern.fullmatch(text)):
-                return Command(f"{key}.{name}", next((part for part in fits.groups() if part), "").strip())
+                said = next((part for part in fits.groups() if part), "").strip()
+                if self._ask(self.all[key], "minds", Command(name, said), otherwise=False):
+                    return Command(f"{key}.{name}", said)
         if fits := re.fullmatch(r"(?:turn|switch) (on|off) (?:the |your )?(.+?)[.!]?|(?:turn|switch) (?:the |your )?(.+?) (on|off)[.!]?", text.strip(), re.IGNORECASE):
             called, on = (fits[2] or fits[3]).lower(), (fits[1] or fits[4]).lower() == "on"
             for key, feature in self.all.items():

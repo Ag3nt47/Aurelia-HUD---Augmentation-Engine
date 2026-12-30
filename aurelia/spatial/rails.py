@@ -28,6 +28,7 @@ class Piece:
     wish: str = ""              # the side it asks for
     rank: tuple = ()            # what is rolled up first: the lowest
     held: bool = False          # the person opened it or is reading it: the last to be rolled up
+    firm: bool = False          # the side was asked for by name: it goes elsewhere only when it does not fit, or would lie on what is looked at
 
 
 @dataclass(frozen=True)
@@ -160,7 +161,7 @@ def arrange(screen: Rect, pieces: list[Piece], keep: Iterable[Rect] = (), subjec
         def cost(side: str) -> float:
             fits = _stack([p.height for p in sides[side]] + [piece.height], free[side]) is not None
             load = sum(p.height + GAP for p in sides[side]) / max(1, room[side])
-            return (0 if fits else 1.5) + 2.0 * hides[side] + 0.6 * load + (0.15 if piece.wish not in ("", side) else 0) + (0 if room[side] else 9)
+            return (0 if fits else 1.5) + 2.0 * hides[side] + 0.6 * load + ((0.7 if piece.firm else 0.15) if piece.wish not in ("", side) else 0) + (0 if room[side] else 9)
 
         sides[min(("right", "left"), key=cost)].append(piece)
     placed: dict[Hashable, Spot] = {}

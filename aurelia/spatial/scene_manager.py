@@ -37,6 +37,8 @@ log = logging.getLogger("aurelia.spatial")
 MAX_OPEN = 6
 MAX_REMEMBERED = 12
 RECAP = "aurelia:recap"
+#: Storylines whose place was asked for by name ("top_left"): that counts for more than a tidy share between the columns.
+NAMED_SIDE = ("aurelia-widgets-", "widget.")
 FOCUS_SEND_MS = 45
 REMOTE_FOCUS_MS = 8000
 TTL_RETRY_MS = 10_000
@@ -53,6 +55,7 @@ class _Story:
     closed: set[str] = field(default_factory=set)
     under_pointer: set[str] = field(default_factory=set)
     unrolled: set[str] = field(default_factory=set)          # opened by a click on its title
+    sizes: dict[str, float] = field(default_factory=dict)   # so many times as tall as by itself
     sides: dict[str, str] = field(default_factory=dict)     # the column each window stands in
     anchor: QPointF = field(default_factory=QPointF)
     summary: str = ""
@@ -104,6 +107,8 @@ class SceneManager(QObject):
         self.afresh: set[str] = set()
         #: What stays free at the edges, and what is looked at: (box, how much it matters). In the units windows are placed in.
         self.room: Callable[[], tuple[list, list]] = lambda: ([], [])
+        #: Storylines of her own that a richer view draws than their component has: storyline -> what makes it. No app outside can add one.
+        self.makers: dict[str, Callable[[WindowSpec, dict[str, Any]], Any]] = {}
         #: What else stands in the columns: has ``wanted() -> int`` (its height, 0 for nothing), ``put(rect)``, ``side`` and ``rank``.
         self.guests: list[Any] = []
         self.tokens = themes.resolve(theme)
@@ -214,11 +219,28 @@ class SceneManager(QObject):
     def _make_frames(self, story: _Story, window_ids: list[str]) -> None:
         scene = story.scene
         for window_id in window_ids:
-            spec = scene.window(window_id)
-            frame = build(spec, self.tokens, scene.provider or "")
+            frame = self._build(scene, scene.window(window_id))
             self._connect(story, frame)
             story.frames[window_id] = frame
         self.tidy()
+
+    def _build(self, scene: SceneSpawn, spec: WindowSpec) -> BaseFrame:
+        maker = self.makers.get(scene.storyline_id)
+        return build(spec, self.tokens, scene.provider or "") if maker is None else BaseFrame(spec, maker(spec, self.tokens), self.tokens, scene.provider or "")
+
+    def _tall(self, story: _Story, spec: WindowSpec, frame: BaseFrame, wide: int) -> int:
+        """Its height in a column: what its view says when it has a say, else what it holds; and larger or smaller when that was asked for."""
+        own = getattr(frame.content, "wanted_height", None)
+        return max(HEADER + 40, round((own(wide) if own is not None else self._height(spec, wide)) * story.sizes.get(spec.id, 1.0)))
+
+    def resize(self, storyline_id: str, times: float) -> bool:
+        """The windows of a storyline so many times as tall as they are by themselves. False when it is not open."""
+        story = self.stories.get(storyline_id)
+        if story is None or story.state != "open":
+            return False
+        story.sizes = {window.id: max(0.5, min(2.5, times)) for window in story.scene.windows}
+        self.tidy(free=True)
+        return True
 
     @staticmethod
     def _height(spec: WindowSpec, wide: int) -> int:
@@ -305,8 +327,8 @@ class SceneManager(QObject):
                     keep, near = [*keep, frame.geometry().getRect()], True
                     continue
                 wish = {"primary_left": "left", "secondary_right": "right"}.get(window.slot, "")
-                piece = rails.Piece((story.scene.storyline_id, window.id), self._height(window, across(screen)), story.sides.get(window.id, ""), wish,
-                                    (story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer)
+                piece = rails.Piece((story.scene.storyline_id, window.id), self._tall(story, window, frame, across(screen)), story.sides.get(window.id, ""), wish,
+                                    (story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer, firm=story.scene.storyline_id.startswith(NAMED_SIDE))
                 columns.setdefault(screen, []).append((piece, (story, window.id, frame)))
         shown = [guest for guest in self.guests if guest.wanted()]
         moving, self._pointer_was = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3, (here.x(), here.y())
@@ -446,7 +468,7 @@ class SceneManager(QObject):
             self.animator.cancel(f"{scene.storyline_id}/{window_id}")
             old.hide()
             old.deleteLater()
-            frame = build(scene.window(window_id), self.tokens, scene.provider or "")
+            frame = self._build(scene, scene.window(window_id))
             frame.roll(rolled)
             frame.by_hand = by_hand
             frame.place(rect)
