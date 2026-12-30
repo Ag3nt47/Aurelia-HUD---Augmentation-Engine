@@ -75,3 +75,20 @@ def test_the_large_reader_has_the_last_word_only_where_it_is_about_as_sure():
     nets.says = ("Vslh", 0.5)
     assert nets.finer(None, 0.4) == ("", 0.0)
     assert Large(False).finer(None, 0.7) == ("", 0.0)
+
+
+def test_a_part_of_the_street_is_looked_at_from_nearer_and_its_seam_is_no_word():
+    from aurelia.mind.nets import Nets
+    seen = []
+
+    class Look(Nets):
+        def __init__(self):
+            pass
+
+        def writing(self, picture, least, longest=0, known=None, **more):
+            seen.append(picture.shape[:2])
+            return [Written("CORK", 0.9, (100, 50), (60, 20), 0.0), Written("RESTAU", 0.9, (picture.shape[1] - 30, 90), (60, 20), 0.0)]
+    look, picture = Look(), np.full((720, 1280, 3), 160, np.uint8)
+    found = [look.street(picture, turn) for turn in range(4)]
+    assert seen[0] == (720, 1280) == seen[3] and seen[1][1] == seen[2][1] < 0.6 * 1280
+    assert [one.text for one in found[1]] == ["CORK"] and found[2][0].middle[0] > 0.44 * 1280 + 90 and len(found[0]) == 2

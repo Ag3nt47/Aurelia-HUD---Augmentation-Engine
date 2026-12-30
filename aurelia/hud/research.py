@@ -238,6 +238,7 @@ class Research(QObject):
                                  name=self._name_moving, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
                                  lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates)
         self.ambient = Ambient(self)            # what she does with a playing video by herself
+        self._look_turn = 0             # which part of a street is looked at closely next
         self.sightings = Sightings(self)        # a snapshot of all that comes by in it, and what each turned out to be
         self.follower.passing = self.sightings.passes
         self.scholar.town = lambda: self.ambient.where.name if self.ambient.where is not None and self.follower.area is not None else ""
@@ -1063,7 +1064,8 @@ class Research(QObject):
                 left, top = int(x - area[0]), int(y - area[1])
                 picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
         shot = time.monotonic()
-        written = self.nets.writing(picture, 0.6, longest=1600 if max(picture.shape[:2]) >= 1500 else 1280, letters=self.sightings.letters(), known=self.follower.read_well, soon=True)
+        written = self.nets.street(picture, self._look_turn, letters=self.sightings.letters(), known=self.follower.read_well, soon=True)
+        self._look_turn += 1
         unsure = [one for one in written if one.score < 0.85]           # good enough for a snapshot, which is read again larger, and not for a tag in the video
         written = [one for one in written if one.score >= 0.85]
         if run != self.follower.run:

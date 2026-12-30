@@ -3,6 +3,7 @@
 import re
 import threading
 import time
+from types import SimpleNamespace
 from collections import Counter
 
 import cv2
@@ -18,6 +19,13 @@ from aurelia.spatial import themes
 from test_hud_assistant import app, helper, until  # noqa: F401 - fixtures
 
 BACK = cv2.GaussianBlur(np.random.default_rng(3).integers(40, 160, (360, 640, 3), np.uint8), (0, 0), 3)
+
+
+def reader(writing):
+    """Stands in for the networks: reads this, whichever part of the picture is looked at."""
+    nets = SimpleNamespace(writing=writing)
+    nets.street = lambda picture, turn, **more: nets.writing(picture, 0.6, **more)
+    return nets
 
 
 class Film:
@@ -317,7 +325,7 @@ def test_signs_the_video_goes_by_are_read_and_listed(app, helper):
     from aurelia.mind.nets import Written
     research = helper.research
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least, **more: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0),
+    research.nets = reader(lambda picture, least, **more: [Written("EXIT 12", 0.95, (100, 40), (90, 24), 0.0), Written("STOP", 0.97, (300, 60), (40, 20), 0.0), Written("AB12 CDE", 0.95, (300, 200), (60, 18), 0.0), Written("STOP", 0.9, (30, 9), (12, 6), 0.0),
                                                                              Written("157 white sedan", 0.9, (300, 90), (60, 14), 0.0), Written("Black Bear Diner", 0.9, (500, 90), (90, 14), 0.0), Written("Search", 0.9, (300, 355), (60, 14), 0.0), Written("Video - Google Chrome", 0.9, (300, 200), (90, 14), 0.0)])
     research.follower.area = (0, 0, 640, 360)
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
@@ -362,7 +370,7 @@ def test_an_advert_that_moves_does_not_make_a_page_a_video(app, helper):
     research.follower.start = lambda area, pid=0: (began.append(area), setattr(research.follower, "area", area))
     page = [Written(f"Mistletoe claims world record for its genome {n}", 0.95, (300, 20 + 30 * n), (400, 16), 0.0) for n in range(6)]
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least, **more: page)
+    research.nets = reader(lambda picture, least, **more: page)
     news, street = Target("image", (0, 0, 640, 360), window="News - Browser"), Target("image", (0, 0, 640, 360), window="Street - Browser")
     research._follow(news.rect, news)
     research._read_signs(np.zeros((360, 640, 3), np.uint8))
@@ -615,7 +623,7 @@ def test_her_own_labels_are_no_signs_and_not_written_on_the_car(app, helper):
     from aurelia.mind.nets import Written
     research, seen = helper.research, []
     research.abilities = SimpleNamespace(has=lambda key: True)
-    research.nets = SimpleNamespace(writing=lambda picture, least, **more: (seen.append(picture.copy()), [])[1])
+    research.nets = reader(lambda picture, least, **more: (seen.append(picture.copy()), [])[1])
     research.follower.area, helper._boxes = (100, 50, 640, 360), [(500, 60, 200, 80), (100, 50, 640, 360)]
     research._read_signs(np.full((360, 640, 3), 200, np.uint8))
     assert not seen[0][20:80, 410:590].any() and seen[0][200:].all() and seen[0][:, :390].all()      # the panel is blank, the street is not
@@ -776,7 +784,7 @@ def test_what_is_read_off_her_own_tag_is_no_sign(app, helper):
     try:
         # A word that reaches out of the tag by more than half its length, and one under the tag at the reticle. Neither says anything of hers.
         helper.reticle.tag_box = (500, 300, 120, 20)
-        research.nets = SimpleNamespace(writing=lambda picture, least, **more: (seen.append(picture.copy()), [Written("KIOSK", 0.95, (410, 109), (60, 16), 0.0), Written("BAKERY", 0.95, (490, 262), (100, 18), 0.0),
+        research.nets = reader(lambda picture, least, **more: (seen.append(picture.copy()), [Written("KIOSK", 0.95, (410, 109), (60, 16), 0.0), Written("BAKERY", 0.95, (490, 262), (100, 18), 0.0),
                                                                                            Written("HOTEL UNION", 0.95, (500, 60), (160, 30), 0.0)])[1])
         research._read_signs(np.full((360, 640, 3), 200, np.uint8))
         assert found == ["HOTEL UNION"], found

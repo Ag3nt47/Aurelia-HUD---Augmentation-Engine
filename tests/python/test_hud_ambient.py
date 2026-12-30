@@ -18,7 +18,7 @@ from aurelia.mind.finds import SIGN
 from aurelia.mind.lookup import Found
 from aurelia.mind.tracks import Track
 from test_hud_assistant import app, helper, seen, until  # noqa: F401 - fixtures
-from test_hud_follow import StillEyes
+from test_hud_follow import StillEyes, reader
 from test_mind_finds import CAFE, street
 
 
@@ -429,7 +429,7 @@ def test_a_car_she_took_up_by_herself_is_never_read_for_what_stands_on_it(app, h
     research, ambient, read, eyes = playing, playing.ambient, [], StillEyes(Guess("sedan", "car", 0.14))
     monkeypatch.setattr(research_module.sight, "ready", lambda: True)
     research.abilities = SimpleNamespace(has=lambda key: True)                 # the reader is there
-    research.nets = SimpleNamespace(writing=lambda picture, least, **more: (read.append(picture.shape), [])[1])
+    research.nets = reader(lambda picture, least, **more: (read.append(picture.shape), [])[1])
     research.scholar.lookup.about = lambda name, sort="", **more: Found(name, sort)
     ambient.tick()
     story, _ = window_about(helper, research)

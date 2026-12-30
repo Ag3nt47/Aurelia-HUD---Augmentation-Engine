@@ -20,7 +20,7 @@ from ..mind import premises, signs
 from ..mind import eyes as sight
 from ..mind.eyes import BODIES, PEOPLE, crop, fitting
 from ..mind.nets import SURE
-from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, flat
+from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat
 from ..mind.tongues import READER, SPOKEN, Translator
 from .scan import Row, ScanPanel
 
@@ -87,7 +87,7 @@ class Sightings(QObject):
             right, bottom = max(p.box[0] + p.box[2] for p in pieces), max(p.box[1] + p.box[3] for p in pieces)
             score, tall = sum(p.score for p in pieces) / len(pieces), max(p.size[1] for p in pieces)
             tail = TAIL.search(" ".join(lines).upper()) if any(x <= (left + right) / 2 <= x + w and y <= (top + bottom) / 2 <= y + h for x, y, w, h in flying) else None
-            if tail is None and not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) for line in lines):
+            if tail is None and not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) or everyday(line) for line in lines):
                 continue
             room = 0.35 * tall
             view = picture[max(0, int(top - room)):min(height, int(bottom + room)), max(0, int(left - room)):min(width, int(right + room)), ::-1].copy()
@@ -177,7 +177,7 @@ class Sightings(QObject):
                 one.english, one.language = said.english, said.language
             else:
                 wait = wait or any(key.startswith("translate_") for key in list(research.abilities.getting))
-        if one.found is None and research.scholar.online:
+        if one.found is None and research.scholar.online and not everyday(one.text):
             where = research.ambient.where
             near = (where.lat, where.lon) if where is not None else None
             names = [one.text, *one.lines] if len(one.lines) > 1 else [one.text]
@@ -231,7 +231,7 @@ class Sightings(QObject):
             return self.panel.clear()
         screen = self.host.manager._screen_for(QPointF(self.host.manager._pointer()))
         room = 4 if screen.height() < 1000 else 6 if screen.height() < 1300 else 8
-        written = [one for one in (*self.album.known(SIGN), *self.album.known(CALLSIGN)) if one.done and one.sure and (one.told or len(flat(one.text)) >= 4)]
+        written = [one for one in (*self.album.known(SIGN), *self.album.known(CALLSIGN)) if one.done and one.sure and (one.told or everyday(one.text) or len(flat(one.text)) >= 4)]
         driven = self._apart(one for one in self.album.known(VEHICLE) if one.done or one.views)
         written.sort(key=lambda one: (one.told, one.first))
         chosen = (written[-max(room - 3, room - len(driven)):] + driven[-max(3, room - len(written)):])[-room:] if driven else written[-room:]
@@ -255,7 +255,7 @@ class Sightings(QObject):
         else:
             title = one.title
             found = one.found
-            what = " · ".join(filter(None, (getattr(found, "kind", ""), getattr(found, "serves", "")))) if found is not None else one.name or signs_kind(one.text)
+            what = " · ".join(filter(None, (getattr(found, "kind", ""), getattr(found, "serves", "")))) if found is not None else one.name or everyday(one.text) or signs_kind(one.text)
             line = " · ".join(dict.fromkeys(filter(None, (f"“{one.english}”" if one.english else "", what))))
         return Row({VEHICLE: "▣", CALLSIGN: "✈"}.get(one.kind, "≡"), title[:1].upper() + title[1:80], line[:110], self._picture(one), "" if one.kind == VEHICLE else "read")
 

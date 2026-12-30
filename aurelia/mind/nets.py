@@ -205,6 +205,21 @@ class Nets:
         out = [one for one in out if one.score >= least]
         return sorted(out, key=lambda w: (round(w.middle[1] / 12), w.middle[0]))
 
+    def street(self, picture: np.ndarray, turn: int, least: float = 0.6, known: Optional[Callable[[Box], bool]] = None, **more: Any) -> list[Written]:
+        """One of the looks at a street that goes by. By turns the whole picture, its left and its right part: a part is looked at
+        from nearer for the same effort, and what is small, far away or in the dark is found only there."""
+        height, width = picture.shape[:2]
+        x0, x1, y1 = STREET[turn % len(STREET)]
+        left, right, bottom = round(x0 * width), round(x1 * width), round(y1 * height)
+        whole = (left, right, bottom) == (0, width, height)
+        inside = None if known is None else (lambda box: known((box[0] + left, *box[1:])))
+        found = self.writing(clearer(picture[:bottom, left:right]), least, longest=1600 if whole and max(height, width) >= 1500 else 1280, known=inside, **more)
+        if whole:
+            return found
+        # What the cut through the picture goes through is half a word, and read whole at another turn.
+        found = [one for one in found if (left == 0 or one.box[0] > 6) and (right == width or one.box[0] + one.box[2] < right - left - 6) and one.box[1] + one.box[3] < bottom - 4]
+        return [replace(one, middle=(one.middle[0] + left, one.middle[1])) for one in found]
+
     def lettering(self, picture: np.ndarray, longest: int = 480) -> list[tuple[int, int, int, int]]:
         """Only where something is written, and not what: quick enough for a car that drives by. Boxes in the picture's own pixels."""
         import cv2
@@ -291,6 +306,16 @@ def _signs(path: Path) -> list[str]:
     return [*out, " "]
 
 
+def clearer(picture: np.ndarray) -> np.ndarray:
+    """A dim picture with its contrasts brought out. One in daylight is given back as it is."""
+    import cv2
+    if float(np.median(picture[::8, ::8, :3])) >= DIM:
+        return picture
+    parts = cv2.cvtColor(np.ascontiguousarray(picture[..., :3]), cv2.COLOR_RGB2LAB)
+    parts[..., 0] = cv2.createCLAHE(2.0, (8, 8)).apply(parts[..., 0])
+    return cv2.cvtColor(parts, cv2.COLOR_LAB2RGB)
+
+
 def _cut(picture: np.ndarray, middle: tuple[float, float], size: tuple[float, float], tilt: float) -> np.ndarray:
     import cv2
     wide, tall = max(4, round(size[0])), max(4, round(size[1]))
@@ -313,6 +338,8 @@ def _shared(a: Box, b: Box) -> float:
 
 #: What the finder was taught to look for, in its order.
 #: What the quick finder knows, in its order.
+STREET = ((0.0, 1.0, 1.0), (0.0, 0.56, 0.8), (0.44, 1.0, 0.8))         # from, to and how far down: signs do not lie on the road
+DIM = 95                        # of 255: a street in the shade or in the evening
 FINE_LINES = 4                  # of one sign, the largest: a menu is not a name
 SURE = 0.93                     # lettering read this well is right; below it the large reader is asked
 _COMMON = tuple(" ".join(name.split()).capitalize() for name in """person|bicycle|car|motorcycle|airplane|bus|train|truck|boat|traffic light|fire hydrant|stop sign|

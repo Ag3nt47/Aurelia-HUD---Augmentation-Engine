@@ -78,6 +78,20 @@ class Sighting:
         return sum(times for times, _ in self.said.values()) >= 2 or max((good for _, good in self.said.values()), default=0.0) >= 0.88
 
 
+#: Words that name no place, and are signs all the same. Nobody needs a map for them: what they mean is said beside them.
+EVERYDAY = {word: means for means, words in {
+    "A cash machine": "atm cash cashpoint bankomat geldautomat multibanco cajero", "What is served here": "menu speisekarte ementa", "Wireless internet": "wifi freewifi wlan",
+    "Toilets": "wc toilet toilets restroom restrooms", "Taxis stop here": "taxi taxis", "It is open": "open", "It is closed": "closed", "Things cost less now": "sale sales sold soldes saldi saldos",
+    "The way out": "exit wayout emergencyexit", "The way in": "entrance entry", "Cars can be left here": "parking carpark", "The police": "police", "Stop here": "stop",
+    "Tickets are sold here": "tickets ticketsinside ticketoffice", "Information": "info information touristinformation", "To let": "tolet forrent", "For sale": "forsale", "Cork goods": "cork",
+    "Coffee": "coffee", "Pizza": "pizza pizzas", "Pasta": "pasta pastas", "Ice cream": "icecream gelato gelati", "Mind the wet floor": "wetfloor cautionwetfloor", "Do not enter": "noentry donotenter",
+}.items() for word in words.split()}
+
+
+def everyday(text: str) -> str:
+    return EVERYDAY.get(flat(text), "")
+
+
 def flat(text: str) -> str:
     return re.sub(r"[\W_]", "", text.lower())
 

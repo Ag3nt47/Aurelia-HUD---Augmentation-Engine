@@ -78,3 +78,8 @@ def test_a_careful_second_reading_stands_and_takes_the_garbled_double_with_it():
     for at in (2.5, 3.0, 3.5, 4.0):
         album.sign(["HNLSTHIMA TOJP"], ["b"], picture, at, 0.9, 22)
     assert second.text == "HILLS TRAMCAR TOUR"
+
+
+def test_a_plain_word_is_a_sign_too_and_says_what_it_means():
+    from aurelia.mind.sightings import everyday
+    assert everyday("ATM") == "A cash machine" and everyday("Wi-Fi") == "Wireless internet" and everyday("MENU") and not everyday("Hotel Union")
