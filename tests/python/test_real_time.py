@@ -103,3 +103,30 @@ def test_only_what_changed_is_painted_again(app, monkeypatch):
     sheet.renew()
     assert asked[-1][0].boundingRect().contains(210, 340)   # what is gone is wiped away
     sheet.deleteLater()
+
+
+def test_moving_boxes_leave_no_smears(app):
+    """What stands in the window after many small paintings is what one whole painting gives."""
+    from PySide6.QtGui import QImage
+    sheet = follow._Sheet(themes.resolve(None), QRectF(0, 0, 900, 600))
+    sheet.show()
+
+    def there():
+        app.processEvents()
+        return sheet.screen().grabWindow(sheet.winId()).toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    for n in range(25):
+        sheet.locked = 2 if n > 8 else None
+        sheet.note = "ANALYZING" if n in (12, 13) else ""
+        sheet.held = 3 if 15 < n < 19 else None
+        sheet.things = [(1, "white car", QRectF(40.4 + 23.3 * n, 200 + 3.7 * n, 120 + n, 70)), (2, "person", QRectF(700 - 17.6 * n, 5 + n, 40, 110))] + ([(3, "bus", QRectF(300, 380, 200, 120))] if n < 20 else [])
+        sheet.marks = [("a", "sign", "Bakery, open until six", QRectF(200 - 6.5 * n, 540, 90, 24), n % 7 == 0), ("b", follow.PLATE, "PLATE", QRectF(80 + 23.3 * n, 250, 50, 14), False)]
+        sheet.renew()
+        app.processEvents()
+    small = there()
+    sheet.update()
+    whole = there()
+    assert not small.isNull() and small.width() >= 900 and small.pixelColor(5, 5) == whole.pixelColor(5, 5)
+    wrong = [(x, y) for y in range(small.height()) for x in range(small.width()) if small.pixel(x, y) != whole.pixel(x, y)]
+    assert not wrong, (len(wrong), wrong[:5])
+    assert any(whole.pixel(x, y) != whole.pixel(5, 590) for y in range(0, 600, 3) for x in range(0, 900, 3))       # and it is not merely empty
+    sheet.close_all()
