@@ -11,13 +11,12 @@ from __future__ import annotations
 import json
 import logging
 import re
-import shlex
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
 from ...control.operator import Outcome, Stopped
-from ...control.toolhub import FILE, Given, Hub, Server, as_data, bounded, entry_from, exactly, like, short
+from ...control.toolhub import as_line, FILE, Given, Hub, Server, as_data, bounded, entry_from, exactly, like, short
 from ...control.toolwire import GaveUp, Trouble
 from ...mind.brain import Tool
 from ...mind.commands import Command
@@ -302,7 +301,7 @@ class ToolServers(Feature):
             return
         far = "url" in raw
         keys = re.findall(r"\$\{(\w+)\}", json.dumps(raw))
-        whole = raw["url"] if far else shlex.join([raw["command"], *raw["args"]])
+        whole = raw["url"] if far else as_line([raw["command"], *raw["args"]])
         whole += f"\n\nIt gets from the environment: {', '.join(keys)}" if keys else ""
 
         def write() -> tuple[bool, str]:

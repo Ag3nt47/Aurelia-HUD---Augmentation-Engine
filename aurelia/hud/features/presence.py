@@ -88,7 +88,8 @@ class Morning(Feature):
             self._spent()
         if found == "greet" and not (self.hud.talk.busy or self.hud.spoken_to(120) or self.hud.on_call):
             today = self._today()
-            self._window()
+            if self._rows():                    # with nothing to tell, the line is enough
+                self._window()
             self.note(greeting(today[0][0] if today else "", len(today)), tag="GOOD MORNING")
 
     def heard(self, text: str) -> None:
@@ -99,12 +100,16 @@ class Morning(Feature):
         now = self.now()
         return [(f"{event.title[:60]}{'' if event.all_day else f' at {event.start:%H:%M}'}", event.title) for event in self.hud.guide.agenda.coming(1, now) if event.start.astimezone(now.tzinfo).date() == now.date() and not event.done]
 
-    def _window(self) -> None:
+    def _rows(self) -> dict[str, str]:
+        """What there is to tell of the day, or nothing."""
         rows = {f"Today {number}" if number > 1 else "Today": said[:155] for number, (said, _) in enumerate(self._today()[:6], 1)}
-        rows = rows or {"Today": "Nothing on your schedule"}
         lines = self.hud.braid.brief(most=4) if self.hud.braid.threads else []
         rows |= {("Where you were" if not number else f"And {number + 1}"): line[:155] for number, line in enumerate(lines)}
         rows |= {("Meanwhile" if not number else f"Meanwhile {number + 1}"): line[:155] for number, line in enumerate(self.hud._missed[-3:])}
+        return rows
+
+    def _window(self) -> None:
+        rows = {"Today": "Nothing on your schedule"} | self._rows()
         self.show(Story(self.story_id(), "This morning", ttl_seconds=600).entity("day", f"{self.now():%A, %d %B}".replace(" 0", " "), "generic", "The day so far", rows))
 
     def obey(self, order: Command, typed: bool) -> bool:

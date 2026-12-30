@@ -160,7 +160,8 @@ def test_one_that_never_answers_holds_nobody_up_and_goes_with_all_it_started(hou
     house.write(deaf=entry("deaf", timeout=1), notes=entry())
     assert time.monotonic() - began < 0.5 and house.up("notes")
     pid = house.hub.servers["deaf"].line.pid
-    children = subprocess.run(["ps", "-o", "pid=", "--ppid", str(pid)], capture_output=True, text=True).stdout.split()
+    import psutil
+    children = [child.pid for child in psutil.Process(pid).children(recursive=True)]
     assert until(lambda: house.hub.servers["deaf"].state == "failed") and "did not answer" in house.hub.servers["deaf"].problem
     assert until(lambda: not alive(pid) and not any(alive(int(c)) for c in children)) and children
 
@@ -316,7 +317,7 @@ def test_what_asks_and_what_does_not(house):
     assert [risk(n) for n in ("list_notes", "add_note", "wipe")] == ["low", "medium", "high"]
     assert risk("list_notes", text="password: hunter2hunter2") == "high"
     again = Hub(house.folder)
-    assert again._trust == house.hub._trust and oct((house.folder / "mcp-trust.json").stat().st_mode)[-3:] == "600"
+    assert again._trust == house.hub._trust and (sys.platform == "win32" or oct((house.folder / "mcp-trust.json").stat().st_mode)[-3:] == "600")
     house.write(notes=entry(env={"MORE": "1"}))                     # another program than the one that was trusted
     assert house.up("notes") and not house.hub.trusts("notes") and risk("list_notes") == "high"
 
@@ -390,7 +391,7 @@ def test_the_file_keeps_what_else_is_in_it(house):
     held = json.loads(house.hub.file.read_text())
     assert held == {"other": 1, "mcpServers": {"a": {"command": "x", "odd": 2}, "b": {"command": "y"}}}
     house.hub.write_entry("a", None)
-    assert list(json.loads(house.hub.file.read_text())["mcpServers"]) == ["b"] and oct(house.hub.file.stat().st_mode)[-3:] == "600"
+    assert list(json.loads(house.hub.file.read_text())["mcpServers"]) == ["b"] and (sys.platform == "win32" or oct(house.hub.file.stat().st_mode)[-3:] == "600")
     house.hub.file.write_text("{")
     with pytest.raises(ValueError):
         house.hub.write_entry("c", {})
@@ -567,3 +568,14 @@ def test_the_official_package_over_http(tmp_path, newer):
         line.close()
         process.kill()
         process.wait()
+
+
+def test_a_command_is_shown_as_this_system_writes_it_and_a_long_one_still_has_its_window(monkeypatch):
+    from aurelia.spatial.storyteller import Story
+    words = ["C:\\Program Files\\nodejs\\npx.cmd", "-y", "C:\\notes\\server.js"]
+    monkeypatch.setattr(toolhub.sys, "platform", "win32")
+    assert toolhub.as_line(words) == '"C:\\Program Files\\nodejs\\npx.cmd" -y C:\\notes\\server.js'
+    assert entry_from('notes: "C:\\Program Files\\nodejs\\npx.cmd" -y C:\\notes\\server.js') == ("notes", {"command": words[0], "args": words[1:]})
+    monkeypatch.undo()
+    value = Story("s", "s").entity("w", "w", "generic", "n", {"What it is": "x" * 400}).build()["windows"][0]["payload"]["fields"][0]["value"]
+    assert len(value) == 159 and value.endswith("…")

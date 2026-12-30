@@ -330,6 +330,7 @@ def test_where_no_picture_can_hold_the_line_nobody_is_told_of_it(bench):
     one.reticle.scan.kept_out = True
     one.reticle.placed.connect(lambda: told.append(1))
     one.reticle.set_scanning(True)
+    one.reticle.scan.kept_out = True                               # coming up asks the desktop, and one without screens says no
     one.run(40)
     assert one.reticle.scan.isVisible() and len(told) <= 1         # once, as it begins
     one.reticle.scan.kept_out = False

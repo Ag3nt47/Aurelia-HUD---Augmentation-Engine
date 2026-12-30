@@ -20,6 +20,7 @@ import logging
 import os
 import re
 import shlex
+import subprocess
 import sys
 import threading
 import time
@@ -55,6 +56,11 @@ def visible(text: Any, lines: bool = False) -> str:
     """Without the characters nobody sees, in which something can be hidden from the person and told to a model."""
     kept = "".join(c for c in str(text) if (lines and c in "\n\t") or c in "\n\t\r " or unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cs", "Cn"))
     return kept if lines else " ".join(kept.split())
+
+
+def as_line(words: list[str]) -> str:
+    """A command as one line, quoted as this system's own command line has it."""
+    return subprocess.list2cmdline(words) if sys.platform == "win32" else shlex.join(words)
 
 
 def short(text: Any, most: int) -> str:
@@ -178,7 +184,7 @@ class Entry:
             name, eq, _ = word.partition("=")
             words.append("[hidden]" if hide else f"{name}=[hidden]" if eq and _SECRET.search(name) else redact(word))
             hide = not eq and word.startswith("-") and bool(_SECRET.search(word))
-        return shlex.join(words).replace("'[hidden]'", "[hidden]")
+        return as_line(words).replace("'[hidden]'", "[hidden]")
 
     @property
     def host(self) -> str:
@@ -716,4 +722,4 @@ def entry_from(said: str) -> tuple[str, dict]:
     return name, {"command": words[0], "args": words[1:], **({"env": {key: f"${{{key}}}" for key in keys}} if keys else {})}
 
 
-__all__ = ["Entry", "Given", "Hub", "Server", "as_data", "bounded", "entry_from", "exactly", "given", "like", "offered_name", "read_entries", "short", "tidy", "visible", "words_of"]
+__all__ = ["Entry", "Given", "Hub", "Server", "as_data", "as_line", "bounded", "entry_from", "exactly", "given", "like", "offered_name", "read_entries", "short", "tidy", "visible", "words_of"]

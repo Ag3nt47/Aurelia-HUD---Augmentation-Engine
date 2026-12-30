@@ -11,7 +11,7 @@ import pytest
 from aurelia.hud.features import servers as feature_file
 from aurelia.hud.features.servers import _arguments
 from aurelia.control import toolwire
-from aurelia.control.toolhub import given
+from aurelia.control.toolhub import as_line, given
 from aurelia.mind.brain import Call, ClaudeBrain, OpenBrain, Reply, ScriptedBrain, Tool
 from aurelia.mind.commands import understand
 from aurelia.control.policy import Action, judge
@@ -231,7 +231,7 @@ def test_adding_by_word_shows_the_command_and_asks(app, hud):
     hud.answer = "no"
     hud.hear(line, typed=True)
     assert until(app, lambda: "Not added." in hud.said) and not (hud.folder / "mcp.json").exists()
-    assert f"{sys.executable} {SERVER} good" in hud.asked[-1].command and hud.asked[-1].risk == "high"
+    assert as_line([sys.executable, str(SERVER), "good"]) in hud.asked[-1].command and hud.asked[-1].risk == "high"
     hud.answer = "once"
     hud.hear(line, typed=True)
     assert until(app, lambda: "jot has 3 tools. I ask before each use." in hud.said, 8)

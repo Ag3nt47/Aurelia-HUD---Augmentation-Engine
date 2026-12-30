@@ -68,7 +68,8 @@ class Story:
                subtitle: str = "", tags: Sequence[str] = (), slot: str = "float_anchor", severity: str = "neutral", marks: Optional[Mapping[str, str]] = None) -> "Story":
         """``marks`` puts a small sign behind a label, such as the number of a footnote; ``tags`` can say what it stands for."""
         payload: dict[str, Any] = {"kind": kind, "name": name,
-                                   "fields": [{"key": str(label), "label": f"{label} {marks[label]}" if marks and label in marks else str(label), "value": value} for label, value in (fields or {}).items()]}
+                                   "fields": [{"key": str(label), "label": f"{label} {marks[label]}" if marks and label in marks else str(label),
+                                               "value": f"{value[:158].rstrip()}…" if isinstance(value, str) and len(value) > 160 else value} for label, value in (fields or {}).items()]}      # a row holds 160 letters: a long one is no reason to show nothing
         if subtitle:
             payload["subtitle"] = subtitle
         if tags:

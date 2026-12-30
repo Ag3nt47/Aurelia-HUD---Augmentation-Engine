@@ -96,6 +96,29 @@ with your approval.
 | **Moods** | Her voice and her words go with what she reads: grave over bad news, glad over good. She jokes when asked, and not over a grave page |
 | **Updates** | Checks, downloads, installs and restarts by itself, and goes back when the new version does not start |
 
+**New, each with its own switch in the menu under *Abilities* and its own guide:**
+
+| | | |
+|---|---|---|
+| [Knows what you are at](docs/abilities/aware.md) | Working, reading, watching, playing, in a call or away. From that she decides whether a word from her is welcome: a silent line first, her voice only for what cannot wait | on |
+| [Glance and pointing](docs/abilities/pointing-and-glance.md) | *What am I missing here?*, *where is the third function down?*, *click the second link*, *read me the third paragraph* | on |
+| [Short answers](docs/abilities/brevity.md) | The conclusion first, and the rest on one card | on |
+| [Natural conversation](docs/abilities/natural-conversation.md) | Cut in at any time, *mm-hm* lets her go on, *hold on* and *go on*, a soft voice for a soft voice | on |
+| [Widgets](docs/abilities/widgets.md) | *Watch the memory as a chart*, *pin that*, *bring it back*. A model or another program opens one with a single call | on |
+| [Small apps](docs/abilities/small-apps.md) | *Make me a trip calculator from Lisbon to Porto*: sliders, figures, a chart and a map that follow each other | on |
+| [Holograms](docs/abilities/holograms.md) | A 3D model to turn and take apart; *show me my system* and *show my branches* as a net of glowing nodes | on |
+| [Tool servers (MCP)](docs/abilities/tool-servers.md) | Uses the tools of the servers you list, asks before each use until you trust one, and takes what they answer as data | on, none listed |
+| [Carries on offline](docs/abilities/armour.md) | When the line or a service drops, a model on this computer takes over in the middle of the turn | on |
+| [Watches over the computer](docs/abilities/perimeter.md) | What is unusual for this hour, and what is new at its edges. She only looks | on |
+| [Your home](docs/abilities/home.md) and [modes](docs/abilities/modes.md) | Lights, scenes and warmth through your own Home Assistant; *workshop mode*, *back to normal* | on, until connected idle |
+| [Good morning](docs/abilities/good-morning.md) | One quiet line when you come back, and the day in a window when there is something in it | on |
+| [Sounds with a place](docs/abilities/sounds.md) and [small animations](docs/abilities/small-animations.md) | Each kind of event has its own sound, from the side it happens on; movement only where something is really going on | on |
+| [Screen memory](docs/abilities/screen-memory.md) | *Pull up that terminal error I had on Tuesday*. Kept on this computer only | **off** |
+| [Work ahead](docs/abilities/work-ahead.md) | A reply, a cause or a summary made ready in quiet moments. She never sends anything | **off** |
+| [Hand gestures](docs/abilities/hand-gestures.md) | Take hold of her windows in front of a webcam, flick them away, or stop everything with an open palm | **off** |
+
+These were tested with made-up counterparts: no real webcam, Home Assistant, tool server of somebody else, lost line or microphone was used yet. Each guide says what it cannot do.
+
 ![Where was this taken: the country, the state, the road and the spot, each step with what gave it away, and the road sign marked on the photo](media/assistant-where.jpg)
 
 ![A blind round of random street photos: her answer first, then where it was taken, with both scores at the bottom](media/assistant-blind.jpg)

@@ -400,7 +400,7 @@ def test_no_gesture_reaches_a_program_or_the_mouse(room, monkeypatch):
         do(room, kind, *middle(frame), way="left" if kind == "throw" else "")
     assert touched == []
     for module in (feature, carrying):
-        source = Path(module.__file__).read_text()
+        source = Path(module.__file__).read_text(encoding="utf-8")
         for word in ("operator", "SendInput", "xtest", "setPos(", "mouseClick", ".click()", "_answer", "key("):
             assert word not in source, (module.__name__, word)
 
@@ -411,6 +411,7 @@ def test_the_camera_module_is_asked_for_by_nothing_else():
     assert sorted(users) == ["hud/features/gestures.py", "sense/camera.py"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the made-up screens come from a file named behind a colon, and a Windows path has one itself")
 def test_two_real_screens(tmp_path):
     """The same throw with Qt's own two screens, in a process of its own: this one has only one."""
     screens = {"synchronousWindowSystemEvents": True, "windowFrameMargins": False,

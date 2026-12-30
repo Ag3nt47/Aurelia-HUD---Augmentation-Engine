@@ -90,6 +90,7 @@ def morning(app, helper, monkeypatch):
 
 def test_a_line_and_a_window_and_not_a_word(helper, morning, tmp_path):
     said = len(helper.said)
+    helper._missed.append("The build went through")
     morning.back()
     assert morning.noted == ["Good morning."] and "aurelia-presence" in helper.manager.stories and len(helper.said) == said
     assert (tmp_path / "greeted").read_text() == "2026-03-04" and not morning._soon.isActive()
@@ -116,3 +117,10 @@ def test_quiet_states_hold(helper, morning):
 
 def test_when_asked_the_window_comes_at_any_time(helper, morning):
     assert morning.obey(type("O", (), {"name": "brief", "text": ""})(), True) and "aurelia-presence" in helper.manager.stories
+
+
+def test_with_nothing_to_tell_the_line_is_enough(helper, morning):
+    morning.back()
+    assert morning.noted == ["Good morning."] and "aurelia-presence" not in helper.manager.stories
+    morning._window()                           # asked for, it says so
+    assert "Nothing on your schedule" in str([f.spec for f in helper.manager.stories["aurelia-presence"].frames.values()])
