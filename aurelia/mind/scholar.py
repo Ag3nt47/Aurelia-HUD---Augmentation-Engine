@@ -65,7 +65,7 @@ WARES = {"thing", "vehicle", "car"}
 NOT_WARES = set(part.strip() for part in """dome, cathedral, church, chapel, mosque, temple, synagogue, pagoda, palace, castle, fortress, tower, bell tower, clock tower,
 lighthouse, windmill, bridge, viaduct, aqueduct, dam, monument, memorial, statue, obelisk, fountain, triumphal arch, arch, building, skyscraper, house, barn, stadium, pier, dock,
 harbor, harbour, tram, streetcar, trolley, train, locomotive, subway train, bus, ferry, cruise ship, ship, airliner, airplane, aircraft, helicopter, street, road, crosswalk,
-traffic light, traffic sign, street sign, billboard, street light, lamp post, fire hydrant, mountain, volcano, glacier, waterfall, cliff, rock, tree""".replace("\n", " ").split(","))
+traffic light, traffic sign, street sign, sign, billboard, street light, lamp post, fire hydrant, mountain, volcano, glacier, waterfall, cliff, rock, tree""".replace("\n", " ").split(","))
 SHOWN = {"car": "Car", "dog": "Dog", "cat": "Cat", "bug": "Insect or spider", "animal": "Animal", "sky": "Sky", "place": "Place", "vehicle": "Vehicle", "food": "Food", "plant": "Plant", "thing": "Object", "screen": "Icon or screen", "own": "Yours"}
 
 
@@ -1055,7 +1055,7 @@ class Scholar:
             return
         look.asked_for = look.name
         known = self.knowledge.get(look.name)
-        if look.about in ("page", "error", "code", "sign"):
+        if look.about in ("page", "error", "code", "sign") or look.name == "sign":      # nobody needs to be told what a sign is, only what it says
             pass
         elif look.about == "app":
             look.links = [("Its page", f"https://www.google.com/search?q={look.name.replace(' ', '+')}+official+site"), ("What is new", f"https://www.google.com/search?q={look.name.replace(' ', '+')}+release+notes")]

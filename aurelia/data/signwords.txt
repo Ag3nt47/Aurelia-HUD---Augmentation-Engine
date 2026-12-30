@@ -224,3 +224,4 @@ Agency = 紹介所
 Nurse = 看護師
 Pharmacy = 処方せん受付
 Parking = 駐車場 | 月極駐車場
+Fish balls = 魚小丸子 | 魚丸 | 鱼丸 | 鱼小丸子 | 旗魚丸

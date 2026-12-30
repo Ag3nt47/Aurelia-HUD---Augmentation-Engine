@@ -37,3 +37,9 @@ def test_a_first_name_is_no_street():
     hangar = {**found, "name": "Außenweg", "address": {"road": "Außenweg"}}
     assert _read(hangar, "Außen") is None                                   # "Außenwaschplatz", half hidden: a place to wash aircraft
     assert _read(found, "Yasin") is None and _read(found, "Yasin Sokağı").kind == "street"
+
+
+def test_a_dish_is_not_searched_on_the_map():
+    from aurelia.mind.premises import find, says_whose
+    assert not says_whose("魚小丸子") and not says_whose("石板烤肉") and says_whose("Restaurante Velhinho") and says_whose("小上海香")
+    assert find("魚小丸子", country="TW", ask=lambda *_a, **_k: 1 / 0) is None        # not even asked

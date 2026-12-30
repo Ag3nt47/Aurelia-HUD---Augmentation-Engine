@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from .fetch import get_json
+from .tongues import ordinary
 
 SEARCH = "https://nominatim.openstreetmap.org/search"
 log = logging.getLogger("aurelia.mind")
@@ -78,7 +79,10 @@ _ANYBODYS = set("""tickets ticket billets bilhetes bilhete biglietti entradas ka
 
 
 def says_whose(name: str) -> bool:
-    """Whether it names one place. "TICKETS" and "Coffee Shop" stand on many, and the map would answer with any of them."""
+    """Whether it names one place. "TICKETS" and "Coffee Shop" stand on many, and the map would answer with any of them.
+    So does a dish: one stall's "Fish balls" is not the restaurant of that name in another town."""
+    if ordinary(name):
+        return False
     return any(word not in _ANYBODYS and not word.isdigit() for word in re.findall(r"[^\W_]+", name.lower()))
 
 
