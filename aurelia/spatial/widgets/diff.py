@@ -22,6 +22,9 @@ WORD = {"accept": "Accept", "reject": "Reject"}
 
 
 class DiffView(CardContent):
+    #: False for changes that are only shown, with nobody who waits for a decision: then there are no switches and no buttons.
+    asks = True
+
     def __init__(self, data, tokens, severity="info") -> None:
         super().__init__(data, tokens, severity)
         self.choices: dict[str, str] = {}      # change id → "accept" | "reject"
@@ -51,13 +54,13 @@ class DiffView(CardContent):
             rect = QRectF(0, y, width, height)
             self.blocks.append((change, rect, before, after))
             spots[change.id] = rect
-            for index, choice in enumerate(("accept", "reject")):
+            for index, choice in enumerate(("accept", "reject") if self.asks else ()):
                 self.toggles[(change.id, choice)] = QRectF(width - (2 - index) * (CHOICE_W + 4), y + 4, CHOICE_W, CHOICE_H)
             y += height + 4
         row = area.bottom() - BUTTON
         self.buttons = {"accept_all": QRectF(area.left(), row, 92, BUTTON), "reject_all": QRectF(area.left() + 98, row, 92, BUTTON),
-                        "send": QRectF(area.right() - 150, row, 150, BUTTON)}
-        view = QRectF(area.left(), area.top() + self.head, area.width(), max(0.0, area.height() - self.head - FOOT))
+                        "send": QRectF(area.right() - 150, row, 150, BUTTON)} if self.asks else {}
+        view = QRectF(area.left(), area.top() + self.head, area.width(), max(0.0, area.height() - self.head - (FOOT if self.asks else 0)))
         self.finish(view, spots, max(0.0, y - 4))
 
     def decided(self) -> bool:
@@ -134,7 +137,7 @@ class DiffView(CardContent):
                 painter.setPen(QPen(paint.color(tokens["grid"]), 1))
                 painter.drawRect(rect)
             # The heading, then the two switches at the trailing edge.
-            room = rect.width() - 2 * (CHOICE_W + 4) - 14
+            room = rect.width() - (2 * (CHOICE_W + 4) if self.asks else 0) - 14
             painter.setFont(paint.font(tokens, -1, bold=True))
             painter.setPen(bright)
             heading = change.heading or change.id
@@ -144,7 +147,7 @@ class DiffView(CardContent):
                 painter.setFont(paint.font(tokens, -3))
                 painter.setPen(dim)
                 paint.text(painter, QRectF(8 + width + 6, rect.top() + 3, room - width - 6, 22), change.note)
-            for value in ("accept", "reject"):
+            for value in ("accept", "reject") if self.asks else ():
                 box = self.toggles[(change.id, value)]
                 tone = come if value == "accept" else gone
                 on = choice == value
@@ -179,6 +182,8 @@ class DiffView(CardContent):
                     paint.text(painter, line.adjusted(14, 0, 0, 0), row)
                 y = block.bottom() + 2
         self.end_view(painter)
+        if not self.asks:
+            return
         accepted = sum(1 for choice in self.choices.values() if choice == "accept")
         rejected = len(self.choices) - accepted
         accent = paint.color(tokens["accent"])
@@ -196,3 +201,8 @@ class DiffView(CardContent):
         note = "This review is over." if self.done else f"{len(self.choices)} of {len(data.changes)} decided"
         gap = QRectF(self.buttons["reject_all"].right() + 8, self.buttons["send"].top(), self.buttons["send"].left() - self.buttons["reject_all"].right() - 16, BUTTON)
         paint.text(painter, gap, note, Qt.AlignmentFlag.AlignCenter)
+
+
+class ReadDiff(DiffView):
+    """Changes to be read, and nothing to decide."""
+    asks = False

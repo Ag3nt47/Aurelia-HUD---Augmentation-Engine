@@ -17,6 +17,7 @@ import sys
 from typing import Any, Iterable, Optional
 
 from .schema import PROVIDER_SENDS, SceneError, accept
+from .widget_call import CallError, from_outside, is_call, read
 from .wire_bus import BusRefused, open_peer
 
 
@@ -26,6 +27,11 @@ async def send(messages: Iterable[dict[str, Any]], *, client_id: str = "aurelia-
     within ``wait`` seconds (clicks, focus, refusals). Raises ``SceneError`` or ``BusRefused``."""
     checked = []
     for message in messages:
+        if is_call(message):
+            if read(message).action == "spawn_widget":      # what changes one that is up is checked against it by the bus
+                from_outside(message, client_id)
+            checked.append(message)
+            continue
         if not isinstance(message, dict) or message.get("type") not in PROVIDER_SENDS:
             raise SceneError(f"A provider sends {', '.join(sorted(PROVIDER_SENDS))}.")
         checked.append(message)
@@ -63,7 +69,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 2
     try:
         replies = asyncio.run(send(loaded if isinstance(loaded, list) else [loaded], client_id=options.client_id, wait=options.wait))
-    except SceneError as error:
+    except (SceneError, CallError) as error:
         print(f"Not sent: {error}", file=sys.stderr)
         return 2
     except BusRefused as error:

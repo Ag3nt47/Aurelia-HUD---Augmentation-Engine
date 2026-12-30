@@ -25,7 +25,7 @@ from websockets.asyncio.client import connect as _connect
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from . import paths
+from . import paths, widget_call
 from .schema import (
     HUD_SENDS, MAX_MESSAGE_BYTES, PROTOCOL, PROVIDER_SENDS, SceneError, SceneResolve, SceneSpawn, accept, to_wire,
 )
@@ -221,6 +221,13 @@ class SceneBus:
         except ValueError:
             await self._refuse(peer, "invalid_message", "The message is not valid JSON.")
             return
+        if peer.role == "provider" and widget_call.is_call(raw):        # one window by one call: from here on it is a scene message like any other
+            await self._expire()
+            try:
+                raw = widget_call.from_outside(raw, peer.client_id, lambda name: self._storylines[name].scene if name in self._storylines else None)
+            except ValueError as error:
+                await self._refuse(peer, "invalid_message", str(error))
+                return
         kind = raw.get("type") if isinstance(raw, dict) else None
         storyline_id = raw.get("storyline_id") if isinstance(raw, dict) and isinstance(raw.get("storyline_id"), str) else ""
         if kind not in (PROVIDER_SENDS if peer.role == "provider" else HUD_SENDS):
