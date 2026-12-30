@@ -311,6 +311,37 @@ def test_a_video_is_noticed_on_a_computer_that_is_slow_to_answer():
         watch.stop()
 
 
+class Spreading(SlowAsking):
+    """A video in which at first only a part moves, and then all of it."""
+
+    def at(self, x, y):
+        return [WINDOW]
+
+    def grab(self, box):
+        self.step += 1
+        noise = np.random.default_rng(self.step).integers(0, 255, (11, 18, 3), np.uint8)
+        self.picture = np.zeros((400, 600, 3), np.uint8)
+        self.picture[30:360, 30:570] = (70, 90, 110)                    # one plain colour: nothing says how far the video goes
+        if self.step > self.late:
+            self.picture[30:360, 30:570] = np.kron(noise, np.ones((30, 30, 1), np.uint8))
+        else:
+            self.picture[150:270, 200:410] = np.kron(noise[:4, :7], np.ones((30, 30, 1), np.uint8))     # too little of the window to be taken for all of it
+        return Desktop.grab(self, box)
+
+
+def test_a_video_of_which_a_part_moved_first_is_held_as_a_whole_once_all_of_it_moves():
+    desk = Spreading()
+    desk.late = 14
+    watch, seen = _over(desk, True)
+    try:
+        assert until(lambda: any(f and f.target.extra.get("video") for f in seen), 15.0)
+        first = next(f.target.rect for f in seen if f and f.target.extra.get("video"))
+        assert first[2] <= 300, first                                   # where it moved first
+        assert until(lambda: any(f and f.target.extra.get("video") and f.target.rect[2] >= 500 for f in seen), 15.0), [f.target.rect for f in seen if f][-3:]
+    finally:
+        watch.stop()
+
+
 def test_a_still_page_is_no_video_there():
     watch, seen = _over(SlowAsking(), False)
     try:

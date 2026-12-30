@@ -37,6 +37,7 @@ class Where:
     lon: float
     country: str = ""
     how: str = ""                   # "the page's title says so", "two names I read meet there"
+    exact: bool = False             # the very street, and not only the town
 
 
 #: Towns that are a word as well: a "nice walk" is not in Nice.
@@ -112,6 +113,15 @@ class Ambient(QObject):
 
     def looks_like(self, land: str) -> None:
         self.land = land
+
+    def on_globe(self) -> None:
+        """The button under the street's map: the globe, over where the video is. For a sign she placed, over that very spot."""
+        where = self.where
+        if where is None:
+            return
+        spot = next((f for f in self.behind.values() if f is not None and (f.lat or f.lon)), None)
+        place = places.Place(spot.name, spot.country, lat=spot.lat, lon=spot.lon, exact=True) if spot is not None else places.Place(where.name, where.country, lat=where.lat, lon=where.lon, exact=where.exact)
+        self.research._on_scholar(lambda: self.research.proof.earth.show(place))
 
     def subject(self) -> Optional[tuple[int, int, int, int]]:
         """Where the sign she is on stands on the screen: her windows about it go to the other side."""
@@ -195,7 +205,7 @@ class Ambient(QObject):
         self.asking.discard(key)
         self.behind[key] = found
         if found is not None and self.where is None and (found.lat or found.lon) and not found.others:
-            self._placed.emit(Where(found.town or found.name, found.lat, found.lon, found.country, f"{found.name} is there, and nowhere else by that name"))
+            self._placed.emit(Where(found.town or found.name, found.lat, found.lon, found.country, f"{found.name} is there, and nowhere else by that name", exact=True))
         if key == self.on:
             self._show(key, found)
 
@@ -281,7 +291,7 @@ class Ambient(QObject):
                 met = spot.meet(spot.candidates(names, self.land, self.research.scholar.lookup._web))
                 if met is not None and len(met.names) >= 2 and not met.others:
                     near = places.nearest(met.lat, met.lon)
-                    self._placed.emit(Where(near.name if near else " and ".join(met.names[:2]), met.lat, met.lon, self.land, f"{' and '.join(met.names[:2])} stand side by side there"))
+                    self._placed.emit(Where(near.name if near else " and ".join(met.names[:2]), met.lat, met.lon, self.land, f"{' and '.join(met.names[:2])} stand side by side there", exact=True))
             except Exception:
                 log.exception("Working out where a video is failed")
             finally:
@@ -294,6 +304,7 @@ class Ambient(QObject):
         self.where = where
         self.research.record.add("video placed", place=where.name, how=where.how, lat=round(where.lat, 4), lon=round(where.lon, 4))
         self._put_place()
+        self.research.proof.earth.warm()           # in case the globe is asked for: it opens at once then
         if self.research.scholar.online:
             threading.Thread(target=self._fetch_news, args=(where.name,), name="aurelia-video-news", daemon=True).start()
 
@@ -335,5 +346,6 @@ class Ambient(QObject):
         if self.flying:
             story.entity("sky", "IN THE AIR THERE NOW", "generic", f"{len(self.flying)} over {where.name}"[:60], {str(n + 1): line for n, line in enumerate(self.flying)},
                          subtitle="now, and not when this was filmed", slot="primary_left")
+        story.actions("go", "GO THERE", {"globe": "Stand there on the globe"}, slot="primary_left")
         self.host._on_scene(story.build())
         self.host.manager.open_all(PLACE_STORY)

@@ -289,14 +289,21 @@ def test_a_video_that_plays_in_a_browser_is_noticed(tmp_path, busy):
         time.sleep(8)
         began = time.monotonic()
         x, y = 900, 560
-        while time.monotonic() - began < 30 and not (seen and seen[-1][1] and seen[-1][1].target and seen[-1][1].target.extra.get("video")):
+        def video():
+            return seen[-1][1].target if seen and seen[-1][1] and seen[-1][1].target and seen[-1][1].target.extra.get("video") else None
+        while time.monotonic() - began < 30 and video() is None:
             senses.point(x, y)
             time.sleep(0.2)
-        last = seen[-1][1].target if seen and seen[-1][1] else None
-        print(f"video: noticed after {time.monotonic() - began:.1f} s with {busy} others busy: {last}")
-        assert last is not None and last.extra.get("video")
-        x0, y0, w, h = last.rect
-        assert w > 800 and h > 400
+        first = video()
+        print(f"video: noticed after {time.monotonic() - began:.1f} s with {busy} others busy: {first}")
+        assert first is not None
+        # It is first seen where it moved first, which may be a part; all of it is held once all of it has moved.
+        while time.monotonic() - began < 45 and not ((last := video()) and last.rect[2] > 800 and last.rect[3] > 400):
+            senses.point(x, y)
+            time.sleep(0.2)
+        last = video()
+        print(f"video: all of it after {time.monotonic() - began:.1f} s: {last.rect if last else None}")
+        assert last is not None and last.rect[2] > 800 and last.rect[3] > 400
     finally:
         senses.stop()
         for one in (*others, browser):

@@ -39,9 +39,26 @@ class Earth:
         self.proof, self.research, self.host = proof, proof.research, proof.host
         self.globe = globe.Globe()
         self._busy = threading.Lock()
+        self._warmed = False
 
     def close(self) -> None:
         self.globe.stop()
+
+    def warm(self) -> None:
+        """A place is known: the globe is made ready in case it is asked for. Only when it is on this computer already; nothing is fetched for this."""
+        if self._warmed or not self.research.abilities.has("globe"):
+            return
+        self._warmed = True
+
+        def work() -> None:
+            try:
+                began = time.monotonic()
+                pieces = self.globe.warm()
+                self.research.record.add("globe", tool="warmed", pieces=pieces, seconds=round(time.monotonic() - began, 1))
+            except (OSError, ValueError) as error:
+                log.info("The globe was not made ready: %s", error)
+                self._warmed = False
+        threading.Thread(target=work, name="aurelia-globe-warm", daemon=True).start()
 
     # -- having it
     def _have(self, asked: bool) -> bool:

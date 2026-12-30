@@ -74,6 +74,17 @@ def test_a_card_grows_while_it_is_written_and_is_one_card_at_the_end():
     assert s.cards.title("aurelia-card-1") == "Costs" and not s.gone
 
 
+def test_a_card_goes_by_itself_after_the_time_it_was_given_or_stays_until_closed():
+    s, body = Screen(), json.dumps({"title": "Costs", "ui": PROGRAM})
+    for at in range(0, len(body), 9):
+        s.cards.draft("t1", body[at:at + 9])            # drawn while written, with the usual five minutes
+    assert s.sent and all(m.get("ttl_seconds", 300) == 300 for m in s.sent)
+    assert s.cards.show("Costs", PROGRAM, "", "t1", 20)[0] and s.sent[-1]["ttl_seconds"] == 20 and s.sent[-1]["windows"]
+    assert s.cards.show("Kept", PROGRAM, "", "", 0)[0] and s.sent[-1]["ttl_seconds"] is None        # until it is closed
+    assert s.cards.show("Short", PROGRAM, "", "", 1)[0] and s.sent[-1]["ttl_seconds"] == 5          # never gone before it can be read
+    assert s.cards.show("Usual", PROGRAM)[0] and s.sent[-1].get("ttl_seconds", 300) == 300
+
+
 def test_a_card_that_was_never_finished_goes_again():
     s, body = Screen(), json.dumps({"title": "Costs", "ui": PROGRAM})
     s.cards.draft("t1", body[:-30])

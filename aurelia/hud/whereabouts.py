@@ -404,6 +404,7 @@ class Whereabouts:
             story.card("map", "map_pin", "On the map", {"pins": pins, "region": ""}, slot="primary_left")
         if found.spot is not None and found.step(SPOT) is not None and not self._doing:
             story.actions("do", "Go there", {"globe": "Stand there on the globe"}, primary="globe")
+            self.proof.earth.warm()                 # in case it is pressed: the globe opens at once then
         self.proof._show(story)
         self._mark(subject)
 

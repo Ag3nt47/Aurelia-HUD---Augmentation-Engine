@@ -1770,7 +1770,10 @@ class Assistant(QObject):
         if not self.aside:
             for warning in self.watchman.look(self.vitals.read(2.0)):
                 self.sounds.play("warning")
-                self.say(warning)
+                if warning in self.watchman.urgent:     # a battery that is all but empty cannot wait for her to be spoken to
+                    self.say(warning)
+                else:
+                    self.remark(warning, "HEADS UP")
         self.priority.set(self.priority.on, bool(self.aside))   # the helper may be a new one
         if not self.aside and self.cards.live:
             threading.Thread(target=self.cards.refresh, args=(lambda story: getattr(self.manager.stories.get(story), "state", "") == "open",), name="aurelia-cards", daemon=True).start()

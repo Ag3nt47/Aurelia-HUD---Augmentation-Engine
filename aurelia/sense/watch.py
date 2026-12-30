@@ -293,6 +293,9 @@ class Watch:
                 self._video = None
                 self._motion.forget()
                 return True
+            if again and (wider := self._wider(x, y)) is not None:      # a cut from a face to a street may come at any time
+                self._video = (wider, here)
+                return True
             return False
         self._soon = again
         if again and late and at - self._stared > STARE_S:
@@ -315,6 +318,21 @@ class Watch:
             return False
         self._video, self._soon = (frame, here), False
         return True
+
+    def _wider(self, x: int, y: int) -> Optional[tuple]:
+        """A video is first seen where it moved first: a face that talks before the street behind it does. When more
+        of it has moved, its frame is the larger one that holds the first."""
+        held = self._video[0]
+        parts = [part for part in (self._motion.found(x, y), self._motion.spread(x, y)) if part]
+        moving = max(parts, key=lambda part: part[2] * part[3], default=None)
+        if moving is None or moving[2] * moving[3] < 1.3 * held[2] * held[3]:
+            return None
+        frames = [t.rect for t in self.snapper.rungs if (t.kind in ("image", "panel", "window") or t.source == "access" and t.area >= LARGE) and tuple(t.rect) != tuple(held)]
+        frame = frame_of(moving, frames, x, y)
+        if frame is None or frame[2] * frame[3] < 1.3 * held[2] * held[3]:
+            return None
+        inside = (min(frame[0] + frame[2], held[0] + held[2]) - max(frame[0], held[0])) * (min(frame[1] + frame[3], held[1] + held[3]) - max(frame[1], held[1]))
+        return frame if inside >= 0.8 * held[2] * held[3] else None
 
     def _stare(self, eyes, here: tuple, x: int, y: int):
         """Where one look takes long, the looks that tell a video from a page that scrolled are too far apart. So

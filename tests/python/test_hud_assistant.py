@@ -606,6 +606,27 @@ def test_warnings_come_once_and_again_after_it_was_well():
     assert man.look({"memory": 96}, 10) == [] and "Memory" in man.look({"memory": 96}, 31)[0]       # a moment is no warning
     free[0] = 2.0
     assert "2.0 gigabytes" in man.look({}, 40)[0]
+    assert man.urgent == {"The disk is nearly full: 2.0 gigabytes are left."}       # a full disk cannot wait; it is said aloud
+
+
+def test_a_warning_names_the_program_at_fault_and_only_the_urgent_is_said_aloud(app, helper):
+    from aurelia.hud.startup import Watchman
+    man = Watchman(lambda: 100.0, most=lambda what: {"memory": "chrome holds the most, 3.1 gigabytes", "flat out": "ffmpeg is using the most of it"}[what])
+    assert man.look({"memory": 96}, 0) == [] and man.look({"memory": 96}, 21) == ["Memory is almost full: chrome holds the most, 3.1 gigabytes."] and not man.urgent
+    assert man.look({"cpu": 99}, 30) == [] and man.look({"cpu": 99}, 100) == []                # a busy minute is no news
+    assert man.look({"cpu": 99}, 121) == ["The processor has been flat out for a minute and a half: ffmpeg is using the most of it."]
+    assert man.look({"cpu": 99}, 300) == [] and man.look({"cpu": 20}, 301) == []                # once, until it was well again
+    assert Watchman(lambda: 100.0, most=lambda what: "").look({"memory": 96, "battery": 5}, 0) == ["The battery is at 5 percent. Plug in now, or save your work."]
+    # On the HUD: the memory is a quiet line while she was not spoken to, the battery is said.
+    helper.quiet, helper.said[:] = True, []
+    lines = []
+    helper.manager.caption.say = lambda text, **how: lines.append((text, how.get("tag")))
+    helper.watchman = Watchman(lambda: 100.0, most=lambda what: "")
+    helper.vitals.read = lambda fresh=1.0: {"memory": 96.0, "battery": 5.0}
+    helper.watchman._since["memory"] = -100.0
+    helper._tidy()
+    assert helper.said == ["The battery is at 5 percent. Plug in now, or save your work."]
+    assert ("Memory is almost full. Closing a program would help.", "HEADS UP") in lines
 
 
 def test_short_questions_get_one_sentence(app, helper):

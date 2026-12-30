@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
 
 from ..openui import SceneStream, merge_statements
-from ..spatial.schema import SceneError, accept
+from ..spatial.schema import SceneError, accept, to_wire
 
 log = logging.getLogger("aurelia.hud")
 MOST = 24
@@ -160,7 +160,8 @@ class Cards:
                 self.drop(call)
 
     # -- when it is whole ---------------------------------------------------------------------------------
-    def show(self, title: str, ui: str, name: str = "", call: str = "") -> tuple[bool, str]:
+    def show(self, title: str, ui: str, name: str = "", call: str = "", lasts: int = -1) -> tuple[bool, str]:
+        """``lasts``: seconds until the card goes by itself; 0 keeps it until it is closed; -1 is the usual five minutes."""
         with self._lock:
             _, card = self._drafts.pop(call, (None, None))
             if name:
@@ -178,6 +179,10 @@ class Cards:
             except Exception as error:
                 log.exception("A card could not be read")
                 return False, f"The card could not be read: {error}"
+            if lasts >= 0 and card.stream.scene is not None:
+                # What was drawn while it was written went out with the usual lifetime; the whole of it, once more, carries the one asked for.
+                whole = to_wire(card.stream.scene.model_copy(update={"ttl_seconds": None if lasts == 0 else max(5, min(86400, lasts))}))
+                messages = [m for m in messages if m.get("type") != "SCENE_SPAWN"] + [whole]
             for message in messages:
                 self._emit(message)
             problems = " ".join(card.stream.problems[:8])

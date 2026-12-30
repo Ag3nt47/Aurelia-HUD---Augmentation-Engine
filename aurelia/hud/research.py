@@ -42,7 +42,7 @@ from ..sense.watch import Focus
 from ..spatial.paths import set_store
 from ..spatial.storyteller import Story
 
-from .ambient import SIGN_STORY, Ambient
+from .ambient import PLACE_STORY, SIGN_STORY, Ambient
 from .closeup import Closeups
 from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof, first
@@ -571,6 +571,10 @@ class Research(QObject):
         if message.get("storyline_id") == "aurelia-skin":
             if message.get("type") == "USER_ACTION" and message["action_id"] in self.SKIN_PAGES:
                 self.host.guide._open([self.SKIN_PAGES[message["action_id"]]])
+            return True
+        if message.get("storyline_id") == PLACE_STORY:
+            if message.get("type") == "USER_ACTION" and message["action_id"] == "globe":
+                self.ambient.on_globe()
             return True
         if message.get("storyline_id") == SIGN_STORY:
             if message.get("type") == "USER_ACTION" and (address := self.ambient.links.get(message["action_id"])):

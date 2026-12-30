@@ -122,6 +122,7 @@ class Show(_Args):
     title: str = Field(min_length=1, max_length=120)
     card: str = Field("", max_length=12, description="Only to change a card you made: its name, such as c2.")
     ui: str = Field(max_length=60000)
+    lasts: int = Field(-1, ge=-1, le=86400, description="Seconds until the card goes by itself: about 20 for a figure they only need to glance at, 0 to keep it up until they close it. Leave it out for the usual five minutes.")
 
 
 class ShowMap(_Args):
@@ -345,7 +346,7 @@ class Hands:
         return "It is on the screen now."
 
     def _show(self, a: Show):
-        return self._open_card(a.title, a.ui, a.card, self._call)
+        return self._open_card(a.title, a.ui, a.card, self._call, a.lasts) if a.lasts >= 0 else self._open_card(a.title, a.ui, a.card, self._call)
 
     def _show_map(self, a: ShowMap):
         return self.guide.show_map(a.place, a.also) if self.guide else (False, "There is no map here.")

@@ -25,9 +25,21 @@ TOOLS = [
 
 class StandIn(BaseHTTPRequestHandler):
     asked: list = []
+    fetched: list = []
+    PAGES = {"/": '<html><script type="module" src="/src/main.jsx"></script><script src="//elsewhere.example/x.js"></script></html>',
+             "/src/main.jsx": 'import React from "/node_modules/.vite/deps/react.js?v=1"; import App from "/src/App.jsx"; import("/src/late.js")',
+             "/src/App.jsx": 'import React from "/node_modules/.vite/deps/react.js?v=1"; export default 1', "/node_modules/.vite/deps/react.js?v=1": "export default {}", "/src/late.js": "1"}
 
     def log_message(self, *a):
         pass
+
+    def do_GET(self):
+        type(self).fetched.append(self.path)
+        body = self.PAGES.get(self.path, "").encode()
+        self.send_response(200 if self.path in self.PAGES else 404)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -62,7 +74,7 @@ class StandIn(BaseHTTPRequestHandler):
 def running(monkeypatch):
     """A globe that is up already, as one the person started would be."""
     server = HTTPServer(("127.0.0.1", 0), StandIn)
-    StandIn.asked = []
+    StandIn.asked, StandIn.fetched = [], []
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(globe, "PORTS", [server.server_port])
     yield globe.Globe()
@@ -74,6 +86,12 @@ def test_one_that_runs_already_is_used_and_never_stopped(running):
     assert running.start() == globe.PORTS[0] and running.running
     running.stop()
     assert globe.answers(globe.PORTS[0])            # it was not hers to end
+
+
+def test_it_is_made_ready_ahead_by_asking_for_each_piece_of_its_page_once(running):
+    assert running.warm() == 5
+    assert sorted(StandIn.fetched) == sorted(StandIn.PAGES)        # each once, what one names in the next included, and nothing from elsewhere
+    assert running.warm(most=2) == 2                                # and no more than it is given
 
 
 def test_only_tools_that_read_are_offered_and_its_panel_tool_is_not(running):

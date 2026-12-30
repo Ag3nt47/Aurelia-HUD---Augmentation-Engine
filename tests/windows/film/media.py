@@ -13,11 +13,12 @@ import numpy as np
 
 AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
 API = "https://commons.wikimedia.org/w/api.php"
-VIDEOS = ("street traffic", "road traffic cars", "highway traffic", "dashcam", "driving city")
-PHOTOS = ("Lofoten aurora", "Reine Lofoten", "Hamnoy night", "aurora village")
+VIDEOS = ("walking tour old town", "walk through street city", "pedestrian street shops", "Fußgängerzone", "street scene Amsterdam", "street Lisbon tram", "street Prague",
+          "street Kraków", "street Copenhagen bicycles", "market street", "aircraft landing airport", "airliner takeoff", "dogs playing park", "horses pasture", "driving through town")
+PHOTOS = ("tram Lisbon street", "street sign Paris", "airliner on approach", "red fox", "classic car street", "harbour Bergen", "Matterhorn Zermatt", "cathedral square")
 
 
-def get(url, params=None, most=40_000_000):
+def get(url, params=None, most=70_000_000):
     time.sleep(1.2)
     if params:
         url += "?" + urllib.parse.urlencode(params)
@@ -44,7 +45,7 @@ for words in VIDEOS:
         info = (page.get("videoinfo") or [{}])[0]
         sizes = [d for d in info.get("derivatives") or [] if "webm" in d.get("type", "") and 400 <= (d.get("height") or 0) <= 800]
         long = info.get("duration") or 0
-        if page["title"] in seen or not sizes or not 12 <= long <= 400 or taken >= 3:
+        if page["title"] in seen or not sizes or not 20 <= long <= 1500 or taken >= 2:
             continue
         seen.add(page["title"])
         try:
@@ -53,7 +54,7 @@ for words in VIDEOS:
             film, tiles = cv2.VideoCapture("one.webm"), []
             rate, whole = film.get(5) or 30, []
             for k in range(8):
-                film.set(1, int(min(long, 90) * rate * k / 8))
+                film.set(1, int(min(long, 600) * rate * (k + 0.5) / 8))
                 ok, frame = film.read()
                 if ok:
                     tiles.append(cv2.resize(frame, (400, 225)))
@@ -69,7 +70,7 @@ for words in PHOTOS:
     taken = 0
     for page in pages(words, "bitmap", {"prop": "imageinfo", "iiprop": "url|size|extmetadata", "iiurlwidth": 1920, "iiextmetadatafilter": "LicenseShortName|Artist"}):
         info = (page.get("imageinfo") or [{}])[0]
-        if page["title"] in seen or info.get("width", 0) < 2400 or not 1.4 <= info["width"] / info["height"] <= 1.9 or taken >= 4:
+        if page["title"] in seen or info.get("width", 0) < 2000 or not 1.3 <= info["width"] / info["height"] <= 1.9 or taken >= 3:
             continue
         seen.add(page["title"])
         try:

@@ -7,6 +7,7 @@ said in words. After an update, or with less motion, all is there at once.
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import time
 from dataclasses import dataclass
@@ -130,11 +131,37 @@ class Startup(QWidget):
         painter.end()
 
 
+def heaviest(what: str) -> str:
+    """The program that holds the most memory (``memory``) or uses the most of the processor: "chrome holds the most, 3.1 gigabytes".
+    Nothing when that cannot be told. Programs of one name are counted together, as a browser's are."""
+    try:
+        import psutil
+    except ImportError:
+        return ""
+    held: dict[str, float] = {}
+    for process in psutil.process_iter(["name", "memory_info", "cpu_percent"]):
+        try:
+            name = re.sub(r"\.exe$", "", str(process.info["name"] or ""), flags=re.IGNORECASE)
+            amount = process.info["memory_info"].rss if what == "memory" else float(process.info["cpu_percent"] or 0.0)
+        except (AttributeError, TypeError, psutil.Error):
+            continue
+        if name and name.lower() not in ("system idle process", "idle"):
+            held[name] = held.get(name, 0.0) + amount
+    if not held:
+        return ""
+    name, amount = max(held.items(), key=lambda item: item[1])
+    if what == "memory":
+        return f"{name} holds the most, {amount / 1e9:.1f} gigabytes" if amount >= 3e8 else ""
+    return f"{name} is using the most of it" if amount >= 50 else ""
+
+
 class Watchman:
     """Says what the person would want to know before they ask: once, and again only after it was well for a while."""
 
-    def __init__(self, room: Callable[[], float] = lambda: shutil.disk_usage(store_dir()).free / 1e9) -> None:
+    def __init__(self, room: Callable[[], float] = lambda: shutil.disk_usage(store_dir()).free / 1e9, most: Optional[Callable[[str], str]] = None) -> None:
         self._room, self._told, self._since = room, set(), {}
+        self._most = most or heaviest          # which program holds the most of the memory, or works the processor hardest
+        self.urgent: set[str] = set()           # of what was said last: what cannot wait, and is said aloud whatever her mood
 
     def look(self, vitals: dict[str, float], now: Optional[float] = None) -> list[str]:
         now = time.monotonic() if now is None else now
@@ -148,9 +175,10 @@ class Watchman:
                  "battery": (battery <= 18, battery > 30, 0, f"The battery is down to {battery:.0f} percent."),
                  "disk": (free < 4, free > 8, 0, f"The disk is nearly full: {free:.1f} gigabytes are left."),
                  "memory": (vitals.get("memory", 0) >= 94, vitals.get("memory", 0) < 85, 20, "Memory is almost full. Closing a program would help."),
+                 "flat out": (vitals.get("cpu", 0) >= 97, vitals.get("cpu", 0) < 80, 90, "The processor has been flat out for a minute and a half."),
                  "heat": (vitals.get("heat", 0) >= 88, vitals.get("heat", 0) < 78, 12, f"The graphics card is at {vitals.get('heat', 0):.0f} degrees. It needs air."),
                  "card": (vitals.get("vram", 0) >= 97, vitals.get("vram", 0) < 88, 30, "The graphics card's memory is full, so things may stutter.")}
-        said = []
+        said, urgent = [], set()
         for name, (bad, well, lasts, sentence) in found.items():
             if well:
                 self._told.discard(name)
@@ -159,7 +187,12 @@ class Watchman:
                 continue
             if now - self._since.setdefault(name, now) >= lasts and name not in self._told:
                 self._told.add(name)
+                if name in ("memory", "flat out") and (which := self._most(name)):
+                    sentence = f"Memory is almost full: {which}." if name == "memory" else f"{sentence[:-1]}: {which}."
+                if name in ("empty", "disk"):
+                    urgent.add(sentence)
                 said.append(sentence)
         if "empty" in self._told and len(said) > 1:
             said = [s for s in said if not s.startswith("The battery is down")]
+        self.urgent = urgent
         return said

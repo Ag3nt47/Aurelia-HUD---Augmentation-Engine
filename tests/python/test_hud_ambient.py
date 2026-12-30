@@ -113,9 +113,14 @@ def test_where_the_street_is_once_a_sign_says_so(app, helper, playing):
     ambient, finds = playing.ambient, playing.follower.finds
     ambient.begin("IMG_2041.mp4 - Player")                                     # the title names no town
     assert ambient.where is None and PLACE_STORY not in open_stories(helper)
-    ambient._place_known(Where("Ljubljana", 46.0503, 14.5068, "SI", "Kavarna Zvezda is there, and nowhere else by that name"))
+    ambient._place_known(Where("Ljubljana", 46.0503, 14.5068, "SI", "Kavarna Zvezda is there, and nowhere else by that name", exact=True))
     assert until(app, lambda: PLACE_STORY in open_stories(helper))
     windows = {w.id: w for w in helper.manager.stories[PLACE_STORY].scene.windows}
     assert {f["label"]: f["value"] for f in windows["place"].payload["fields"]}["How I know"].startswith("Kavarna Zvezda is there")
+    # The button under its map: the globe over that very spot, and the globe was made ready as soon as the place was known.
+    shown = []
+    helper.research.proof.earth.show = lambda place=None: shown.append(place)
+    assert "go" in windows and helper.research.outbound({"type": "USER_ACTION", "storyline_id": PLACE_STORY, "action_id": "globe"})
+    assert until(app, lambda: bool(shown)) and shown[0].name == "Ljubljana" and shown[0].exact and round(shown[0].lat, 2) == 46.05
     ambient.end()
     assert until(app, lambda: not open_stories(helper))                        # the video is over: all of it goes

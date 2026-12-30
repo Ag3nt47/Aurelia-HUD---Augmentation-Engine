@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -298,6 +299,25 @@ class Globe:
                 time.sleep(0.4)
             self.stop()
             raise GlobeError(f"{NAME} did not start.")
+
+    def warm(self, most: int = 400, long: float = 90.0) -> int:
+        """Has it ready before it is asked for. It is served piece by piece, and each piece is put together the first time a
+        browser asks for it: asking for them ahead makes the page open at once later. Returns how many pieces were fetched."""
+        port = self.start()
+        seen: set[str] = set()
+        waiting, ends = ["/"], time.monotonic() + long
+        while waiting and len(seen) < most and time.monotonic() < ends:
+            path = waiting.pop(0)
+            if path in seen:
+                continue
+            seen.add(path)
+            try:
+                with _LOCAL.open(urllib.request.Request(f"http://localhost:{port}{path}", headers={"Accept": "*/*"}), timeout=30) as reply:
+                    body = reply.read(3_000_000).decode("utf-8", "replace")
+            except (OSError, ValueError):
+                continue
+            waiting += [found for found in re.findall(r"""(?:src=|from\s*|import\s*\(?\s*)["'](/(?!/)[^"'#\s]+)["']""", body) if found not in seen]
+        return len(seen)
 
     def stop(self) -> None:
         """Ends the one she started. One that ran before her is left running."""
