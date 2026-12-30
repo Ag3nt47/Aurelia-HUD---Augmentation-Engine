@@ -52,7 +52,13 @@ KINDS = {"helicopter", "airplane", "airliner", "aircraft", "fighter jet", "beetl
 MAKER_NAMES = ("Giro", "Uvex", "Bell", "POC", "Kask", "MET", "Specialized", "S-Works", "Lazer", "Smith", "Oakley", "Fox", "Abus", "Scott", "Limar", "Bontrager", "Trek", "Cannondale", "Bianchi", "Pinarello", "Colnago",
                "Giant", "Merida", "Cervelo", "Canyon", "Shimano", "Campagnolo", "Mavic", "Zipp", "Nike", "Adidas", "Puma", "Asics", "Reebok", "Brooks", "Garmin", "Canon", "Nikon", "Sony", "Fujifilm", "Leica", "Michelin", "Pirelli", "Bridgestone")
 _MAKER_WORDS = {m.lower() for m in MAKER_NAMES} | set(MAKER_NAMES)
-_STUFF = {"grass", "snow", "wool", "fur", "leather", "wood", "metal", "glass", "sand", "gravel", "ice", "rice", "bread", "cheese", "water", "coffee", "tea", "pasta", "sushi", "guacamole"}
+_STUFF = {"grass", "snow", "wool", "fur", "leather", "wood", "metal", "glass", "sand", "gravel", "ice", "rice", "bread", "cheese", "water", "coffee", "tea", "pasta", "sushi", "guacamole",
+          "fog", "lightning", "brass", "asparagus", "horse riding", "riding", "equipment", "cabinetry", "furniture", "cattle", "luggage", "clothing", "jewelry", "jewellery", "popcorn",
+          "bacon", "bamboo", "broccoli", "butter", "cabbage", "corn", "dough", "garlic", "hay", "honey", "ice cream", "ivy", "lasagna", "lettuce", "milk", "moss", "juice", "seaweed", "spaghetti",
+          "spinach", "velvet", "wine", "soap", "syrup", "curry", "soup", "perfume", "cream", "candy", "chicken", "salmon", "tuna", "shrimp"}
+#: Stuff as food, and one of them as an animal: fried chicken, but a chicken.
+_ALSO_ONE = {"chicken", "salmon", "tuna", "shrimp"}
+_HERDS = {"cattle", "equipment", "furniture", "clothing", "jewelry", "jewellery", "luggage"}        # never one, whatever kind of thing it is
 MAKERS = re.compile(r"(?<![A-Za-z])(" + "|".join(re.escape(m) for m in MAKER_NAMES) + r")(?![A-Za-z])", re.IGNORECASE)
 WARES = {"thing", "vehicle", "car"}
 #: What nobody shops for, though it is a thing: no "where to buy" and no reviews for a cathedral or a tram.
@@ -1484,25 +1490,69 @@ _FROM = {"African", "American", "Arctic", "Asian", "Atlantic", "Australian", "Be
          "Indian", "Japanese", "Mexican", "Pacific", "Persian", "Siberian", "Common", "Central", "Eastern", "Western", "Northern", "Southern", "Great", "Giant", "Lesser"}
 
 
+#: Said with "the": there is one of each.
+_THE = {"moon": "Moon", "sun": "Sun", "earth": "Earth", "recycle bin": "Recycle Bin", "start menu": "Start menu", "milky way": "Milky Way", "aurora borealis": "aurora borealis",
+        "hubble space telescope": "Hubble Space Telescope", "international space station": "International Space Station", "james webb space telescope": "James Webb Space Telescope",
+        "space shuttle": "Space Shuttle"}
+#: Kinds of which a name with a capital is one of many: a Mercedes Sprinter, a Boeing 747, a Golden Retriever, an Alpine ibex.
+_ONE_OF = {"vehicle", "car", "van", "truck", "bus", "train", "tram", "aircraft", "plane", "helicopter", "boat", "ship", "motorcycle", "bicycle", "dog", "cat", "bug", "bird", "thing"}
+_NO_ARTICLE = {"Santa Claus"}
+#: One thing, though it ends like many.
+_ONE = ("lens", "chaos", "compass", "tennis", "cosmos", "series", "class", "pyrenees", "flandres", "bruxellois", "malinois", "asparagus", "cactus", "bus", "rhinoceros", "hippopotamus", "octopus", "platypus")
+_YOU = re.compile(r"(?:u(?:ni(?!n|m)|s(?:e|u|a|b)|t(?:i|e|o)|k|ra|ri|ro|bi)|eu|ew|one\b|once\b)", re.IGNORECASE)        # a unicorn, a user, a ukulele, a euro, a one-way sign
+_AS_WORDS = {"RAM", "ROM", "SIM", "LAN", "NAS", "NAT", "MAC", "HUD", "SAT", "MOD", "NAV", "HEX", "LIDAR", "RADAR", "LASER", "NASA", "NATO", "FIFA", "MIDI", "SCSI", "RAID", "SWAT", "NASCAR"}
+_SILENT = re.compile(r"(?:hour|honest|honou?r|heir)", re.IGNORECASE)
+
+
+def a_or_an(name: str) -> str:
+    """"a" or "an", by how the name begins when it is said: an SUV, an F-22, an hour, a unicorn, a TGV."""
+    first = name.split()[0] if name.split() else ""
+    head = re.split(r"[-\d]", first)[0]
+    if not head and first[:1].isdigit():
+        return "an" if re.match(r"8|11(?!\d{3})|18(?!\d{2})", first) else "a"          # an 8-ball, an 11-seater, an 18-wheeler
+    if head.isupper() and head not in _AS_WORDS and (len(head) <= 3 or not re.search(r"[AEIOUY]", head[:3])):
+        return "an" if head[0] in "AEFHILMNORSX" else "a"          # spelt out, letter by letter: an SUV, an LED, an HDMI cable
+    if _SILENT.match(first):
+        return "an"
+    return "an" if first[:1].lower() in "aeiou" and not _YOU.match(first) else "a"
+
+
 def _an(name: str, sort: str = "") -> str:
     """With its article, where a name wants one."""
-    low = name.strip()
-    if low.lower() in _STUFF:
+    low = re.sub(r"(?<=\w) planet$", "", name.strip())      # "Mercury planet" is how a list tells it from the metal
+    if low.lower() in _THE:
+        return f"the {_THE[low.lower()]}"
+    last = low.lower().split()[-1] if low.split() else ""
+    whole, both = low.lower(), " ".join(low.lower().split()[-2:])
+    stuff = whole in _STUFF or both in _STUFF or last in _STUFF and low[1:].replace(" ", "").isalpha() and (sort in ("thing", "food", "plant", "sky", "") or last in _HERDS)
+    if last == "glass" and whole != "glass" and both not in ("stained glass", "frosted glass", "broken glass"):
+        stuff = False                           # a wine glass is one thing, stained glass is stuff
+    if stuff and not (sort == "animal" and last in _ALSO_ONE or " of " in whole):       # a chicken, an ear of corn
         return low.lower()
+    if low in _NO_ARTICLE:
+        return low
+    one = lambda: f"{a_or_an(low)} {low}"       # noqa: E731
     if len(low.split()) > 1 and low.split()[0] in _FROM and " ".join(low.split()[1:]).islower() and not low.endswith("s"):
-        return f"{'an' if low[0] in 'AEIO' else 'a'} {low}"             # an Asian elephant, an African rock python
+        return one()                            # an Asian elephant, an African rock python
     if low[1:].islower() and low.split()[0] in _MAKER_WORDS:
-        return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
+        return one()
     if sort == "thing" and low[1:].islower() and re.sub(r"[ -]", "", low).isalpha():
         low = low.lower()                       # "Box" is how a list wrote it
-    several = re.search(r"[^suia]s$", low) is not None and low.lower().split()[-1] not in ("lens", "chaos", "compass", "tennis", "cosmos")      # a minibus is one, and so is a cactus
-    if low[:1].isupper() and sort in ("vehicle", "car", "dog", "cat", "bug", "bird", "thing") and not several:
-        return f"{'an' if low[0].lower() in 'aeio' else 'a'} {low}"
-    if low in ("Moon", "Sun", "Earth", "Recycle Bin", "Start menu"):
-        return f"the {low}"
+    head = (re.split(r" (?:of|with|in|on) ", low.lower())[0].split() or [last])[-1]       # a chest of drawers is one chest, a harbour with boats one harbour
+    several = re.search(r"[^suia]s$", head) is not None and head not in _ONE or head == "maracas"      # a minibus is one, and so is a cactus
+    if sort == "car" and low[:1].isupper():
+        several = False                         # a BMW 3 Series, a Citroën DS
+    if low[:1].isupper() and sort in _ONE_OF and not several:
+        return one()
+    if low[:1].isupper() and not several and len(low.split()) > 1 and low.split()[-1].islower() and sort in ("animal", "plant", "sky", "food", "scene", "place") and not low.lower().startswith(("the ", "a ", "an ")):
+        return one()                            # an Alpine ibex, a Komodo dragon, a Venus flytrap, a Mars rover: named after a place, and one of many
+    if low[:1].isupper() and sort in ("animal", "plant") and not several and (len(low.split()) == 1 or sort == "animal" and low.split()[0] in _FROM):
+        return one()                            # a Stegosaurus, an Egyptian Mau
+    if sort == "sky" and re.match(r"SpaceX |Saturn V\b", low):
+        return one()
     if not low or low[0].isupper() or low.lower().startswith(("the ", "a ", "an ")) or several:
         return low
-    return f"{'an' if low[0].lower() in 'aeiou' else 'a'} {low}"
+    return one()
 
 
 def _day(text: str) -> str:

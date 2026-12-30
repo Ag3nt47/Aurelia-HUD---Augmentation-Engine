@@ -818,7 +818,23 @@ def test_dates_and_plain_things_are_spoken_as_one_says_them():
     assert _an("Box", "thing") == "a box" and _an("Recycle Bin", "screen") == "the Recycle Bin" and _an("Aston Martin DB5", "car") == "an Aston Martin DB5"
 
 
-@pytest.mark.parametrize("name, sort, said", [("wool", "thing", "wool"), ("Giro bicycle helmet", "thing", "a Giro bicycle helmet"), ("Box", "thing", "a box"), ("Aston Martin DB5", "car", "an Aston Martin DB5")])
+@pytest.mark.parametrize("name, sort, said", [
+    ("wool", "thing", "wool"), ("Giro bicycle helmet", "thing", "a Giro bicycle helmet"), ("Box", "thing", "a box"), ("Aston Martin DB5", "car", "an Aston Martin DB5"),
+    # A make and a model is one of many, whatever kind of vehicle it is
+    ("Mercedes Sprinter", "van", "a Mercedes Sprinter"), ("Boeing 747", "aircraft", "a Boeing 747"), ("Siemens Velaro", "train", "a Siemens Velaro"), ("BMW 3 Series", "car", "a BMW 3 Series"),
+    ("Citroën DS", "car", "a Citroën DS"), ("Great Pyrenees", "dog", "a Great Pyrenees"), ("Alpine ibex", "animal", "an Alpine ibex"), ("Komodo dragon", "animal", "a Komodo dragon"),
+    ("Egyptian Mau", "animal", "an Egyptian Mau"), ("Venus flytrap", "plant", "a Venus flytrap"), ("Mars rover", "sky", "a Mars rover"), ("SpaceX Falcon 9", "sky", "a SpaceX Falcon 9"),
+    # "an" goes by the sound: letters that are spelt out, a silent h, a u that says "you"
+    ("SUV", "vehicle", "an SUV"), ("F-22 Raptor", "vehicle", "an F-22 Raptor"), ("SR-71 Blackbird", "vehicle", "an SR-71 Blackbird"), ("TGV", "vehicle", "a TGV"), ("unicorn", "thing", "a unicorn"),
+    ("umbrella", "thing", "an umbrella"), ("hourglass", "thing", "an hourglass"), ("LED lamp", "thing", "an LED lamp"), ("USB stick", "thing", "a USB stick"), ("SIM card", "thing", "a SIM card"),
+    # There is one of it, or it is a planet with a name of its own
+    ("Milky Way", "sky", "the Milky Way"), ("International Space Station", "sky", "the International Space Station"), ("aurora borealis", "sky", "the aurora borealis"), ("Jupiter", "sky", "Jupiter"),
+    ("Mercury planet", "sky", "Mercury"), ("Lisbon", "place", "Lisbon"), ("Eiffel Tower", "place", "Eiffel Tower"), ("Santa Claus", "thing", "Santa Claus"),
+    # Stuff, a herd and a pair have none; one of them has
+    ("fog", "sky", "fog"), ("Popcorn", "thing", "popcorn"), ("Cattle", "thing", "cattle"), ("highland cattle", "animal", "highland cattle"), ("Bowling equipment", "thing", "bowling equipment"),
+    ("fried chicken", "food", "fried chicken"), ("chicken", "animal", "a chicken"), ("salmon", "animal", "a salmon"), ("stained glass", "thing", "stained glass"), ("wine glass", "thing", "a wine glass"),
+    ("ear of corn", "thing", "an ear of corn"), ("chest of drawers", "thing", "a chest of drawers"), ("bouquet of flowers", "plant", "a bouquet of flowers"), ("harbour with boats", "scene", "a harbour with boats"),
+    ("white rhinoceros", "animal", "a white rhinoceros"), ("scissors", "thing", "scissors"), ("Maracas", "thing", "maracas")])
 def test_a_thing_has_its_article_and_stuff_none(name, sort, said):
     from aurelia.mind.scholar import _an
     assert _an(name, sort) == said

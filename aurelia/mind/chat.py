@@ -104,7 +104,8 @@ def _a(name: str) -> str:
     """With its article, where it takes one: a lion, an owl, the Moon as it is."""
     if not name or name[0].isupper() or name.split()[0].lower() in ("a", "an", "the", "some") or name.endswith("s") and not name.endswith("ss"):
         return name
-    return f"{'an' if name[0].lower() in 'aeiou' else 'a'} {name}"
+    from .scholar import a_or_an
+    return f"{a_or_an(name)} {name}"
 
 
 def _first(sentences: list[str], most: int = 2) -> list[str]:
