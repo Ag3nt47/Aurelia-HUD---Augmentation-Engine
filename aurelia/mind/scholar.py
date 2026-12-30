@@ -147,17 +147,24 @@ class Look:
 
 
 FURTHER = ("article", "product", "video", "event", "recipe")        # pages that others have more on
+#: Scenes that are no place to ask "where was this taken" about.
+INDOORS = {"kitchen", "bedroom", "living room", "bathroom interior", "office desk", "classroom", "supermarket aisle", "rock concert", "wedding", "library", "gym"}
 BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium", "chromium-browser", "google-chrome"}
 
 
 def photo_of_a_place(look: "Look") -> bool:
     """A photo that was taken somewhere out of doors, as far as she can tell: one that can be asked where."""
+    if look.about == "sign":
+        return True                             # a street's or a road's sign in a photo: that was taken somewhere
     if look.about != "picture" or look.whole is not None or look.picture is None or min(look.picture.shape[:2]) < 240:
         return False
     from .dive import OUTSIDE
     where = str(look.deeper.get("Where", "")).replace(", by the look of it", "")
     if getattr(look, "sort", "") == "place" and getattr(look, "sure", "") != "no":
         return True                             # a harbour, a square, a street: what she takes it for is a place already
+    sight = getattr(look, "sight", None)
+    if sight is not None and any(g.sort in ("place", "scene") and g.score >= 0.08 and g.name.lower() not in INDOORS for g in sight.guesses[:5]):
+        return True                             # a tram in what looks like a street: she need not have studied the surroundings first
     return where in OUTSIDE or any(look.deeper.get(row) for row in ("Place", "Street sign", "Road sign", "Sign", "Named places in sight"))
 
 

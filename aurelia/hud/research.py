@@ -833,7 +833,7 @@ class Research(QObject):
     def _follow(self, area: tuple, target: Any) -> None:
         if self.host.ignoring or self.host._away or target.private or games.known(target.window):      # a game is played along with, not followed
             return
-        if re.search(r"\bgoogle (?:maps|earth)\b|openstreetmap|\bbing maps\b|\bapple maps\b", target.window or "", re.IGNORECASE):
+        if re.search(r"\bgoogle (?:maps|earth)\b|openstreetmap|\bbing maps\b|\bapple maps\b|\bgod.s eye view\b", target.window or "", re.IGNORECASE):
             return                              # a map that is being moved is no video: it is read as a map
         if self._no_video[0] and self._no_video[0] == target.window and time.monotonic() - self._no_video[1] < 120.0:
             return                              # an advert that moves on a page to read

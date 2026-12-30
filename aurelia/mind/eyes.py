@@ -68,6 +68,21 @@ def _landmark(guess: "Guess") -> bool:
     return guess.sort == "place" and any(word[:1].isupper() for word in guess.name.split())
 
 
+#: What the sky does over a place: it is said of the picture, and is not what the picture is of, unless nothing else is in it.
+WEATHER = {"thunderstorm", "lightning", "storm clouds", "clouds", "cloud", "fog", "mist", "rain", "snow", "sunset", "sunrise", "rainbow", "overcast sky", "blue sky", "night sky", "tornado"}
+
+
+def _weather_behind(kept: dict) -> dict:
+    """A storm over a cathedral is a cathedral under a storm: weather names a picture only where it stands clear of what is under it."""
+    ranked = list(kept.items())
+    if len(ranked) < 2 or ranked[0][1].name.lower() not in WEATHER:
+        return kept
+    under = next(((key, guess) for key, guess in ranked[1:5] if guess.name.lower() not in WEATHER and guess.sort != "sky"), None)
+    if under is None or ranked[0][1].score - under[1].score >= 0.02:
+        return kept
+    return {under[0]: under[1], **{key: guess for key, guess in ranked if key != under[0]}}
+
+
 def _no_thin_landmarks(kept: dict) -> dict:
     """A square with a cathedral is not the Kremlin because it looks a little more like it than like St. Peter's: a named place
     that does not stand clear of everything else is left out, and what is left says what kind of place it is."""
@@ -355,7 +370,7 @@ class Eyes:
             elif guess.sort == "thing" and guess.name[:1].isupper() and guess.name[1:].islower() and guess.name.split()[0] not in PROPER:
                 guess = Guess(guess.name.lower(), guess.sort, guess.score)      # "Fox", "Street light": one list wrote every name with a capital
             kept.setdefault(re.sub(r"[^a-z0-9]", "", guess.name.lower()), guess)
-        kept = _no_thin_landmarks(kept)
+        kept = _weather_behind(_no_thin_landmarks(kept))
         first = next(iter(kept.values()), None)
         if first and first.sort == "screen" and (alive := next((g for g in list(kept.values())[1:3] if g.sort not in ("screen", "scene") and g.score >= LIKELY + (0.0 if first.name == "barcode" else 0.02)), None)):
             key = re.sub(r"[^a-z0-9]", "", alive.name.lower())       # a Dalmatian has the stripes of a barcode, but no barcode looks like a Dalmatian

@@ -1271,3 +1271,17 @@ def test_a_photo_of_a_street_plaque_she_cannot_name_is_the_street_it_names(tmp_p
     rows[:] = [Written("Photo by someone", 0.95, (1100, 900), (160, 22), 0.0)]
     assert not made._lettered(small)
     made.close()
+
+
+def test_a_storm_over_a_cathedral_is_a_cathedral_and_a_tram_in_a_street_can_be_asked_where():
+    from aurelia.mind.eyes import _weather_behind
+    kept = lambda *guesses: {g[0].lower(): Guess(*g) for g in guesses}
+    assert next(iter(_weather_behind(kept(("thunderstorm", "sky", 0.101), ("dome", "thing", 0.094), ("cathedral", "place", 0.093))))) == "dome"
+    assert next(iter(_weather_behind(kept(("thunderstorm", "sky", 0.14), ("field", "place", 0.09))))) == "thunderstorm"       # nothing but the storm
+    assert next(iter(_weather_behind(kept(("Moon", "sky", 0.12), ("night sky", "sky", 0.11))))) == "moon"
+    look = SimpleNamespace(about="picture", whole=None, picture=np.zeros((300, 400, 3), np.uint8), deeper={}, sort="vehicle", sure="sure",
+                           sight=Sight((Guess("tram", "vehicle", 0.126), Guess("cable car", "vehicle", 0.113), Guess("street", "place", 0.085))))
+    assert photo_of_a_place(look)                                       # before she has studied the surroundings
+    look.sight = Sight((Guess("cat", "cat", 0.13), Guess("kitchen", "scene", 0.1)))
+    assert not photo_of_a_place(look)
+    assert photo_of_a_place(SimpleNamespace(about="sign", whole=None, picture=None, deeper={}))       # the plaque of a street, locked by its lettering

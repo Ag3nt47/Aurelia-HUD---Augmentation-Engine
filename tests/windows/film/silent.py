@@ -97,6 +97,8 @@ def before():
                 keys("ctrl", "plus")            # and the browser keeps that for this address
                 time.sleep(0.6)
             time.sleep(70)                      # drawn without a graphics card, the first time
+            click_at(358, 726)                  # "Not now" on the notice about its stories, which a first visit brings up
+            time.sleep(2)
             shot(f"globe-before-{town.lower()}")
             keys("ctrl", "w")
             time.sleep(2)
@@ -277,9 +279,8 @@ def globe(name, long=22.0):
         return mark("no globe")
     if not press("aurelia-video-place", "go", "globe"):
         return False
-    time.sleep(4.0)
-    keys("win", "up")                           # its window, as large as the screen
-    time.sleep(long)
+    time.sleep(long)                            # its window stays the size it opens in: drawn without a graphics card, a
+                                                # globe as large as the screen is more than a test computer can draw
     shot(f"globe-{name}")
     move(900, 520)
     wheel(2, 0.5)
@@ -345,6 +346,12 @@ def street(name, first="person|pedestrian|man|woman", then="car|van|truck|suv|pe
     leave()
 
 
+def click_at(x, y):
+    move(x, y)
+    time.sleep(0.4)
+    click()
+
+
 def over_lisbon():
     """The globe over where the video is, by the button under her map."""
     if not play("lisbon"):
@@ -352,7 +359,7 @@ def over_lisbon():
     watched("lisbon")
     time.sleep(4.0)
     place("lisbon")
-    globe("lisbon", 34.0)
+    globe("lisbon", 75.0)
     leave()
 
 
@@ -407,6 +414,7 @@ def looked(name, box, spots=(), long=11.0, where_taken=False):
         shot(f"{name}-{part}")
     if where_taken:
         rest(f"{name} again", x, y + 0.04 * h, 8, then=2.0)
+        until(lambda: [k for k in where() if k.startswith("aurelia-found") and k.endswith("/do#where_taken")], 25)
         story = next((k.split("/")[0] for k in where() if k.startswith("aurelia-found") and k.endswith("/do")), "")
         if story and press(story, "do", "where_taken", 2.0):
             move(x + 0.1 * w, y - 0.1 * h)
