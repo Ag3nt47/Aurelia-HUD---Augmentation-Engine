@@ -1,0 +1,120 @@
+"""What passes in a video: the best views of each vehicle, what it may be called from them, and what is painted on an aircraft."""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from aurelia.mind import registered, tails, vehicles
+from aurelia.mind.eyes import Guess, Sight
+from aurelia.mind.nets import Written
+from aurelia.mind.sightings import CALLSIGN, VEHICLE, Album
+
+RNG = np.random.default_rng(1)
+CLEAR, SMEAR = RNG.integers(0, 255, (240, 320, 3), np.uint8), np.full((240, 320, 3), 90, np.uint8)
+
+
+class Eyes:
+    """Sees in the n-th picture what the n-th list says, and in all together what the last one says."""
+
+    def __init__(self, *looks):
+        self.looks, self.on = looks, -1
+
+    def numbers(self, picture):
+        self.on += 1
+        return np.eye(8, dtype=np.float32)[self.on]
+
+    def judge(self, numbers, most=5):
+        alone = int(np.argmax(numbers)) if float(numbers.max()) > 0.99 and len(self.looks) > 1 else -1
+        return Sight(tuple(sorted(self.looks[alone], key=lambda g: -g.score))[:most], numbers)
+
+
+def g(name, score, sort="vehicle"):
+    return Guess(name, sort, score)
+
+
+@pytest.mark.parametrize("said", ["bus", "train", "truck"])
+def test_a_tram_is_a_tram_whatever_the_finder_took_it_for(said):
+    seen, kind, there = vehicles.judge(Eyes([g("tram", 0.14), g("city bus", 0.12), g("subway train", 0.11)]), [CLEAR], said)
+    assert (kind, seen.best.name, there) == ("tram", "tram", True)
+
+
+def test_a_bus_that_leads_is_a_bus_and_a_tie_is_left_to_the_finder():
+    assert vehicles.judge(Eyes([g("city bus", 0.14), g("tram", 0.12)]), [CLEAR], "train").kind == "bus"
+    assert vehicles.judge(Eyes([g("city bus", 0.13), g("tram", 0.13)]), [CLEAR], "train").kind == "train"
+    seen = vehicles.judge(Eyes([g("city bus", 0.14), g("tram", 0.12)]), [CLEAR], "bus", {"bus"})
+    assert seen.kind == "tram"                              # she was told that it is no bus
+
+
+def test_a_make_needs_two_sharp_views_that_agree():
+    golf, other = [g("Volkswagen Golf", 0.16, "car"), g("hatchback", 0.13, "car")], [g("Peugeot 205", 0.16, "car"), g("hatchback", 0.13, "car")]
+    assert vehicles.judge(Eyes(golf, golf, golf), [CLEAR, CLEAR], "car").seen.best.name == "Volkswagen Golf"
+    assert vehicles.judge(Eyes(golf, other, golf), [CLEAR, CLEAR], "car").seen.best.name == "hatchback"
+    assert vehicles.judge(Eyes(golf), [CLEAR], "car").seen.best.name == "hatchback"                       # seen once only
+    assert vehicles.judge(Eyes(golf, golf, golf), [CLEAR, SMEAR], "car").seen.best.name == "hatchback"
+
+
+def test_a_smear_is_a_car_and_no_prius():
+    seen, kind, _ = vehicles.judge(Eyes(*[[g("Toyota Prius", 0.15, "car"), g("sedan", 0.11, "car")]] * 3), [SMEAR, SMEAR], "car")
+    assert seen.best is None and kind == "car"
+
+
+def test_a_sun_shade_is_no_bus():
+    assert not vehicles.judge(Eyes([g("cafe", 0.12, "place"), g("city bus", 0.09)]), [CLEAR], "bus").there
+
+
+def test_views_of_a_vehicle_are_taken_apart_from_each_other():
+    album = Album()
+    small, large = CLEAR[:100, :100], CLEAR
+    for at, picture in ((0.0, small), (0.1, large), (0.2, small), (0.6, small), (1.1, small)):
+        one = album.vehicle(7, "grey car", "grey", picture, at, picture.shape[0] * picture.shape[1])
+    assert len(one.views) == 3 and one.best is large        # of the first moment only the better one is left
+
+
+def test_one_letter_more_is_another_aircraft():
+    album = Album()
+    a, b, c = (album.callsign(number, "tail", CLEAR, 1.0, 1.0) for number in ("G-ABCD", "G-ABCE", "G-ABCD"))
+    assert a is c and a is not b and len(album.known(CALLSIGN)) == 2 and not album.known(VEHICLE)
+
+
+@pytest.mark.parametrize("said, number", [
+    ("G-ABCD", "G-ABCD"), ("G-A8CD", "G-ABCD"), ("6-ABCD", "G-ABCD"), ("D·ABCD", "D-ABCD"), ("PH-A8C", "PH-ABC"), ("N12OAB", "N120AB"), ("N 123 AB", "N123AB"), ("RA-85O43", "RA-85043"),
+    ("VH-0AB", "VH-OAB"), ("JA8O57", "JA8057"), ("B-2O58", "B-2058"),
+    ("DELTA", ""), ("NIKE", ""), ("NOSE", ""), ("HSBCT", ""), ("G-ABC", ""), ("G-1234", ""), ("SPIRIT", ""), ("VC-10", ""), ("USAF", ""), ("EXIT 12", ""), ("G-CLUB.CO.UK", "")])
+def test_a_reading_is_put_right_only_where_the_pattern_leaves_no_choice(said, number):
+    assert tails.number(said) == number
+
+
+def test_airlines_and_their_flights():
+    assert [tails.airline(said) for said in ("QANTA5", "UNTED", "BRITISHAIRWAYS", "Lufthansa Cargo", "TAXI", "Spirit of Australia")] == ["Qantas", "United", "British Airways", "Lufthansa", "", ""]
+    assert (tails.flight("KL 1234"), tails.flight("A320"), tails.flight("GATE 12")) == ("KL1234", "", "")
+    assert tails.state("PH-ABC") == "the Netherlands" and tails.state("N120AB") == "the United States" and tails.state("B-2058") == ""
+
+
+def nets(*lines, where="G-ABCD"):
+    lines = iter(lines)
+    return SimpleNamespace(writing=lambda picture, least, longest=0: [Written(where, 0.95, (160, 120), (90, 20), 0.0)], line=lambda strip, turned=True: next(lines), sharpen=lambda strip: strip)
+
+
+def test_an_aircrafts_number_is_believed_when_the_ways_to_read_it_agree():
+    assert tails.read(nets(*[("G-ABCD", 0.95)] * 5), [CLEAR], True).number == "G-ABCD"
+    assert tails.read(nets(("G-ABCD", 0.95), ("G-ABCO", 0.95), ("G-A3CO", 0.93), ("G-ABCO", 0.9), ("G-ABCD", 0.6)), [CLEAR], True).number == ""
+    assert tails.read(nets(*[("G-ABCD", 0.7)] * 5, where="AURELIA"), [CLEAR], True).number == ""
+
+
+def test_the_country_of_a_plate_comes_from_how_it_is_made():
+    made = registered._made_like
+    assert made("XX00 XXX", False, False) == "United Kingdom" and made("0000 BBB", True, False) == "Spain" and made("00-XX-00", True, False) == "Portugal"
+    assert made("00-XX-00", False, False) == made("00-XX-00", True, True).replace("Netherlands", "") == made("AURELIA", True, False) == made("AURELIA", False, True) == ""
+
+
+def test_what_a_plate_says_comes_out_nowhere():
+    view = np.full((200, 400, 3), 40, np.uint8)
+    view[100:130, 100:220] = 230
+    view[100:130, 98:112] = (200, 60, 0)
+    reader = SimpleNamespace(plates=lambda picture, least: [(98, 100, 122, 30, 0.9)], line=lambda strip, turned=True: ("AURELIA", 0.99))
+    assert registered.country(reader, view) == ""
+    reader.line = lambda strip, turned=True: ("00-XX-00", 0.99)
+    assert registered.country(reader, view) == "Portugal"
+    reader.plates = lambda picture, least: [(98, 100, 40, 12, 0.9)]
+    assert registered.country(reader, view) == ""           # too small to say

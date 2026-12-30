@@ -1,0 +1,125 @@
+"""What a vehicle in a video is, told no closer than its views allow.
+
+Three things are asked, one after the other. Is it a tram, a bus, a train or a lorry: what finds things in a video mixes these up, so
+its best views decide together. What shape has it: a van, an estate car. And which make: only when two sharp views, taken apart from
+each other, say the same one. A smear looks like a Prius as easily as like any other car.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+from typing import Any, Iterable, NamedTuple, Optional, Sequence
+
+import numpy as np
+
+from .eyes import BODIES, LIKELY, Guess, Sight, crop, fitting
+from .sightings import sharp
+
+KINDS = frozenset({"car", "truck", "bus", "train", "tram", "van", "motorcycle", "boat", "airplane", "helicopter"})
+#: What is long and on a road or on rails, by what its looks may be named.
+LONG = {
+    "tram": {"tram"},
+    "bus": {"city bus", "double-decker bus", "school bus"},
+    "train": {"train", "subway train", "high-speed train", "steam locomotive", "shinkansen", "tgv", "monorail"},
+    "truck": {"semi-trailer truck", "garbage truck", "fire engine", "pickup truck", "van", "camper van", "recreational vehicle", "crane machine", "bulldozer", "excavator"},
+}
+_VEHICLE = re.compile(r"\b(?:car|cab|taxi(?:cab)?|van|minivan|SUV|jeep|limousine|convertible|truck|lorry|bus|minibus|trolleybus|tram|train|locomotive|monorail|motorcycle|moped|scooter|bicycle|cyclist|boat|"
+                      r"speedboat|motorboat|sailboat|rowboat|yacht|ferry|ship|canoe|kayak|gondola|submarine|airplane|airliner|aircraft|jet|glider|biplane|helicopter|ambulance|tractor|fire engine|"
+                      r"Boeing 747|Airbus A380|Concorde|Shinkansen|TGV|recreational vehicle|excavator|bulldozer|forklift)\b")
+#: So far ahead of the other three one of them must be to be taken for it, against what the finder said. Over 90 photos of trams, buses
+#: and trains, sharp and as small and smeared as in a video, every tram that led at all was one or a rail car built like one.
+AHEAD = 0.002
+#: One that was taken for a car is something longer only when that stands well clear: a van from behind has much of a bus.
+FAR_AHEAD = 0.02
+LEADS_BY = 0.006                # as a name for a photo must
+#: How crisp a view must be, once it is as small as the eye sees it. Of 95 sharp photos of cars nine in ten come to 35 and more, the same
+#: photos taken 200 pixels wide, a little blurred, and enlarged again to 11 at the most. In a walk through Lisbon near cars came to 45, far ones to 3 to 13.
+CRISP, FAIR = 25.0, 7.0
+LEAST_PX = 160                  # and so many pixels long, for a make to be read off it
+MAKE_CHANCE = 70                # of the makes this likely 19 of 22 were right on sharp photos, the other three a near relation of the car
+
+#: What looks this little like any vehicle is none, whatever the finder took it for: of 72 "vehicles" in a walk by the sea 29 were sun
+#: shades, benches, walls and smears. These leave out 26 of them, and one of the 43 that were real; and 9 of 315 good photos of vehicles. A café with
+#: an awning passes for a bus most easily.
+LEAST, LEAST_LONG = 0.094, 0.108
+
+
+class Judged(NamedTuple):
+    seen: Sight                 # what it may be called, the likeliest first
+    kind: str                   # what kind of thing it is by now: the finder's own word, or "tram" where that was wrong
+    there: bool                 # whether it is a vehicle at all
+
+
+def crisp(view: np.ndarray) -> float:
+    """How much there is to see on a view, whatever its size: one that was only enlarged is as poor as it was."""
+    import cv2
+    scale = 224 / max(view.shape[:2])
+    return sharp(cv2.resize(view, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR))
+
+
+def exact(name: str) -> bool:
+    """A make, a model, one very type: "Volkswagen Golf", "Boeing 747". "SUV" is a shape."""
+    return name[:1].isupper() and name.lower() not in BODIES
+
+
+def long_one(seen: Sight, but: Iterable[str] = ()) -> tuple[str, float]:
+    """Which of the long ones it looks like most, and how far ahead of the next that is."""
+    best = {kind: max((g.score for g in seen.guesses if g.name.lower() in names and kind not in but), default=0.0) for kind, names in LONG.items()}
+    first, second = sorted(best, key=lambda kind: -best[kind])[:2]
+    return (first, best[first] - max(best[second], LIKELY - AHEAD)) if best[first] else ("", 0.0)
+
+
+def judge(eyes: Any, pictures: Sequence[Any], kind: str, but: Iterable[str] = ()) -> Judged:
+    """What the views of one thing show together, with every name left out that they are not good enough for. ``but``: what it was said not to be."""
+    kind, but = kind.lower(), {name.lower() for name in but}
+    views = [picture for picture in pictures if picture is not None and picture.size]
+    looks = [eyes.numbers(crop(view, (0, 0, view.shape[1], view.shape[0]), 0.0)) for view in views]
+    mean = np.mean(looks, axis=0)
+    # Not only what is likeliest: which make or which kind of bus comes second decides too.
+    every = eyes.judge(mean / max(float(np.linalg.norm(mean)), 1e-6), 60)
+    every = replace(every, guesses=tuple(g for g in every.guesses if g.name.lower() not in but))
+    there = max((g.score for g in every.guesses if g.sort in ("own", "car") or _VEHICLE.search(g.name)), default=0.0)
+    if kind == "car" or kind in LONG:
+        what, lead = long_one(every, but)
+        if kind == "car":
+            cars = max((g.score for g in every.guesses if g.sort == "car" or g.name.lower() in BODIES | {"taxi", "police car", "ambulance", "minivan"}), default=0.0)
+            kind = what if what in ("tram", "bus", "train") and next(g.score for g in every.guesses if g.name.lower() in LONG[what]) >= max(cars, LIKELY) + FAR_AHEAD else kind
+        elif what and lead >= AHEAD:
+            kind = what
+    if kind in LONG:
+        return Judged(replace(every, guesses=_one_of(kind, every)), kind, there >= LEAST_LONG)
+    seen = fitting(every, kind)
+    good = [crisp(view) for view in views]
+    if max(good, default=0.0) < FAIR and kind in ("car", "airplane", "boat", "motorcycle"):
+        return Judged(replace(seen, guesses=()), kind, there >= LEAST)              # a smear: a car, and that is all anybody could say
+    make = next((g for g in seen.guesses if exact(g.name)), None)
+    if make is not None and not _sure_of(make, seen, eyes, looks, good, views, kind, but):
+        plain = tuple(g for g in seen.guesses if not exact(g.name) or g.sort == "own")
+        hints = tuple(g for g in seen.guesses if g not in plain) if kind == "car" and max(good) >= CRISP and plain else ()
+        seen = replace(seen, guesses=(*plain, *hints))      # its shape goes first; which make it could be is known to those who ask further, unless it is a blur
+    return Judged(seen, kind, there >= LEAST)
+
+
+def _one_of(kind: str, seen: Sight) -> tuple[Guess, ...]:
+    """The guesses of this kind. Which bus only when that leads: else it is a bus."""
+    own = tuple(g for g in seen.guesses if g.sort == "own")
+    fits = [g for g in seen.guesses if g.name.lower() in LONG[kind]]
+    if not fits:
+        return own
+    first = fits[0]
+    if len(fits) > 1 and first.score - fits[1].score < LEADS_BY or first.name in ("city bus", "subway train") or exact(first.name) and seen.chance < MAKE_CHANCE:
+        return (*own, Guess(kind, "vehicle", first.score))      # "city bus" says no more than "bus" does, and a train by a platform is no more a subway for that
+    return (*own, first)
+
+
+def _sure_of(make: Guess, seen: Sight, eyes: Any, looks: list, good: list[float], views: list, kind: str, but: set[str]) -> bool:
+    """Whether two views that are good enough each say this very make."""
+    if make is not seen.best or seen.chance < MAKE_CHANCE:
+        return False
+    says = 0
+    for look, clear, view in zip(looks, good, views):
+        if clear >= CRISP and max(view.shape[:2]) >= LEAST_PX:
+            first: Optional[Guess] = next((g for g in fitting(eyes.judge(look, 24), kind).guesses if exact(g.name) and g.name.lower() not in but), None)
+            says += first is not None and first.name == make.name
+    return says >= 2

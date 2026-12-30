@@ -48,7 +48,7 @@ def test_every_vehicle_is_kept_with_its_best_views_and_looked_at_again_when_it_c
     album = Album()
     rough = np.random.default_rng(1).integers(0, 255, (80, 120, 3), np.uint8)
     for n, area in enumerate((2000, 4000, 9000, 6000)):
-        album.vehicle(7, "grey car", "grey", rough, n * 0.1, area)
+        album.vehicle(7, "grey car", "grey", rough, n * 0.5, area)
     assert len(album.known(VEHICLE)) == 1 and len(album.of("v7").views) == 3 and not album.wants_view(7, 1000) and album.wants_view(8, 1000)
     one = album.next(5.0, (VEHICLE,))
     album.finish(one, 5.0)

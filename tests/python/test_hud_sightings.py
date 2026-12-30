@@ -5,9 +5,9 @@ import time
 import numpy as np
 
 from aurelia.hud.ambient import SIGN_STORY, Where
-from aurelia.hud.sightings import TAIL, TITLE
+from aurelia.hud.sightings import TITLE
 from aurelia.mind.nets import Written
-from aurelia.mind.sightings import CALLSIGN, SIGN
+from aurelia.mind.sightings import SIGN
 from test_hud_ambient import app, helper, open_stories, playing  # noqa: F401 - fixtures
 from test_hud_assistant import until
 
@@ -25,6 +25,7 @@ def test_a_sign_that_went_by_is_translated_looked_up_and_shown_from_its_snapshot
     research.abilities.by_herself = False                       # nothing is fetched in a test
     mine.begin("Walk", False)
     picture, written = street(("KAVARNA ZVEZDA", 0.9))
+    picture[..., 0] = 200                                       # blue, as the follower hands it over
     mine.read(written, {}, picture, time.monotonic() - 5)       # five seconds ago; nothing of it is in the picture now
     assert until(app, lambda: any(one.done for one in mine.album.known(SIGN)), 5)
     one = mine.album.known(SIGN)[0]
@@ -34,29 +35,14 @@ def test_a_sign_that_went_by_is_translated_looked_up_and_shown_from_its_snapshot
     windows = {w.id: w.payload for w in helper.manager.stories[SIGN_STORY].scene.windows}
     fields = {f["label"]: f["value"] for f in windows["sign"]["fields"]}
     assert fields["It says"] == "KAVARNA ZVEZDA" and fields["In English"].startswith("Café") and windows["seen"]["image"].startswith("data:image/jpeg")
+    small = mine.panel.rows[0].image.pixelColor(2, 2)
+    assert small.blue() > 180 > small.red()                     # and blue it stays in the list
     assert mine.panel.title == TITLE and mine.panel.rows[0].image is not None and "Café" in mine.panel.rows[0].line
     research.ambient._late_at -= 60                             # read by now: it comes down, and does not come again
     research.ambient.tick()
     app.processEvents()
     assert SIGN_STORY not in open_stories(helper) and one.shown
     mine.end()
-
-
-def test_a_number_on_an_aircraft_is_one_and_the_same_on_a_wall_is_none(playing):
-    from aurelia.mind.tracks import Track
-    assert TAIL.search("SP-RSE") and TAIL.search("N628TS") and not TAIL.search("NOTE") and not TAIL.search("EXIT-12")
-    mine, tracker = playing.sightings, playing.follower.tracker
-    picture, written = street(("D-ABYT", 0.8))
-    mine.read(written, {}, picture, 1.0)
-    assert not mine.album.known(CALLSIGN)
-    plane = Track(3, (100, 20, 400, 200), time.monotonic(), score=0.9, hits=5, since=0.0)
-    plane.names["airplane"] = 3
-    tracker.tracks, playing.follower._scale = [plane], 1.0
-    try:
-        mine.read(written, {}, picture, 2.0)
-    finally:
-        tracker.tracks = []
-    assert [one.text for one in mine.album.known(CALLSIGN)] == ["D-ABYT"]
 
 
 def test_the_large_reader_has_the_last_word_only_where_it_is_about_as_sure():

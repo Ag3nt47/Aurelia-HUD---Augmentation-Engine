@@ -21,6 +21,8 @@ VIEWS, MOST = 3, 160            # views kept of each; and how many are kept in a
 READ_AFTER_S = 0.7              # a sign is given this long to come nearer and be read once more, unless it is gone before
 LOOK_AFTER_S = 1.0              # and a vehicle this long, for a better view of it
 BETTER = 1.7                    # a view this much better than the one that was looked into is worth another look
+NEARER = 1.25                   # an aircraft whose number was not to be read yet is looked at again sooner
+APART_S = 0.4                   # two views of a vehicle are taken this far apart: two of one moment say the same, right or wrong
 AGAIN_S = 6.0                   # what has to wait for a translator is asked again so soon
 SAME_S = 45.0                   # the same words after this long are another sign of the same shop
 
@@ -49,6 +51,12 @@ class Sighting:
     name: str = ""                              # of a vehicle: what it is, when that is sure enough
     chance: int = 0
     colour: str = ""
+    kind_now: str = ""                          # what it was found to be, where that is another kind of thing than it was taken for: "tram"
+    nothing: bool = False                       # no vehicle at all: a sun shade that was taken for a bus
+    airline: str = ""                           # what is painted on an aircraft
+    tail: str = ""
+    newest: Any = field(default=None, repr=False)
+    taken: float = 0.0                          # when its newest view was taken
     rows: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -59,7 +67,9 @@ class Sighting:
     def title(self) -> str:
         """What a person would call it."""
         if self.kind == VEHICLE:
-            return " ".join(filter(None, (self.colour, self.name))) if self.name else self.text
+            if self.airline:
+                return f"{self.airline} {self.name or self.text.split()[-1]}"
+            return " ".join(filter(None, (self.colour, self.name or self.kind_now))) if self.name or self.kind_now else self.text
         return getattr(self.found, "name", "") or self.text
 
     @property
@@ -135,6 +145,10 @@ class Album:
         self._count += 1
         one = Sighting(kind, self._count, first=at, last=at)
         self.all.append(one)
+        for old in self.all:                        # of what is done with and gone the best view is enough
+            if old.done and at - old.last > 20.0:
+                old.newest = None
+                del old.views[1:]
         if len(self.all) > MOST:                    # the oldest that is done with goes first
             self.all.remove(min(self.all[:-1], key=lambda s: (not s.done, s.last)))
         return one
@@ -189,9 +203,26 @@ class Album:
                 one = self._new(VEHICLE, at)
                 one.keys.add(key)
             one.text, one.colour, one.last = words or one.text, colour or one.colour, max(one.last, at)
-            self._keep(one, picture, (area ** 0.5) * (1.0 if whole else 0.6) * min(1.0, 0.5 + sharp(picture) / 60) if picture is not None else 0.0)
-            if one.done and one.tries < 3 and one.views and one.views[0][0] > BETTER * one.looked:
+            good = (area ** 0.5) * (1.0 if whole else 0.6) * min(1.0, 0.5 + sharp(picture) / 60) if picture is not None else 0.0
+            last = next((view for view in one.views if view[1] is one.newest), None)
+            if last is not None and at - one.taken < APART_S:
+                if good > last[0]:                  # a better view of the same moment takes its place
+                    one.views, one.newest = [view for view in one.views if view is not last], picture
+                    self._keep(one, picture, good)
+            elif picture is not None:
+                one.taken, one.newest = at, picture
+                self._keep(one, picture, good)
+            if one.done and one.tries < 3 and one.views and one.views[0][0] > (NEARER if one.text.endswith("airplane") and not one.tail else BETTER) * one.looked:
                 one.done = False
+            return one
+
+    def callsign(self, number: str, key: str, picture: Any, at: float, good: float) -> Sighting:
+        """An aircraft's number was read. One letter more or less is another aircraft, so only the very same number is the same."""
+        with self.lock:
+            one = next((s for s in reversed(self.all) if s.kind == CALLSIGN and s.text == number), None) or self._new(CALLSIGN, at)
+            one.text, one.lines, one.last = number, (number,), max(one.last, at)
+            one.keys.add(key)
+            self._keep(one, picture, good)
             return one
 
     def wants_view(self, number: int, area: float) -> bool:

@@ -1,0 +1,189 @@
+"""What is painted on an aircraft: its number, the number of a flight, the name of an airline.
+
+A number is read small, and a reader takes an O for a nought. So it is held against the patterns the states use: "G-B0AC" can only be
+G-BOAC, as there is no figure in a British one, while "RA-85O43" can only be RA-85043. A letter is changed only where the pattern
+leaves no choice, and two at most. What fits no pattern is no number: she had rather say nothing.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from typing import Any, Iterable, Optional, Sequence
+
+#: The states' marks and what follows them: "L" a letter, "9" a figure.
+_STATES: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(("G", "D", "F", "I"), ("LLLL",)),
+    "C": ("FLLL", "GLLL", "ILLL"), "B": ("9999", "999L", "99LL", "LLL"), "M": ("LLLL",), "2": ("LLLL",),
+    **dict.fromkeys(("EC", "EI", "EJ", "PH", "OO", "OY", "SE", "LN", "OH", "HB", "OE", "SP", "OK", "OM", "HA", "YR", "LZ", "SX", "TC", "4X", "A6", "A7", "9V", "9M", "VT", "VH", "ZK", "ZS", "ZU", "PK", "HS", "CS",
+                     "CN", "TS", "ET", "5Y", "5B", "9H", "T7", "9A", "S5", "E7", "Z3", "3A", "YU", "TF", "ES", "YL", "LY", "LX", "ER", "EK", "4K", "4L", "4R", "5N", "5H", "9G", "9K", "9Y", "A4O", "AP", "OD",
+                     "JY", "SU", "ST", "D2", "V5", "V8", "XA", "XB", "XC", "PP", "PR", "PS", "PT", "PU", "LV", "CC", "CP", "TG", "TI", "HI", "8P", "8Q", "S2", "S7", "XU", "XY", "ZP"), ("LLL",)),
+    "HB": ("LLL", "9999"), "OE": ("LLL", "LLLL"), "D-": ("9999",), "SP": ("LLL", "LLLL"), "VN": ("A999",), "RP": ("C9999", "C999"), "RA": ("99999",), "UP": ("LL999",), "UK": ("99999",), "UR": ("LLL", "LLLL"), "EW": ("999LL",),
+    "HZ": ("LLL", "LL99", "LLL9", "LL9"), "7T": ("LLL",), "EP": ("LLL",), "HK": ("9999", "9999L"), "HC": ("LLL",), "OB": ("9999", "9999L"), "YV": ("9999", "999L"), "A9C": ("LL", "LLL"), "9N": ("LLL",), "5X": ("LLL",), "6V": ("LLL",), "TU": ("LLL",),
+}
+#: These are painted without a dash.
+_PLAIN = {"JA": ("999L", "99LL", "9999"), "HL": ("9999",), "N": ("999", "9999", "99999", "9L", "99L", "999L", "9999L", "9LL", "99LL", "999LL")}
+_LANDS = {"N": "the United States", "G": "the United Kingdom", "D": "Germany", "F": "France", "I": "Italy", "C": "Canada", "JA": "Japan", "HL": "South Korea", "PH": "the Netherlands", "EC": "Spain", "EI": "Ireland", "EJ": "Ireland",
+          "OO": "Belgium", "OY": "Denmark", "SE": "Sweden", "LN": "Norway", "OH": "Finland", "HB": "Switzerland", "OE": "Austria", "SP": "Poland", "OK": "Czechia", "OM": "Slovakia", "HA": "Hungary", "YR": "Romania", "LZ": "Bulgaria",
+          "SX": "Greece", "TC": "Turkey", "4X": "Israel", "A6": "the United Arab Emirates", "A7": "Qatar", "9V": "Singapore", "9M": "Malaysia", "VT": "India", "VH": "Australia", "ZK": "New Zealand", "ZS": "South Africa", "PK": "Indonesia",
+          "HS": "Thailand", "CS": "Portugal", "CN": "Morocco", "TS": "Tunisia", "ET": "Ethiopia", "5Y": "Kenya", "5B": "Cyprus", "9H": "Malta", "T7": "San Marino", "9A": "Croatia", "S5": "Slovenia", "YU": "Serbia", "TF": "Iceland",
+          "ES": "Estonia", "YL": "Latvia", "LY": "Lithuania", "LX": "Luxembourg", "UR": "Ukraine", "RA": "Russia", "SU": "Egypt", "HZ": "Saudi Arabia", "PP": "Brazil", "PR": "Brazil", "PS": "Brazil", "PT": "Brazil", "PU": "Brazil",
+          "LV": "Argentina", "CC": "Chile", "HK": "Colombia", "XA": "Mexico", "XB": "Mexico", "XC": "Mexico", "RP": "the Philippines", "VN": "Vietnam"}
+_FIGURE = {"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "T": "7", "Z": "2", "S": "5", "G": "6", "B": "8", "A": "4"}
+_LETTER = {"0": "O", "1": "I", "5": "S", "8": "B", "2": "Z", "6": "G", "4": "A"}
+_DASH = re.compile(r"[‐-―−_~·•.:=]")
+MOST_CHANGED = 2
+#: Of the ways a number is read, the best must be this sure. On photos of 13 aircraft with a number that can be read, shown 1600, 800, 640 and
+#: 400 pixels wide, this gave 11, 10, 8 and 2 right numbers and no wrong one. At 0.8 there were two wrong ones, one letter off each.
+READ_WELL = 0.92
+
+#: Airlines by the name on the side of their planes, with the two letters of their flights.
+AIRLINES = {
+    "Aer Lingus": "EI", "Aeroflot": "SU", "Aegean": "A3", "Aeroméxico": "AM", "Air Arabia": "G9", "Air Algérie": "AH", "Air Canada": "AC", "Air China": "CA", "Air Europa": "UX", "Air France": "AF", "Air India": "AI", "Air Malta": "KM",
+    "Air New Zealand": "NZ", "Air Serbia": "JU", "Air Transat": "TS", "airBaltic": "BT", "AirAsia": "AK", "Alaska": "AS", "Alitalia": "AZ", "Allegiant": "G4", "American": "AA", "American Airlines": "AA", "ANA": "NH", "Asiana": "OZ",
+    "Austrian": "OS", "Avianca": "AV", "Azul": "AD", "British Airways": "BA", "Brussels Airlines": "SN", "Cathay Pacific": "CX", "Cebu Pacific": "5J", "China Airlines": "CI", "China Eastern": "MU", "China Southern": "CZ", "Condor": "DE",
+    "Copa": "CM", "Croatia Airlines": "OU", "Delta": "DL", "easyJet": "U2", "Edelweiss": "WK", "EgyptAir": "MS", "El Al": "LY", "Emirates": "EK", "Ethiopian": "ET", "Etihad": "EY", "Eurowings": "EW", "EVA Air": "BR", "FedEx": "FX",
+    "Finnair": "AY", "Frontier": "F9", "Garuda Indonesia": "GA", "Gulf Air": "GF", "Hainan Airlines": "HU", "Hawaiian": "HA", "Iberia": "IB", "Icelandair": "FI", "IndiGo": "6E", "ITA Airways": "AZ", "Japan Airlines": "JL", "JetBlue": "B6",
+    "Jet2": "LS", "Jetstar": "JQ", "Kenya Airways": "KQ", "KLM": "KL", "Korean Air": "KE", "Kuwait Airways": "KU", "LATAM": "LA", "LOT": "LO", "Lufthansa": "LH", "Luxair": "LG", "Malaysia": "MH", "Norwegian": "DY", "Oman Air": "WY",
+    "Pegasus": "PC", "Philippine Airlines": "PR", "Qantas": "QF", "Qatar": "QR", "Qatar Airways": "QR", "Royal Air Maroc": "AT", "Royal Jordanian": "RJ", "Ryanair": "FR", "S7": "S7", "SAS": "SK", "Saudia": "SV", "Scandinavian": "SK",
+    "Singapore Airlines": "SQ", "South African": "SA", "Southwest": "WN", "Spirit": "NK", "SriLankan": "UL", "SunExpress": "XQ", "Swiss": "LX", "TAP Air Portugal": "TP", "TAP Portugal": "TP", "TAROM": "RO", "Thai": "TG", "Transavia": "HV",
+    "TUI": "BY", "Tunisair": "TU", "Turkish Airlines": "TK", "Ukraine International": "PS", "United": "UA", "UPS": "5X", "Vietnam Airlines": "VN", "Virgin Atlantic": "VS", "Virgin Australia": "VA", "Volotea": "V7", "Vueling": "VY",
+    "WestJet": "WS", "Wizz Air": "W6", "Xiamen Air": "MF",
+}
+#: Without Aegean's A3: an Airbus says A320 on its side.
+_FLIGHT = re.compile(rf"\b({'|'.join(sorted(set(AIRLINES.values()) - {'A3'}))}) ?([1-9]\d{{1,3}})\b")
+
+
+def _fit(said: str, pattern: str) -> Optional[tuple[str, int]]:
+    """The reading as this pattern has it, and how many of its signs had to be changed for that."""
+    if len(said) != len(pattern):
+        return None
+    out, changed = "", 0
+    for sign, wanted in zip(said, pattern):
+        right = sign if sign == wanted or wanted == "L" and sign.isalpha() or wanted == "9" and sign.isdigit() else None
+        if right is None:
+            right = _FIGURE.get(sign) if wanted == "9" else _LETTER.get(sign) if wanted == "L" or sign == {"F": "", "G": "6", "I": "1", "C": "", "A": "4"}.get(wanted) else None
+            changed += 1
+        if right is None:
+            return None
+        out += right
+    return out, changed
+
+
+def _candidates(text: str) -> Iterable[str]:
+    words = _DASH.sub("-", text.upper()).replace("—", "-").split()
+    for size in (1, 2, 3):
+        for at in range(len(words) - size + 1):
+            yield re.sub(r"[^A-Z0-9-]", "", "".join(words[at:at + size]))
+
+
+def number(text: str) -> str:
+    """The aircraft's number in a piece of lettering, as it is registered: "PH-BXA". "" when there is none."""
+    best: Optional[tuple[int, int, str]] = None
+    for said in _candidates(text):
+        if not 4 <= len(said.replace("-", "")) <= 8:
+            continue
+        for fits in _readings(said):
+            if best is None or (*fits[:2], -len(fits[2])) < (*best[:2], -len(best[2])):       # "N 123 AB" is all of it, and not N123
+                best = fits
+    return best[2] if best else ""
+
+
+def _readings(said: str) -> Iterable[tuple[int, int, str]]:
+    """(how many signs were changed, whether a dash is missing, the number)."""
+    flat = said.replace("-", "")
+    if said.count("-") == 1:
+        mark, rest = said.split("-")
+        for state, patterns in _STATES.items():
+            state = state.strip("-")
+            swapped = 0 if mark == state else 1 if len(mark) == len(state) and all(a == b or _LETTER.get(a) == b or _FIGURE.get(a) == b for a, b in zip(mark, state)) else None
+            if swapped is None:
+                continue
+            for pattern in patterns:
+                if (fit := _fit(rest, pattern)) and swapped + fit[1] <= MOST_CHANGED:
+                    yield swapped + fit[1], 0, f"{state}-{fit[0]}"
+    for state, patterns in _PLAIN.items():
+        if not flat.startswith(state) or "-" in said.strip("-"):
+            continue
+        rest = flat[len(state):]
+        for pattern in patterns:
+            fit = _fit(rest, pattern)
+            # "NOSE" and "NIKE" are words: enough of the figures must have been read as figures, and N0123 there is none.
+            if fit and fit[1] <= 1 and sum(sign.isdigit() for sign in rest) >= 2 and fit[0][0] != "0" and not (state == "N" and re.search(r"[IO]", fit[0])):
+                yield fit[1], 0, state + fit[0]
+    # A lost dash is not filled in: "DELTA" is no D-ELTA, and a bank's "HSBC T" no HS-BCT. A Russian number is all figures.
+    if re.fullmatch(r"RA\d{5}", flat):
+        yield 0, 1, f"RA-{flat[2:]}"
+
+
+def state(number_: str) -> str:
+    """The state an aircraft is registered in, by the marks its number begins with. B is China, Hong Kong or Taiwan: that is left open."""
+    marks = number_.split("-")[0] if "-" in number_ else re.match(r"N(?=\d)|JA|HL|", number_)[0]
+    return _LANDS.get(marks, "")
+
+
+def flight(text: str) -> str:
+    """The number of an airline's flight: "KL 1234"."""
+    found = _FLIGHT.search(" ".join(text.upper().split()))
+    return f"{found[1]}{found[2]}" if found else ""
+
+
+def airline(text: str) -> str:
+    """The airline whose name this is, also where a letter of it was read wrong or it runs on: "QANTA5", "Lufthansa Cargo"."""
+    plain = lambda name: re.sub(r"[^a-z0-9]", "", name.lower().replace("é", "e"))      # noqa: E731
+    said = plain(text)
+    if len(said) < 3:
+        return ""
+    best, close = "", 0.0
+    for name in AIRLINES:
+        known = plain(name)
+        if said == known:
+            return name
+        if len(known) >= 6:                     # a short name is easily a part of something else
+            share = 1.0 if known in said and len(known) >= 0.45 * len(said) else SequenceMatcher(None, said, known, autojunk=False).ratio()
+            if share > max(close, 0.83):
+                best, close = name, share
+    return best
+
+
+@dataclass
+class Painted:
+    """What was read on one aircraft."""
+
+    number: str = ""
+    flight: str = ""
+    airline: str = ""
+    strip: Any = None                   # the piece of its best view the number stands on
+
+
+def read(nets: Any, views: Sequence[Any], sharpener: bool = False) -> Painted:
+    """What is painted on an aircraft, from its best views, blue-green-red. What may be its number is cut out and read again in several
+    ways, larger and clearer, and is believed when most of those that make a number of it make the same one."""
+    from .clearing import _contrast, _large, _unblur
+    from .nets import _cut
+    out, votes, best, firm = Painted(), Counter(), {}, Counter()
+    for view in views:
+        for piece in nets.writing(view, 0.4, longest=1600):
+            out.airline = out.airline or (airline(piece.text) if piece.score >= 0.75 else "")
+            out.flight = out.flight or (flight(piece.text) if piece.score >= 0.9 else "")
+            said = re.sub(r"[^A-Z0-9-]", "", _DASH.sub("-", piece.text.upper()))
+            if not (number(piece.text) or 4 <= len(said) <= 9 and re.search(r"\w-\w", said)):
+                continue
+            strip = _cut(view, piece.middle, (piece.size[0] * 1.06, piece.size[1] * 1.1), piece.tilt)
+            if min(strip.shape[:2]) < 5:
+                continue
+            ways = [lambda s: s, _large, lambda s: _contrast(_large(s)), lambda s: _unblur(_large(s), 2.0), *([nets.sharpen] if sharpener else [])]
+            for text, score in [(piece.text, piece.score), *(nets.line(way(strip), turned=False) for way in ways)]:
+                found = number(text)
+                if found and score >= 0.5:
+                    votes[found] += score
+                    firm[found] += 1
+                    if score > best.get(found, (0.0, None))[0]:
+                        best[found] = score, strip
+    if votes:
+        first, weight = votes.most_common(1)[0]
+        if firm[first] >= 3 and best[first][0] >= READ_WELL and weight >= 0.75 * sum(votes.values()):
+            out.number, out.strip = first, best[first][1]
+    return out

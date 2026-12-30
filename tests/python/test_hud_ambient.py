@@ -18,7 +18,7 @@ from aurelia.mind.finds import SIGN
 from aurelia.mind.lookup import Found
 from aurelia.mind.tracks import Track
 from test_hud_assistant import app, helper, seen, until  # noqa: F401 - fixtures
-from test_hud_follow import StillEyes, reader
+from test_hud_follow import PAINT, StillEyes, reader
 from test_mind_finds import CAFE, street
 
 
@@ -318,7 +318,7 @@ def test_what_she_finds_out_fills_the_window_in_where_it_stands(app, helper, pla
     story, windows = window_about(helper, research)
     frame, place = story.frames["seen"], story.frames["seen"].geometry()
     assert windows["seen"].title == "Grey car" and list(windows) == ["seen"]
-    threading.Thread(target=research._study_one, args=(parked, [np.full((80, 120, 3), 150, np.uint8)]), daemon=True).start()     # as the follower hands it on
+    threading.Thread(target=research._study_one, args=(parked, [PAINT]), daemon=True).start()     # as the follower hands it on
     assert until(app, lambda: window_about(helper, research)[1]["seen"].title == "Grey sedan")
     story, windows = window_about(helper, research)
     assert windows["seen"].payload["caption"] == "Looking it up…" and list(windows) == ["seen"] and not ambient._thing_known
@@ -602,7 +602,7 @@ def test_what_the_pointer_rests_on_in_a_video_has_its_window_at_once_too(app, he
     assert research.by_herself is None and research.pointed == 25
     assert story.state == "open" and windows["seen"].title == "Grey car" and windows["seen"].payload["caption"] == "Looking into it…"
     frame = story.frames["seen"]
-    threading.Thread(target=research._study_one, args=(parked, [np.full((80, 120, 3), 150, np.uint8)]), daemon=True).start()
+    threading.Thread(target=research._study_one, args=(parked, [PAINT]), daemon=True).start()
     assert until(app, lambda: "ready" == research.scholar.standing.state)
     after, windows = window_about(helper, research)
     assert after is story and after.frames["seen"] is frame and windows["seen"].title == "Grey sedan" and windows["seen"].payload["caption"] != "Looking into it…"

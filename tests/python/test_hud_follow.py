@@ -119,6 +119,9 @@ def track(name="Car", colour="white", number=4):
     return Track(number, (10, 10, 90, 50), 0.0, 0.9, 8, names=Counter({name: 1.0}), colours=Counter([colour]))
 
 
+PAINT = np.random.default_rng(2).integers(0, 255, (120, 200, 3), np.uint8)       # a picture with something on it: of a smear nothing is said
+
+
 class StillEyes:
     def __init__(self, *guesses):
         self.guesses = guesses
@@ -136,7 +139,7 @@ def test_the_locked_one_is_named_and_can_be_looked_for(app, helper, monkeypatch)
     work.eyes = StillEyes(Guess("car mirror", "thing", 0.12), Guess("sedan", "car", 0.111), Guess("Toyota Camry", "car", 0.109))
     monkeypatch.setattr("aurelia.mind.eyes.ready", lambda: True)
     monkeypatch.setattr(helper.guide, "_open", opened.extend)
-    work._study_one(track(), [np.full((60, 100, 3), 200, np.uint8)])
+    work._study_one(track(), [PAINT])
     look = work.scholar.standing
     assert look.name == "sedan" and look.rows["Colour"] == "white" and look.rows["Could be a"] == "Toyota Camry"
     helper.hear("find one for sale", typed=True)
@@ -271,12 +274,12 @@ def test_a_guess_is_not_said_to_be_the_car(app, helper, monkeypatch):
     """White, and a sedan: that is sure. Which one it is, is not."""
     from aurelia.hud import research
     monkeypatch.setattr(research.sight, "ready", lambda: True)
-    helper.research.eyes = StillEyes(Guess("Jaguar F-Type", "car", 0.112), Guess("sedan", "car", 0.108), Guess("coupe", "car", 0.107))
+    helper.research.eyes = StillEyes(Guess("Jaguar F-Type", "car", 0.112), Guess("sedan", "car", 0.108), Guess("coupe", "car", 0.100))
     opened = []
     helper.guide._open = lambda pages: opened.extend(pages)
-    helper.research._study_one(track(), [np.full((80, 160, 3), 200, np.uint8)])
+    helper.research._study_one(track(), [PAINT])
     look = helper.research.scholar.standing
-    assert look.name == "sedan" and look.rows["Could be a"].startswith("Jaguar F-Type  ") and look.rows["Could be a"].endswith("%")
+    assert look.name == "sedan" and look.rows["Could be a"] == "Jaguar F-Type"
     helper.hear("find one for sale", typed=True)
     assert "white+sedan+for+sale" in opened[0]
 
@@ -288,7 +291,7 @@ def test_the_shops_are_asked_for_what_is_certain(app, helper, monkeypatch):
     helper.research.eyes = StillEyes(Guess("taxi", "vehicle", 0.108), Guess("van", "vehicle", 0.100))       # far enough ahead to be taken for one, and not far enough to be sure
     opened = []
     helper.guide._open = lambda pages: opened.extend(pages)
-    helper.research._study_one(track(), [np.full((80, 160, 3), 200, np.uint8)])
+    helper.research._study_one(track(), [PAINT])
     helper.research.scholar.standing.links = [("Where to buy", "https://example.org/taxi")]
     assert helper.research.scholar.standing.chance <= 60
     helper.hear("find one for sale", typed=True)
@@ -302,7 +305,7 @@ def test_a_closer_name_is_taken_only_when_it_clearly_leads(app, helper, monkeypa
     from aurelia.hud import research
     from aurelia.mind.lookup import Found
     monkeypatch.setattr(research.sight, "ready", lambda: True)
-    work, asked, piece = helper.research, [], np.full((80, 160, 3), 128, np.uint8)
+    work, asked, piece = helper.research, [], PAINT
     work.scholar.online = True
     work.scholar.lookup.about = lambda name, sort="", **more: (asked.append(name), Found(name, sort))[1]
     work.eyes = StillEyes(Guess("taxi", "vehicle", 0.106), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))

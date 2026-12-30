@@ -322,9 +322,9 @@ def clearer(picture: np.ndarray) -> np.ndarray:
     import cv2
     if float(np.median(picture[::8, ::8, :3])) >= DIM:
         return picture
-    parts = cv2.cvtColor(np.ascontiguousarray(picture[..., :3]), cv2.COLOR_RGB2LAB)
+    parts = cv2.cvtColor(np.ascontiguousarray(picture[..., :3]), cv2.COLOR_BGR2LAB)
     parts[..., 0] = cv2.createCLAHE(2.0, (8, 8)).apply(parts[..., 0])
-    return cv2.cvtColor(parts, cv2.COLOR_LAB2RGB)
+    return cv2.cvtColor(parts, cv2.COLOR_LAB2BGR)
 
 
 def _as_wide(picture: np.ndarray, longest: int = 640) -> tuple[int, int]:

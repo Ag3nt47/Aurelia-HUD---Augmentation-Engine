@@ -15,13 +15,13 @@ import threading
 import time
 from dataclasses import replace
 from difflib import SequenceMatcher
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 from urllib.parse import quote_plus
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
-from ..mind import eyes as sight, fetch, games, mood, natural, signs
+from ..mind import eyes as sight, fetch, games, mood, natural, signs, vehicles
 from ..mind.abilities import BY_KEY, Abilities, megabytes
 from ..mind.dive import Diver, View
 from ..mind.nets import Nets
@@ -1045,9 +1045,19 @@ class Research(QObject):
         """Which car, which dog. On the finder's thread. ``but``: what it was said not to be."""
         if not sight.ready():
             return "", 0
-        seen = fitting(self.eyes.judge(self.eyes.numbers(crop(picture, (0, 0, picture.shape[1], picture.shape[0]), 0.0)), 24), kind)
-        seen = _as_found(replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but)), kind)
-        return (seen.best.name, seen.chance) if seen.best and seen.sure != "no" and _leads(seen) and seen.best.name.lower() not in PERSONS else ("", 0)
+        seen, what, *_ = self._judge([picture], kind, but)
+        if seen.best and seen.sure != "no" and _leads(seen) and seen.best.name.lower() not in PERSONS:
+            return seen.best.name, seen.chance
+        return (what, 60) if what != kind.lower() else ("", 0)
+
+    def _judge(self, pictures: list, kind: str, but: Iterable[str] = ()) -> tuple:
+        """What the views of one thing show together, and what kind of thing it is by now: what was found as a train may be a tram."""
+        if kind.lower() in vehicles.KINDS:
+            return vehicles.judge(self.eyes, pictures, kind, but)
+        import numpy as np
+        numbers = np.mean([self.eyes.numbers(crop(p, (0, 0, p.shape[1], p.shape[0]), 0.0)) for p in pictures], axis=0)
+        seen = fitting(self.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), kind)
+        return _as_found(replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but)), kind), kind.lower()
 
     def _read_signs(self, picture: Any) -> None:
         """Now and then, while a video plays: the signs it goes by. Number plates of what passes are left alone."""
@@ -1338,7 +1348,6 @@ class Research(QObject):
         """The one that was asked for, from its best views: what it is, and all about it. On a thread of its own."""
         run, mine = self.follower.run, track.number == self.by_herself
         import cv2
-        import numpy as np
         first = self.scholar.standing if self._has_window(track.number) else None
         first = first if first is not None and first.track == track.number else None       # she took it up by herself, or the pointer rested on it: a window about it stands already, and what is found goes into its story
         if first is not None:
@@ -1351,17 +1360,14 @@ class Research(QObject):
             if first is not None:               # she cannot look closer: what its window says is all there is, and it says no longer that more is coming
                 self._thing.emit(replace(first, state="ready"), "", run, None)     # a look of its own: the one that stands is the window's thread's
             return
-        numbers = np.mean([self.eyes.numbers(crop(p, (0, 0, p.shape[1], p.shape[0]), 0.0)) for p in pictures], axis=0)
-        seen = fitting(self.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), track.name)
-        but = self.follower.refused.get(track.number, set())
-        seen = _as_found(replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but)), track.name)
+        seen, what, *_ = self._judge(pictures, track.name, self.follower.refused.get(track.number, set()))
         best, x, y, w, h = seen.best, *(self.follower.area or (0, 0, 1, 1))
         # A closer name is taken only when it clearly leads. Else the follower's own word stays: a car is a car, and no taxi is looked up.
-        name = best.name if best and seen.sure != "no" and _leads(seen) and best.name.lower() not in PERSONS else track.name.lower()
+        name = best.name if best and seen.sure != "no" and _leads(seen) and best.name.lower() not in PERSONS else what
         perhaps = ""
         if best and name == best.name and best.sort == "car" and name.lower() not in BODIES and seen.chance < 50:
             # Rather say that it is a sedan, which is true, than which one, which is a guess.
-            perhaps, name = f"{name}  {seen.chance}%", next((g.name for g in seen.guesses if g.name.lower() in BODIES), track.name.lower())
+            perhaps, name = f"{name}  {seen.chance}%", next((g.name for g in seen.guesses if g.name.lower() in BODIES), what)
         named = best is not None and name == best.name
         jpeg = cv2.imencode(".jpg", pictures[0], [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
         step = self.record.add("saw", picture=jpeg, sort="video", asked=f"{track.colour} {track.name}".strip())
