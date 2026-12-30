@@ -40,6 +40,7 @@ LATE_S = 5.5                    # the window of a sign that went by before it wa
 LINGER_S = 6.0                  # a sign the camera has walked past: what she found out about it is still read for this long
 ANSWER_S = 8.0                  # and this long the map may still take to answer about it
 log = logging.getLogger("aurelia.hud")
+COUNTRY_KM = 250.0           # so much is shown around it when only the country is known
 TITLE_SAYS = "the page's title says so"
 _RANK = {signs.BUILDING: 3, signs.STREET: 2, signs.ROAD: 1}
 
@@ -599,8 +600,9 @@ class Ambient(QObject):
         land = country_name(where.country) if where.country and not where.wide else ""
         story = Story(PLACE_STORY, where.name[:60], ttl_seconds=600)
         spots = [(where.lat, where.lon, where.name[:40]), *((f.lat, f.lon, f.name[:30]) for f in self.behind.values() if f is not None and (f.lat or f.lon))][:8]
-        story.map("map", "WHERE THIS IS", [{"id": f"p{n}", "lat": lat, "lon": lon, "label": label, "severity": "info" if n == 0 else "neutral"} for n, (lat, lon, label) in enumerate(spots)],
-                  region=", ".join(filter(None, (where.name, land))), slot="primary_left")
+        story.map("map", "WHERE THIS IS", [{"id": f"p{n}", "lat": lat, "lon": lon, "label": label, "severity": "info" if n == 0 else "neutral",
+                                                **({"radius_km": COUNTRY_KM} if n == 0 and where.wide else {})} for n, (lat, lon, label) in enumerate(spots)],       # no street map of a town nobody named
+                  region=f"{where.name}. Which town, I do not know" if where.wide else ", ".join(filter(None, (where.name, land))), slot="primary_left")
         story.actions("go", "GO THERE", {"globe": "Stand there on the globe"}, slot="primary_left")
         if where.how != TITLE_SAYS:             # the name stands under the map: only what she worked out herself is explained
             story.entity("place", "HOW I KNOW", "generic", where.name[:60], {"Because": where.how}, slot="primary_left")

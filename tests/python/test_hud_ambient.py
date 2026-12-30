@@ -659,6 +659,7 @@ def test_a_country_in_the_title_puts_the_video_on_the_map(app, helper, playing):
     assert ambient.where.name == "Taiwan" and ambient.where.country == ambient.land == "TW" and ambient.where.wide and not ambient.placed
     windows = {w.id: w for w in helper.manager.stories[ambient_module.PLACE_STORY].scene.windows}
     assert "Taiwan, Taiwan" not in str(windows["map"].payload)
+    assert "250" in str(windows["map"].payload) and "Which town, I do not know" in str(windows["map"].payload)     # the country, and not the streets of its largest city
     assert "place" not in windows                                               # that the title says so needs no window
     ambient._placed.emit(ambient_module.Where("Tainan", 22.99, 120.2, "TW", "a sign says so"))
     app.processEvents()

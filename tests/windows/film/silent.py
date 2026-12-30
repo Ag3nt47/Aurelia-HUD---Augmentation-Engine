@@ -498,7 +498,7 @@ def over_istanbul():
     leave()
 
 
-def market():  # Taiwan
+def market():  # Shengli, Taiwan
     street("market", "motorcycle|scooter|car|bicycle|truck|person", 90)
 
 
