@@ -26,7 +26,7 @@ from ..control.operator import Ask, Operator
 from ..control.policy import AUTONOMY
 from ..mind.braid import Braid, topic
 from ..mind.brain import BrainError, choose_brain
-from ..mind import mood, natural, spoken, sums
+from ..mind import followups, mood, natural, reading, spoken, sums
 from ..mind.agenda import local_now
 from ..mind.commands import Command, called, orders, understand, straight
 from ..mind.places import distance_km, far
@@ -36,7 +36,7 @@ from ..mind.tools import ESSENTIAL, Hands, Memory, definitions
 from ..mind.scholar import OWN_DEEDS
 from ..mind.chat import Chat, Scene
 from ..mind.reading import box_of, card_of, read, worth_reading
-from ..mind.understanding import Attention, attend, names
+from ..mind.understanding import Attention, _sentences, attend, names
 from ..mind.voice import Hearing, Microphone, Speaker, open_ear
 from ..reticle import space
 from ..reticle.annotate import Marks
@@ -83,6 +83,7 @@ BOARD_STAYS_MS = 14000
 RESTLESS_S = 20                 # out of the way twice within this, and she stays
 DETAIL_MS = 130                  # after the lock, before the box comes: passing over things brings up nothing
 COPIED_S = 120.0
+READ_AT_ONCE, READ_ON_S = 4, 240.0      # an article is read out this many sentences at a time, and "go on" means the next of them for this long
 HELP_READ_S = 12.0          # so long her list of keys stays whatever one does; after that it goes with the next lock            # so long "this" means what was copied and asked about
 INSIGHT_EVERY_S = 18.0
 _DEICTIC = ("this", "that", "these", "those", "here", "screen", "see", "look", "it ", "it?", "window", "page", "picture", "image", "what")
@@ -249,6 +250,7 @@ class Assistant(QObject):
         self._back.connect(self._take_back)
         self._heard.connect(self._on_heard)
         self._of_this: Optional[tuple[Command, float]] = None   # the last question about what the reticle is on, for "and this one?"
+        self._read_from: Optional[tuple[list[str], int, float]] = None      # an article she is reading out: its sentences, how far she is, and since when
         self.hearing.names = self._names_at_hand
         self._began.connect(self._on_began)
         self._level.connect(self._on_level)
@@ -619,6 +621,7 @@ class Assistant(QObject):
     def hear(self, text: str, *, typed: bool) -> None:
         """Something the person said or typed: an order to the HUD, or something to think about."""
         self.research.record.add("heard", text=text, typed=typed)
+        self.chat.turn()
         self.heard = (*[h for h in self.heard if time.monotonic() - h[1] < 90][-3:], (text, time.monotonic()))        # what stood in her own bar a moment ago is no sign in a video
         natural.feel(mood.pace(self.feels()))           # an answer over something grave is given quietly
         if self.ignoring and (typed or called(text)[0]):
@@ -634,6 +637,10 @@ class Assistant(QObject):
         order = understand(text)
         if order is None and self._of_this is not None and AND_THIS.fullmatch(text) and time.monotonic() - self._of_this[1] < 600:
             order = self._of_this[0]    # "and this one?": the same question, about what is under the pointer now
+        if order is None and (after := followups.meant(text, self._around())) is not None:
+            order, text = after.order, after.words or text      # a short word after an answer: the order it stands for, about what the talk is on
+        elif order is not None and order.name == "map" and order.text.lower() in ("it", "that", "this") and self.guide.meant() is None and self._around().picture:
+            order = Command("where_taken", text)                # "where is that", of a photo: where it is has to be worked out first
         if order is not None and order.name in ASKED_OF_THIS:
             self._of_this = (order, time.monotonic())
         if order is not None and order.name not in ("yes", "no"):
@@ -795,7 +802,7 @@ class Assistant(QObject):
             self.say(self._counted(name, order.text))
         elif name == "notes":
             self.show_notes()
-        elif name in ("agenda", "remind", "home", "map", "route", "far", "time_in", "weather", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off"):
+        elif name in ("agenda", "remind", "home", "map", "route", "far", "time_in", "weather", "trip", "pages", "save_workspace", "prepare", "finished", "streets_on", "streets_off", "directions", "directions_open"):
             return self.guide.obey(order)
         elif name in ("look_up", "call_it", "ask", "figure", "needs", "learned", "store", "research_on", "research_off", "record_on", "record_off", "check", "skin", "abilities", "get_ability", "drop_ability", "clear_up", "how_sure", "seek", "eyes_only", "all_tools", "file_facts",
                       "follow", "follow_off", "follow_one", "passed", "for_sale", "track_flight", "overhead", *PROOFS):
@@ -818,6 +825,16 @@ class Assistant(QObject):
             self.marks.clear()
         elif name == "clear_windows":
             self.clear_windows()
+        elif name == "close_mine":
+            mine = self._under_pointer()
+            if mine is None:
+                return self.by_hand("close_window", "window")
+            self._take_back(mine)
+        elif name == "shorter":
+            short = self.chat.shorter()
+            self.say(short or "That was the short of it.")
+        elif name in ("read_page", "read_on", "read_off"):
+            return self._read_out(name)
         elif name in ("mute", "unmute"):
             self.manager.set_muted(name == "mute")
             self.say("Captions only." if name == "mute" else "I am back.")
@@ -1919,6 +1936,60 @@ class Assistant(QObject):
         elif getattr(self, "_read_last", None) and time.monotonic() - self._read_last[1] < 60:
             text = self._read_last[0]
         return mood.of(text)
+
+    def _around(self) -> followups.Around:
+        """What a short word after an answer can be about: what she found under the reticle, a place she knows for it, the
+        article at hand, what she said last, a window of hers under the pointer."""
+        look = self.research.scholar.look or self.research.scholar.standing
+        named = look is not None and bool(look.name) and look.state != "nothing"
+        looking = not (self.aside or self.senses.paused)
+        box = self.box.text if self.box is not None and looking else ""
+        reading_out = self._read_from is not None and time.monotonic() - self._read_from[2] < READ_ON_S
+        said = bool(self.chat._speaking or self.chat.last)
+        try:
+            article = self.research.proof.desk._at_hand(near=True) is not None
+        except Exception:               # nothing in front that could be one
+            article = False
+        return followups.Around(named=named, picture=named and look.about == "picture" or self._on_picture() is not None, place=self.guide.meant() is not None, article=article,
+                                text=reading.worth_reading(box), said=said, own=self._under_pointer() is not None, reading=reading_out)
+
+    def _under_pointer(self) -> Optional[str]:
+        """The story of hers whose window the pointer is on."""
+        at = QCursor.pos()
+        for name, story in self.manager.stories.items():
+            if story.state == "open" and any(frame.isVisible() and frame.geometry().contains(at) for frame in story.frames.values()):
+                return name
+        return None
+
+    def _read_out(self, name: str) -> bool:
+        """The article at hand, read aloud a few sentences at a time: "read the article", "go on", "that is enough"."""
+        if name == "read_off":
+            self._read_from = None
+            self.speaker.stop()
+            self.say("All right.")
+            return True
+        if name == "read_page":
+            article = self.research.proof.desk._at_hand()
+            written = [s for s in _sentences(article.text) if len(s.split()) >= 4] if article is not None and article.text else []
+            if not written:
+                if self.talk.brain is not None:
+                    return False
+                self.say("I have no article here to read. Rest the reticle in its text, and ask again.")
+                return True
+            self._read_from = (written, 0, time.monotonic())
+        if self._read_from is None:
+            return False
+        written, at, _ = self._read_from
+        part = written[at:at + READ_AT_ONCE]
+        for sentence in part:
+            self.say(sentence)
+        at += len(part)
+        if at >= len(written):
+            self._read_from = None
+            self.say("That is the end of it." if part else "That was all of it.")
+        else:
+            self._read_from = (written, at, time.monotonic())
+        return True
 
     def _scene_now(self) -> Scene:
         """What she has to go on for an answer that needs no model: what the reticle is on, the box of text it is in, and what she found."""

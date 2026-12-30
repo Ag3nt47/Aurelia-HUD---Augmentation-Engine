@@ -60,7 +60,7 @@ _SORRY = re.compile(r"(?:sorry|my bad|oops|never ?mind|forget it|ignore that)[.!
 _AGAIN = re.compile(r"(?:(?:say|repeat) (?:that|it)(?: again)?|(?:come|say) again|again|what(?: did you say| was that)?|pardon(?: me)?|sorry\?|i (?:didn'?t|did not) (?:catch|hear|get) that|once more|repeat)[?.!\s]*", re.IGNORECASE)
 _MORE = re.compile(r"(?:(?:tell me |say |give me )?(?:some |a bit |a little )?more(?: about (?:it|this|that))?|go on|continue|and\??|what else(?: is there| do you (?:have|know))?|anything else|keep going|and then)[?.!\s]*", re.IGNORECASE)
 _WHY = re.compile(r"(?:why(?: is that| so| not)?|how come|how do you know(?: that)?|says who|where (?:is|did) (?:that|this|it) (?:from|come from)|what(?:'s| is) your source)[?.!\s]*", re.IGNORECASE)
-_READ = re.compile(r"(?:read|read out|read aloud) (?:this|that|it|the (?:text|paragraph|box|note|mail|email|message|page))(?: (?:out(?: loud)?|aloud|to me|for me))*[.!\s]*|read (?:to me|it to me|me (?:this|that))[.!\s]*", re.IGNORECASE)
+_READ = re.compile(r"(?:read|read out|read aloud) (?:this|that|it|the (?:text|paragraph|box|note|mail|email|message|page|article|story|caption|write-?up))(?: (?:out(?: loud)?|aloud|to me|for me))*[.!\s]*|read (?:to me|it to me|me (?:this|that))[.!\s]*", re.IGNORECASE)
 _GIST = re.compile(r"(?:what does (?:this|that|it|the (?:text|paragraph|box|note|mail|email|message|article|page|story)) say|what(?:'s| is) (?:this|that|it|the (?:text|paragraph|note|mail|email|message)) (?:about|saying)|"
                    r"(?:summari[sz]e|sum up|gist of|give me the gist of|short version of|shorten|explain) (?:this|that|it|(?:the|this) (?:text|paragraph|box|note|mail|email|message|article|page|story))|tl;?dr|"
                    r"what(?:'s| is) (?:the gist|the point|it about|in (?:this|that|here))|sum(?: it)? up|in short)[?.!\s]*", re.IGNORECASE)
@@ -150,6 +150,19 @@ class Chat:
         self._turn += 1
         return ways[self._turn % len(ways)]
 
+    def turn(self) -> None:
+        """Something is said to her: what she said since the last time is her last turn now. An order is answered without a
+        word of this talk, so the turns are counted here and not by the replies."""
+        if self._speaking:
+            self.last, self._speaking = self._speaking, []
+
+    def shorter(self) -> Optional[str]:
+        """What she said in her last turn, in one sentence. None when she said nothing, or no more than that."""
+        from .followups import first_sentence
+        said = self._speaking or self.last
+        short = first_sentence(said)
+        return short if short and len(short) < len(" ".join(said).strip()) else None
+
     def taken(self) -> Optional[Command]:
         """A yes to what she offered."""
         offer, self.offer = self.offer, None
@@ -225,6 +238,9 @@ class Chat:
             return Reply(["I am not looking at the screen just now. Say look again, and ask me once more."])
         if _READ.fullmatch(text):
             if not reading.worth_reading(scene.box):
+                if scene.name and (written := _sentences(scene.text)):       # on a picture there is no text to read: what she found on it is read
+                    self.told[scene.name or scene.subject] = min(len(written), 4)
+                    return Reply(_first(written, 4))
                 return self._nothing_to_read(scene)
             return Reply(_first(_sentences(scene.box), 12))
         if _GIST.fullmatch(text) or _WANTS.search(text) and reading.worth_reading(scene.box):

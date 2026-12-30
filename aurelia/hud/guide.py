@@ -24,6 +24,11 @@ from ..mind.understanding import Attention
 from ..mind.workspace import Workspaces, kind_of, what_is_open
 from ..spatial.streets import streets
 
+#: Words that name no place and stand for one: what the talk is on.
+THAT = ("this", "that", "it", "here", "there", "that place", "this place", "that one", "this one")
+WORKED_OUT_S = 600.0            # a place worked out from a photo is what "there" means for this long
+BY_ROAD_KM = 1500.0             # up to here a route by road is offered, beyond it a trip
+
 log = logging.getLogger("aurelia.hud")
 LEVELS = ("off", "show", "think")
 THINK_EVERY_S = 150.0
@@ -298,7 +303,12 @@ class Guide(QObject):
             self.host.memory.add(f"Home is {place.full}")
             say(f"Home is {place.name}. I will measure from there.")
         elif order.name == "map":
-            place = look_up(text) if text.lower() not in ("this", "that", "it", "here", "there") else self._here()
+            place = look_up(text) if text.lower() not in THAT else self.meant()
+            if place is None and text.lower() in THAT:
+                if self.host.talk.brain is not None:
+                    return False
+                say("I know of no place here. Rest on its name, or say which place you mean.")
+                return True
             if place is None:
                 return False
             self._last_place, self._unasked = place, ""       # asked for: it stays when a video starts
@@ -313,18 +323,23 @@ class Guide(QObject):
             self.show(self.foresight.map(places[0], along=places[1:4], way=True), quiet=len(places) == 2)
         elif order.name == "far":
             return self._how_far(text)
+        elif order.name in ("directions", "directions_open"):
+            return self._way(order)
         elif order.name == "weather":
-            place = (look_up(text) or heard_as(text)) if text else self.foresight.atlas.home or self._last_place
+            there = text.lower() in THAT
+            place = self.meant() if there else (look_up(text) or heard_as(text)) if text else self.foresight.atlas.home or self._last_place
             if place is None:
-                say("Where? I do not know your home yet. Say my home is, and the town." if not text else f"I do not know where {text} is.")
+                say("Where is there? Rest on the place, or name it." if there else "Where? I do not know your home yet. Say my home is, and the town." if not text else f"I do not know where {text} is.")
                 return True
             self._last_place = place
             threading.Thread(target=self._weather, args=(place,), name="aurelia-weather", daemon=True).start()
         elif order.name == "time_in":
-            place = look_up(text) or heard_as(text)
+            place = self.meant() if text.lower() in THAT else look_up(text) or heard_as(text)
+            if place is not None and not place.zone and (place.lat or place.lon):
+                place = look_up(f"{place.lat:.4f}, {place.lon:.4f}") or place       # a spot she worked out: the clock of the town it is in
             there = place.clock() if place else None
             if there is None:
-                say(f"I do not know where {text} is.")
+                say("Where is there? Rest on the place, or name it." if text.lower() in THAT and place is None else f"I do not know what time it is in {place.name}." if place else f"I do not know where {text} is.")
                 return True
             here = local_now()
             ahead = (there.utcoffset() - here.utcoffset()).total_seconds() / 3600
@@ -393,7 +408,11 @@ class Guide(QObject):
     def _how_far(self, text: str) -> bool:
         """From one place to another: both named, or one named and the other home, what the reticle is on, or the last map."""
         named = ends_of(text) if re.search(r"\b(?:from|to|and)\b", text, re.IGNORECASE) else []
-        there = named[1] if len(named) > 1 else look_up(re.sub(r"^(?:from|to)\s+", "", text, flags=re.IGNORECASE))
+        plain = re.sub(r"^(?:is|are|away|from|to)\s+", "", text.strip(), flags=re.IGNORECASE).strip(" ?.!").lower()
+        there = named[1] if len(named) > 1 else self.meant() if plain in THAT else look_up(re.sub(r"^(?:from|to)\s+", "", text, flags=re.IGNORECASE))
+        if there is None and plain in THAT and self.host.talk.brain is None:
+            self.host.say("How far is what? Rest on the place, or name it.")
+            return True
         if there is None:
             return False
         near = named[0] if len(named) > 1 else next((p for p in (self.foresight.atlas.home, self._here(), self._last_place) if p is not None and p.key != there.key), None)       # from home, where she knows it
@@ -429,6 +448,61 @@ class Guide(QObject):
         from ..mind.places import find
         attention = self.host.attention
         return next(iter(find(f"{attention.sentence} {attention.thing}", around=attention.text) or find(attention.text)), None) if attention else None
+
+    def meant(self):
+        """The place that "it", "that" and "there" stand for when nothing is named: one named under the reticle; where she
+        worked the photo in front out to be; the landmark she found the picture to be of; where the playing video is; the
+        place last shown or asked about. None when she knows of none."""
+        from ..mind.places import Place
+        here = self._here()
+        if here is not None:
+            return here
+        research = self.host.research
+        worked_out = research.proof.whereabouts.last
+        if worked_out is not None and time.monotonic() - worked_out[0] < WORKED_OUT_S and worked_out[1].spot is not None:
+            return worked_out[1].spot
+        look = research.scholar.look or research.scholar.standing
+        if look is not None and look.name and look.state != "nothing" and look.sort == "place" and look.sure != "no":
+            spots = look.found.spots if look.found is not None else []
+            name = re.split(r" or |, ", look.name)[0]
+            if spots and (spots[0].get("lat") or spots[0].get("lon")):
+                return Place(name, lat=float(spots[0]["lat"]), lon=float(spots[0]["lon"]), exact=True)
+            if found := look_up(name):
+                return found
+        where = research.ambient.where
+        if where is not None:
+            return Place(where.name, where.country, lat=where.lat, lon=where.lon, exact=where.exact)
+        return self._last_place
+
+    def _way(self, order: Command) -> bool:
+        """"How do I get there": how far it is and in which direction, the line on a map, and the offer of a route by road,
+        which a routing site works out and she does not."""
+        say = self.host.say
+        if order.name == "directions_open":
+            self._open([order.text])
+            return True
+        text = order.text.strip()
+        there = self.meant() if text.lower() in THAT or not text else look_up(text) or heard_as(text)
+        if there is None:
+            if self.host.talk.brain is not None:
+                return False
+            say("Where to? Rest on the place, or name it.")
+            return True
+        home = self.foresight.atlas.home
+        if home is None or home.key == there.key:
+            say(f"From where? Say my home is, and the town, and I plot the way to {there.name}." if home is None else f"{there.name} is where you are.")
+            return True
+        km = distance_km(home, there)
+        self._last_place = there
+        self._say_far(home, there)
+        self.show(self.foresight.map(home, along=[there], way=True), quiet=True)
+        if km <= BY_ROAD_KM:
+            say("I do not work out roads myself. Shall I open the route by road?")
+            self.host.chat.offer = Command("directions_open", f"https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={home.lat:.5f}%2C{home.lon:.5f}%3B{there.lat:.5f}%2C{there.lon:.5f}")
+        else:
+            say("That is a flight away. Shall I plan the trip?")
+            self.host.chat.offer = Command("trip", there.name)
+        return True
 
     # -- for a model ---------------------------------------------------------------------------------------------------------
     def show_map(self, place: str, also: list[str]) -> tuple[bool, str]:

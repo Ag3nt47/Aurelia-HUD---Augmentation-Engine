@@ -189,6 +189,8 @@ def answer(text: str, thing: str = "", sentence: str = "", box: str = "", now: O
     if _TOTAL.fullmatch(asked):
         found = money(box) or money(sentence)
         if len(found) < 2:
+            if re.fullmatch(r"sum (?:(?:it|this|that)(?: all)? )?up[?.!\s]*", asked, re.IGNORECASE):
+                return None                 # with nothing to add up, "sum it up" asks for the short of it
             return ["I see fewer than two amounts here to add up. Rest the reticle in the list or the paragraph that holds them."]
         kinds: dict[tuple[str, bool], list[float]] = {}
         for value, unit, front in found:

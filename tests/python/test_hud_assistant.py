@@ -1427,3 +1427,60 @@ def test_a_place_in_the_title_of_a_video_she_follows_brings_no_second_map(helper
             helper.guide.standing.pop(shown[0].story, None)
     finally:
         helper.research._video = None
+
+
+def test_short_words_after_an_answer_are_about_what_the_talk_is_on(app, helper, monkeypatch):
+    """"The time there", "how do I get there", "shorter", "close it", "read the article" and "go on" name nothing: each
+    stands for an order about the place last shown, what she said last, her window under the pointer, the article at hand."""
+    from aurelia.hud import assistant as module
+    from aurelia.mind.articles import Article
+    helper.talk.brain = None
+    said, shown, opened = [], [], []
+    say = helper.say
+    helper.say = lambda text, *a, **k: (said.append(text), helper.chat.said(text))[0]
+    helper.guide.show = lambda showing, quiet=False: shown.append(showing)
+    helper.guide._open = opened.append
+    helper.hear("what time is it there", typed=True)            # she knows of no place yet
+    assert said[-1].startswith("Where is there?")
+    helper.hear("show me a map of Lisbon", typed=True)
+    assert len(shown) == 1
+    helper.hear("what time is it there", typed=True)
+    assert said[-1].startswith("It is ") and "in Lisbon" in said[-1]
+    helper.hear("how do I get there", typed=True)
+    assert said[-1].startswith("From where?") and "Lisbon" in said[-1]
+    helper.hear("my home is Porto", typed=True)
+    helper.hear("how do I get there", typed=True)
+    assert any(line.startswith("Lisbon is 2") and "of Porto" in line for line in said[-2:]) and said[-1].endswith("Shall I open the route by road?"), said[-3:]
+    helper.hear("yes", typed=True)
+    assert opened and opened[-1][0].startswith("https://www.openstreetmap.org/directions?") and "%3B38.7" in opened[-1][0]
+    helper.hear("how far is that", typed=True)
+    assert said[-1].startswith("Lisbon is 2") and "of Porto" in said[-1]
+    helper.hear("shorter", typed=True)                          # one sentence is as short as it gets
+    assert said[-1] == "That was the short of it."
+    # What she said in her last turn, in one sentence
+    helper.hear("directions", typed=True)
+    assert said[-1].endswith("Shall I open the route by road?")
+    helper.hear("shorter", typed=True)
+    assert said[-1].startswith("Lisbon is 2") and said[-1].endswith("in a straight line.")
+    # An article at hand is read out a few sentences at a time
+    text = " ".join(f"This is sentence number {n} of the report." for n in range(1, 8))
+    monkeypatch.setattr(helper.research.proof.desk, "_at_hand", lambda near=False: None if near else Article("A report", text=text))
+    helper.hear("read the article", typed=True)
+    assert said[-module.READ_AT_ONCE:] == [f"This is sentence number {n} of the report." for n in range(1, module.READ_AT_ONCE + 1)]
+    helper.hear("go on", typed=True)
+    assert said[-2:] == ["This is sentence number 7 of the report.", "That is the end of it."]
+    helper.hear("read the article", typed=True)
+    helper.hear("that is enough", typed=True)
+    assert said[-1] == "All right." and helper._read_from is None
+    # Her own window under the pointer is what "close it" closes
+    from aurelia.spatial.storyteller import Story
+    story = Story("aurelia-test-note", "A note", ttl_seconds=60)
+    story.card("note", "table", "A note", {"columns": ["What"], "rows": [["x"]]}, slot="secondary_right")
+    helper.manager.handle(story.build(), narrate=False)
+    up = lambda: (there := helper.manager.stories.get("aurelia-test-note")) is not None and there.state == "open" and any(f.isVisible() for f in there.frames.values())
+    assert until(app, up)
+    frame = next(f for f in helper.manager.stories["aurelia-test-note"].frames.values() if f.isVisible())
+    monkeypatch.setattr(module.QCursor, "pos", staticmethod(lambda: frame.geometry().center()))
+    helper.hear("close it", typed=True)
+    assert until(app, lambda: helper.manager.stories.get("aurelia-test-note") is None or helper.manager.stories["aurelia-test-note"].state != "open")
+    helper.say = say
