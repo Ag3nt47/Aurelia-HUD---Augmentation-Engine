@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from ..sense.profile import Profile
-from .brain import OLLAMA, SEES, Brain, BrainError, Call, OpenBrain, Reply, Result, _best
+from .brain import OLLAMA, SEES, Brain, BrainError, Call, OpenBrain, Reply, Result, Tool, _best
 from .fetch import AGENT
 
 log = logging.getLogger("aurelia.mind")
@@ -232,6 +232,14 @@ class Armour(Brain):
         self.main.release()
         if self.spare is not None:
             self.spare.release()
+
+    def exchange(self, gone: Callable[[str], bool], new: list[Tool]) -> None:
+        self.main.exchange(gone, new)
+        if self.spare is not None:
+            self.spare.exchange(gone, new)
+
+    def aside(self, system: str) -> Optional[Brain]:
+        return self.active.aside(system)
 
     def say(self, text: str, jpeg: Optional[bytes] = None) -> None:
         for old in self.log[-1:]:           # pictures and all that went along are for one turn only
