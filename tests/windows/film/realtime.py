@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 
-VIDEO = sys.argv[2] if len(sys.argv) > 2 else "metro"
+VIDEO = sys.argv[2] if len(sys.argv) > 2 else "lukla"
 sys.argv = [sys.argv[0], sys.argv[1], "d"]
 import silent  # noqa: E402
 import take  # noqa: E402
@@ -78,6 +78,39 @@ print('CARD runs as', type(nets._net('tracker','following.onnx',True)).__name__,
     print(done.stdout, done.stderr[-900:], flush=True)
 
 
+def with_her(name, env, ffmpeg):
+    errors = open(OUT / "app.log", "w", encoding="utf-8")
+    app = subprocess.Popen([sys.executable, str(take.HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--no-updates", "--voice", "system", "--no-sounds", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
+    try:
+        ends = time.time() + 60
+        while time.time() < ends and not (OUT / "where.json").is_file():
+            time.sleep(0.5)
+        take.move(900, 500, 0.5)
+        time.sleep(25)                          # she wakes, finds the video and makes her networks
+        began, before = time.time(), busy()
+        for n in range(5):
+            take.move(700 + 120 * n, 480 + 30 * (n % 2), 0.6)
+            time.sleep(6)
+        told(name, began, time.time(), before)
+        log = (OUT / "app.log").read_text(encoding="utf-8", errors="replace")
+        print("REAL", name, "read", log.count("a kept picture took"), "looks", log.count("a look took"), "stood still", log.count("STOOD STILL"), flush=True)
+        if not ffmpeg:
+            return
+        camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", "30", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "camera.mkv")],
+                                  creationflags=subprocess.HIGH_PRIORITY_CLASS, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(4)
+        began, before = time.time(), busy()
+        time.sleep(20)
+        told(name + " and a camera", began, time.time(), before)
+        camera.communicate(b"q", timeout=30)
+        print("REAL she is", "running" if app.poll() is None else f"gone: {app.poll()}", flush=True)
+    finally:
+        app.kill()
+        app.wait()
+        (OUT / "where.json").unlink(missing_ok=True)
+        time.sleep(4)
+
+
 def main():
     import imageio_ffmpeg
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
@@ -104,29 +137,9 @@ def main():
     began, before = time.time(), busy()
     time.sleep(25)
     told("the video alone", began, time.time(), before)
-    errors = open(OUT / "app.log", "w", encoding="utf-8")
-    app = subprocess.Popen([sys.executable, str(take.HERE / "app.py"), "--profile", "balanced", "--brain", "none", "--no-updates", "--voice", "system", "--no-sounds", "--touch", "off", "--verbose"], env=env, stdout=errors, stderr=errors)
-    try:
-        ends = time.time() + 60
-        while time.time() < ends and not (OUT / "where.json").is_file():
-            time.sleep(0.5)
-        take.move(900, 500, 0.5)
-        time.sleep(25)                          # she wakes, finds the video and makes her networks
-        began, before = time.time(), busy()
-        for n in range(5):
-            take.move(700 + 120 * n, 480 + 30 * (n % 2), 0.6)
-            time.sleep(6)
-        told("her", began, time.time(), before)
-        camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", "30", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "camera.mkv")],
-                                  creationflags=subprocess.HIGH_PRIORITY_CLASS, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(4)
-        began, before = time.time(), busy()
-        time.sleep(20)
-        told("her and a camera", began, time.time(), before)
-        camera.communicate(b"q", timeout=30)
-        print("REAL she is", "running" if app.poll() is None else f"gone: {app.poll()}", flush=True)
-    finally:
-        app.kill()
+    # Each way twice, by turns: the computer itself is not always as fast.
+    for turn, levels in enumerate(("0,-1", "here", "0,0", "0,-1", "here", "1,-1")):
+        with_her(f"her {levels}", {**env, "FILM_LEVELS": levels}, ffmpeg if turn in (0, 1) else "")
     log = (OUT / "app.log").read_text(encoding="utf-8", errors="replace")
     if "Traceback" in log:                  # what went wrong, the first time
         lines = log[log.index("Traceback"):].splitlines()

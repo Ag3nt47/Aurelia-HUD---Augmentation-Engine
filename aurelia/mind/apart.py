@@ -27,7 +27,7 @@ from ..child import Child, Pipe
 log = logging.getLogger("aurelia.mind")
 ON = sys.platform == "win32"            # elsewhere a thread cannot be put behind the others like this in the first place
 #: How far each process stands behind, all of its threads alike: none of them can hold up another.
-LEVELS = {True: 1, False: 0}
+LEVELS = {True: 0, False: -1}
 OPEN_S, RUN_S = 90.0, 300.0             # longer than this no answer comes any more
 
 

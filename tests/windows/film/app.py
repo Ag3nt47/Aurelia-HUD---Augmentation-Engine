@@ -19,6 +19,13 @@ import aurelia.reticle.annotate  # noqa: E402
 for module in (aurelia.reticle.annotate, aurelia.hud.visor, aurelia.hud.sweep):
     module.keep_out_of_captures = window.keep_out_of_captures
 
+from aurelia.mind import apart  # noqa: E402
+
+if levels := os.environ.get("FILM_LEVELS"):         # only where it is measured how far behind the networks should stand
+    apart.ON = levels != "here"
+    if apart.ON:
+        apart.LEVELS = {soon: int(level) for soon, level in zip((True, False), levels.split(","))}
+
 from PySide6.QtCore import QTimer  # noqa: E402
 
 import aurelia.mind.natural as natural  # noqa: E402
