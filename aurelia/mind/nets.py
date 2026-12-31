@@ -18,7 +18,7 @@ from typing import Any, Callable, Iterable, Optional
 import numpy as np
 
 from .. import quiet
-from . import card
+from . import apart, card
 from .abilities import Abilities
 
 Box = tuple[int, int, int, int]                 # left, top, width, height
@@ -59,17 +59,12 @@ class Nets:
         self._lock, self._used = threading.RLock(), 0.0
 
     def _net(self, key: str, name: str, soon: bool = False) -> Any:
-        import onnxruntime
         with self._lock:
             self._used = time.monotonic()
             if (key, name, soon) not in self._held:
-                options = onnxruntime.SessionOptions()
-                options.intra_op_num_threads = self.threads
-                options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-                options.log_severity_level = 3
                 path = self.abilities.file(key, name)
-                self._held[key, name, soon] = card.session(path, lambda: quiet.workers(lambda: onnxruntime.InferenceSession(str(path), options, providers=["CPUExecutionProvider"]),
-                                                                                      quiet.SOON if soon else quiet.LOWEST))
+                here = lambda: apart.load(str(path), self.threads, False, quiet.SOON if soon else quiet.LOWEST)      # noqa: E731
+                self._held[key, name, soon] = card.session(path, lambda: apart.session(path, self.threads, soon, here))
             return self._held[key, name, soon]
 
     def rest(self, after_s: Optional[float] = None) -> None:

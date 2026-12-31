@@ -18,8 +18,8 @@ from .. import quiet
 
 log = logging.getLogger("aurelia.hud")
 #: Linux and macOS: niceness, where less is more.
-_NICE = {"video": 0, "ahead": -8, "helper": -4, "normal": 0, "behind": 10}
-_CLASS = {"video": 0x20, "ahead": 0x8000, "helper": 0x8000, "normal": 0x20, "behind": 0x4000}  # above normal twice, normal, below normal
+_NICE = {"video": 0, "ahead": -8, "helper": -4, "normal": 0, "behind": 10, "apart": 5}
+_CLASS = {"video": 0x20, "ahead": 0x8000, "helper": 0x8000, "normal": 0x20, "behind": 0x4000, "apart": 0x4000}  # above normal twice, normal, below normal
 
 
 def take(level: str, pid: int = 0) -> bool:

@@ -28,7 +28,7 @@ import numpy as np
 
 from .. import quiet
 from ..spatial.paths import store_dir
-from . import fetch
+from . import apart, fetch
 
 SOURCE = "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e350003/"
 log = logging.getLogger("aurelia.mind")
@@ -293,16 +293,8 @@ class Eyes:
             self.nots = []
 
     def _session(self, name: str):
-        import onnxruntime
-        options = onnxruntime.SessionOptions()
-        options.intra_op_num_threads = self.threads
-        options.add_session_config_entry("session.intra_op.allow_spinning", "0")     # an idle core stays idle
-        options.log_severity_level = 3
-        if name in QUICK:           # measured: 620 MB held and 1.1 s to read without these, 400 MB and 0.5 s with; a look takes the same
-            options.add_session_config_entry("session.disable_prepacking", "1")
-            options.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_BASIC
-        # The version that comes with the graphics card (1.24) fails over this one step on half-precision models, and reads them without it.
-        return quiet.workers(lambda: onnxruntime.InferenceSession(str(self.folder / name), options, providers=["CPUExecutionProvider"], disabled_optimizers=["SimplifiedLayerNormFusion"]))
+        path, quick = self.folder / name, name in QUICK
+        return apart.session(path, self.threads, False, lambda: apart.load(str(path), self.threads, quick), quick)
 
     def rest(self) -> None:
         """Gives the memory back after a while without pictures."""

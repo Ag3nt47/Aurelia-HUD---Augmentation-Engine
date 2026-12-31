@@ -208,10 +208,7 @@ turns = Turns()
 
 @contextlib.contextmanager
 def counting(level: int = LOWEST) -> Iterator[None]:
-    """Around the counting itself, which leaves Python's lock alone."""
+    """Around the counting itself. The thread that asks for it stays level with the rest: put behind, it could be stopped with Python's
+    turn in its hand, and the HUD stood still until it went on. What has to stand behind runs apart (see ``mind.apart``)."""
     with turns.turn(level > LOWEST):
-        mine(level)
-        try:
-            yield
-        finally:
-            mine(NORMAL)
+        yield

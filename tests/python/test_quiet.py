@@ -27,15 +27,15 @@ def test_only_the_threads_a_network_brought_are_put_back():
         assert os.getpriority(os.PRIO_PROCESS, threading.get_native_id()) == own
 
 
-def test_counting_gives_back_what_it_took_even_when_it_fails(monkeypatch):
+def test_counting_never_puts_the_thread_that_asks_behind(monkeypatch):
     levels = []
     monkeypatch.setattr(quiet, "mine", levels.append)
     with pytest.raises(ValueError):
         with quiet.counting():
             raise ValueError
     with quiet.counting(quiet.SOON):
-        pass
-    assert levels == [quiet.LOWEST, quiet.NORMAL, quiet.SOON, quiet.NORMAL]
+        assert quiet.turns._busy[True] == 1
+    assert not levels and quiet.turns._busy == {True: 0, False: 0}
 
 
 def _tiny() -> bytes:
