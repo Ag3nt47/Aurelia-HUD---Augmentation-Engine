@@ -19,6 +19,7 @@ the answer in words. The globe opens over the video, so it does that only when a
 - A plane that is on the ground with its transponder off, or out of reach of the receivers, has no position. She says so, and the globe shows
   where the video was filmed instead, once she knows that.
 - The number has to be readable in the video. She does not guess one.
+- Where the register has no entry, she follows a plane only if an airline's name is painted on it.
 - An aircraft that belongs to a private person, or to a company that may hold it for one, is told by its type and never followed.
 
 The tail number is sent to the aircraft register and the open networks. "Turn off the plane trace", or the switch in the quick menu, ends it.

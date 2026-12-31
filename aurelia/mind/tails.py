@@ -47,7 +47,7 @@ READ_WELL = 0.92
 AIRLINES = {
     "Aer Lingus": "EI", "Aeroflot": "SU", "Aegean": "A3", "Aeroméxico": "AM", "Air Arabia": "G9", "Air Algérie": "AH", "Air Canada": "AC", "Air China": "CA", "Air Europa": "UX", "Air France": "AF", "Air India": "AI", "Air Malta": "KM",
     "Air New Zealand": "NZ", "Air Serbia": "JU", "Air Transat": "TS", "airBaltic": "BT", "AirAsia": "AK", "Alaska": "AS", "Alitalia": "AZ", "Allegiant": "G4", "American": "AA", "American Airlines": "AA", "ANA": "NH", "Asiana": "OZ",
-    "Austrian": "OS", "Avianca": "AV", "Azul": "AD", "British Airways": "BA", "Brussels Airlines": "SN", "Cathay Pacific": "CX", "Cebu Pacific": "5J", "China Airlines": "CI", "China Eastern": "MU", "China Southern": "CZ", "Condor": "DE",
+    "Austrian": "OS", "Avianca": "AV", "Azul": "AD", "British Airways": "BA", "Brussels Airlines": "SN", "Buddha Air": "U4", "Tara Air": "TB", "Yeti Airlines": "YT", "Cathay Pacific": "CX", "Cebu Pacific": "5J", "China Airlines": "CI", "China Eastern": "MU", "China Southern": "CZ", "Condor": "DE",
     "Copa": "CM", "Croatia Airlines": "OU", "Delta": "DL", "easyJet": "U2", "Edelweiss": "WK", "EgyptAir": "MS", "El Al": "LY", "Emirates": "EK", "Ethiopian": "ET", "Etihad": "EY", "Eurowings": "EW", "EVA Air": "BR", "FedEx": "FX",
     "Finnair": "AY", "Frontier": "F9", "Garuda Indonesia": "GA", "Gulf Air": "GF", "Hainan Airlines": "HU", "Hawaiian": "HA", "Iberia": "IB", "Icelandair": "FI", "IndiGo": "6E", "ITA Airways": "AZ", "Japan Airlines": "JL", "JetBlue": "B6",
     "Jet2": "LS", "Jetstar": "JQ", "Kenya Airways": "KQ", "KLM": "KL", "Korean Air": "KE", "Kuwait Airways": "KU", "LATAM": "LA", "LOT": "LO", "Lufthansa": "LH", "Luxair": "LG", "Malaysia": "MH", "Norwegian": "DY", "Oman Air": "WY",

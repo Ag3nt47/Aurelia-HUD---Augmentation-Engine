@@ -84,6 +84,24 @@ def test_a_plane_that_is_not_in_the_air_is_shown_where_it_was_filmed(app, helper
     assert states(trace)["live"] == "failed" and "not in the air" in helper.said[-1] and "filmed" in helper.said[-1]
 
 
+def test_an_airlines_name_on_the_plane_does_where_the_register_has_nothing(app, helper, trace, monkeypatch):  # noqa: F811
+    from aurelia.mind.skies import Aloft
+    monkeypatch.setattr(helper.research.scholar.lookup.skies, "one", lambda number: (Aloft("70a0b1", "", number, "", 27.7, 86.7, 9000.0, 250.0), True))
+    one = plane(trace, rows={"Registered in": "Nepal"}, spot=None)
+    trace._look()
+    assert states(trace)["live"] == "skipped" and "whose it is" in trace.words()
+    one.airline = "Tara Air"
+    trace._look()
+    assert until(app, lambda: trace._spot == (27.7, 86.7)) and states(trace)["live"] == "done" and trace._code == "70a0b1"
+
+
+def test_a_position_without_words_is_still_an_answer(app, helper, trace):  # noqa: F811
+    plane(trace)
+    trace._look()
+    helper.hear("where is that plane right now", typed=True)
+    assert until(app, lambda: any("9N-AIY" in said for said in helper.said))
+
+
 def test_what_belongs_to_a_person_is_never_followed(app, helper, trace, monkeypatch):  # noqa: F811
     asked = []
     monkeypatch.setattr(helper.research.scholar.lookup, "aircraft", lambda number: asked.append(number))

@@ -15,7 +15,7 @@ import time
 from ctypes import wintypes
 
 import take
-from take import AT, CREDITS, PORT, SITE, _reach, at, browse, click, front, hush, keys, mark, move, note, rest, say, shot, stroll, under, user, where
+from take import AT, CREDITS, PORT, SITE, _reach, at, browse, click, front, hush, keys, mark, move, note, rest, tell, shot, stroll, under, user, where
 
 # name -> the file on Wikimedia Commons, where the piece that is shown begins, how long it is, and the title of the page it
 # plays on. The town is in the title, as it is in the title of a video on any site: she is given nothing else.
@@ -500,7 +500,7 @@ def report(name, long=7.0):
 
 def all_she_read(name):
     """Everything written that she took down, in one table: to be held against what a person can read in the take."""
-    say("what signs did you see")
+    tell("what signs did you see", 1.0)
     if until(lambda: up("aurelia-signs"), 8):
         time.sleep(2.0)
         shot(f"read-{name}")
@@ -508,8 +508,7 @@ def all_she_read(name):
     if name == "lukla":                 # the plane trace: from the aircraft in the video to where it is now
         mark("trace", up=up("aurelia-trace"))
         shot(f"trace-{name}")
-        say("where is that plane right now")
-        time.sleep(6.0)
+        tell("where is that plane right now", 6.0)
         shot(f"trace-asked-{name}")
     keys("ctrl", "alt", "m")            # the quick menu: her version, the update button, every setting
     time.sleep(2.5)

@@ -14,9 +14,10 @@ from PySide6.QtCore import QTimer
 
 from ...mind.commands import Command
 from ...mind.lettering import ALOFT
-from ...mind.lookup import COMPANY, PRIVATE, UNSHOWN
+from ...mind.lookup import COMPANY, PRIVATE, UNSHOWN, Found
 from ...mind.places import Place, distance_km
 from ...mind.sightings import CALLSIGN, VEHICLE
+from ...mind.skies import Aloft, where
 from ...spatial.storyteller import Story
 from ..sightings import jpeg
 from . import Feature
@@ -133,11 +134,23 @@ class PlaneTrace(Feature):
     def _may(self) -> bool:
         """Whether it may be followed: never what belongs to a person, or what asked not to be shown."""
         rows = self.number.rows if self.number is not None else {}
-        return rows.get("Owner") not in (None, "", PRIVATE, COMPANY) and rows.get("Now") != UNSHOWN and self.hud.research.scholar.online
+        return (rows.get("Owner") not in (None, "", PRIVATE, COMPANY) or self._painted()) and UNSHOWN not in (rows.get("Now"), self._now) and self.hud.research.scholar.online
+
+    def _painted(self) -> bool:
+        """The register has no entry, but an airline's name is painted on it: so it is no private person's."""
+        return self.number is not None and not self.number.rows.get("Owner") and bool(self.plane.airline)
 
     def _ask_where(self) -> None:
         self._busy, self._heard_at, number = True, time.monotonic(), self.number.text
-        self.work(lambda: self.hud.research.scholar.lookup.aircraft(number), lambda found: self._heard(number, found))
+        lookup = self.hud.research.scholar.lookup
+
+        def by_the_paint() -> Found:
+            found, (now, answered) = Found(number, "aircraft", number), lookup.skies.one(number)
+            found.facts["Now"] = where(now) if now is not None and now.shown else UNSHOWN if now is not None else "not in the air, or out of reach of the receivers" if answered else "no tracker answered"
+            if now is not None and now.shown:
+                found.code, found.spots = now.hex, [{"lat": now.lat, "lon": now.lon, "label": number}] if now.lat is not None and now.lon is not None else []
+            return found
+        self.work(by_the_paint if self._painted() else lambda: lookup.aircraft(number), lambda found: self._heard(number, found))
 
     def _heard(self, number: str, found: Any) -> None:
         self._busy = False
@@ -158,18 +171,18 @@ class PlaneTrace(Feature):
         step("scan", "Scan the aircraft", "done" if plane.done or plane.name else "doing", plane.name or plane.title)
         step("tail", "Tail number", "done" if plane.tail else "doing", plane.tail)
         looked = number is not None and number.done
-        known = " · ".join(filter(None, (rows.get("Type") or getattr(number, "name", ""), rows.get("Owner"), rows.get("Registered in"))))
+        known = " · ".join(filter(None, (rows.get("Type") or getattr(number, "name", ""), rows.get("Owner") or self.plane.airline, rows.get("Registered in"))))
         step("register", "Register", "todo" if number is None else "doing" if not looked else "done" if known else "failed", known if looked and known else "not in the register I can ask" if looked else "")
         now = self._now or rows.get("Now", "")
         if not looked:
             step("live", "Live position", "todo")
-        elif not known or not rows.get("Owner"):
-            step("live", "Live position", "skipped", "without the register's entry I follow nothing")
+        elif not rows.get("Owner") and not self._painted():
+            step("live", "Live position", "skipped", "I don't know whose it is, so I don't follow it")
         elif not self._may():
             step("live", "Live position", "skipped", now or "not followed")
         elif self._spot or number.spot:
             moved = distance_km(Place("", lat=self._first[0], lon=self._first[1]), Place("", lat=self._spot[0], lon=self._spot[1])) if self._first and self._spot else 0.0
-            step("live", "Live position", "done", now + (f". {moved:,.0f} km further since I found it" if moved >= 1 else ""))
+            step("live", "Live position", "done", (now or "on the map") + (f". {moved:,.0f} km further since I found it" if moved >= 1 else ""))
         else:
             step("live", "Live position", "failed" if now else "doing", now)
         there = bool(looked and self._may() and (self._spot or number.spot))
@@ -221,6 +234,8 @@ class PlaneTrace(Feature):
             return f"{self.plane.tail}. I'm looking it up."
         steps = {step["id"]: step for step in self.steps()}
         live = steps["live"]
+        if live.get("output") == "on the map":
+            return f"{self.plane.tail} is where the map shows it."
         if live["state"] == "done":
             return f"{self.plane.tail} is at {live['output']}." if live["output"][:1].isdigit() else f"{self.plane.tail}: {live['output']}."
         return f"{self.plane.tail}: {live.get('output') or 'no position yet'}."
@@ -253,7 +268,7 @@ class PlaneTrace(Feature):
         number, code, spot, lookup, earth = self.number, self._code, self._spot or self.number.spot, self.hud.research.scholar.lookup, self.hud.research.proof.earth
 
         def find() -> tuple[str, str]:
-            known = code or lookup.aircraft(number.text).code
+            known = code or (lookup.skies.one(number.text)[0] or Aloft()).hex if self._painted() else code or lookup.aircraft(number.text).code
             if not known or not earth._have(True):          # she says herself that she fetches it
                 return "", "" if known else "I have no transponder code for it, so the globe can't follow it."
             there = earth.aircraft(known, spot)
