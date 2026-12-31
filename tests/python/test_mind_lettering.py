@@ -108,3 +108,18 @@ def test_a_line_in_lamps_is_the_one_read_most_often_on_any_tram():
     for at in (3.0, 4.0):
         mine.on_vehicle(2, "tram", [piece("H10", 200, 130, 0.9), piece("NG", 300, 300, 0.9), piece("23", 300, 200, 0.95)], at)
     assert mine.rows(1) == {LINE: "M10"} and mine.rows(2) == {LINE: "M10"}
+
+
+def test_three_figures_alone_on_a_tram_are_no_line_until_a_destination_stands_beside_them():
+    mine = Lettering()
+    for at in (0.0, 1.0):
+        mine.on_vehicle(1, "tram", [piece("236", 200, 130, 0.95), piece("9060", 300, 400, 0.95)], at)
+        mine.on_vehicle(2, "bus", [piece("245", 200, 130, 0.95), piece("Nordbahnhof", 330, 130, 0.95)], at)
+    assert mine.rows(1) == {NUMBER: "9060"}
+    assert mine.rows(2)[LINE] == "245"
+
+
+def test_bits_of_words_and_patterns_are_no_signs():
+    from aurelia.mind.sightings import garbled
+    assert garbled("ne ane") and garbled("ERDDERERD")
+    assert not any(garbled(sign) for sign in ("Tara Air", "Mississippi", "BANANA BAR", "Bar", "S+U-Bahnhof", "To let", "exit", "no entry"))

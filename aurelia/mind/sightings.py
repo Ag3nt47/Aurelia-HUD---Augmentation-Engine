@@ -148,6 +148,10 @@ def garbled(text: str) -> bool:
         return True                             # the address of a page, read off the browser
     if len(re.findall(r"[\u3400-\u9fff]", text)) == 1 and len(re.findall(r"[A-Za-z0-9]", text)) >= 4:
         return True                             # one Chinese character amid Latin letters: a drawing beside them
+    if re.fullmatch(r"[a-z]{1,3}(?: [a-z]{1,3})+", text.strip()):
+        return True                             # "ne ane": bits of a word, and nothing else
+    if any(len(word) >= 7 and len(set(word)) <= 3 for word in re.findall(r"[a-z]+", text.lower())):
+        return True                             # "ERDDERERD": a pattern, a grille
     words = re.findall(r"[A-Za-z]{2,}", text)
     odd = [w for w in words if re.search(r"[a-z][A-Z]", w) and not re.match(r"(?:Mc|Mac|De|La|Le)[A-Z]", w) or len(w) > 2 and not w.isupper() and not re.search(r"[aeiouyAEIOUY]", w) and w.lower() not in ("str", "blvd", "rd", "mrs", "ltd")]
     return len(words) >= 3 and len(odd) >= 0.4 * len(words)

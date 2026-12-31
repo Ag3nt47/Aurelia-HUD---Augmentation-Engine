@@ -226,6 +226,8 @@ class Lettering:
             text = mark.text
             if len(flat(text)) <= 2 and len(mark.moments) < 3:
                 continue                        # an NG and a 23: the corner of something, read alike twice
+            if re.fullmatch(r"\d{3}", text) and kind in ON_RAILS | {"bus"} and len(mark.moments) < 4 and not any(other.beside == text for other in marks):
+                continue                        # three figures with no destination beside them, seen briefly: a piece of the vehicle's own number, misread
             if _LINE.fullmatch(text) and not text[0].isdigit():
                 text = max((said for said in self._lines_like(text)), key=self.support)
             if kind in ALOFT:
