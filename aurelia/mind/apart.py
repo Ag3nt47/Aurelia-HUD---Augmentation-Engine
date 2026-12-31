@@ -26,6 +26,8 @@ from ..child import Child, Pipe
 
 log = logging.getLogger("aurelia.mind")
 ON = sys.platform == "win32"            # elsewhere a thread cannot be put behind the others like this in the first place
+#: How far each process stands behind, all of its threads alike: none of them can hold up another.
+LEVELS = {True: 1, False: 0}
 OPEN_S, RUN_S = 90.0, 300.0             # longer than this no answer comes any more
 
 
@@ -51,7 +53,7 @@ class _House:
         number, answer = self.number(), Future()        # type: ignore[var-annotated]
         with self._lock:
             if self._child is None:
-                self._child = Child("aurelia.mind.apart", ("soon" if self.soon else "behind",), self._came, self._ended, self._ended)
+                self._child = Child("aurelia.mind.apart", (str(LEVELS[self.soon]),), self._came, self._ended, self._ended)
                 self._child.start()
                 self.turn += 1
             child = self._child
@@ -165,11 +167,10 @@ def load(path: str, threads: int, quick: bool, level: int = quiet.LOWEST) -> Any
 
 
 # -- in the process itself ------------------------------------------------------------------------------------------------
-def main(soon: bool) -> None:
+def main(level: int) -> None:
     from ..hud import priority
     pipe = Pipe()
     priority.take("apart")
-    level = 1 if soon else 0                    # all threads of one process at one level: none of them can hold up another
     quiet.mine(level)
     held: dict[int, Any] = {}
     reading = threading.Lock()
@@ -199,4 +200,4 @@ def main(soon: bool) -> None:
 
 
 if __name__ == "__main__":
-    main("soon" in sys.argv[1:])
+    main(int(sys.argv[1]))
