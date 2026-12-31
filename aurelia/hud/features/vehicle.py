@@ -85,6 +85,11 @@ class VehicleScan(Feature):
             self.take_back()
         self._turn += 1
         self.one, self._since, self._last, self._asked, self._shown_at = one, now, None, 0.0, 0.0
+        self._point()
+
+    def _point(self) -> None:
+        """Her reader keeps to the vehicle that has the card, under the newest number it is followed by."""
+        self.hud.research.sightings.scanning = max(self.one.keys, key=lambda key: int(key[1:])) if self.one is not None else ""
 
     # -- which vehicle
     @staticmethod
@@ -168,6 +173,7 @@ class VehicleScan(Feature):
             self._closed.add(id(self.one))
             self.one = None
             return
+        self._point()
         self._ask()
         self._put(now)
 

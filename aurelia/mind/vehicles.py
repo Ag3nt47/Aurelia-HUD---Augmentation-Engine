@@ -32,6 +32,12 @@ _VEHICLE = re.compile(r"\b(?:car|cab|taxi(?:cab)?|van|minivan|SUV|jeep|limousine
 AHEAD = 0.002
 #: One that was taken for a car is something longer only when that stands well clear: a van from behind has much of a bus.
 FAR_AHEAD = 0.02
+#: An old car with its lamps and wheels in the open passes for a motorcycle or a truck with what finds things. What it looks like by far decides.
+OPEN_CAR = 0.012
+_CYCLES = {"motorcycle", "moped", "motor scooter", "scooter", "dirt bike", "sidecar"}
+_CARS = BODIES | {"taxi", "police car", "ambulance", "minivan"}
+#: Said of any old car on a field, when "vintage car" is as near.
+_LIKE_OLD, AS_NEAR = {"rally car", "race car", "hot rod"}, 0.012
 LEADS_BY = 0.006                # as a name for a photo must
 #: How crisp a view must be, once it is as small as the eye sees it. Of 95 sharp photos of cars nine in ten come to 35 and more, the same
 #: photos taken 200 pixels wide, a little blurred, and enlarged again to 11 at the most. In a walk through Lisbon near cars came to 45, far ones to 3 to 13.
@@ -98,10 +104,14 @@ def judge(eyes: Any, pictures: Sequence[Any], kind: str, but: Iterable[str] = ()
     every = eyes.judge(mean / max(float(np.linalg.norm(mean)), 1e-6), 60)
     every = replace(every, guesses=tuple(g for g in every.guesses if g.name.lower() not in but))
     there = max((g.score for g in every.guesses if g.sort in ("own", "car") or _VEHICLE.search(g.name)), default=0.0)
+    if kind in ("motorcycle", "truck") and "car" not in but:
+        cars = max((g.score for g in every.guesses if (g.sort == "car" or g.name.lower() in _CARS - {"van", "pickup truck"}) and g.name != "Ford F-150"), default=0.0)
+        own = max((g.score for g in every.guesses if g.name.lower() in (_CYCLES if kind == "motorcycle" else LONG["truck"] | {"truck"})), default=0.0)
+        kind = "car" if cars >= max(own + OPEN_CAR, LIKELY) else kind
     if kind == "car" or kind in LONG:
         what, lead = long_one(every, but)
         if kind == "car":
-            cars = max((g.score for g in every.guesses if g.sort == "car" or g.name.lower() in BODIES | {"taxi", "police car", "ambulance", "minivan"}), default=0.0)
+            cars = max((g.score for g in every.guesses if g.sort == "car" or g.name.lower() in _CARS), default=0.0)
             kind = what if what in ("tram", "bus", "train") and next(g.score for g in every.guesses if g.name.lower() in LONG[what]) >= max(cars, LIKELY) + FAR_AHEAD else kind
         elif what and lead >= AHEAD:
             kind = what
@@ -111,6 +121,9 @@ def judge(eyes: Any, pictures: Sequence[Any], kind: str, but: Iterable[str] = ()
     if kind in LONG:
         return Judged(replace(every, guesses=_one_of(kind, every)), kind, there >= LEAST_LONG)
     seen = fitting(every, kind)
+    if kind == "car" and seen.best is not None and seen.best.name in _LIKE_OLD:
+        old = next((g for g in seen.guesses if g.name == "vintage car" and g.score >= seen.best.score - AS_NEAR), None)
+        seen = replace(seen, guesses=(old, *(g for g in seen.guesses if g is not old))) if old is not None else seen
     good = [crisp(view) for view in views]
     if max(good, default=0.0) < FAIR and kind in ("car", "airplane", "boat", "motorcycle"):
         return Judged(replace(seen, guesses=()), kind, there >= LEAST)              # a smear: a car, and that is all anybody could say
@@ -131,6 +144,11 @@ def _one_of(kind: str, seen: Sight) -> tuple[Guess, ...]:
     if not fits:
         return own
     first = fits[0]
+    # The plain word stands beside its sorts and takes nothing from the first of them: a train that is as much a steam locomotive is one.
+    sorts = [g for g in fits if g.name.lower() != kind]
+    if first.name.lower() == kind and sorts and first.score - sorts[0].score < LEADS_BY and (len(sorts) == 1 or sorts[0].score - sorts[1].score >= 2 * LEADS_BY):
+        fits = sorts
+        first = fits[0]
     if len(fits) > 1 and first.score - fits[1].score < LEADS_BY or first.name in ("city bus", "subway train") or exact(first.name) and seen.chance < MAKE_CHANCE:
         return (*own, Guess(kind, "vehicle", first.score))      # "city bus" says no more than "bus" does, and a train by a platform is no more a subway for that
     return (*own, first)

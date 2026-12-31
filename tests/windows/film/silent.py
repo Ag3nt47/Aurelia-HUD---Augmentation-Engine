@@ -515,6 +515,8 @@ def all_she_read(name):
         shot(f"trace-{name}")
         tell("where is that plane right now", 6.0)
         shot(f"trace-asked-{name}")
+    if name != "motorway":
+        return
     keys("ctrl", "alt", "m")            # the quick menu: her version, the update button, every setting
     time.sleep(2.5)
     shot(f"menu-{name}")
@@ -612,8 +614,21 @@ def scanned(name, wanted, turns=2, long=6.0):
             shot(f"scan-{name}-{turn}-later")
         off()
         time.sleep(4.0)
+    caught_up(name)
     all_she_read(name)
     leave()
+
+
+def caught_up(name, long=35.0):
+    """The video is halted with a vehicle in it, so that she can go through what she kept; then it goes on."""
+    until(lambda: up("aurelia-vehicle"), 12)
+    keys(" ")
+    mark("halted", name=name)
+    time.sleep(long)
+    mark("caught up", name=name, card=up("aurelia-vehicle"))
+    shot(f"halted-{name}")
+    keys(" ")
+    time.sleep(3.0)
 
 
 def ferry():
@@ -621,7 +636,7 @@ def ferry():
 
 
 def steam():
-    scanned("steam", "train|locomotive|tram|truck")
+    scanned("steam", "train|locomotive|tram|truck", 3)
 
 
 def rally():

@@ -35,6 +35,7 @@ LOOSE = "loose"
 VEHICLES = {"car", "truck", "bus", "train", "motorcycle", "boat", "airplane", "van", "tram", "helicopter"}
 LEAST_SIDE = 44                 # a vehicle smaller than this in the video's own pixels tells nothing
 ALOFT = {"airplane", "helicopter"}
+AGAIN_EVERY_S, AGAIN_MOST = 1.4, 14       # so often, and so many times, what stands on the vehicle that has the scan card is read from how it looks just then
 ROOM = 0.7                      # the kept pictures are gone through only while no more of the processor than this is in use
 TWO_FROM = 4            # cores: from here on two pictures are read side by side while nothing plays
 AFTER_S = 300.0                 # and for so long after their video is over
@@ -53,6 +54,9 @@ class Sightings(QObject):
         self.lettering = lettering.Lettering()          # all that is written, and on what: also what is no sign
         self.translator = Translator(research.abilities, max(1, min(2, research.nets.threads)))
         self.street, self.agree = "", []        # where the shops she found all stand together, and which these are
+        self.scanning = ""              # the vehicle that has the scan card: read again and again as it turns and comes nearer
+        self._fresh: Any = None         # how that one looks right now, until it was read
+        self._again: dict[str, tuple[int, float]] = {}
         self.first = ""                 # the one she or the person is on now: it goes before all others
         self.panel = ScanPanel(self.host.manager.tokens, self.host.manager.tidy)
         self.panel.place, self.panel.foot = "left", 1
@@ -77,6 +81,7 @@ class Sightings(QObject):
             self.street, self.agree = "", []
             self.host._back.emit("aurelia-signs")       # the list that was asked for told of the video before
             self._video += 1
+            self._again, self._fresh = {}, None
             self._pictures.clear()
         self._run += 1
         for able in ((SIGN, CALLSIGN), (VEHICLE,)):
@@ -354,7 +359,9 @@ class Sightings(QObject):
         if track.name.lower() not in VEHICLES:
             return
         x, y, w, h = (v / scale for v in track.box)
-        if min(w, h) < LEAST_SIDE or not self.album.wants_view(track.number, w * h):
+        again = f"v{track.number}" == self.scanning and self._fresh is None and track.name.lower() in lettering.CARRIERS
+        wanted = self.album.wants_view(track.number, w * h)
+        if min(w, h) < LEAST_SIDE or not (again or wanted):
             return
         height, width = full.shape[:2]
         whole = x > 2 and y > 2 and x + w < width - 2 and y + h < height - 2
@@ -364,11 +371,19 @@ class Sightings(QObject):
             import cv2
             small = (WIDEST_ALOFT if track.name.lower() in lettering.CARRIERS else WIDEST_VIEW) / max(view.shape[:2])
             view = cv2.resize(view, None, fx=small, fy=small, interpolation=cv2.INTER_AREA) if small < 1 else view
-            self.album.vehicle(track.number, words, track.colour, view, at, w * h, whole)
+            if again:
+                self._fresh = (track.number, track.name.lower(), view, at)
+            if wanted:
+                self.album.vehicle(track.number, words, track.colour, view, at, w * h, whole)
 
     # -- looking into them
     def _work(self, run: int, able: tuple[str, ...]) -> None:
         while run == self._run:
+            if VEHICLE in able:
+                try:
+                    self._read_again()
+                except Exception:
+                    log.exception("What stands on the scanned vehicle could not be read again")
             one = None if self.host.ignoring else self.album.next(time.monotonic(), able, self.first)
             if one is None:
                 self.translator.rest()
@@ -558,15 +573,33 @@ class Sightings(QObject):
         research = self.research
         if not research.abilities.has("reader"):
             return
-        fine = research.abilities.has("reader_fine")
-        own = {lettering.flat(word) for word in (one.title, one.text, f"{one.colour} {one.name}")}       # her own tag over it, cut off or not
-        read = [[w for w in research.nets.writing(view, 0.6, longest=1600, letters=self.letters(), fine=fine and now not in ALOFT)
-                 if not research.is_hers(w) and not (len(lettering.flat(w.text)) >= 6 and any(lettering.flat(w.text) in word for word in own))]
-                for _, view in list(one.views[:2])]
+        fine = research.abilities.has("reader_fine") and now not in ALOFT
+        read = [self._read_view(one, view, fine) for _, view in list(one.views[:2])]
         for number in [int(key[1:]) for key in list(one.keys)]:
             for n, written in enumerate(read):
                 self.lettering.on_vehicle(number, now, written, one.first - n - 1.0)        # views of moments of their own
             self._written_on(number)
+
+    def _read_again(self) -> None:
+        """The vehicle that has the card, as it looks just now: a tram shows its line only from the front, and a ship its name only
+        from the side. A few looks agree on what one alone could get wrong."""
+        fresh, self._fresh = self._fresh, None
+        if fresh is None or self.host.ignoring or not self.research.abilities.has("reader"):
+            return
+        number, name, view, at = fresh
+        key, one = f"v{number}", self.album.of(f"v{number}")
+        times, last = self._again.get(key, (0, 0.0))
+        if one is None or key != self.scanning or times >= AGAIN_MOST or at - last < AGAIN_EVERY_S:
+            return
+        self._again[key] = (times + 1, at)
+        self.lettering.on_vehicle(number, one.kind_now or name, self._read_view(one, view, False), at)
+        self._written_on(number)
+
+    def _read_view(self, one: Sighting, view: Any, fine: bool) -> list:
+        research = self.research
+        own = {lettering.flat(word) for word in (one.title, one.text, f"{one.colour} {one.name}")}       # her own tag over it, cut off or not
+        return [w for w in research.nets.writing(view, 0.6, longest=1600, letters=self.letters(), fine=fine)
+                if not research.is_hers(w) and not (len(lettering.flat(w.text)) >= 6 and any(lettering.flat(w.text) in word for word in own))]
 
     def _painted(self, one: Sighting, views: list, rows: dict[str, str]) -> Any:
         """An airline's name, a flight and the aircraft's own number, read from the aircraft's views. Returns the piece the number stands on."""

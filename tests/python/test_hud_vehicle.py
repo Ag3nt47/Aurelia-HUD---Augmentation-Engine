@@ -197,3 +197,43 @@ def test_the_orders_are_heard_as_the_scans(helper, scan):
     for text, name in (("scan that tram", "vehicle.scan"), ("research this car", "vehicle.scan"), ("where does that bus go", "vehicle.goes"), ("scan that plane", "trace.where")):
         order = helper.features.understand(text)
         assert order is not None and order.name == name, (text, order)
+
+
+def test_what_stands_on_the_scanned_vehicle_is_read_again_as_it_turns(scan, monkeypatch):
+    """A tram shows its line only from the front. The first look at it was from the side."""
+    sightings = scan.hud.research.sightings
+    one = seen(scan, 5, "red tram", "red", done=True)
+    monkeypatch.setattr(type(sightings.research.abilities), "has", lambda self, key: key == "reader", raising=False)
+    monkeypatch.setattr(sightings, "_read_view", lambda one, view, fine: [SimpleNamespace(text="22", score=0.99, x=10, y=10, w=40, h=30, size=(40, 30), box=(10, 10, 40, 30))])
+    scan._look()
+    assert sightings.scanning == "v5"
+    track = SimpleNamespace(number=5, name="tram", box=(10, 10, 500, 260), colour="red")
+    for n in range(5):
+        sightings.passes(track, np.full((400, 700, 3), 90, np.uint8), 1.0, 1000.0 + 2 * n, "red tram")
+        sightings._read_again()
+    assert one.written.get("Line") == "22"
+    sightings._again["v5"] = (99, 0.0)
+    sightings.passes(track, np.full((400, 700, 3), 90, np.uint8), 1.0, 1050.0, "red tram")
+    monkeypatch.setattr(sightings, "_read_view", lambda *given: pytest.fail("it is not read for ever"))
+    sightings._read_again()
+
+
+def sight(*names):
+    from aurelia.mind.eyes import Guess, Sight
+    return Sight(tuple(Guess(name, sort, score) for name, sort, score in names))
+
+
+def judged(kind, *names):
+    from aurelia.mind import vehicles
+    eyes = SimpleNamespace(numbers=lambda picture: np.ones(4, np.float32), judge=lambda numbers, most=5, began=None: sight(*names))
+    return vehicles.judge(eyes, [np.random.default_rng(1).integers(0, 255, (300, 400, 3), np.uint8)], kind)
+
+
+def test_an_old_open_car_is_no_motorcycle_and_a_steam_engine_no_plain_train():
+    old = judged("motorcycle", ("race car", "vehicle", 0.118), ("rally car", "car", 0.117), ("vintage car", "car", 0.111), ("coupe", "car", 0.106))
+    assert old.kind == "car" and old.seen.best.name == "vintage car"
+    assert judged("motorcycle", ("motorcycle", "vehicle", 0.13), ("vintage car", "car", 0.10)).kind == "motorcycle"
+    assert judged("truck", ("semi-trailer truck", "vehicle", 0.123), ("sedan", "car", 0.110)).kind == "truck"
+    steam = judged("train", ("train", "vehicle", 0.119), ("steam locomotive", "vehicle", 0.116), ("subway train", "vehicle", 0.085))
+    assert steam.kind == "train" and steam.seen.best.name == "steam locomotive"
+    assert judged("train", ("train", "vehicle", 0.130), ("steam locomotive", "vehicle", 0.110)).seen.best.name == "train"
