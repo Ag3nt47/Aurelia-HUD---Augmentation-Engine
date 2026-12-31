@@ -80,6 +80,29 @@ _OWN_NOTES = ("analyzing", "analysing")         # what she writes beside a thing
 _CAPTIONS = {"itsays", "inenglish", "onthemap", "language", "sign", "lettering", "aurelia", "inthisvideo", "seenontheway", "whereitis", "whereisthis", "wherethisis", "gothere", "gofurther", "asseen",
              "standthereontheglobe", "whattheywear", "findonelikeit", "finditonamap", "howiknow", "nothingbythisnamenearhere", "lookingcloser", "lookingintoit", "asseeninthevideo", "vehicle"}
 _ROWS = {"colour", "number", "airline", "writtenonit", "vehiclenumber", "whatitis", "owner", "type", "registeredin"}         # and in the rows of a vehicle's
+STOOD, NOTED_S = 400, 3.0       # so many places of her windows are kept in mind, and a place is noted at most so long too late
+
+
+def lines_of(spec: Any) -> list[str]:
+    """All that is written in one of her windows, line by line, letters and figures only."""
+    out, left = [], [spec.model_dump() if hasattr(spec, "model_dump") else spec]
+    while left:
+        one = left.pop()
+        if isinstance(one, str):
+            out.append(re.sub(r"\W", "", one.lower()))
+        elif isinstance(one, dict):
+            left += one.values()
+        elif isinstance(one, (list, tuple)):
+            left += one
+    return [line for line in out if line]
+
+
+def close_to(said: str, line: str) -> bool:
+    """Whether it is a piece of that line with a letter or two misread."""
+    from difflib import SequenceMatcher
+    return sum(m.size for m in SequenceMatcher(None, said, line, autojunk=False).get_matching_blocks() if m.size >= 3) >= 0.75 * len(said)
+
+
 OWN_SHARE = 0.25                # a word of which so much lies in one of her own tags is hers, though the rest of it sticks out
 
 
@@ -294,6 +317,7 @@ class Research(QObject):
         self._listed = 0.0              # when there last was something in the video to list
         self._figures: dict[tuple[int, int], tuple[signs.Sign, float]] = {}     # scores, times and prices in it: by where they stand, for they change
         self._read_just_now: dict[str, tuple[signs.Sign, tuple[float, float]]] = {}
+        self._stood: dict[tuple, list] = {}     # each window of hers beside a video: where, what is in it, and from when until when
         self._own_lately: list[tuple[tuple[int, int, int, int], float]] = []    # her own windows of the last half minute, for what was read just before one was known
         self._sign.connect(self._sign_came)
         self.asked.connect(lambda name, text: self.proof.obey(Command(name, text)))
@@ -1203,6 +1227,7 @@ class Research(QObject):
         """Tells later on what lettering in a picture taken now was hers, the page's or the browser's."""
         typed = {word for text, at in getattr(self.host, "heard", ()) if time.monotonic() - at < 90 for word in re.findall(r"[a-z]+", text.lower())}
         title, pointer = re.sub(r"\W", "", (self._video.window if self._video else "").lower()), self.scholar.point
+        taken = time.monotonic()
         def not_the_streets(one: Any) -> bool:
             """Whether it is hers, the page's or the browser's, by how things stood when this picture was taken: the closer look at it comes later."""
             flat = re.sub(r"\W", "", one.text.lower())
@@ -1219,10 +1244,30 @@ class Research(QObject):
                 return True                        # what the person just typed into her bar, caught in the picture
             if one.size[1] < closer.LEAST_TALL or _OWN_TAG.search(one.text) or _own_note(one.text) or one.middle[1] > 0.95 * tall:      # the lowest strip is the taskbar's
                 return True
-            if self._own_label(one.text) or self._own_words(one, area):
+            if self._own_label(one.text) or self._own_words(one, area) or area and self._from_her_window(one.text, area[0] + one.middle[0], area[1] + one.middle[1], taken):
                 return True                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
             return False
         return not_the_streets
+
+    def windows_stand(self, pieces: list[tuple[tuple, Any]]) -> None:
+        """On the window's thread: where her windows are now, and what is in them. Kept for as long as pictures of the video wait to be read."""
+        now = time.monotonic()
+        for box, spec in pieces:
+            self._stood.setdefault((tuple(box), id(spec)), [spec, now, now])[2] = now
+        if len(self._stood) > STOOD:
+            self._stood = dict(sorted(self._stood.items(), key=lambda one: one[1][2])[-STOOD // 2:])
+
+    def _from_her_window(self, text: str, x: float, y: float, taken: float) -> bool:
+        """Whether a window of hers that said this stood there about when the picture was taken. Where the computer is behind, a picture can hold
+        one before she has noted its place: "Encyclopedia", a button of hers, was read as written on a tram."""
+        said = re.sub(r"\W", "", text.lower())
+        if len(said) < 3:
+            return False
+        for (box, _), (spec, since, until) in list(self._stood.items()):
+            if since - NOTED_S <= taken <= until + NOTED_S and box[0] - 40 <= x <= box[0] + box[2] + 40 and box[1] - 40 <= y <= box[1] + box[3] + 40:
+                if any(said in line or len(said) >= 8 and close_to(said, line) for line in lines_of(spec)):
+                    return True
+        return False
 
     def _keep_moment(self, picture: Any, at: float, unseen: Any) -> None:
         """On the keeper's thread: this picture of the video is read when there is time, without what is not the street's."""

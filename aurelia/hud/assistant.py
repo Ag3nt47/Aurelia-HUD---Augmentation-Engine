@@ -1302,6 +1302,8 @@ class Assistant(QObject):
     def _measure(self) -> None:
         solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card, self.quick) if piece is not None and piece.isVisible()]
         self._solid = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in solid if piece is not self.manager.overlay]
+        if getattr(self.research.follower, "area", None):
+            self.research.windows_stand([(box, spec) for box, spec in zip(self._solid, (getattr(piece, "spec", None) for piece in solid if piece is not self.manager.overlay)) if spec is not None])
         columns = [box.getRect() for box in self._columns()]
         if columns != self._columns_were:
             self._columns_were = columns

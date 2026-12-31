@@ -247,3 +247,20 @@ def test_the_name_of_the_page_is_not_written_on_a_tram(playing):
     playing.ambient.title = "Trams in Berlin, Germany - video - Google Chrome"
     assert mine._of_the_page("in Berlin, Germany - video") and mine._of_the_page("Trams in Berlin, Germany - video")
     assert not any(mine._of_the_page(text) for text in ("Berlin", "Berlin, Germany", "Warschauer Str.", "video store Berlin"))
+
+
+def test_a_button_in_a_window_of_hers_is_not_written_on_a_tram(app, helper):  # noqa: F811
+    """She was behind, and the picture held her card before she had noted where it stood."""
+    import time
+    from types import SimpleNamespace
+    research = helper.research
+    card = {"title": "Yellow tram", "payload": {"text": "A tram, also called a streetcar or trolley, runs on rails.", "actions": [{"label": "Encyclopedia"}, {"label": "Pictures"}]}}
+    spec, now = SimpleNamespace(model_dump=lambda: card), time.monotonic()
+    research.windows_stand([((1500, 20, 380, 300), spec)])
+    hers = lambda text, x=1600, y=200, at=now: research._from_her_window(text, x, y, at)
+    assert hers("Encyclopedia") and hers("Pictures") and hers("Encyclopedla") and hers("A tram, alsc or trolley,", at=now - 1)
+    assert not hers("Encyclopedia", x=700) and not hers("Encyclopedia", at=now - 30)        # somewhere else, or long before
+    assert not hers("S+U Hauptbahnhof") and not hers("9068") and not hers("M1")
+    for n in range(900):
+        research.windows_stand([((n, 0, 10, 10), spec)])
+    assert len(research._stood) <= 400 and hers("Pictures", x=890, y=5, at=time.monotonic())
