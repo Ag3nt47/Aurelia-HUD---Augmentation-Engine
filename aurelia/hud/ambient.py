@@ -11,6 +11,7 @@ somebody wears is looked at only when the pointer rests on them (``wardrobe``)."
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, replace
@@ -22,7 +23,7 @@ from .. import quiet
 from ..mind import places, premises, signs, tongues
 from ..mind.finds import SIGN, one_board, reads_alike
 from ..mind.places import country_name
-from ..mind.sightings import CALLSIGN, SIGN as SHOT_SIGN
+from ..mind.sightings import CALLSIGN, SIGN as SHOT_SIGN, flat
 from ..spatial.storyteller import Story
 from .sightings import jpeg, rows_of
 
@@ -43,6 +44,7 @@ ANSWER_S = 8.0                  # and this long the map may still take to answer
 log = logging.getLogger("aurelia.hud")
 COUNTRY_KM = 250.0           # so much is shown around it when only the country is known
 TITLE_SAYS = "the page's title says so"
+_A_PLACE = re.compile(r"\b(?:administrative|village|hamlet|town|city|suburb|municipality|locality|neighbou?rhood|county|region|river|road|street)\b", re.IGNORECASE)
 _RANK = {signs.BUILDING: 3, signs.STREET: 2, signs.ROAD: 1}
 
 
@@ -417,10 +419,22 @@ class Ambient(QObject):
             log.exception("Looking up a sign failed")
         self._found.emit(key, found)
 
+    def _tells_where(self, found: premises.Premises, one: Any = None) -> bool:
+        """Whether one sign alone says where the video was filmed. The name of a village does not: signs point to places, and OGER on a
+        truck was the end of a haulier's name, read by itself. A short word by itself is too little as well."""
+        if not (found.lat or found.lon) or found.others or _A_PLACE.search(found.kind or ""):
+            return False
+        said = flat(one.text if one is not None else found.name)
+        if len(flat(found.name)) < 8 and " " not in found.name.strip():
+            return False
+        with self.research.sightings.album.lock:
+            others = [flat(other.text) for other in self.research.sightings.album.all if other is not one and other.text]
+        return not any(said and said in other and len(other) > len(said) for other in others)
+
     def _came(self, key: str, found: Optional[premises.Premises]) -> None:
         self.asking.discard(key)
         self.behind[key] = found
-        if found is not None and not self.placed and (found.lat or found.lon) and not found.others:
+        if found is not None and not self.placed and self._tells_where(found, self.research.sightings.album.of(key)):
             self._placed.emit(Where(found.town or found.name, found.lat, found.lon, found.country, f"{found.name} is there, and nowhere else by that name", exact=True))
         if key == self.on:
             self._show(key, found)
@@ -530,7 +544,7 @@ class Ambient(QObject):
             self.behind.setdefault(next(iter(one.keys), one.text), found)
             if self.where is not None:
                 self._put_place()
-            elif not found.others:
+            elif self._tells_where(found, one):
                 self._placed.emit(Where(found.town or found.name, found.lat, found.lon, found.country, f"{found.name} is there, and nowhere else by that name", exact=True))
         self.research.record.add("sign shown", text=one.text, rows=rows, late=True)
 

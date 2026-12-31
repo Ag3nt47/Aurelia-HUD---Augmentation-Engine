@@ -689,3 +689,17 @@ def test_an_answer_that_comes_after_she_was_closed_opens_no_windows(app, helper,
     ambient._place_known(Where("Ljubljana", 46.0503, 14.5068, "SI", "Kavarna Zvezda is there, and nowhere else by that name", exact=True))
     until(app, lambda: False, 0.3)
     assert not manager.stories
+
+
+def test_the_end_of_a_hauliers_name_is_no_village_the_video_was_filmed_in(helper):  # noqa: F811
+    """OGER, read off a truck on a German motorway, put the whole video in Oger, France."""
+    from types import SimpleNamespace
+
+    from aurelia.mind.premises import Premises
+    tells = helper.research.ambient._tells_where
+    sign = lambda text: SimpleNamespace(text=text)          # noqa: E731
+    assert not tells(Premises("Oger", "administrative", lat=48.9, lon=4.0, country="FR"), sign("OGER"))
+    assert not tells(Premises("Oger", "restaurant", lat=48.9, lon=4.0, country="FR"), sign("OGER"))
+    assert not tells(Premises("Blancs-Coteaux", "village", lat=48.9, lon=4.0, country="FR"), sign("BLANCS-COTEAUX"))
+    assert tells(Premises("Kavarna Zvezda", "cafe", lat=46.05, lon=14.5, country="SI"), sign("KAVARNA ZVEZDA"))
+    assert not tells(Premises("Kavarna Zvezda", "cafe", lat=46.05, lon=14.5, country="SI", others=2), sign("KAVARNA ZVEZDA"))

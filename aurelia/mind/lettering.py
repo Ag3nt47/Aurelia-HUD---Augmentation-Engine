@@ -291,6 +291,9 @@ class Lettering:
             told = {flat(mark.text) for number, marks in self._on.items() for mark in marks if mark.sure or self._borne_out(number, mark)}
             sure = [mark for mark in self.loose if mark.sure]
             driven = [mark for marks in self._on.values() for mark in marks if mark.sure]
+            kinds = set(self._kind.values())
+            if kinds & PLATED and not kinds & (CARRIERS - PRIVATE - {"truck"}):
+                sure = [mark for mark in sure if not re.fullmatch(r"\d{4,}", flat(mark.text))]      # only cars about: it may be half of a plate
             return [mark.text for mark in sorted(sure, key=lambda mark: -len(mark.moments)) if flat(mark.text) not in told and not _part_of_one(mark, [*sure, *driven])]
 
 
