@@ -237,3 +237,14 @@ def test_an_old_open_car_is_no_motorcycle_and_a_steam_engine_no_plain_train():
     steam = judged("train", ("train", "vehicle", 0.119), ("steam locomotive", "vehicle", 0.116), ("subway train", "vehicle", 0.085))
     assert steam.kind == "train" and steam.seen.best.name == "steam locomotive"
     assert judged("train", ("train", "vehicle", 0.130), ("steam locomotive", "vehicle", 0.110)).seen.best.name == "train"
+
+
+def test_a_vehicle_that_stands_there_keeps_its_card(scan):
+    """Its views were good enough, so none was taken any more, and after 25 s it was held to be gone."""
+    sightings = scan.hud.research.sightings
+    one = seen(scan, 6, "red tram", "red", done=True)
+    began = one.last
+    track = SimpleNamespace(number=6, name="tram", box=(10, 10, 500, 260), colour="red")
+    for n in range(8):
+        sightings.passes(track, np.full((400, 700, 3), 90, np.uint8), 1.0, began + 10 * n, "red tram")
+    assert one.last == began + 70

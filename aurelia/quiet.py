@@ -177,6 +177,7 @@ class Turns:
         self.on = False
         self.halted: Callable[[], bool] = lambda: False         # whether the video is paused just now: then there is room for one more behind
         self._busy = {True: 0, False: 0}
+        self._pressing = 0              # how many wait whose answer is about what is on the screen now
         self._free = threading.Condition()
         self._mine = threading.local()
 
@@ -186,12 +187,26 @@ class Turns:
             self._free.notify_all()
 
     @contextlib.contextmanager
+    def patient(self) -> Iterator[None]:
+        """What this thread asks meanwhile lets everyone else go first: old pictures are gone through between what is asked about now."""
+        self._mine.patient = True
+        try:
+            yield
+        finally:
+            self._mine.patient = False
+
+    @contextlib.contextmanager
     def turn(self, soon: bool) -> Iterator[None]:
         if getattr(self._mine, "has", False):           # one within another: it is this thread's turn already
             yield
             return
+        patient = getattr(self._mine, "patient", False)
         with self._free:
-            self._free.wait_for(lambda: not self.on or self._busy[soon] < self.each + (not soon and self.halted()), timeout=20.0)
+            self._pressing += not patient
+            try:
+                self._free.wait_for(lambda: not self.on or self._busy[soon] < self.each + (not soon and self.halted()) and not (patient and self._pressing), timeout=20.0)
+            finally:
+                self._pressing -= not patient
             self._busy[soon] += 1
         self._mine.has = True
         try:

@@ -634,7 +634,7 @@ def stands():
     return ImageStat.Stat(ImageChops.difference(*two)).mean[0] < 0.8
 
 
-def caught_up(name, wanted, long=32.0):
+def caught_up(name, wanted, long=40.0):
     """The video is halted where a person would halt it, with the vehicle well in view, so that she can go through what she kept."""
     for turn in range(max(1, len(HALTS.get(name, ())))):
         keys(" ")

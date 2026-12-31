@@ -115,6 +115,10 @@ class Sightings(QObject):
         return False
 
     def _go_through(self, beside: bool = False) -> None:
+        with quiet.turns.patient():             # two of these held up the tram that stood there for 25 s
+            self._through(beside)
+
+    def _through(self, beside: bool) -> None:
         """The kept pictures one after the other, each closely. What is found goes the same way as what the quick look finds.
         ``beside``: a second reader next to the first, while nothing plays. Two at a time took 2.3 s for each picture, one after the
         other 3.8 s, and the same was read."""
@@ -366,6 +370,7 @@ class Sightings(QObject):
         self._scanned_at = at if its else self._scanned_at
         # The one that has the card; and when that is not in the picture, the next tram or bus: its line may be there for three seconds.
         again = carries and self._fresh is None and (its or track.name.lower() in lettering.ON_RAILS | {"bus"} and at - self._scanned_at > 1.0)
+        self.album.there(track.number, at)
         wanted = self.album.wants_view(track.number, w * h)
         if min(w, h) < LEAST_SIDE or not (again or wanted):
             return

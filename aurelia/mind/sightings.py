@@ -329,6 +329,13 @@ class Album:
             self._keep(one, picture, good)
             return one
 
+    def there(self, number: int, at: float) -> None:
+        """It is still in the picture, also when no view of it is wanted: one that stands there is not gone by."""
+        with self.lock:
+            one = next((s for s in reversed(self.all) if s.kind == VEHICLE and f"v{number}" in s.keys), None)
+            if one is not None:
+                one.last = max(one.last, at)
+
     def wants_view(self, number: int, area: float) -> bool:
         """Whether a view of this size would be among the best of that vehicle: pictures are not cut out for nothing."""
         key = f"v{number}"
