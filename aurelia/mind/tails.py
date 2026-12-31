@@ -122,6 +122,33 @@ def _readings(said: str) -> Iterable[tuple[int, int, str]]:
         yield 0, 1, f"RA-{flat[2:]}"
 
 
+def agreed(readings: Iterable[tuple[str, int, float]]) -> str:
+    """The number several hazy readings of one aircraft have between them: each with how often and how well it was read.
+    "9N-AFXE", "ON-AFXE" and "BN-AFXE" are 9N-AFX with the edge of a door behind it. What stands after the dash must have been read
+    alike three times, and the state's marks plainly at least once. Two numbers with as much for them: then it is not known."""
+    votes: Counter = Counter()
+    plainly: set[str] = set()
+    for text, times, good in readings:
+        said = re.sub(r"[^A-Z0-9-]", "", _DASH.sub("-", text.upper()))
+        if said.count("-") != 1 or good < 0.7:
+            continue
+        mark, rest = said.split("-")
+        for state_, patterns in _STATES.items():
+            name = state_.strip("-")
+            if len(mark) != len(name) or len(name) < 2 or sum(a != b for a, b in zip(mark, name)) > 1 or len({len(p) for p in patterns}) > 1:
+                continue
+            for pattern in patterns:
+                fit = _fit(rest[:len(pattern)], pattern) if 0 <= len(rest) - len(pattern) <= 1 else None
+                if fit is not None and fit[1] == 0:
+                    votes[f"{name}-{fit[0]}"] += times
+                    if mark == name and good >= 0.85:
+                        plainly.add(f"{name}-{fit[0]}")
+    known = [(number_, many) for number_, many in votes.most_common() if number_ in plainly]
+    if not known or known[0][1] < 3 or len(known) > 1 and known[1][1] * 2 > known[0][1]:
+        return ""
+    return known[0][0]
+
+
 def state(number_: str) -> str:
     """The state an aircraft is registered in, by the marks its number begins with. B is China, Hong Kong or Taiwan: that is left open."""
     marks = number_.split("-")[0] if "-" in number_ else re.match(r"N(?=\d)|JA|HL|", number_)[0]

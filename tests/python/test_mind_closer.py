@@ -22,7 +22,7 @@ def test_of_every_moment_the_sharpest_picture_is_kept():
         moments.offer(picture, at, ["over there"])
     assert len(moments) == 1
     kept = moments.next()
-    assert kept.at == 0.5 and kept.flying == ["over there"] and np.abs(kept.picture().astype(int) - clear).mean() < 6
+    assert kept.at == 0.5 and kept.carriers == ["over there"] and np.abs(kept.picture().astype(int) - clear).mean() < 6
     assert moments.next() is None
 
 

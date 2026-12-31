@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, QPointF, Signal
 from PySide6.QtGui import QImage
 
 from .. import quiet
-from ..mind import closer, premises, registered, signs, tails, vehicles
+from ..mind import closer, lettering, premises, registered, signs, tails, vehicles
 from ..mind import eyes as sight
 from ..mind.eyes import PEOPLE
 from ..mind.lookup import COMPANY, PRIVATE, UNSHOWN
@@ -29,6 +29,7 @@ from .scan import Row, ScanPanel
 
 log = logging.getLogger("aurelia.hud")
 TITLE = "Seen on the way"
+LOOSE = "loose"
 VEHICLES = {"car", "truck", "bus", "train", "motorcycle", "boat", "airplane", "van", "tram", "helicopter"}
 LEAST_SIDE = 44                 # a vehicle smaller than this in the video's own pixels tells nothing
 ALOFT = {"airplane", "helicopter"}
@@ -46,6 +47,7 @@ class Sightings(QObject):
         super().__init__(research)
         self.research, self.host = research, research.host
         self.album = Album()
+        self.lettering = lettering.Lettering()          # all that is written, and on what: also what is no sign
         self.translator = Translator(research.abilities, max(1, min(2, research.nets.threads)))
         self.street, self.agree = "", []        # where the shops she found all stand together, and which these are
         self.first = ""                 # the one she or the person is on now: it goes before all others
@@ -66,6 +68,7 @@ class Sightings(QObject):
     def begin(self, title: str, same: bool) -> None:
         if not same:
             self.album.clear()
+            self.lettering.clear()
             self.moments.clear()
             self.street, self.agree = "", []
             self._video += 1
@@ -107,7 +110,7 @@ class Sightings(QObject):
                     boxes += [one.box for one in written]
                     written = [one for one in written if moment.theirs is None or not moment.theirs(one)]
                     if written and video == self._video:
-                        self.read(written, {}, picture, moment.at, moment.flying)
+                        self.read(written, {}, picture, moment.at, moment.carriers)
                 self.moments.had(moment, boxes, picture.shape[1], picture.shape[0])
             except Exception:
                 log.exception("A kept picture could not be gone through")
@@ -121,16 +124,18 @@ class Sightings(QObject):
         found = [one for one in self.album.known(SIGN) if one.sure and one.text]
         left = self.to_read
         still = f" I still have {left} picture{'s' if left != 1 else ''} to go through closely, so there may be more." if left else ""
-        if not found:
+        others = lettering.lines(self._written_on_vehicles(), self.lettering.by_themselves())
+        if not found and not others:
             return self.host.say("No signs so far." + still)
-        many = f"{len(found)} sign{'s' if len(found) != 1 else ''}"
+        many = f"{len(found) or 'No'} sign{'s' if len(found) != 1 else ''}"
         story = Story("aurelia-signs", "Signs in this video", ttl_seconds=600)
         story.card("signs", "table", f"{many} in this video", {"columns": ["It says", "In English, or what it is"],
-                   "rows": [[one.text[:80], (one.english or getattr(one.found, "kind", "") or everyday(one.text) or "")[:90]] for one in found[-30:]]}, slot="primary_left")
+                   "rows": [[one.text[:80], (one.english or getattr(one.found, "kind", "") or everyday(one.text) or "")[:90]] for one in found[-30:]] + others[-12:]}, slot="primary_left")
         self.host._scene.emit(story.build())
         by = sorted({one.by for one in found if one.by})
         helped = sum(bool(one.by) for one in found)
-        self.host.say(f"{many}.{f' {helped} of them {by[0]} read for me.' if by else ''}{still}")
+        beside = f" And what stands on {len(others) - bool(self.lettering.by_themselves())} vehicles and by itself." if others else ""
+        self.host.say(f"{many}.{beside}{f' {helped} of them {by[0]} read for me.' if by else ''}{still}")
 
 
     @property
@@ -146,7 +151,7 @@ class Sightings(QObject):
     def keep(self, picture: Any, at: float, theirs: Optional[Callable[[Any], bool]] = None) -> None:
         """A picture of what goes by, kept to be read when there is time. On a slow computer one reading takes many seconds, and
         what passed meanwhile would never have been looked at."""
-        self.moments.offer(picture, at, [box for name, box in self._followed() if name.lower() in ALOFT], theirs)
+        self.moments.offer(picture, at, self._carriers(), theirs)
         self.moments.settle()
 
     def end(self) -> None:
@@ -167,14 +172,17 @@ class Sightings(QObject):
         ambient = self.research.ambient
         return (ambient.where.country if ambient.where is not None else "") or ambient.land
 
-    def read(self, written: list[Any], keys: dict[int, str], picture: Any, at: float, flying: Optional[list] = None,
+    def read(self, written: list[Any], keys: dict[int, str], picture: Any, at: float, carriers: Optional[list] = None,
              theirs: Optional[Callable[[Any], bool]] = None, keep: bool = True) -> None:
         """On the reader's thread: all lettering in one picture that is of the street, and what each piece is followed by."""
         height, width = picture.shape[:2]
-        if flying is None:                      # the quick look: this picture is kept too, for a closer one
-            flying = [box for name, box in self._followed() if name.lower() in ALOFT]
+        if carriers is None:                    # the quick look: this picture is kept too, for a closer one
+            carriers = self._carriers()
             if keep:                            # no other program's window lay over the video
-                self.moments.offer(picture, at, flying, theirs)
+                self.moments.offer(picture, at, carriers, theirs)
+        written, touched = self.lettering.sort_out(written, carriers, at)       # what stands on a tram or an aircraft is told of that
+        for number in touched:
+            self._written_on(number)
         people = [box for name, box in self._followed() if name.lower() in PEOPLE]
         for board in signs.whole(written):
             pieces = [one for row in board for one in row]
@@ -182,17 +190,20 @@ class Sightings(QObject):
             left, top = min(p.box[0] for p in pieces), min(p.box[1] for p in pieces)
             right, bottom = max(p.box[0] + p.box[2] for p in pieces), max(p.box[1] + p.box[3] for p in pieces)
             score, tall = sum(p.score for p in pieces) / len(pieces), max(p.size[1] for p in pieces)
-            if any(x <= (left + right) / 2 <= x + w and y <= (top + bottom) / 2 <= y + h for x, y, w, h in flying):
-                continue                        # painted on an aircraft: that is read from its own views, enlarged, and is no sign
             if makers_mark(" ".join(lines), (left + right) / 2 / width, (top + bottom) / 2 / height, tall / height):
                 continue
             if not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) or everyday(line) for line in lines):
+                for one in pieces:              # no sign, and written there all the same: a platform's number, a line, three letters
+                    self.lettering.by_itself(one, at)
                 continue
+            for one in pieces:
+                if signs.figure(one.text):      # the number beside a name: a house, a bus stop's lines
+                    self.lettering.by_itself(one, at)
             if garbled(" ".join(lines)) or re.search(r"[|→←↑↓⇒]", " ".join(lines)) and not re.search(r"[^\W\d_]{4,}", " ".join(lines)):
                 continue
             room = 0.35 * tall
             view = picture[max(0, int(top - room)):min(height, int(bottom + room)), max(0, int(left - room)):min(width, int(right + room))].copy()
-            cut = left < 4 or top < 4 or right > width - 4 or bottom > height - 4       # by the edge: not the view to keep
+            cut = left < 4 or top < 4 or right > width - 4 or bottom > height - 4 or self._under_a_window(picture, left, top, right, bottom)      # by the edge: not the view to keep
             sign = self.album.sign(lines, [keys.get(id(p), "") for p in pieces], view, at, score, tall * (0.45 if cut else 1.0), cut=cut)
             if sign is not None and not sign.private:
                 sign.private = any(min(right, x + w) - max(left, x) > 0.2 * (right - left) and min(bottom, y + h) - max(top, y) > 0.2 * (bottom - top) for x, y, w, h in people)
@@ -203,6 +214,43 @@ class Sightings(QObject):
     def translator_knows(self, line: str) -> bool:
         from ..mind.tongues import by_table
         return bool(by_table(line))
+
+    @staticmethod
+    def _under_a_window(picture: Any, left: float, top: float, right: float, bottom: float) -> bool:
+        """Whether the lettering runs into one of her own windows, which are blacked out: half of "SHERPANI" is no word."""
+        down = slice(max(0, int(top)), max(1, int(bottom)))
+        for x in (left, right):
+            strip = picture[down, max(0, int(x) - 10):int(x) + 10]
+            if strip.size and strip.shape[1] >= 8 and strip[:, :3].any() != strip[:, -3:].any():
+                return True
+        return False
+
+    def _carriers(self) -> list[tuple[str, tuple, int]]:
+        """The vehicles in the picture now: what they are called, where they are in the video's own pixels, and their numbers."""
+        follower = self.research.follower
+        up = 1 / max(1e-6, follower._scale)
+        return [(t.name, tuple(v * up for v in t.box), t.number) for t in list(follower.tracker.shown) if not t.lost and t.name.lower() in VEHICLES]
+
+    def _written_on(self, number: int) -> None:
+        """Something new was read on a vehicle: it goes into its line, and an aircraft's number is looked up."""
+        with self.album.lock:
+            one = self.album.of(f"v{number}")
+            if one is None:
+                return
+            rows = self.lettering.rows(number)
+            tail = "" if one.tail else self.lettering.tail(number)
+            if rows == one.written and not tail:
+                return
+            one.written = rows
+            self.research.record.add("written on", on=one.title, rows=rows, number=tail)
+            if tail and one.views:
+                one.tail = tail
+                self.album.callsign(tail, f"tail{tail}", one.views[0][1], one.last, one.views[0][0])
+        self._told(one)
+        self.changed.emit()
+
+    def _written_on_vehicles(self) -> list[tuple[str, dict[str, str]]]:
+        return [(one.title, one.written) for one in self.album.known(VEHICLE) if one.written and not one.nothing]
 
     def _followed(self) -> list[tuple[str, tuple]]:
         follower = self.research.follower
@@ -222,7 +270,7 @@ class Sightings(QObject):
         view = full[max(0, int(y - side)):min(height, int(y + h + side)), max(0, int(x - side)):min(width, int(x + w + side)), ::-1].copy()
         if min(view.shape[:2]) >= 24:
             import cv2
-            small = (WIDEST_ALOFT if track.name.lower() in ALOFT else WIDEST_VIEW) / max(view.shape[:2])
+            small = (WIDEST_ALOFT if track.name.lower() in lettering.CARRIERS else WIDEST_VIEW) / max(view.shape[:2])
             view = cv2.resize(view, None, fx=small, fy=small, interpolation=cv2.INTER_AREA) if small < 1 else view
             self.album.vehicle(track.number, words, track.colour, view, at, w * h, whole)
 
@@ -346,11 +394,11 @@ class Sightings(QObject):
     def painted_on(self, track: int) -> dict[str, str]:
         """The number, the airline and whatever is known by them, of the aircraft the follower has under this number."""
         with self.album.lock:
-            one = next((one for one in self.album.known(VEHICLE) if f"v{track}" in one.keys and (one.tail or one.airline)), None)
+            one = next((one for one in self.album.known(VEHICLE) if f"v{track}" in one.keys and (one.tail or one.airline or one.written)), None)
             number = next((n for n in self.album.known(CALLSIGN) if one is not None and one.tail and n.text == one.tail), None)
         if one is None:
             return {}
-        rows = {"Number": one.tail, "Airline": one.airline, "Type": one.name if vehicles.exact(one.name) else "", **one.rows, **(number.rows if number is not None else {})}
+        rows = {**one.written, "Number": one.tail, "Airline": one.airline, "Type": one.name if vehicles.exact(one.name) else "", **one.rows, **(number.rows if number is not None else {})}
         return {label: value for label, value in rows.items() if value}
 
     def _told(self, one: Sighting) -> None:
@@ -358,7 +406,7 @@ class Sightings(QObject):
         name = one.name or one.kind_now
         for key in one.keys if name else ():
             self.research.follower.settled(int(key[1:]), name, one.chance)
-        if one.tail or one.airline:
+        if one.tail or one.airline or one.written:
             tracks = [int(key[1:]) for key in one.keys]
             self.research.number_read(tracks, self.painted_on(tracks[0]) if tracks else {})
 
@@ -382,7 +430,7 @@ class Sightings(QObject):
         strip = None
         if now in ALOFT:
             strip = self._painted(one, views, rows)
-        elif now in ("car", "truck", "bus", "van") and research.abilities.has("plates") and research.abilities.has("reader"):
+        if now in ("car", "truck", "bus", "van") and research.abilities.has("plates") and research.abilities.has("reader"):
             land = next(filter(None, (registered.country(research.nets, view) for view in views[:2])), "")
             rows |= {"Plate": land} if land else {}             # only the country goes with the rest of what is known of the car: a window may be kept
         if one.name and vehicles.exact(one.name) and research.scholar.online:
@@ -397,7 +445,25 @@ class Sightings(QObject):
             self._known_by_number(number, number.rows)
             with self._wake:
                 self._wake.notify_all()
+        if now in lettering.CARRIERS:           # what it is does not wait for this
+            try:
+                self._read_views(one, now)
+            except Exception:
+                log.exception("What stands on a vehicle could not be read")
         return False
+
+    def _read_views(self, one: Sighting, now: str) -> None:
+        """What stands on a tram, a bus or a boat, from its best views, enlarged, with the large reader for what is hazy."""
+        research = self.research
+        if not research.abilities.has("reader"):
+            return
+        fine = research.abilities.has("reader_fine")
+        read = [[w for w in research.nets.writing(view, 0.6, longest=1600, letters=self.letters(), fine=fine and now not in ALOFT) if not research.is_hers(w)]
+                for _, view in list(one.views[:2])]
+        for number in [int(key[1:]) for key in list(one.keys)]:
+            for n, written in enumerate(read):
+                self.lettering.on_vehicle(number, now, written, one.first - n - 1.0)        # views of moments of their own
+            self._written_on(number)
 
     def _painted(self, one: Sighting, views: list, rows: dict[str, str]) -> Any:
         """An airline's name, a flight and the aircraft's own number, read from the aircraft's views. Returns the piece the number stands on."""
@@ -428,6 +494,9 @@ class Sightings(QObject):
         written.sort(key=lambda one: (one.told, one.first))
         chosen = (written[-max(room - 3, room - len(driven)):] + driven[-max(3, room - len(written)):])[-room:] if driven else written[-room:]
         chosen.sort(key=lambda one: -one.first)
+        loose = self.lettering.by_themselves()
+        if loose:                               # one line for all of them, below what has a name
+            chosen = [*chosen[:room - 1], Sighting(LOOSE, 0, text=" · ".join(loose[:8]))]
         rows = [self._row(one) for one in chosen]
         sheet = self.research.follower.sheet
         # She knows what she may have missed so far, and says so.
@@ -435,15 +504,17 @@ class Sightings(QObject):
         self.panel.show_rows(title, rows, QPointF(sheet.geometry().center()) if sheet is not None else QPointF())
 
     def _apart(self, vehicles: Iterable[Sighting]) -> list[Sighting]:
-        """One of each sort: ten grey cars are one line, with the best picture of them. One whose plate was read is a line of its own."""
+        """One of each sort: ten grey cars are one line, with the best picture of them. One whose plate, number or line was read is a line of its own."""
         out: dict[str, Sighting] = {}
         for one in vehicles:
-            name = one.tail or self.plate(one)[0] or ("aircraft" if any(word in one.title.lower() for word in ("plane", "aircraft", "jet")) else one.title.lower())      # one plane is white in the sun and grey against it
+            name = one.tail or self.plate(one)[0] or one.written.get(lettering.NUMBER) or one.written.get(lettering.LINE) or ("aircraft" if any(word in one.title.lower() for word in ("plane", "aircraft", "jet")) else one.title.lower())      # one plane is white in the sun and grey against it
             held = out.pop(name, None)
             out[name] = held if held is not None and len(held.rows) >= len(one.rows) and held.views[0][0] > one.views[0][0] else one
         return list(out.values())
 
     def _row(self, one: Sighting) -> Row:
+        if one.kind == LOOSE:
+            return Row("#", one.text[:80], "numbers and letters by themselves", None, "read")
         if one.kind == VEHICLE:
             plate, _, land = self.plate(one)
             line = " · ".join(filter(None, (f"Plate {plate}" if plate else "", land if plate else "", vehicle_line(one, bool(plate)))))
@@ -519,7 +590,7 @@ def makers_mark(text: str, across: float, down: float, tall: float) -> bool:
 
 def vehicle_line(one: Sighting, plated: bool = False) -> str:
     """What stands below a vehicle's name: its number and whose it is, what is known of the make, or the country its plate is from."""
-    known = [one.rows.get("Number", ""), f"Flight {one.rows['Flight']}" if "Flight" in one.rows else "", one.rows.get("Owner", ""),
+    known = [one.rows.get("Number", ""), lettering.line_of(one.written), f"Flight {one.rows['Flight']}" if "Flight" in one.rows else "", one.rows.get("Owner", ""),
              one.rows.get("What it is", ""), f"Plate: {one.rows['Plate']}" if "Plate" in one.rows and not plated else ""]
     return " · ".join(filter(None, known)) or ("" if one.done or plated else "looking closer")
 

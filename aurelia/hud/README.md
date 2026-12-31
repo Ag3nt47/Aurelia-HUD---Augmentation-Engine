@@ -233,6 +233,12 @@ about until she has read it a second time: the map is asked for what the sign sa
 The names are looked up on the map of [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, near where the video is and nowhere else;
 a name that is in several towns, with nothing to say which, is left alone.
 
+**What stands on a vehicle, and every number.** Lettering has an engine of its own (`aurelia/mind/lettering.py`). What stands on a tram, a train,
+a bus, a truck, a boat or an aircraft is told of that one: *Line M10 · number 9068 · BVG* beside its name in the list, and in its window. An aircraft's number
+may come out of several hazy readings that agree. What is neither on a vehicle nor a sign, such as a platform's number, has one line of its own, *#*. A single reading is
+believed only when it was very plain, else it takes two of different moments. *What signs did you see* and the field report have all of it. Anything that may be
+a number plate is left to the plate reader and kept nowhere else.
+
 **A snapshot of each.** A street goes by faster than anything can be looked up. So of every sign and every vehicle the sharpest view is kept,
 and read, translated and looked up from that in the background, whether it is still in sight or not. The list *Seen on the way* at the left shows
 them. The snapshots are gone when the video is; of people none are kept.

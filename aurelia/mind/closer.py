@@ -31,7 +31,7 @@ class Moment:
     at: float
     jpeg: bytes = field(repr=False)
     small: Any = field(repr=False)
-    flying: list = field(default_factory=list)      # where aircraft were: what is painted on them is no sign
+    carriers: list = field(default_factory=list)    # the vehicles in it: what is written on one is told of that one
     only: Optional[set[int]] = None                 # the parts to look at from near: those that had lettering a moment before or after. None: all of them
     glimpse: bool = False                           # only the whole of it, and from near where that shows lettering
     theirs: Optional[Callable[[Any], bool]] = field(default=None, repr=False)      # tells what was laid over the video then, and is no sign
@@ -47,7 +47,7 @@ class Moments:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._kept: deque[Moment] = deque()
-        self._best: Optional[tuple] = None          # crispness, when, the picture, a small one, what flies, what is not the street's
+        self._best: Optional[tuple] = None          # crispness, when, the picture, a small one, what drives, what is not the street's
         self._since = 0.0
         self._last: Any = None
         self._last_crisp = 0.0
@@ -89,7 +89,7 @@ class Moments:
         with self._lock:
             return (len(self._unseen()) if len(self._kept) > BEHIND else len(self._kept)) + len(self._later)
 
-    def offer(self, picture: Any, at: float, flying: Optional[list] = None, theirs: Optional[Callable[[Any], bool]] = None) -> None:
+    def offer(self, picture: Any, at: float, carriers: Optional[list] = None, theirs: Optional[Callable[[Any], bool]] = None) -> None:
         import cv2
         small = cv2.resize(cv2.cvtColor(picture[..., :3], cv2.COLOR_BGR2GRAY), (96, 54), interpolation=cv2.INTER_AREA)
         half = cv2.resize(picture[..., :3], None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
@@ -98,7 +98,7 @@ class Moments:
             if self._best is None:
                 self._since = at
             if self._best is None or crisp > self._best[0]:
-                self._best = (crisp, at, picture[..., :3].copy(), small, list(flying or []), theirs)
+                self._best = (crisp, at, picture[..., :3].copy(), small, list(carriers or []), theirs)
             due = at - self._since >= EVERY_S
         if due:
             self.settle()

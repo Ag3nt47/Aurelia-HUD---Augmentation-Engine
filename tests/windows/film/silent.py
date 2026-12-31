@@ -15,7 +15,7 @@ import time
 from ctypes import wintypes
 
 import take
-from take import AT, CREDITS, PORT, SITE, _reach, at, browse, click, front, hush, keys, mark, move, note, rest, shot, stroll, under, user, where
+from take import AT, CREDITS, PORT, SITE, _reach, at, browse, click, front, hush, keys, mark, move, note, rest, say, shot, stroll, under, user, where
 
 # name -> the file on Wikimedia Commons, where the piece that is shown begins, how long it is, and the title of the page it
 # plays on. The town is in the title, as it is in the title of a video on any site: she is given nothing else.
@@ -498,6 +498,15 @@ def report(name, long=7.0):
     return True
 
 
+def all_she_read(name):
+    """Everything written that she took down, in one table: to be held against what a person can read in the take."""
+    say("what signs did you see")
+    if until(lambda: up("aurelia-signs"), 8):
+        time.sleep(2.0)
+        shot(f"read-{name}")
+    time.sleep(5.0)
+
+
 def berlin():
     """Trams, cars and shops at a crossing: who drives by, what the signs say in English, and the first report."""
     if not play("berlin"):
@@ -513,6 +522,7 @@ def berlin():
     person(least=60)
     along("tram|streetcar|train|bus", 3.0, 60)
     report("berlin", 9.0)
+    all_she_read("berlin")
     leave()
 
 
@@ -579,6 +589,7 @@ def lukla():
         if turn == 0:
             place("lukla")
     report("lukla", 8.0)
+    all_she_read("lukla")
     leave()
 
 

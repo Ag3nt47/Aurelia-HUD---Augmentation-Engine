@@ -60,6 +60,7 @@ class Gathered:
     counted: dict[str, int] = field(default_factory=dict)
     news: list[tuple[str, str]] = field(default_factory=list)           # the headline, and who has it
     flying: list[str] = field(default_factory=list)
+    written: list[str] = field(default_factory=list)        # what stands on the vehicles, and numbers by themselves
     to_read: int = 0
     doubtful: int = 0
 
@@ -198,6 +199,8 @@ def findings(all_: Gathered) -> dict[str, str]:
     cars = list(dict.fromkeys(one.name for one in all_.vehicles if one.name))
     if cars:
         rows["Vehicles"] = _several(cars, 4)
+    if all_.written:
+        rows["Also written"] = " / ".join(all_.written[:6])[:260]
     for one in all_.aircraft[:2]:
         rows[f"Aircraft {one.name}"] = " · ".join(filter(None, (one.kind, one.owner, f"registered in {one.state}" if one.state else ""))) or "its number was read, and nothing more is known"
     if all_.news:

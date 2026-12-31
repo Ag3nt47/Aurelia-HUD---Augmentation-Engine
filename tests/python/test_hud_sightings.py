@@ -149,3 +149,34 @@ def test_a_page_about_trams_has_trams_and_no_trains(app, helper, playing):
     follower.titled = ""
     assert [one.name for one in follower._worth(seen)] == ["Tram", "Tram", "Car"]
     assert _OWN_TAG.search("[INFO] AIRPLA") and _OWN_TAG.search("My eyes, now") and not _OWN_TAG.search("Tourist info")
+
+
+def test_what_stands_on_a_tram_goes_into_its_line_and_the_rest_is_kept_too(app, helper, playing, monkeypatch):
+    research, mine = playing, playing.sightings
+    monkeypatch.setattr(research.nets, "writing", lambda picture, least, **more: [])
+    mine.begin("Trams", False)
+    picture = np.random.default_rng(1).integers(0, 255, (360, 640, 3), np.uint8)
+    mine.album.vehicle(4, "yellow tram", "yellow", picture[:200, :400], time.monotonic() - 3, 80000.0)
+    tram = ("train", (0, 0, 400, 200), 4)
+
+    def one(text, x, y, score=0.97):
+        return Written(text, score, (x, y), (18 * len(text), 30), 0.0)
+    for n in range(2):
+        mine.read([one("M10", 60, 40), one("9068", 100, 150), one("36", 600, 300)], {}, picture, time.monotonic() - 3 + n, [tram])
+    seen = mine.album.of("v4")
+    assert seen.written == {"Line": "M10", "Vehicle number": "9068"}
+    assert mine.lettering.by_themselves() == ["36"] and not mine.album.known(SIGN)
+    assert mine.painted_on(4)["Vehicle number"] == "9068"
+    assert "number 9068" in mine._row(seen).line
+    says = []
+    monkeypatch.setattr(helper, "say", lambda text, *a, **k: says.append(text))
+    mine.tell()
+    assert says and "stands on" in says[0]
+    mine.end()
+
+
+def test_a_sign_that_runs_beneath_her_own_window_is_only_a_part_of_it(playing):
+    picture = np.full((100, 300, 3), 120, np.uint8)
+    picture[:, :100] = 0
+    cut = playing.sightings._under_a_window
+    assert cut(picture, 102, 40, 200, 60) and not cut(picture, 150, 40, 250, 60)

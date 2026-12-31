@@ -16,7 +16,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtCore import QPointF
 
 from ...mind import fieldreport as fr
-from ...mind import places, tongues
+from ...mind import lettering, places, tongues
 from ...mind.commands import Command
 from ...mind.sightings import CALLSIGN, SIGN, VEHICLE, everyday
 from ...spatial.micro import small
@@ -113,6 +113,7 @@ class FieldReport(Feature):
         out.news = [(title, outlet) for title, outlet, _ in ambient.headlines]
         out.flying = list(ambient.flying)
         out.to_read = sightings.to_read
+        out.written = [f"{says} ({on})" for says, on in lettering.lines(sightings._written_on_vehicles(), sightings.lettering.by_themselves())]
         return out
 
     def story(self, all_: fr.Gathered) -> Story:

@@ -45,7 +45,7 @@ from ..spatial.paths import set_store
 from ..spatial.storyteller import Story, fresh
 
 from .ambient import PLACE_STORY, SIGN_STORY, Ambient
-from .sightings import Sightings
+from .sightings import ALOFT, Sightings
 from .closeup import Closeups
 from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof, first
@@ -1183,6 +1183,7 @@ class Research(QObject):
             if figure := signs.figure(one.text):
                 if one.score >= 0.9 and one.text.strip() not in {str(number) for number, _, _ in list(getattr(self.follower.sheet, "things", ()))}:     # her own small numbers
                     self._figures[round(one.middle[0] / 60), round(one.middle[1] / 40)] = figure, now
+                    street.append(one)          # on a tram, or a platform's: it is kept with what it stands on
                 continue
             street.append(one)
             if sign := signs.read(one.text):
@@ -1520,7 +1521,7 @@ class Research(QObject):
         if perhaps:
             look.rows["Could be a"] = perhaps
         look.trait = ""
-        if look.sort in ("car", "vehicle") and self.abilities.has("reader") and not mine:
+        if look.sort in ("car", "vehicle") and track.name.lower() not in ALOFT and self.abilities.has("reader") and not mine:
             # Asked for by the person. A car she took up by herself is not read, and not after she has let go of it either: its plate is nobody's business.
             look.rows |= self._written_on(pictures)
         if first is not None and self.scholar.online:
@@ -1666,6 +1667,10 @@ class Research(QObject):
                 self.ambient.answered(look.track)
             if self.follower.tracker.locked == look.track:
                 self.follower.called("")        # no longer "ANALYZING": what she found stands at the side
+
+    def is_hers(self, one: Any) -> bool:
+        """Whether a piece of lettering is her own label, drawn beside the thing."""
+        return bool(self._own_label(one.text) or _OWN_TAG.search(one.text) or _own_note(one.text) or one.text.lower().strip(" .") in _OWN_WORDS)
 
     def _written_on(self, pictures: list) -> dict[str, str]:
         """What stands on a car that was asked for, by its best views."""

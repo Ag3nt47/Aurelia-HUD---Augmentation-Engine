@@ -1,0 +1,247 @@
+"""Everything that is written in a video, and what it is written on.
+
+A sign has rules of its own (``signs``): what is no shop, street or warning was thrown away there. So the number on a tram, its
+line and where it goes, the name on a boat and the platform's number were read, and nobody was told. Here every piece of
+lettering is kept: with the vehicle it stands on, or by itself. One reading is not believed unless it was a very plain one:
+a window frame is an "L" to a reader, and "FFS" now and then. What two pictures of different moments say alike stands.
+
+Number plates are not kept here. They have a reader of their own and are shown beside their car only."""
+
+from __future__ import annotations
+
+import re
+import threading
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Any, Iterable, Sequence
+
+from . import tails
+
+ALOFT = frozenset({"airplane", "helicopter"})
+ON_RAILS = frozenset({"tram", "train"})
+#: What bears lettering that says something of it. On a car that is the plate, and a sign mirrored in its window.
+CARRIERS = ALOFT | ON_RAILS | {"bus", "truck", "van", "boat"}
+PLATED = frozenset({"car", "truck", "bus", "van", "motorcycle"})
+APART_S = 0.3                   # two readings of one moment say the same, right or wrong
+PLAIN = 0.96                    # read this well, once is enough for a word or a number of three signs and more
+LEAST = 0.6
+MOST = 60                       # pieces kept for one vehicle, or by themselves
+
+LINE, NUMBER, TO, SAYS = "Line", "Vehicle number", "To", "Written on it"
+
+_LINE = re.compile(r"(?:[A-Z]{1,3}[ -]?\d{1,3}|[1-9]\d{0,2}[A-Z]?)")
+_NUMBER = re.compile(r"\d{4,7}|\d{3}[ -]\d{3}(?:[ -]\d)?")
+#: One letter for another that looks like it, for telling whether two readings are of one word.
+_SAME = str.maketrans("0125867", "OIZSBGT")
+
+
+def flat(text: str) -> str:
+    return re.sub(r"[\W_]", "", text).upper()
+
+
+def is_plate(text: str) -> bool:
+    """Whether this may be a number plate: letters and figures mixed, and no word in it."""
+    said = flat(text)
+    return 5 <= len(said) <= 9 and bool(re.search(r"\d", said) and re.search(r"[^\W\d_]", said)) and not re.search(r"[^\W\d_]{4,}", text) and len(re.findall(r"\d", said)) >= 2
+
+
+def says_something(text: str) -> bool:
+    """Not a single stroke, nor a letter of a script that stands alone where a window frame was."""
+    said = flat(text)
+    return len(said) >= 2 and len(set(said)) > (0 if said.isdigit() and said.strip("0") else 1) and not re.fullmatch(r"[IL1|T]+", said)
+
+
+@dataclass
+class Mark:
+    """One piece of lettering, by all its readings."""
+
+    readings: dict[str, tuple[int, float]] = field(default_factory=dict)       # what it was read as: how often, how well at best
+    moments: list[float] = field(default_factory=list)
+    beside: str = ""                                                            # the line's number it stands next to, on a display
+    tall: float = 0.0
+
+    @property
+    def text(self) -> str:
+        return max(self.readings, key=lambda said: (self.readings[said][0] * self.readings[said][1], self.readings[said][1], len(said)))
+
+    @property
+    def best(self) -> float:
+        return max(good for _, good in self.readings.values())
+
+    @property
+    def sure(self) -> bool:
+        times, good = self.readings[self.text]
+        said = flat(self.text)
+        if said.isdigit() and len(said) <= 2 and good < 0.93:
+            return False                        # the edge of a door is an 11 and a 28, and the same one each time
+        if len(self.moments) >= 2 and good >= 0.75:
+            return times >= 2 or not re.search(r"\d", said)      # a number is the same number twice, or it is not known
+        return good >= PLAIN and len(said) >= 3
+
+    def add(self, text: str, score: float, at: float, tall: float) -> None:
+        times, good = self.readings.get(text, (0, 0.0))
+        apart = all(abs(at - then) >= APART_S for then in self.moments)
+        if apart:
+            self.moments.append(at)
+        self.readings[text] = (times + (apart or not times), max(good, score))
+        self.tall = max(self.tall, tall)
+
+
+def _one(a: str, b: str) -> bool:
+    """Whether two readings are of one piece. Numbers are told apart by a single figure, words by more."""
+    a, b = flat(a), flat(b)
+    if a == b:
+        return True
+    if a.isdigit() or b.isdigit() or _LINE.fullmatch(a) or _LINE.fullmatch(b) or min(len(a), len(b)) < 4:
+        return False
+    return SequenceMatcher(None, a.translate(_SAME), b.translate(_SAME), autojunk=False).ratio() >= 0.75
+
+
+def _part_of_one(mark: Mark, others: Iterable[Mark]) -> bool:
+    """A number that is the beginning or the end of a longer one, cut off by the edge: 905 of 9055. Or the same number with one figure
+    wrong, read less often and less well: 0055."""
+    said = flat(mark.text)
+    if not said.isdigit():
+        return False
+    for other in others:
+        full = flat(other.text)
+        if other is mark or not full.isdigit() or len(full) < 4:
+            continue
+        if len(full) > len(said) >= 2 and (full.startswith(said) or full.endswith(said)):
+            return True
+        if len(full) == len(said) and sum(a != b for a, b in zip(said, full)) == 1 and other.best > mark.best and len(other.moments) >= len(mark.moments) and min(other.best, 0.98) > mark.best:
+            return True
+    return False
+
+
+class Lettering:
+    """Safe to use from any thread."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._on: dict[int, list[Mark]] = {}
+        self._kind: dict[int, str] = {}
+        self.loose: list[Mark] = []
+
+    def clear(self) -> None:
+        with self._lock:
+            self._on.clear()
+            self._kind.clear()
+            self.loose = []
+
+    # -- taking in
+    def sort_out(self, written: Sequence[Any], carriers: Iterable[tuple[str, tuple, int]], at: float) -> tuple[list[Any], set[int]]:
+        """What stands on a vehicle is put down for it. Gives back the rest, which may be signs, and the vehicles that have something new."""
+        carriers = [(name.lower().split()[-1] if name else "", box, number) for name, box, number in carriers]
+        rest, touched, taken = [], set(), {}
+        for one in written:
+            x, y = one.middle
+            on = min(((name, box, number) for name, box, number in carriers if box[0] <= x <= box[0] + box[2] and box[1] <= y <= box[1] + box[3]),
+                     key=lambda c: c[1][2] * c[1][3], default=None)
+            if on is not None and on[0] in PLATED and is_plate(one.text):
+                continue
+            if on is None or on[0] not in CARRIERS:
+                rest.append(one)
+                continue
+            taken.setdefault(on[2], (on[0], []))[1].append(one)
+        for number, (kind, pieces) in taken.items():
+            if self.on_vehicle(number, kind, pieces, at):
+                touched.add(number)
+        for one in rest:                        # it stands there by itself too: it was behind the vehicle, not on it
+            self._not_on(one.text)
+        return rest, touched
+
+    def on_vehicle(self, number: int, kind: str, pieces: Sequence[Any], at: float) -> bool:
+        """Lettering read on one vehicle, in a picture of the street or in a view of the vehicle alone."""
+        new = False
+        with self._lock:
+            self._kind[number] = kind
+            marks = self._on.setdefault(number, [])
+            for one in pieces:
+                if one.score < LEAST or not says_something(one.text) or kind not in ALOFT | {"boat"} and is_plate(one.text):
+                    continue
+                mark = self._into(marks, one, at)
+                if kind not in ALOFT and not _NUMBER.fullmatch(one.text.strip()) and not _LINE.fullmatch(one.text.strip()):
+                    line = next((other for other in pieces if other is not one and _LINE.fullmatch(other.text.strip()) and abs(other.middle[1] - one.middle[1]) < 0.7 * max(other.size[1], one.size[1])
+                                 and 0 < one.middle[0] - other.middle[0] < 0.5 * (one.size[0] + other.size[0]) + 3 * one.size[1]), None)
+                    mark.beside = line.text.strip() if line is not None else mark.beside
+                new = True
+        return new
+
+    def by_itself(self, one: Any, at: float) -> None:
+        """What is no sign by the rules for signs: a number, a line's name, three letters."""
+        if one.score >= 0.75 and says_something(one.text) and not is_plate(one.text) and len(one.text) <= 40:
+            with self._lock:
+                self._into(self.loose, one, at)
+
+    def _into(self, marks: list[Mark], one: Any, at: float) -> Mark:
+        text = " ".join(one.text.split()).strip(" .,:;-_|'\"")
+        mark = next((mark for mark in marks if any(_one(text, said) for said in mark.readings)), None)
+        if mark is None:
+            mark = Mark()
+            marks.append(mark)
+        mark.add(text, one.score, at, one.size[1])
+        if len(marks) > MOST:
+            marks.remove(min(marks[:-1], key=lambda m: (m.sure, len(m.moments), m.best)))
+        return mark
+
+    def _not_on(self, text: str) -> None:
+        with self._lock:
+            if len(flat(text)) >= 5:
+                for number, marks in self._on.items():
+                    self._on[number] = [mark for mark in marks if len(flat(mark.text)) < 5 or not _one(mark.text, text)]
+
+    # -- what is known
+    def tail(self, number: int) -> str:
+        """The aircraft's number, by all that was read on it."""
+        with self._lock:
+            if self._kind.get(number) not in ALOFT:
+                return ""
+            said = [(text, times, good) for mark in self._on.get(number, ()) for text, (times, good) in mark.readings.items()]
+        return tails.agreed(said)
+
+    def rows(self, number: int) -> dict[str, str]:
+        """What stands on a vehicle, each piece by what it is."""
+        with self._lock:
+            kind, marks = self._kind.get(number, ""), [mark for mark in self._on.get(number, ()) if mark.sure]
+        tail = flat(self.tail(number))
+        marks = [mark for mark in marks if not _part_of_one(mark, marks) and not (tail and flat(mark.text) in tail)]
+        out: dict[str, list[str]] = {}
+        for mark in sorted(marks, key=lambda mark: (-len(mark.moments), -mark.tall)):
+            text = mark.text
+            if kind in ALOFT:
+                if tails.number(text) or re.search(r"\w-[A-Z0-9]{3,}$", text):
+                    continue                    # the aircraft's number has a line of its own, once it is sure
+                what = SAYS
+            elif _NUMBER.fullmatch(text):
+                what = NUMBER
+            elif _LINE.fullmatch(text) and kind in ON_RAILS | {"bus"}:
+                what = LINE
+            elif mark.beside and kind in ON_RAILS | {"bus"} and len(flat(text)) >= 3:
+                what = TO
+            else:
+                what = SAYS
+            most = {LINE: 1, NUMBER: 1, TO: 1, SAYS: 5}[what]
+            if len(out.setdefault(what, [])) < most and text not in out[what]:
+                out[what].append(text)
+        return {what: ", ".join(out[what]) for what in (LINE, TO, NUMBER, SAYS) if out.get(what)}
+
+    def by_themselves(self) -> list[str]:
+        """Numbers and short words that stand on no vehicle and are no sign, the ones seen most first. What stands on a vehicle is not told twice."""
+        with self._lock:
+            told = {flat(mark.text) for marks in self._on.values() for mark in marks if mark.sure}
+            sure = [mark for mark in self.loose if mark.sure]
+            driven = [mark for marks in self._on.values() for mark in marks if mark.sure]
+            return [mark.text for mark in sorted(sure, key=lambda mark: -len(mark.moments)) if flat(mark.text) not in told and not _part_of_one(mark, [*sure, *driven])]
+
+
+def line_of(rows: dict[str, str]) -> str:
+    """In one line: "Line M10 to S+U Hauptbahnhof · number 9068 · BVG"."""
+    way = " ".join(filter(None, (f"Line {rows[LINE]}" if LINE in rows else "", f"to {rows[TO]}" if TO in rows else "")))
+    return " · ".join(filter(None, (way, f"number {rows[NUMBER]}" if NUMBER in rows else "", rows.get(SAYS, ""))))
+
+
+def lines(vehicles: Iterable[tuple[str, dict[str, str]]], loose: Sequence[str]) -> list[list[str]]:
+    """For a table of all that was read: what it says, and what it stands on."""
+    out = [[line_of(rows), f"on a {name}" if not name.lower().startswith(("a ", "an ")) else name] for name, rows in vehicles if rows]
+    return out + ([[" · ".join(loose[:24]), "numbers and letters by themselves"]] if loose else [])

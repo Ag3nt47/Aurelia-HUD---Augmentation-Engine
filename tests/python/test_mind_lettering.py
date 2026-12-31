@@ -1,0 +1,101 @@
+"""Everything that is written in a video, and what it is written on."""
+
+from aurelia.mind.lettering import LINE, NUMBER, SAYS, TO, Lettering, is_plate, line_of, says_something
+from aurelia.mind.nets import Written
+from aurelia.mind.tails import agreed
+
+TRAM = ("train", (100, 100, 600, 300), 7)
+PLANE = ("airplane", (0, 0, 500, 200), 3)
+CAR = ("car", (800, 300, 200, 120), 9)
+
+
+def piece(text, x, y, score=0.95, tall=30):
+    return Written(text, score, (x, y), (len(text) * tall * 0.6, tall), 0.0)
+
+
+def test_the_line_the_number_and_the_words_on_a_tram_are_told_of_that_tram():
+    mine = Lettering()
+    for at in (0.0, 1.0):
+        rest, touched = mine.sort_out([piece("M10", 300, 130), piece("S+U Hauptbahnhof", 480, 130), piece("9068", 150, 360, 1.0), piece("BVG", 260, 300), piece("APOTHEKE", 900, 60)], [TRAM, CAR], at)
+        assert [one.text for one in rest] == ["APOTHEKE"] and touched == {7}
+    rows = mine.rows(7)
+    assert rows == {LINE: "M10", TO: "S+U Hauptbahnhof", NUMBER: "9068", SAYS: "BVG"}
+    assert line_of(rows) == "Line M10 to S+U Hauptbahnhof · number 9068 · BVG"
+
+
+def test_a_window_frame_is_no_letter_and_one_hazy_reading_is_not_believed():
+    mine = Lettering()
+    for at in (0.0, 1.0, 2.0):
+        mine.sort_out([piece("L", 200, 200, 0.99), piece("厂", 250, 200, 0.96), piece("II", 220, 200, 0.99)], [TRAM], at)
+    mine.sort_out([piece("FFS", 300, 200, 0.64), piece("5506", 400, 300, 0.92)], [TRAM], 3.0)
+    assert mine.rows(7) == {}
+    assert not says_something("L") and not says_something("一") and says_something("36") and says_something("出口")
+
+
+def test_two_numbers_that_differ_by_one_figure_are_two_numbers():
+    mine = Lettering()
+    for at in (0.0, 1.0):
+        mine.by_itself(piece("9055", 10, 10), at)
+        mine.by_itself(piece("9056", 10, 10), at)
+    assert sorted(mine.by_themselves()) == ["9055", "9056"]
+
+
+def test_two_readings_of_one_moment_count_once():
+    mine = Lettering()
+    mine.by_itself(piece("M6", 10, 10, 0.84), 5.0)
+    mine.by_itself(piece("M6", 10, 10, 0.84), 5.1)
+    assert mine.by_themselves() == []
+    mine.by_itself(piece("M6", 10, 10, 0.84), 6.0)
+    assert mine.by_themselves() == ["M6"]
+
+
+def test_a_number_plate_is_kept_nowhere():
+    mine, plate = Lettering(), "AB-CD 1234"
+    assert is_plate(plate) and not is_plate("9068") and not is_plate("M10") and not is_plate("Boeing 717")
+    for at in (0.0, 1.0):
+        rest, touched = mine.sort_out([piece(plate, 850, 350), piece(plate, 300, 300)], [TRAM, CAR], at)
+        assert not touched and rest == []
+        mine.by_itself(piece(plate, 10, 10), at)
+        mine.sort_out([piece(plate, 850, 350)], [("bus", CAR[1], 9)], at)
+    assert mine.by_themselves() == [] and mine.rows(7) == {} and mine.rows(9) == {}
+
+
+def test_what_stood_behind_the_plane_is_not_on_it():
+    mine = Lettering()
+    for at in (0.0, 1.0):
+        mine.sort_out([piece("LA VILLA SHERPANI", 200, 100), piece("Tara Air", 100, 150)], [PLANE], at)
+    assert "SHERPANI" in mine.rows(3)[SAYS]
+    mine.sort_out([piece("LA VILLA SHERPANI", 700, 100)], [PLANE], 2.0)
+    assert mine.rows(3) == {SAYS: "Tara Air"}
+
+
+def test_hazy_readings_of_an_aircrafts_number_agree_on_it():
+    hazy = [("9N-AFXE", 2, 0.87), ("ON-AFXE", 3, 0.99), ("BN-AFXE", 1, 0.7)]
+    assert agreed(hazy) == "9N-AFX"
+    assert agreed(hazy[1:]) == "" and agreed([("9N-AFX", 1, 0.95)]) == ""                # the marks never read plainly; read once only
+    assert agreed([("9N-AFX", 3, 0.95), ("9N-AFK", 3, 0.95)]) == ""                     # which of the two is not known
+    mine = Lettering()
+    for at, said in enumerate(("9N-AFXE", "ON-AFXE", "9N-AFXE")):
+        mine.sort_out([piece(said, 100, 100, 0.9)], [PLANE], float(at))
+    assert mine.tail(3) == "9N-AFX" and mine.rows(3) == {}
+    assert mine.tail(7) == ""
+
+
+def test_what_stands_on_a_vehicle_is_not_told_twice():
+    mine = Lettering()
+    for at in (0.0, 1.0):
+        mine.sort_out([piece("9068", 150, 360, 1.0)], [TRAM], at)
+        mine.by_itself(piece("9068", 10, 10, 1.0), at + 5)
+        mine.by_itself(piece("36", 10, 10, 1.0), at + 5)
+    assert mine.by_themselves() == ["36"]
+    mine.clear()
+    assert mine.by_themselves() == [] and mine.rows(7) == {}
+
+
+def test_a_part_of_a_number_is_not_another_number():
+    mine = Lettering()
+    for at in (0.0, 1.0):
+        mine.sort_out([piece("9055", 150, 360, 1.0), piece("905", 150, 330, 0.99), piece("00", 300, 200, 0.9)], [TRAM], at)
+        mine.by_itself(piece("0055", 10, 10, 0.9), at)
+    assert mine.rows(7) == {NUMBER: "9055"}
+    assert mine.by_themselves() == []
