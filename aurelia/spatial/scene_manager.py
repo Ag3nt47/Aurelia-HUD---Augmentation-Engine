@@ -169,6 +169,8 @@ class SceneManager(QObject):
     def handle(self, raw: Any, *, narrate: bool = True) -> bool:
         """Takes one message from the bus. False when it was refused; nothing is shown then.
         Without ``narrate`` a new storyline opens all its windows at once and is not read out."""
+        if self._over:                          # an answer from the web that comes when she has been closed opens nothing: nobody would close it
+            return False
         storyline_id = raw.get("storyline_id") if isinstance(raw, dict) else None
         story = self.stories.get(storyline_id) if isinstance(storyline_id, str) else None
         try:

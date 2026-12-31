@@ -22,7 +22,7 @@ from ..mind import closer, lettering, premises, registered, signs, tails, vehicl
 from ..mind import eyes as sight
 from ..mind.eyes import PEOPLE
 from ..mind.lookup import COMPANY, PRIVATE, UNSHOWN
-from ..mind.nets import SURE
+from ..mind.nets import SURE, Written
 from ..mind.places import country_name
 from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat, garbled
 from ..mind.tongues import READER, SPOKEN, Translator
@@ -202,7 +202,7 @@ class Sightings(QObject):
             carriers = self._carriers()
             if keep:                            # no other program's window lay over the video
                 self.moments.offer(picture, at, carriers, theirs)
-        written = [one for one in written if not self._a_tag(one, picture) and not _LABEL.search(one.text.strip())]
+        written = [one for one in written if not self._a_tag(one, picture) and not _LABEL.search(one.text.strip()) and not self._of_the_page(one.text)]
         written, touched = self.lettering.sort_out(written, carriers, at)       # what stands on a tram or an aircraft is told of that
         for number in touched:
             self._written_on(number)
@@ -215,12 +215,7 @@ class Sightings(QObject):
             score, tall = sum(p.score for p in pieces) / len(pieces), max(p.size[1] for p in pieces)
             if makers_mark(" ".join(lines), (left + right) / 2 / width, (top + bottom) / 2 / height, tall / height):
                 continue
-            if len(lines) == 1 and len(pieces) == 1 and tails.may_be(lines[0]) and (tails.number(lines[0]) or self._aloft(at)):
-                plane = self._whose(pieces[0], carriers, at)          # an aircraft's number, where the box around the aircraft was not over it
-                if plane is None:
-                    self.lettering.by_itself(pieces[0], at)
-                elif self.lettering.on_vehicle(*plane, pieces, at):
-                    self._written_on(plane[0])
+            if len(lines) == 1 and self._tail_read(lines[0], score, ((left + right) / 2, (top + bottom) / 2), (right - left, tall), carriers, at):
                 continue
             if not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) or everyday(line) for line in lines):
                 for one in pieces:              # no sign, and written there all the same: a platform's number, a line, three letters
@@ -255,6 +250,12 @@ class Sightings(QObject):
                 return True
         return False
 
+    def _of_the_page(self, text: str) -> bool:
+        """The name of the browser's page, or the end of it, as it stands on her own label or in a tab: "in Berlin, Germany - video"."""
+        said = re.findall(r"\w+", text.lower())
+        page = re.findall(r"\w+", (self.research.ambient.title or "").lower())
+        return len(said) >= 3 and bool(_PAGES.intersection(said)) and any(page[n:n + len(said)] == said for n in range(len(page)))
+
     def _a_tag(self, one: Any, picture: Any) -> bool:
         """The small number on one of her own boxes, where her windows are in the picture."""
         said = one.text.strip()
@@ -271,6 +272,19 @@ class Sightings(QObject):
         with self.album.lock:
             return [one for one in self.album.known(VEHICLE) if not one.nothing and one.first - AROUND_S <= at <= one.last + AROUND_S
                     and one.text.lower().split()[-1:] and one.text.lower().split()[-1] in {"airplane", "plane", "aircraft", "helicopter", "jet"}]
+
+    def _tail_read(self, text: str, score: float, middle: tuple, size: tuple, carriers: list, at: float) -> bool:
+        """Whether this is an aircraft's number, where the box around the aircraft was not over it. It is put down for that aircraft, and is no sign."""
+        said = tails.alone(text)
+        if not said or not (tails.number(said) or self._aloft(at)):
+            return False
+        piece = Written(said, score, middle, size, 0.0)
+        plane = self._whose(piece, carriers, at)
+        if plane is None:
+            self.lettering.by_itself(piece, at)
+        elif self.lettering.on_vehicle(*plane, [piece], at):
+            self._written_on(plane[0])
+        return True
 
     def _whose(self, one: Any, carriers: list, at: float) -> Optional[tuple[int, str]]:
         """The aircraft a number belongs to that stands beside its box, or was read while the box was lost: its number with the follower,
@@ -384,10 +398,11 @@ class Sightings(QObject):
         except Exception:
             log.exception("A snapshot could not be looked into")
         self.album.finish(one, time.monotonic(), bool(wait))
-        self.research.record.add("snapshot", sort=one.kind, text=one.text, name=one.title, english=one.english, chance=one.chance, tries=one.tries,
+        no_sign = one.kind == SIGN and one.nothing
+        self.research.record.add("snapshot", sort="no sign" if no_sign else one.kind, text=one.text, name=one.title, english=one.english, chance=one.chance, tries=one.tries,
                                  found=getattr(one.found, "kind", "") if one.found is not None else "")
         self.changed.emit()
-        if one.done:
+        if one.done and not no_sign:
             self.ready.emit(one)
 
     def _sign(self, one: Sighting) -> bool:
@@ -398,6 +413,11 @@ class Sightings(QObject):
         board = closely(research.nets, one, letters, fine)
         if board is not None:
             self.album.sign(board[0], one.keys, None, one.last, board[1], 0.0, one.kind, one if fine or board[1] >= SURE else None)
+        if len(one.lines) == 1 and self._tail_read(one.text, board[1] if board is not None else 0.8, (0.0, 0.0), (10.0, 10.0), [], one.last):
+            one.nothing = True                  # hazy it was a word, and closely it is the number of an aircraft
+            with self.album.lock:
+                self.album.all[:] = [s for s in self.album.all if s is not one]
+            return False
         land, wait = self.land(), doubtful and not fine and "reader_fine" in research.abilities.getting
         if one.text:
             read = max((good for lines, (_, good) in one.said.items() if lines == one.lines), default=0.0)
@@ -684,6 +704,7 @@ def aircraft_line(one: Sighting) -> str:
 _LABEL = re.compile(r"^\[ ?[a-z]{3}(?:\W|$)|^and \d+ more$", re.IGNORECASE)
 
 
+_PAGES = {"video", "videos", "google", "youtube", "chrome", "edge", "firefox", "wikipedia"}       # words of a page's name and of no street
 AROUND_S = 4.0          # an aircraft's number read so shortly before or after the aircraft was followed is about that aircraft
 
 

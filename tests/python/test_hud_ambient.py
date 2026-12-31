@@ -680,3 +680,12 @@ def test_a_country_in_the_title_puts_the_video_on_the_map(app, helper, playing):
     ambient.title = ""
     ambient.begin("A walk in the park - Video")
     assert ambient.where is None and not ambient.land
+
+
+def test_an_answer_that_comes_after_she_was_closed_opens_no_windows(app, helper, playing):
+    ambient, manager = playing.ambient, helper.manager
+    ambient.begin("IMG_2041.mp4 - Player")
+    manager.shutdown()
+    ambient._place_known(Where("Ljubljana", 46.0503, 14.5068, "SI", "Kavarna Zvezda is there, and nowhere else by that name", exact=True))
+    until(app, lambda: False, 0.3)
+    assert not manager.stories

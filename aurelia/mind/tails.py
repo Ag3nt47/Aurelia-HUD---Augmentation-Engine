@@ -137,6 +137,14 @@ def may_be(text: str) -> bool:
     return bool(re.fullmatch(r"[A-Z0-9]{0,3}-[A-Z0-9]{2,5}", said)) and len(said) >= 4
 
 
+def alone(text: str) -> str:
+    """What looks like an aircraft's number, without the edge of a door behind it or a gap at the dash: "9N-AIY L" is 9N-AIY.
+    "" when this is something else."""
+    said = re.sub(r"\s*([-–—])\s*", r"\1", " ".join(text.replace("一", "-").split()))
+    said = re.sub(r"^[A-Z0-9|] | [A-Z0-9|]$", "", said) if len(said.split()) > 1 else said
+    return _DASH.sub("-", said) if may_be(said) else ""
+
+
 def agreed(readings: Iterable[tuple[str, int, float]]) -> str:
     """The number several hazy readings of one aircraft have between them: each with how often and how well it was read.
     "9N-AFXE", "ON-AFXE" and "BN-AFXE" are 9N-AFX with the edge of a door behind it. What stands after the dash must have been read

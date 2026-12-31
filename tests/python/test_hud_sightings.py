@@ -224,3 +224,26 @@ def test_a_number_beside_the_planes_box_is_the_planes_and_no_sign(playing):
     assert mine.album.of("v1").tail == "9N-AIY"
     assert not [one.text for one in mine.album.all if one.kind == "sign"]
     mine.end()
+
+
+def test_a_number_with_a_door_behind_it_or_read_only_at_the_second_look_is_no_sign(playing, monkeypatch):
+    from aurelia.mind.nets import Written
+    mine = playing.sightings
+    mine.begin("Lukla", False)
+    picture, now = np.full((1080, 1920, 3), 90, np.uint8), time.monotonic()
+    mine.album.vehicle(1, "white airplane", "white", picture[:300, :600], now, 180000.0)
+    mine.read([Written("9N-AIY", 0.95, (900, 500), (200, 40), 0.0), Written("L", 0.95, (1020, 500), (20, 40), 0.0)], {}, picture, now + 1, [])
+    assert not [one.text for one in mine.album.all if one.kind == "sign"]
+    from aurelia.hud import sightings as module
+    monkeypatch.setattr(module, "closely", lambda *a, **k: (("9N-AFX",), 0.97))
+    one = mine.album.sign(["SN AEX"], ["s1"], picture[:60, :300], now + 1, 0.8, 30.0)
+    mine._sign(one)
+    assert one.nothing and not mine.album.known("sign")
+    mine.end()
+
+
+def test_the_name_of_the_page_is_not_written_on_a_tram(playing):
+    mine = playing.sightings
+    playing.ambient.title = "Trams in Berlin, Germany - video - Google Chrome"
+    assert mine._of_the_page("in Berlin, Germany - video") and mine._of_the_page("Trams in Berlin, Germany - video")
+    assert not any(mine._of_the_page(text) for text in ("Berlin", "Berlin, Germany", "Warschauer Str.", "video store Berlin"))
