@@ -114,12 +114,12 @@ class FieldReport(Feature):
 
     def story(self, all_: fr.Gathered) -> Story:
         story = Story(self.story_id(), f"Field report: {all_.where.name if all_.where else 'this video'}"[:60], ttl_seconds=900)
-        missing = fr.open_questions(all_)
-        story.entity("known", "WHAT I KNOW", "generic", (all_.where.name if all_.where else "This video")[:60], fr.findings(all_), slot="secondary_right")
+        rows = fr.findings(all_)
+        if missing := fr.open_questions(all_):
+            rows["Still open"] = "; ".join(line[:1].lower() + line[1:] for line in missing[:3])
+        story.entity("known", "WHAT I KNOW", "generic", (all_.where.name if all_.where else "This video")[:60], rows, slot="secondary_right")
         if events := fr.moments(all_):
             story.timeline("when", "WHAT CAME BY WHEN", [{"id": f"m{n}", "ts": when, "label": what} for n, (when, what) in enumerate(events)], slot="secondary_right")
-        if missing:
-            story.entity("open", "STILL OPEN", "generic", "What I do not know", {str(n): line for n, line in enumerate(missing, 1)}, slot="secondary_right")
         story.actions("do", "THE REPORT", {"save": "Save it as a file"}, slot="secondary_right")
         return story
 
