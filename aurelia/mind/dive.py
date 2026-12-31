@@ -546,7 +546,7 @@ class Diver:
         flies = bool(FLIES.search(look.name)) or look.about == "aircraft"
         if flies and TAIL.fullmatch(text) and re.search(r"\d|-", text):
             return "Tail number"
-        if (look.sort == "car" or re.search(r"truck|van|bus|motorcycle|car\b", look.name, re.I)) and 4 <= len(text) <= 9 and re.search(r"\d", text) and re.search(r"[A-Z]", text) and one.size[0] / max(1, one.size[1]) > 1.6:
+        if not flies and (look.sort == "car" or re.search(r"truck|van|bus|motorcycle|car\b", look.name, re.I)) and 4 <= len(text) <= 9 and re.search(r"\d", text) and re.search(r"[A-Z]", text) and one.size[0] / max(1, one.size[1]) > 1.6:
             return "Number plate"
         if re.search(r"cyclist|runner|race|bicycle", look.name, re.I) and re.fullmatch(r"\d{1,4}", text) and "%" not in one.text:
             return "Race number"

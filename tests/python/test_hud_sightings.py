@@ -132,7 +132,7 @@ def test_a_halted_video_leaves_the_time_to_what_is_still_to_be_read(app, helper,
     from aurelia.hud import sightings as module
     follower, sightings = helper.research.follower, helper.research.sightings
     monkeypatch.setattr(module.quiet, "busy", lambda: 0.99)
-    monkeypatch.setattr(type(sightings), "to_read", property(lambda self: 3))
+    monkeypatch.setattr(type(sightings), "unseen", property(lambda self: 3))
     follower._moved = time.monotonic() - 10
     assert follower.still and sightings._room() and helper.research._reads_first()
     follower._moved = time.monotonic()

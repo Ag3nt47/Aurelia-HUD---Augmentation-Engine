@@ -18,6 +18,8 @@ import numpy as np
 EVERY_S = 0.19          # the best picture of so long is kept: while somebody walks a small sign is plain for a few pictures only
 MOST = 280              # and no more than these: some ninety megabytes
 BESIDE_S = 0.6          # so near in time to one that was gone through, only the parts of it that had lettering are looked at from near
+BEHIND = 8              # with more than this many waiting she is behind: first a glimpse of every stretch, and what it leaves later
+APART_S = 1.0           # so far apart in time the glimpses are: a sign is there for longer than that, as a rule
 CRISPER = 1.25          # so much sharper than the one before, a picture is kept though it shows the same
 LEAST_TALL = 9          # letters lower than this say nothing, even enlarged
 CHANGED = 5.0           # a picture that differs less than this from the one before shows nothing new
@@ -31,6 +33,7 @@ class Moment:
     small: Any = field(repr=False)
     flying: list = field(default_factory=list)      # where aircraft were: what is painted on them is no sign
     only: Optional[set[int]] = None                 # the parts to look at from near: those that had lettering a moment before or after. None: all of them
+    glimpse: bool = False                           # only the whole of it, and from near where that shows lettering
     theirs: Optional[Callable[[Any], bool]] = field(default=None, repr=False)      # tells what was laid over the video then, and is no sign
 
     def picture(self) -> Any:
@@ -48,6 +51,8 @@ class Moments:
         self._since = 0.0
         self._last: Any = None
         self._last_crisp = 0.0
+        self._later: list[Moment] = []              # had a glimpse, and are to be gone through from near
+        self._glimpsed: list[float] = []            # when those were taken
         self._gone: dict[float, Optional[set[int]]] = {}      # when those that were gone through were taken, and which parts had lettering
         self.dropped = 0
 
@@ -57,10 +62,32 @@ class Moments:
             self._best, self._last, self._since, self.dropped = None, None, 0.0, 0
             self._last_crisp = 0.0
             self._gone.clear()
+            self._later, self._glimpsed = [], []
 
     def __len__(self) -> int:
         with self._lock:
-            return len(self._kept)
+            return len(self._kept) + len(self._later)
+
+    def _unseen(self) -> list[int]:
+        """Which of the kept ones are so far in time from every one she had a look at that they may show what no other did."""
+        seen, out = [*self._glimpsed, *self._gone], []
+        for n, one in enumerate(self._kept):
+            if all(abs(one.at - at) >= APART_S for at in seen):
+                seen.append(one.at)
+                out.append(n)
+        return out
+
+    @property
+    def unseen(self) -> int:
+        """How many stretches of the video she had no look at so far."""
+        with self._lock:
+            return len(self._unseen()) if len(self._kept) > BEHIND else len(self._kept)
+
+    @property
+    def left(self) -> int:
+        """How many pictures wait, those not counted that show what the one beside them shows."""
+        with self._lock:
+            return (len(self._unseen()) if len(self._kept) > BEHIND else len(self._kept)) + len(self._later)
 
     def offer(self, picture: Any, at: float, flying: Optional[list] = None, theirs: Optional[Callable[[Any], bool]] = None) -> None:
         import cv2
@@ -96,13 +123,24 @@ class Moments:
 
     def next(self) -> Optional[Moment]:
         """The latest, then always the one furthest in time from all that were gone through: a slow computer gets round the whole
-        video too, and a quick one fills in what lies between."""
+        video too, and a quick one fills in what lies between. When she is behind, a glimpse of each stretch comes first."""
         with self._lock:
-            if not self._kept:
+            if len(self._kept) > BEHIND and (due := self._unseen()):
+                seen = [*self._glimpsed, *self._gone]
+                n = max(due, key=lambda n: (min((abs(self._kept[n].at - at) for at in seen), default=0.0), self._kept[n].at))
+                one = self._kept[n]
+                del self._kept[n]
+                self._later.append(one)
+                self._glimpsed.append(one.at)
+                return replace(one, only=set(), glimpse=True)
+            waiting = [*self._later, *self._kept]
+            if not waiting:
                 return None
-            n = max(range(len(self._kept)), key=lambda n: (min((abs(self._kept[n].at - at) for at in self._gone), default=0.0), self._kept[n].at))
-            one = self._kept[n]
-            del self._kept[n]
+            one = max(waiting, key=lambda one: (min((abs(one.at - at) for at in self._gone), default=0.0), one.at))
+            if any(one is other for other in self._later):
+                self._later = [other for other in self._later if other is not one]
+            else:
+                self._kept = deque(other for other in self._kept if other is not one)
             near = [had for at, had in self._gone.items() if abs(at - one.at) <= BESIDE_S and had is not None]
             one.only = set().union(*near) if near else None
             self._gone[one.at] = None

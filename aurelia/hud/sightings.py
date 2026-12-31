@@ -136,7 +136,18 @@ class Sightings(QObject):
     @property
     def to_read(self) -> int:
         """How many pictures she has not gone through closely yet: she knows what she may still have missed."""
-        return len(self.moments) + self.closely_now
+        return self.moments.left + self.closely_now
+
+    @property
+    def unseen(self) -> int:
+        """How many stretches of the video she had no look at so far, for want of time."""
+        return self.moments.unseen + self.closely_now
+
+    def keep(self, picture: Any, at: float, theirs: Optional[Callable[[Any], bool]] = None) -> None:
+        """A picture of what goes by, kept to be read when there is time. On a slow computer one reading takes many seconds, and
+        what passed meanwhile would never have been looked at."""
+        self.moments.offer(picture, at, [box for name, box in self._followed() if name.lower() in ALOFT], theirs)
+        self.moments.settle()
 
     def end(self) -> None:
         self._run += 1
@@ -282,7 +293,7 @@ class Sightings(QObject):
                 sort = signs.read(name)
                 if sort is None or sort.kind not in (signs.BUILDING, signs.STREET):
                     continue
-                one.found = premises.find(name.title() if name.isupper() else name, near, land, ask=research.scholar.lookup._web)
+                one.found = premises.find(name.title() if name.isupper() else name, near, land, ask=research.scholar.lookup._web, whole=one.text)
                 if one.found is not None:
                     self._which_branch(one)
                     break

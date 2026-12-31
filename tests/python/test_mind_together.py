@@ -71,3 +71,12 @@ def test_the_mall_of_the_next_town_has_the_same_shops():
 def test_the_encyclopedia_says_it_without_the_name():
     assert deduce.firm("bank hapoalim", "Israeli bank", "Bank Hapoalim").lands == {"IL"}
     assert deduce.firm("bank hapoalim", "Israeli bank", "Discount Bank") is None
+
+
+def test_one_line_of_a_sign_is_not_the_square_of_that_name():
+    row = lambda name, sort, lat: {"name": name, "type": sort, "category": "shop", "lat": lat, "lon": -123.12, "address": {"city": "Vancouver"}}
+    rows = [row("London Square", "retail", 49.27), row("London Drugs", "chemist", 49.28)]
+    found = premises.find("London", (49.28, -123.12), "CA", ask=lambda *a, **k: rows, whole="LONDON DRUOS")
+    assert found is not None and found.name == "London Drugs"
+    assert premises.find("London", (49.28, -123.12), "CA", ask=lambda *a, **k: rows[:1], whole="LONDON DRUOS") is None
+    assert premises.find("Roots", (49.28, -123.12), "CA", ask=lambda *a, **k: [row("Roots", "clothes", 49.28)], whole="Roots Canada 1973 goods").name == "Roots"

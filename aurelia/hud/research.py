@@ -15,7 +15,7 @@ import threading
 import time
 from dataclasses import replace
 from difflib import SequenceMatcher
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote_plus
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer, Signal
@@ -255,7 +255,8 @@ class Research(QObject):
         self.sightings = Sightings(self)        # a snapshot of all that comes by in it, and what each turned out to be
         self.sightings.settled.connect(self.ambient._settled)
         self.scholar.later = self._reads_first
-        self.follower.to_read = lambda: self.sightings.to_read
+        self.follower.to_read = lambda: self.sightings.unseen
+        self.follower.keep = self._keep_moment
         self.follower.passing = self.sightings.passes
         self.follower.covered = lambda x, y: host._covered((x, y))
         self.wardrobe = Wardrobe(self)          # what somebody wears, once the pointer rests on them
@@ -1163,31 +1164,11 @@ class Research(QObject):
                 self._passed[key] = sign
                 self._sign.emit(sign)
         self._read_just_now = {}
-        typed = {word for text, at in getattr(self.host, "heard", ()) if time.monotonic() - at < 90 for word in re.findall(r"[a-z]+", text.lower())}
         # A window of hers that opened while the picture was taken is known by now.
         hers = [] if unseen is not None else [box for box, _ in self._own_lately] + [tuple(box) for box in list(self.host._boxes) if area and box[2] * box[3] < 0.9 * area[2] * area[3]]
-        title, pointer = re.sub(r"\W", "", (self._video.window if self._video else "").lower()), self.scholar.point
+        not_the_streets = self._not_the_streets(area, tags, hers, its_own, picture.shape[0])
         own_process = os.getpid()
         street, keys = [], {}
-        def not_the_streets(one: Any) -> bool:
-            """Whether it is hers, the page's or the browser's, by how things stood when this picture was taken: the closer look at it comes later."""
-            flat = re.sub(r"\W", "", one.text.lower())
-            shared = SequenceMatcher(None, flat, title, autojunk=False).find_longest_match().size if area and title else 0
-            if shared >= 12 or len(flat) >= 5 and flat in title and abs(area[0] + one.middle[0] - pointer[0]) < 460 and abs(area[1] + one.middle[1] - pointer[1]) < 60:
-                return True                        # the tag at her reticle, which says what window it is in and moves with the hand: so much of a window's title is on no shop
-            if area and any(x - 6 <= area[0] + one.middle[0] <= x + w + 6 and y - 6 <= area[1] + one.middle[1] <= y + h + 6 for x, y, w, h in hers):
-                return True                        # her own card, read back
-            if any(_within(one.box, (x - area[0] - 2, y - area[1] - 2, w + 4, h + 4)) >= OWN_SHARE for x, y, w, h in tags):
-                return True                        # a word that lies partly in one of her tags is hers too: the tag went on with its thing while the picture was read
-            if its_own is not None and not its_own(*one.middle):
-                return True                        # a page or the desktop, seen beside the video or over it
-            if typed and (said := re.findall(r"[a-z]+", one.text.lower())) and all(word in typed for word in said):
-                return True                        # what the person just typed into her bar, caught in the picture
-            if one.size[1] < closer.LEAST_TALL or _OWN_TAG.search(one.text) or _own_note(one.text) or one.middle[1] > 0.95 * picture.shape[0]:      # the lowest strip is the taskbar's
-                return True
-            if self._own_label(one.text) or self._own_words(one, area):
-                return True                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
-            return False
 
         covered = False
         for one in [*written, *unsure]:
@@ -1213,7 +1194,53 @@ class Research(QObject):
                 if key:
                     keys[id(one)] = key
                     self.ambient.saw(key, sign)
-        self.sightings.read(street, keys, picture, shot, theirs=not_the_streets, keep=not covered)
+        self.sightings.read(street, keys, picture, shot, theirs=not_the_streets, keep=self.follower.keep is None and not covered)
+
+    def _not_the_streets(self, area: Any, tags: list, hers: list, its_own: Any, tall: int) -> Callable[[Any], bool]:
+        """Tells later on what lettering in a picture taken now was hers, the page's or the browser's."""
+        typed = {word for text, at in getattr(self.host, "heard", ()) if time.monotonic() - at < 90 for word in re.findall(r"[a-z]+", text.lower())}
+        title, pointer = re.sub(r"\W", "", (self._video.window if self._video else "").lower()), self.scholar.point
+        def not_the_streets(one: Any) -> bool:
+            """Whether it is hers, the page's or the browser's, by how things stood when this picture was taken: the closer look at it comes later."""
+            flat = re.sub(r"\W", "", one.text.lower())
+            shared = SequenceMatcher(None, flat, title, autojunk=False).find_longest_match().size if area and title else 0
+            if shared >= 12 or len(flat) >= 5 and flat in title and abs(area[0] + one.middle[0] - pointer[0]) < 460 and abs(area[1] + one.middle[1] - pointer[1]) < 60:
+                return True                        # the tag at her reticle, which says what window it is in and moves with the hand: so much of a window's title is on no shop
+            if area and any(x - 6 <= area[0] + one.middle[0] <= x + w + 6 and y - 6 <= area[1] + one.middle[1] <= y + h + 6 for x, y, w, h in hers):
+                return True                        # her own card, read back
+            if any(_within(one.box, (x - area[0] - 2, y - area[1] - 2, w + 4, h + 4)) >= OWN_SHARE for x, y, w, h in tags):
+                return True                        # a word that lies partly in one of her tags is hers too: the tag went on with its thing while the picture was read
+            if its_own is not None and not its_own(*one.middle):
+                return True                        # a page or the desktop, seen beside the video or over it
+            if typed and (said := re.findall(r"[a-z]+", one.text.lower())) and all(word in typed for word in said):
+                return True                        # what the person just typed into her bar, caught in the picture
+            if one.size[1] < closer.LEAST_TALL or _OWN_TAG.search(one.text) or _own_note(one.text) or one.middle[1] > 0.95 * tall:      # the lowest strip is the taskbar's
+                return True
+            if self._own_label(one.text) or self._own_words(one, area):
+                return True                        # what she wrote beside a thing herself: "2 brown gondola", "[VID] video"
+            return False
+        return not_the_streets
+
+    def _keep_moment(self, picture: Any, at: float, unseen: Any) -> None:
+        """On the keeper's thread: this picture of the video is read when there is time, without what is not the street's."""
+        area, root = self.follower.area, self._video_root
+        if self._gone_since or self._pages or not area or not self.abilities.has("reader"):
+            return
+        x, y, w, h = area
+        for across, down in ((c, r) for c in (0.1, 0.3, 0.5, 0.7, 0.9) for r in (0.1, 0.36, 0.63, 0.9)) if root else ():
+            window, process = window_at(x + w * across, y + h * down)
+            if window not in (0, root) and process != os.getpid():
+                return                          # another program's window lies over the video: what it shows is not kept
+        beneath = unseen is not None and unseen.shape == picture.shape[:2]
+        hers = [] if beneath else [tuple(box) for box in list(self.host._boxes) if box[2] * box[3] < 0.9 * w * h] + [box for box, _ in self._own_lately]
+        if beneath:
+            picture[unseen] = 0
+        at_reticle = getattr(getattr(self.host, "reticle", None), "tag_box", None)
+        tags = [*self.follower.labels(), *self.follower.tags_lately(), *([tuple(at_reticle)] if at_reticle else [])]
+        for a, b, c, d in (*hers, *tags):
+            left, top = int(a - x), int(b - y)
+            picture[max(0, top):max(0, int(top + d)), max(0, left):max(0, int(left + c))] = 0
+        self.sightings.keep(picture, at, self._not_the_streets(area, tags, hers, self.follower.place_check(), picture.shape[0]))
 
     def _own_words(self, one: Any, area: Any) -> bool:
         """Whether this is a piece of what she wrote under a sign herself. Her words go along with the sign, so they are not quite where they were
@@ -1525,7 +1552,7 @@ class Research(QObject):
 
     def _reads_first(self) -> bool:
         """The video was halted, and pictures of what went by are still to be read: these come before a study of the halted one."""
-        return self.follower.still and time.monotonic() - self.follower._moved < 120 and self.sightings.to_read > 0
+        return self.follower.still and time.monotonic() - self.follower._moved < 120 and self.sightings.unseen > 0
 
     def make_room(self) -> None:
         """The windows about single things in the video go, for something about all of it."""

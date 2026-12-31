@@ -9,6 +9,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from typing import Any, Callable, Mapping, Optional
 
 from .fetch import get_json
@@ -152,8 +153,10 @@ def titled(title: str, country: str, ask: Callable[..., Any] = get_json) -> Opti
     return None
 
 
-def find(name: str, near: Optional[tuple[float, float]] = None, country: str = "", town: str = "", ask: Callable[..., Any] = get_json, within_km: float = 12.0) -> Optional[Premises]:
-    """The place of this name near there, or in that country when only one bears it. Nothing when it cannot be told which."""
+def find(name: str, near: Optional[tuple[float, float]] = None, country: str = "", town: str = "", ask: Callable[..., Any] = get_json, within_km: float = 12.0,
+         whole: str = "") -> Optional[Premises]:
+    """The place of this name near there, or in that country when only one bears it. Nothing when it cannot be told which.
+    ``whole``: all of the sign, where the name is one line of it: "London" of "London Druos" is London Drugs, and not London Square."""
     name = " ".join(name.split())
     if len(re.sub(r"\W", "", name)) < 3 or not says_whose(name):
         return None
@@ -170,6 +173,10 @@ def find(name: str, near: Optional[tuple[float, float]] = None, country: str = "
         log.info("The map was not reached: %s", error)
         return None
     read = [one for f in (found if isinstance(found, list) else []) if isinstance(f, dict) and "lat" in f and (one := _read(f, name)) is not None]
+    if whole and whole.lower() != name.lower():
+        flat = lambda text: re.sub(r"[\W_]+", "", text.lower())
+        like = lambda one: SequenceMatcher(None, flat(one.name), flat(whole), autojunk=False).ratio()
+        read = sorted((one for one in read if flat(one.name) == flat(name) or like(one) >= 0.75), key=like, reverse=True)
     if not read:
         return None
     best = read[0]

@@ -22,6 +22,7 @@ from PySide6.QtGui import QCursor, QPainter, QPen, QPolygonF, QRegion
 from PySide6.QtWidgets import QWidget
 
 from .. import quiet
+from ..mind.closer import EVERY_S
 from ..mind.eyes import DOUBTED, LONG
 from ..mind.finds import PLATE, Finds, describe, is_vehicle, plate_again, plate_among, plate_on, plate_view, same_plate
 from ..mind.flight import FLIES, Flights, flies
@@ -482,6 +483,9 @@ class Follower(QObject):
         self.titled = ""                                    # "tram" where the page says that trams are what it shows
         self._best: Optional[tuple[bool, float, float, Any, Any]] = None      # the picture to read signs in: seen beneath her windows, how sharp, when, the picture, what stays hidden in it
         self.unseen: Any = None                             # of the picture that is read now: what is hidden in it, or None where that is not known
+        self.keep: Optional[Callable[[Any, float, Any], None]] = None       # takes the sharpest picture of each moment, for a closer look later
+        self._moment: Optional[tuple] = None                # how sharp, when, the picture, what stays hidden in it
+        self._keeps: Optional[tuple] = None
         self._read_of = 0.0                                 # when the picture was taken that is read for signs now: her tags have moved on since
         self._told_of: Optional[int] = None
         self._by_pointer: Optional[int] = None              # taken because the pointer came to rest on it: it makes way when the pointer rests on another
@@ -548,6 +552,9 @@ class Follower(QObject):
         self._threads = [threading.Thread(target=self._watch, args=(self._run,), name="aurelia-follow", daemon=True), threading.Thread(target=self._seek, args=(self._run,), name="aurelia-find", daemon=True),
                          threading.Thread(target=self._read_on, args=(self._run,), name="aurelia-closer", daemon=True),
                          threading.Thread(target=self._signs_on, args=(self._run,), name="aurelia-signs", daemon=True)]
+        self._moment = self._keeps = None
+        if self.keep is not None:
+            self._threads.append(threading.Thread(target=self._keep_on, args=(self._run,), name="aurelia-keeper", daemon=True))
         if self._plates is not None or self._lettering is not None:
             self._threads.append(threading.Thread(target=self._plates_on, args=(self._run,), name="aurelia-plates", daemon=True))
         for thread in self._threads:
@@ -776,6 +783,12 @@ class Follower(QObject):
                     # beneath her own windows before one in which she did not. The signs of a street hang at its sides, where they stand.
                     if self._best is None or began - self._best[2] > BEST_S[self._best[0]] or view[:2] > self._best[:2]:
                         self._best = view
+                    if self.keep is not None and began - self._moved < STILL_S:
+                        since = self._moment[1] if self._moment is not None else began
+                        if self._moment is None or view[1] > self._moment[0]:
+                            self._moment = view[1], since, began, full, hidden
+                        if began - since >= EVERY_S:
+                            self._keeps, self._moment = self._moment, None
                     self._fresh.notify_all()
                 self._drawn.emit((run, shown, locked, ball, marks, began))
                 if began - told > 3.0:
@@ -948,6 +961,18 @@ class Follower(QObject):
                     self._fresh.wait_for(lambda: run != self._run, timeout=max(0.12, took * (1 / self.share - 1)))
         except Exception:
             log.exception("What names the things in a video stopped")
+
+    def _keep_on(self, run: int) -> None:
+        """Puts by the sharpest picture of every moment, whatever is being read meanwhile."""
+        try:
+            while run == self._run:
+                with self._fresh:
+                    self._fresh.wait_for(lambda: run != self._run or self._keeps is not None, timeout=2.0)
+                    one, self._keeps = self._keeps, None
+                if run == self._run and one is not None and self.keep is not None and self.looks:
+                    self.keep(one[3][..., ::-1].copy(), one[2], one[4])
+        except Exception:
+            log.exception("What keeps pictures of a video stopped")
 
     def _signs_on(self, run: int) -> None:
         """The signs by themselves: one is gone in two or three seconds, and used to wait until a car had its name."""

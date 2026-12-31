@@ -472,7 +472,7 @@ def report(name, long=7.0):
     """The button under her map: all she gathered from this video on one board, and what ties it together. Before that the video is
     halted for a while: she goes through the pictures she kept of what went by too fast."""
     keys(" ")
-    began, ends = time.time(), time.time() + 110
+    began, ends = time.time(), time.time() + 200
     time.sleep(4.0)
     while time.time() < ends and where().get("to_read"):
         time.sleep(0.5)

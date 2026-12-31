@@ -169,3 +169,20 @@ def test_beside_a_picture_already_read_only_the_parts_with_lettering_are_looked_
             type(self).looks += 1
             return []
     assert len(list(closer.pieces(Reader(), street(), only={1}))) == 2 == Reader.looks       # the whole, and that part
+
+
+def test_when_she_is_behind_every_stretch_gets_a_glimpse_first():
+    """On a slow computer one reading takes seconds: what passed in between is seen once before anything is gone through closely."""
+    moments = closer.Moments()
+    for n in range(50):
+        moments.offer(street(n), n * 0.2)
+        moments.settle()
+    assert moments.unseen == 10 and moments.left == 10
+    first = [moments.next() for _ in range(9)]
+    assert all(one.glimpse and one.only == set() for one in first)
+    times = sorted(one.at for one in first)
+    assert all(b - a >= 0.99 for a, b in zip(times, times[1:])) and times[0] < 1.0 and times[-1] >= 9.0
+    while (one := moments.next()).glimpse:
+        pass
+    assert moments.unseen == 0 and one.only is None and moments.left > 5
+    assert len(moments) == 49                   # nothing that only had a glimpse is lost
