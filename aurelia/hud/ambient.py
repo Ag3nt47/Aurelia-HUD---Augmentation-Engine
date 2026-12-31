@@ -502,7 +502,8 @@ class Ambient(QObject):
         if self.on is not None or self.thing is not None or now < self._late_next:
             return
         album = self.research.sightings.album
-        waiting = [one for one in (*album.known(SHOT_SIGN), *album.known(CALLSIGN)) if one.done and one.told and not one.shown and now - one.last < 90.0]
+        trace = self.host.features.all.get("trace")          # an aircraft has its own card there
+        waiting = [one for one in (*album.known(SHOT_SIGN), *(() if trace is not None and trace.on else album.known(CALLSIGN))) if one.done and one.told and not one.shown and now - one.last < 90.0]
         if not waiting:
             return
         one = max(waiting, key=lambda s: (s.kind == CALLSIGN, s.found is not None, s.last))

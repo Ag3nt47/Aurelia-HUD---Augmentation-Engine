@@ -505,6 +505,12 @@ def all_she_read(name):
         time.sleep(2.0)
         shot(f"read-{name}")
     time.sleep(5.0)
+    if name == "lukla":                 # the plane trace: from the aircraft in the video to where it is now
+        mark("trace", up=up("aurelia-trace"))
+        shot(f"trace-{name}")
+        say("where is that plane right now")
+        time.sleep(6.0)
+        shot(f"trace-asked-{name}")
     keys("ctrl", "alt", "m")            # the quick menu: her version, the update button, every setting
     time.sleep(2.5)
     shot(f"menu-{name}")
