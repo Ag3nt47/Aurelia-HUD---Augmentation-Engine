@@ -197,12 +197,12 @@ class PlaneTrace(Feature):
             return
         self._last, self._shown_at = shown, self._shown_at or now
         story = Story(self.story_id(), f"Plane trace {self.plane.tail}".strip(), ttl_seconds=900)
-        story.image("seen", "THE AIRCRAFT", self.plane.title[:110], jpeg(self.plane), kind="jpeg", slot="secondary_right")
         story.card("steps", "steps", "PLANE TRACE", {"steps": steps}, slot="secondary_right")
         if spot is not None and self._may():
-            story.map("spot", "WHERE IT IS NOW", [{"id": "p0", "lat": spot[0], "lon": spot[1], "label": self.plane.tail or "It", "severity": "info"}], slot="secondary_right")
+            story.map("spot", "LIVE POSITION", [{"id": "p0", "lat": spot[0], "lon": spot[1], "label": self.plane.tail or "It", "severity": "info"}], slot="secondary_right")
         if ready:
             story.actions("do", "GO THERE", {"globe": "Follow it in God's Eye View"}, primary="globe", slot="secondary_right")
+        story.image("seen", "THE AIRCRAFT", self.plane.title[:110], jpeg(self.plane), kind="jpeg", slot="secondary_right")
         self.show(story)
 
     # -- when asked
