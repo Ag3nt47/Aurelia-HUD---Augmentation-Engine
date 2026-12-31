@@ -305,6 +305,19 @@ def test_a_thing_she_takes_up_shows_a_window_at_once(app, helper, playing, parke
     assert story.frames["seen"].geometry().left() > screen.center().x()        # at the side, not over the middle
 
 
+def test_in_a_halted_picture_she_takes_each_thing_up_once(app, helper, playing, parked):
+    """A paused walk: the same two parked cars got a window in turn, over and over, for three minutes."""
+    ambient, follower, now = playing.ambient, playing.follower, time.monotonic()
+    kind = f"{parked.colour} {parked.name}".lower()
+    ambient._kinds_done[kind] = now - 40            # looked into since the picture stands still
+    follower._moved = now - 60
+    ambient.tick()
+    assert follower.still and ambient.thing is None
+    follower._moved = now                           # it plays on
+    ambient.tick()
+    assert ambient.thing == parked.number
+
+
 def test_what_she_finds_out_fills_the_window_in_where_it_stands(app, helper, playing, parked, monkeypatch):
     """The window about the grey car stands. Then she sees that it is a sedan, and then the encyclopedia answers: both go
     into what is there. The picture she cut from the video keeps its place and is not opened again, the line under it

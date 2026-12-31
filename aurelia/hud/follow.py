@@ -520,6 +520,11 @@ class Follower(QObject):
         """The video is halted: its picture has not changed for a while."""
         return self.on and time.monotonic() - self._moved > STILL_S
 
+    @property
+    def halted_since(self) -> Optional[float]:
+        """Since when its picture has been the same, or None while it plays."""
+        return self._moved if self.still else None
+
     # -- begins and ends, on the window's thread
     def start(self, area: tuple[int, int, int, int], pid: int = 0) -> None:
         if self.area == area:

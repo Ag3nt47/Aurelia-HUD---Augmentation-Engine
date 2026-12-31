@@ -108,6 +108,11 @@ def test_every_tie_has_its_line_on_the_board(app, helper, work):  # noqa: F811
     assert all(source in spots for tie in work.board.ties for source in tie.from_)
     assert all(area.contains(spot) for spot in spots.values())
     assert not work.board.grab().toImage().isNull()
+    # In a short column it says less, and never lies over what stands under it.
+    least = [work.board.wanted(), *work.board.shorter()]
+    assert len(least) == len(work.board.ties) + 1 and least == sorted(least, reverse=True)
+    # And the box about what the pointer is on stays off it.
+    assert helper.visor.card.told()
 
 
 def test_both_buttons_under_the_map_can_be_pressed(app, helper, work):  # noqa: F811

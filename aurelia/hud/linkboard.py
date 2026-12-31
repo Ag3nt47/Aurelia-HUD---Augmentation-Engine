@@ -78,11 +78,18 @@ class LinkBoard(QWidget):
 
     # -- as one of the windows of a column
     def wanted(self) -> int:
-        return HEAD + DRAWN + self._lines(self._wide) + FOOT if self.ties else 0
+        return self._with(len(self.ties)) if self.ties else 0
 
-    def _lines(self, wide: float) -> int:
+    def shorter(self) -> tuple[int, ...]:
+        """How tall it is with fewer of its sentences, down to the drawing alone: it never lies over what stands under it."""
+        return tuple(self._with(n) for n in range(len(self.ties) - 1, -1, -1))
+
+    def _with(self, lines: int) -> int:
+        return HEAD + DRAWN + self._lines(self._wide, lines) + FOOT
+
+    def _lines(self, wide: float, many: int) -> int:
         measure = paint.metrics(self.tokens, -1)
-        return sum(LINE * len(paint.wrap(measure, tie.what, wide - 48, 4)) + 6 for tie in self.ties)
+        return sum(LINE * len(paint.wrap(measure, tie.what, wide - 48, 4)) + 6 for tie in self.ties[:many])
 
     def about(self) -> QPointF:
         return self._at
@@ -180,14 +187,14 @@ class LinkBoard(QWidget):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         y = HEAD + DRAWN + 2.0
         for n, tie in enumerate(self.ties):
-            if gone < n:
+            rows = paint.wrap(paint.metrics(t, -1), tie.what, self.width() - 48, 4)
+            if gone < n or y + LINE * len(rows) > self.height():
                 break
             painter.setFont(paint.font(t, -1, bold=True))
             painter.setPen(tone.get(tie.how, accent))
             paint.text(painter, QRectF(12, y, 22, 16), str(n + 1), left)
             painter.setFont(paint.font(t, -1))
             painter.setPen(words)
-            rows = paint.wrap(paint.metrics(t, -1), tie.what, self.width() - 48, 4)
             paint.lines(painter, 36, y, whole.width() - 46, rows, LINE)
             y += LINE * len(rows) + 6
         painter.end()

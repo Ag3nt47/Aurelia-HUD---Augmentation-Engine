@@ -185,7 +185,7 @@ class Assistant(QObject):
         manager.overlay.marks_place = False
         self.visor = Visor(tokens, self, self._readings, self._instruments_drew)
         card = self.visor.card                  # on a picture it stands in the column, until the windows there say the same
-        card.told, card.moved_aside = (lambda: self.research.facts_are_up()), manager.tidy
+        card.told, card.moved_aside = (lambda: self.research.facts_are_up() or "aurelia-report" in self.manager.stories and self.manager.stories["aurelia-report"].state == "open"), manager.tidy
         self.visor.taken = self._columns
         manager.guests.append(card)
         self._wants_visor = visor

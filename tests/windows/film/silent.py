@@ -559,7 +559,7 @@ def vancouver():
     sign(9.0)
     person(least=60)
     sign(9.0)
-    report("vancouver", 8.0)
+    report("vancouver", 11.0)
     leave()
 
 

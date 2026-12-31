@@ -295,8 +295,9 @@ class Ambient(QObject):
             return
         if idle < THINGS_AFTER_S or self.on is not None or tracker.locked is not None or now < self._thing_next or getattr(getattr(self.host, "asker", None), "card", None):
             return
+        halted = follower.halted_since          # what she has had up in this very picture she does not take up again
         fresh = [t for t in tracker.shown if not t.lost and t.name.lower() in WORTH and now - self._things_done.get(t.number, -1e9) > AGAIN_S
-                 and now - self._kinds_done.get(f"{t.colour} {t.name}".lower(), -1e9) > 25.0 and now - t.since > 1.2 and t.box[2] * t.box[3] > 1800]
+                 and now - (kind := self._kinds_done.get(f"{t.colour} {t.name}".lower(), -1e9)) > 25.0 and (halted is None or kind < halted) and now - t.since > 1.2 and t.box[2] * t.box[3] > 1800]
         # What will be there for a while yet comes before what is large: the nearest car of a row the camera walks along
         # is the largest, and gone before a word about it can be shown.
         size = (follower.area[2], follower.area[3]) if follower.area else (0, 0)
