@@ -1,0 +1,143 @@
+"""The vehicle scan: every car, tram, bus and boat in a video gets the card that an aircraft gets, with steps of its own."""
+
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from aurelia.hud.ambient import Where
+from aurelia.mind import lines
+from test_hud_assistant import app, helper, until  # noqa: F401 - fixtures
+
+NODES = [{"type": "node", "id": n, "lat": 52.50 + n / 100, "lon": 13.40, "tags": {"name": name}} for n, name in enumerate(("Hauptbahnhof", "Eberswalder Str.", "Warschauer Str."), 1)]
+MEMBERS = [{"type": "node", "ref": n, "role": "stop"} for n in (1, 2, 3)] + [{"type": "way", "ref": 9, "role": ""}]
+
+
+def route(**tags):
+    return {"type": "relation", "id": 5, "tags": {"ref": "M10", "operator": "Berliner Verkehrsbetriebe", **tags}, "members": MEMBERS}
+
+
+def test_a_line_is_found_on_the_open_map_with_its_ends_and_who_runs_it():
+    asked = []
+    web = lambda url, params: asked.append(params["data"]) or {"elements": [route(**{"from": "S+U Hauptbahnhof", "to": "S+U Warschauer Str."}), *NODES]}     # noqa: E731
+    line = lines.find("m10", "tram", (52.52, 13.41), web)
+    assert line.said == "S+U Hauptbahnhof to S+U Warschauer Str., 3 stops" and line.operator == "Berliner Verkehrsbetriebe"
+    assert [stop.name for stop in line.stops] == ["Hauptbahnhof", "Eberswalder Str.", "Warschauer Str."]
+    assert '"ref"="M10"' in asked[0] and "tram|light_rail" in asked[0]
+
+
+def test_a_line_that_two_towns_have_or_that_is_no_line_is_not_guessed():
+    two = lambda url, params: {"elements": [route(), route(operator="Somebody Else"), *NODES]}       # noqa: E731
+    never = lambda url, params: pytest.fail("it was asked")                                          # noqa: E731
+    assert lines.find("M10", "tram", (52.5, 13.4), two) is None
+    assert lines.find("M10", "tram", (52.5, 13.4), lambda url, params: {"elements": []}) is None
+    assert lines.find('M10"];node(1);out;', "tram", (52.5, 13.4), never) is None and lines.find("M10", "car", (52.5, 13.4), never) is None
+
+
+@pytest.fixture
+def scan(app, helper, monkeypatch):  # noqa: F811
+    research, one = helper.research, helper.features["vehicle"]
+    monkeypatch.setattr(type(research.follower), "on", property(lambda self: True), raising=False)
+    research.sightings.begin("Berlin", False)
+    research.scholar.online = True
+    research.ambient.where = Where("Berlin", 52.52, 13.40, "DE")
+    monkeypatch.setattr(lines, "find", lambda ref, kind, at: lines.Line(ref, "Hauptbahnhof", "Warschauer Str.", "Berliner Verkehrsbetriebe",
+                                                                       (lines.Stop("Hauptbahnhof", 52.52, 13.37), lines.Stop("Warschauer Str.", 52.50, 13.45))))
+    monkeypatch.setattr(research.scholar.lookup, "about", lambda name, sort="", news=True: SimpleNamespace(line="It runs Berlin's trams and buses.", facts={}))
+    one.on = True
+    one._timer.stop()
+    yield one
+    one.on = False
+    research.sightings.end()
+
+
+def seen(scan, number, words, colour, size=(300, 600), **known):
+    album, picture = scan.hud.research.sightings.album, np.full((*size, 3), 90, np.uint8)
+    album.vehicle(number, words, colour, picture, time.monotonic(), float(size[0] * size[1]))
+    one = album.of(f"v{number}")
+    for name, value in known.items():
+        setattr(one, name, value)
+    return one
+
+
+def states(scan):
+    return {step["id"]: step["state"] for step in scan.steps()}
+
+
+def test_a_tram_is_scanned_from_its_line_to_where_it_runs(app, helper, scan):  # noqa: F811
+    one = seen(scan, 1, "yellow tram", "yellow")
+    scan._look()
+    assert scan.one is one and states(scan) == {"scan": "doing", "marks": "doing", "line": "todo"}
+    one.written, one.done = {"Line": "M10", "Vehicle number": "9068", "Written on it": "BVG"}, True
+    scan._look()
+    assert until(app, lambda: scan._firms and scan._lines)
+    scan._look()
+    assert set(states(scan).values()) == {"done"} and {"scan", "marks", "says", "line", "firm"} == set(states(scan))
+    assert until(app, lambda: {"steps", "line", "do"} <= set(helper.manager.stories[scan.story_id()].frames))
+    helper.hear("where does that tram go?", typed=True)
+    assert until(app, lambda: any("Line M10 runs from Hauptbahnhof to Warschauer Str." in said for said in helper.said)), helper.said
+
+
+def test_a_map_that_does_not_answer_is_not_taken_for_one_that_knows_no_such_line(app, scan, monkeypatch):  # noqa: F811
+    def broken(ref, kind, at):
+        raise OSError("no answer")
+    monkeypatch.setattr(lines, "find", broken)
+    seen(scan, 1, "yellow tram", "yellow", written={"Line": "M10"}, done=True)
+    scan._look()
+    assert until(app, lambda: scan._silent) and not scan._lines
+    assert {s["id"]: s.get("output") for s in scan.steps()}["line"] == "the open map does not answer"
+
+
+def test_a_car_shows_its_make_and_never_its_plate(app, helper, scan, monkeypatch):  # noqa: F811
+    one = seen(scan, 2, "grey car", "grey")
+    scan._look()
+    assert scan.one is None                     # a car nobody pointed at, and of which nothing is known, is not worth the card
+    one.name, one.done, one.rows = "Volkswagen Golf", True, {"Plate": "Germany", "What it is": "A small family car", "Made by": "Volkswagen"}
+    scan._look()
+    steps = {step["id"]: step.get("output", "") for step in scan.steps()}
+    assert scan.one is one and steps["model"] == "Volkswagen Golf" and steps["plate"] == "from Germany. I don't look plates up" and "Made by: Volkswagen" in steps["facts"]
+    opened = []
+    monkeypatch.setattr(helper.guide, "_open", opened.extend)
+    assert scan.pressed({"type": "USER_ACTION", "action_id": "sale"}) and opened == ["https://www.google.com/search?q=Volkswagen+Golf+for+sale"]
+    helper.hear("scan that car", typed=True)
+    assert until(app, lambda: any("Volkswagen Golf" in said for said in helper.said))
+
+
+def test_one_card_at_a_time_and_what_is_locked_on_to_comes_first(app, helper, scan):  # noqa: F811
+    tram = seen(scan, 1, "yellow tram", "yellow", written={"Line": "M10"}, done=True)
+    van = seen(scan, 3, "white van", "white", size=(60, 90))
+    scan._look()
+    assert scan.one is tram
+    helper.research.follower.tracker.locked = 3
+    scan._look()
+    assert scan.one is van and states(scan)["model"] == "doing"
+    van.done = True
+    assert "can't tell which one" in {s["id"]: s.get("output", "") for s in scan.steps()}["model"]
+    helper.research.follower.tracker.locked = None
+    assert until(app, lambda: scan.story_id() in helper.manager.stories)
+    scan._shown_at -= 5
+    helper.manager.stories[scan.story_id()].state = "closed"        # the person closed it: it stays away
+    scan._look()
+    assert scan.one is None and id(van) in scan._closed
+
+
+def test_aircraft_keep_the_trace_of_their_own(scan):
+    seen(scan, 4, "white airplane", "white")
+    scan._look()
+    assert scan.one is None and not scan._known()
+
+
+def test_the_kind_that_was_named_is_the_one_that_is_scanned(helper, scan):
+    seen(scan, 1, "yellow tram", "yellow")
+    van = seen(scan, 3, "white van", "white")
+    assert scan.obey(helper.features.understand("scan that van"), True) and scan.one is van
+
+
+def test_the_orders_are_heard_as_the_scans(helper, scan):
+    seen(scan, 1, "yellow tram", "yellow")
+    seen(scan, 4, "white airplane", "white")
+    helper.features["trace"].on = True
+    for text, name in (("scan that tram", "vehicle.scan"), ("research this car", "vehicle.scan"), ("where does that bus go", "vehicle.goes"), ("scan that plane", "trace.where")):
+        order = helper.features.understand(text)
+        assert order is not None and order.name == name, (text, order)

@@ -21,7 +21,7 @@ import numpy as np  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from aurelia.hud.assistant import Assistant  # noqa: E402
-from aurelia.mind import globe  # noqa: E402
+from aurelia.mind import globe, lines  # noqa: E402
 from aurelia.mind.skies import AIRLINE  # noqa: E402
 from aurelia.spatial.journal import Journal  # noqa: E402
 from aurelia.spatial.scene_manager import SceneManager  # noqa: E402
@@ -55,6 +55,12 @@ opened, said = [], []
 hud.guide._open = opened.extend
 speak = hud.speaker.say
 hud.speaker.say = lambda text: (said.append(text), tell("SHE SAYS", text), speak(text))
+for ref, kind, at in (("M10", "tram", (52.538, 13.41)), ("100", "bus", (52.52, 13.40)), ("T1", "tram", (45.76, 4.85))):      # the vehicle scan's question to the open map
+    try:
+        line = lines.find(ref, kind, at)
+        tell("LINE", ref, kind, line and (line.said, line.operator, line.stops[:1], line.stops[-1:]))
+    except Exception as error:
+        tell("LINE", ref, "no answer:", type(error).__name__, str(error)[:120])
 flying = [one for lat, lon in ((50.0, 8.6), (51.5, -0.4), (40.6, -73.8)) for one in research.scholar.lookup.skies.near(lat, lon, 180)
           if one.shown and one.number and AIRLINE.fullmatch(one.call) and (one.feet or 0) > 15000]
 tell(len(flying), "airliners in the air")
