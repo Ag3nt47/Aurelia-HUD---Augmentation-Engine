@@ -137,7 +137,9 @@ def test_one_card_at_a_time_and_what_is_locked_on_to_comes_first(app, helper, sc
     scan._look()
     assert scan.one is tram
     helper.research.follower.tracker.locked = 3
+    first = scan.story_id()
     scan._look()
+    assert scan.story_id() != first and until(app, lambda: first not in helper.manager.stories or helper.manager.stories[first].state != "open")
     assert scan.one is van and states(scan)["model"] == "doing"
     van.done = True
     assert "can't tell which one" in {s["id"]: s.get("output", "") for s in scan.steps()}["model"]

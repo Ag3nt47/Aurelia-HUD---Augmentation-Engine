@@ -47,6 +47,7 @@ class PlaneTrace(Feature):
     prompts = ("I trace planes in videos from now on.", "I leave the planes alone.")
 
     def setup(self) -> None:
+        self._turn = 0
         self.plane: Any = None                  # the vehicle in her album that has the card
         self.number: Any = None                 # and its number there, once it was read
         self._since = self._asked = self._gone = self._shown_at = 0.0
@@ -69,6 +70,10 @@ class PlaneTrace(Feature):
     def quieted(self, quiet: bool) -> None:
         self._timer.stop() if quiet else self._timer.start()
 
+    def story_id(self, name: str = "") -> str:
+        """A story for each plane: the map of the one before goes with it."""
+        return super().story_id(name or str(self._turn))
+
     # -- which aircraft
     def _planes(self) -> list:
         album = self.hud.research.sightings.album
@@ -85,6 +90,9 @@ class PlaneTrace(Feature):
         return self.plane
 
     def _take(self, plane: Any, now: float) -> None:
+        if plane is not None and self.plane is not None:
+            self.take_back()
+        self._turn += 1
         self.plane, self.number, self._since = plane, None, now
         self._first = self._spot = self._last = None
         self._now, self._code, self._heard_at, self._opened, self._asked, self._shown_at = "", "", 0.0, False, 0.0, 0.0

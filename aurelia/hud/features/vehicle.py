@@ -50,6 +50,7 @@ class VehicleScan(Feature):
     prompts = ("I scan the vehicles in videos from now on.", "I leave the vehicles alone.")
 
     def setup(self) -> None:
+        self._turn = 0
         self.one: Any = None                    # the vehicle in her album that has the card
         self._since = self._asked = self._gone = self._shown_at = 0.0
         self._last: Any = None
@@ -71,6 +72,16 @@ class VehicleScan(Feature):
 
     def quieted(self, quiet: bool) -> None:
         self._timer.stop() if quiet else self._timer.start()
+
+    def story_id(self, name: str = "") -> str:
+        """A story for each vehicle: what stood about the one before, a map of its line, goes with it."""
+        return super().story_id(name or str(self._turn))
+
+    def _change(self, one: Any, now: float) -> None:
+        if self.one is not None:
+            self.take_back()
+        self._turn += 1
+        self.one, self._since, self._last, self._asked, self._shown_at = one, now, None, 0.0, 0.0
 
     # -- which vehicle
     @staticmethod
@@ -99,9 +110,7 @@ class VehicleScan(Feature):
         return best
 
     def _drop(self) -> None:
-        if self.one is not None:
-            self.take_back()
-        self.one, self._last, self._since, self._asked, self._shown_at = None, None, 0.0, 0.0, 0.0
+        self._change(None, 0.0)
 
     def _plane_has_it(self) -> bool:
         """The card of an aircraft stands there: one scan at a time."""
@@ -126,7 +135,7 @@ class VehicleScan(Feature):
                 return self._drop()
             chosen = self._choose(now)
             if chosen is not self.one:
-                self.one, self._since, self._last, self._asked, self._shown_at = chosen, now, None, 0.0, 0.0
+                self._change(chosen, now)
             elif self.one is not None and not self._asked and now - self.one.last > UNSEEN_S:
                 return self._drop()
         if self.one is None:
@@ -278,7 +287,7 @@ class VehicleScan(Feature):
             return False
         self._closed.discard(id(one))
         if one is not self.one:
-            self.one, self._since, self._last, self._shown_at = one, now, None, 0.0
+            self._change(one, now)
         self._asked = now
         self._ask()
         self._put(now)

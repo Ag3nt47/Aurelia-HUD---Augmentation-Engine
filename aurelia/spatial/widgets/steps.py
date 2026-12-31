@@ -12,6 +12,7 @@ RAIL = 12
 LINE = 17
 SMALL = 15
 SIDE = 76
+EDGES = (26, 46)            # what the frame takes of a window: beside the steps, and above and under them
 STATE_WORD = {"done": "DONE", "doing": "DOING", "todo": "TO DO", "failed": "FAILED", "skipped": "SKIPPED"}
 
 
@@ -23,6 +24,18 @@ def duration(seconds: float) -> str:
 
 
 class StepsView(CardContent):
+    def wanted_height(self, wide: int) -> int:
+        """In a column it is as tall as its steps are, wrapped as they are drawn there: no empty room under the last one."""
+        tokens = self.tokens
+        title, small = paint.metrics(tokens, -1, bold=True), paint.metrics(tokens, -2)
+        side = SIDE + (78 if any(step.seconds is not None and step.seconds >= 0 for step in self.data.steps) else 0)
+        width, y = wide - EDGES[0] - RAIL - 14 - side - 6, 0
+        for step in self.data.steps:
+            command = len(paint.wrap(small, "$ " + step.command, width + side - 4, 2)) if step.command else 0
+            output = len(paint.wrap(small, step.output.rstrip("\n"), width + side - 14, 4)) if step.output.strip() else 0
+            y += 11 + len(paint.wrap(title, step.title, width, 2)) * LINE + command * SMALL + (output * SMALL + 8 if output else 0)
+        return min(460, y + EDGES[1])
+
     def layout(self, area: QRectF) -> None:
         tokens = self.tokens
         title, small = paint.metrics(tokens, -1, bold=True), paint.metrics(tokens, -2)
