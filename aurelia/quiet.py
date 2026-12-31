@@ -139,6 +139,7 @@ class Turns:
     def __init__(self, cores: int = 0) -> None:
         self.each = 2 if (cores or os.cpu_count() or 4) >= 10 else 1
         self.on = False
+        self.halted: Callable[[], bool] = lambda: False         # whether the video is paused just now: then there is room for one more behind
         self._busy = {True: 0, False: 0}
         self._free = threading.Condition()
         self._mine = threading.local()
@@ -154,7 +155,7 @@ class Turns:
             yield
             return
         with self._free:
-            self._free.wait_for(lambda: not self.on or self._busy[soon] < self.each, timeout=20.0)
+            self._free.wait_for(lambda: not self.on or self._busy[soon] < self.each + (not soon and self.halted()), timeout=20.0)
             self._busy[soon] += 1
         self._mine.has = True
         try:

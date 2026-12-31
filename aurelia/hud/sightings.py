@@ -8,6 +8,7 @@ stands in one list at the left, each with its snapshot. The signs' windows at th
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import re
 import time
@@ -35,6 +36,7 @@ VEHICLES = {"car", "truck", "bus", "train", "motorcycle", "boat", "airplane", "v
 LEAST_SIDE = 44                 # a vehicle smaller than this in the video's own pixels tells nothing
 ALOFT = {"airplane", "helicopter"}
 ROOM = 0.7                      # the kept pictures are gone through only while no more of the processor than this is in use
+TWO_FROM = 4            # cores: from here on two pictures are read side by side while nothing plays
 AFTER_S = 300.0                 # and for so long after their video is over
 WIDEST_VIEW, WIDEST_ALOFT = 960, 1600       # a view is kept no larger than this: what is painted on an aircraft is small, and all there is of it is wanted
 
@@ -57,8 +59,9 @@ class Sightings(QObject):
         self.host.manager.guests.append(self.panel)
         self._wake = threading.Condition()
         self.moments = closer.Moments()         # pictures of what went by, to be gone through closely
-        self.closely_now = False
+        self.closely_now = 0                    # how many she is reading at this moment
         self._closer: Optional[threading.Thread] = None
+        self._beside: Optional[threading.Thread] = None
         self._video, self._ended = 0, 0.0       # which video, and since when it is over
         self._run = 0
         self._about: dict[str, Any] = {}        # what is known of a make of car: asked for once
@@ -81,6 +84,13 @@ class Sightings(QObject):
         if self._closer is None or not self._closer.is_alive():
             self._closer = threading.Thread(target=self._go_through, name="aurelia-look-closely", daemon=True)
             self._closer.start()
+        if (os.cpu_count() or 1) >= TWO_FROM and (self._beside is None or not self._beside.is_alive()):
+            self._beside = threading.Thread(target=self._go_through, args=(True,), name="aurelia-look-closely-too", daemon=True)
+            self._beside.start()
+
+    def _calm(self) -> bool:
+        """Whether nothing plays that a second reader could make stutter: the video is halted, or it is over and little else goes on."""
+        return bool(self.research.follower.still or self._ended and quiet.busy() < ROOM)
 
     def _may(self) -> bool:
         """Whether she may go on with the kept pictures: while their video is followed, and for a while after."""
@@ -95,15 +105,19 @@ class Sightings(QObject):
             time.sleep(0.6)
         return False
 
-    def _go_through(self) -> None:
-        """The kept pictures one after the other, each closely. What is found goes the same way as what the quick look finds."""
+    def _go_through(self, beside: bool = False) -> None:
+        """The kept pictures one after the other, each closely. What is found goes the same way as what the quick look finds.
+        ``beside``: a second reader next to the first, while nothing plays. Two at a time took 2.3 s for each picture, one after the
+        other 3.8 s, and the same was read."""
         while not self._ended or self._may() and len(self.moments):
-            moment = self.moments.next() if self._may() and self.research.abilities.has("reader") else None
+            moment = self.moments.next() if self._may() and (not beside or self._calm()) and self.research.abilities.has("reader") else None
             if moment is None:
                 with self._wake:
                     self._wake.wait(0.8)
                 continue
-            video, began, self.closely_now = self._video, time.monotonic(), True
+            video, began = self._video, time.monotonic()
+            with self._wake:
+                self.closely_now += 1
             self.changed.emit()
             try:
                 picture, boxes = moment.picture(), []
@@ -121,7 +135,8 @@ class Sightings(QObject):
             except Exception:
                 log.exception("A kept picture could not be gone through")
             log.info("a kept picture took %.1f s; %d more to read, %d let go; %d signs so far", time.monotonic() - began, len(self.moments), self.moments.dropped, len(self.album.known(SIGN)))
-            self.closely_now = False
+            with self._wake:
+                self.closely_now -= 1
             self.changed.emit()
         self.moments.clear()
 

@@ -198,3 +198,64 @@ def test_how_busy_the_processor_is():
 def test_she_is_asked_for_the_signs(said):
     from aurelia.mind.commands import understand
     assert understand(said).name == "signs_seen"
+
+
+def test_two_pictures_are_read_side_by_side_only_while_nothing_plays(app, work, monkeypatch):
+    import threading
+    from test_hud_follow import until
+    at_once, most, lock = [0], [0], threading.Lock()
+
+    def pieces(nets, picture, letters, go_on, only=None):
+        with lock:
+            at_once[0] += 1
+            most[0] = max(most[0], at_once[0])
+        time.sleep(0.25)
+        with lock:
+            at_once[0] -= 1
+        yield []
+    monkeypatch.setattr(module.closer, "pieces", pieces)
+    monkeypatch.setattr(module.os, "cpu_count", lambda: 4)
+    monkeypatch.setattr(module.quiet, "busy", lambda *_: 0.1)
+    calm = [False]
+    monkeypatch.setattr(work, "_calm", lambda: calm[0])
+    work.research.nets = SimpleNamespace(threads=1, line=lambda *_, **__: ("", 0.0), writing=lambda *_, **__: [])
+    rng = np.random.default_rng(1)
+
+    def keep(count):
+        for _ in range(count):
+            work.read([], {}, rng.integers(0, 255, (360, 640, 3), np.uint8), time.monotonic())
+            work.moments.settle()
+    work.begin("a street", False)
+    try:
+        keep(3)
+        assert until(app, lambda: work.to_read == 0, 6.0) and most[0] == 1       # it plays
+        calm[0] = True
+        keep(6)
+        assert until(app, lambda: work.to_read == 0, 8.0) and most[0] == 2       # it is paused
+    finally:
+        work.end()
+
+
+def test_a_paused_video_leaves_room_for_two_behind_and_a_playing_one_for_one():
+    import threading
+    from aurelia.quiet import Turns
+    turns, inside, go = Turns(4), [], threading.Event()
+    turns.beside_video(True)
+
+    def one():
+        with turns.turn(False):
+            inside.append(1)
+            go.wait(5)
+    paused = [False]
+    turns.halted = lambda: paused[0]
+    threads = [threading.Thread(target=one, daemon=True) for _ in range(2)]
+    [t.start() for t in threads]
+    time.sleep(0.3)
+    assert len(inside) == 1
+    paused[0] = True
+    late = threading.Thread(target=one, daemon=True)
+    late.start()
+    time.sleep(0.3)
+    assert len(inside) == 2
+    go.set()
+    [t.join(5) for t in (*threads, late)]

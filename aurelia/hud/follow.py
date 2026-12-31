@@ -552,6 +552,7 @@ class Follower(QObject):
         self.sheet.show()
         keep_out_of_captures(self.sheet)
         self._run += 1
+        quiet.turns.halted = lambda: self.still
         quiet.turns.beside_video(True)
         self.playing.emit(True)
         self._threads = [threading.Thread(target=self._watch, args=(self._run,), name="aurelia-follow", daemon=True), threading.Thread(target=self._seek, args=(self._run,), name="aurelia-find", daemon=True),
