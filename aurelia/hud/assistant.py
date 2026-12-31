@@ -18,7 +18,7 @@ from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QRect, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QClipboard, QCursor, QGuiApplication
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from .. import faults
 from ..control.ledger import Ledger
@@ -1280,7 +1280,8 @@ class Assistant(QObject):
 
     def _columns(self) -> list[QRect]:
         """Her own windows at the edges, for the instruments to make way."""
-        there = [*self.manager.surfaces(), self.research.panel, self.research.sightings.panel, *([self.visor.card] if self.visor.card.aside else [])]
+        card = self.visor.card
+        there = [*self.manager.surfaces(), *(guest for guest in self.manager.guests if isinstance(guest, QWidget) and (guest is not card or card.aside))]
         return [piece.geometry() for piece in there if piece is not self.manager.overlay and piece.isVisible()]
 
     def _reading(self, target) -> bool:

@@ -113,6 +113,7 @@ def test_every_tie_has_its_line_on_the_board(app, helper, work):  # noqa: F811
     assert len(least) == len(work.board.ties) + 1 and least == sorted(least, reverse=True)
     # And the box about what the pointer is on stays off it.
     assert helper.visor.card.told()
+    assert work.board.geometry() in helper._columns()          # nor do the instruments at the edges lie on it
 
 
 def test_both_buttons_under_the_map_can_be_pressed(app, helper, work):  # noqa: F811
