@@ -248,3 +248,56 @@ def test_a_vehicle_that_stands_there_keeps_its_card(scan):
     for n in range(8):
         sightings.passes(track, np.full((400, 700, 3), 90, np.uint8), 1.0, began + 10 * n, "red tram")
     assert one.last == began + 70
+
+
+def test_a_card_held_back_was_not_closed_by_the_person(app, helper, scan):  # noqa: F811
+    """With seven stories open the card was held back, that was taken for a closed one, and the car never had a card again."""
+    from aurelia.spatial.storyteller import Story
+    for n in range(8):
+        helper.manager.handle(_small(Story, n))
+    one = seen(scan, 1, "red tram", "red")
+    scan._look()
+    until(app, lambda: scan.story_id() in helper.manager.stories)
+    assert helper.manager.stories[scan.story_id()].state == "open"
+    helper.manager.stories[scan.story_id()].state = "held"
+    scan._shown_at -= 5
+    scan._look()
+    assert scan.one is one and not scan._closed
+
+
+def _small(Story, n):  # noqa: N803
+    story = Story(f"other-{n}", f"Other {n}", ttl_seconds=600)
+    story.card("steps", "steps", "OTHER", {"steps": [{"id": "a", "title": "A", "state": "done"}]})
+    return story.build()
+
+
+def test_a_ship_that_comes_back_under_another_number_keeps_its_card(scan):
+    sightings = scan.hud.research.sightings
+    one, picture = seen(scan, 6, "grey cruise ship", "grey", done=True), np.full((400, 700, 3), 90, np.uint8)
+    track = lambda number, name, box: SimpleNamespace(number=number, name=name, box=box, colour="grey")      # noqa: E731
+    now = one.last
+    scan.hud.research.follower._moved = time.monotonic() + 60       # the video plays
+    sightings.passes(track(6, "boat", (10, 10, 500, 260)), picture, 1.0, now, "grey boat")
+    sightings.passes(track(9, "boat", (14, 12, 498, 258)), picture, 1.0, now + 0.5, "grey boat")
+    assert sightings.album.of("v9") is one
+    sightings.passes(track(11, "boat", (300, 100, 90, 60)), picture, 1.0, now + 0.8, "white boat")
+    assert sightings.album.of("v11") is not one
+    sightings.passes(track(12, "boat", (14, 12, 498, 258)), picture, 1.0, now + 9.0, "red boat")       # the video moves: another by now
+    assert sightings.album.of("v12") is not one
+    scan.hud.research.follower._moved = 0.0                         # it is halted: the ship lies there, whatever it is called
+    sightings.passes(track(13, "truck", (14, 12, 498, 258)), picture, 1.0, now + 9.0, "red truck")
+    assert sightings.album.of("v13") is sightings.album.of("v12")
+
+
+def test_what_the_desktop_and_her_own_windows_say_stands_on_no_train(scan):
+    research = scan.hud.research
+    research.ambient.title = "Steam locomotive arriving at the station"
+    for text in ("QSearch", "Q Search", "12/31/2026", "11:36 PM", "IN THIS VIDEO", "locomotive arriving a"):
+        assert research.is_hers(SimpleNamespace(text=text)), text
+    for text in ("MOGIANA", "VIKING LINE", "761", "7094", "Research Vessel", "locomotive"):
+        assert not research.is_hers(SimpleNamespace(text=text)), text
+
+
+def test_the_gap_in_a_ships_name_that_was_missed():
+    from aurelia.mind.lettering import apart
+    assert apart("VIKINGLINE") == "VIKING LINE" and apart("AIRLINES") == "AIRLINES" and apart("MOGIANA") == "MOGIANA"

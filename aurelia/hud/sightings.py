@@ -43,6 +43,16 @@ AFTER_S = 300.0                 # and for so long after their video is over
 WIDEST_VIEW, WIDEST_ALOFT = 960, 1600       # a view is kept no larger than this: what is painted on an aircraft is small, and all there is of it is wanted
 
 
+SAME_STILL_S, SAME_MOVING_S = 30.0, 1.0       # a vehicle that comes back in the same place within so long is the same one
+
+
+def _overlap(one: tuple, other: tuple) -> float:
+    """How much two boxes share of what they cover together, from 0 to 1."""
+    (x, y, w, h), (a, b, c, d) = one, other
+    both = max(0.0, min(x + w, a + c) - max(x, a)) * max(0.0, min(y + h, b + d) - max(y, b))
+    return both / max(w * h + c * d - both, 1e-6)
+
+
 class Sightings(QObject):
     changed = Signal()
     ready = Signal(object)              # one is looked into: on whichever thread it was
@@ -55,6 +65,7 @@ class Sightings(QObject):
         self.lettering = lettering.Lettering()          # all that is written, and on what: also what is no sign
         self.translator = Translator(research.abilities, max(1, min(2, research.nets.threads)))
         self.street, self.agree = "", []        # where the shops she found all stand together, and which these are
+        self._stood: dict[int, tuple[str, tuple, float]] = {}       # where each vehicle was last
         self.scanning = ""              # the vehicle that has the scan card: read again and again as it turns and comes nearer
         self._numbers: set[str] = set()         # what her tags say at the moment: each thing she follows has one
         self._scanned_at = 0.0
@@ -84,7 +95,7 @@ class Sightings(QObject):
             self.street, self.agree = "", []
             self.host._back.emit("aurelia-signs")       # the list that was asked for told of the video before
             self._video += 1
-            self._again, self._fresh = {}, None
+            self._again, self._fresh, self._stood = {}, None, {}
             self._pictures.clear()
         self._run += 1
         for able in ((SIGN, CALLSIGN), (VEHICLE,)):
@@ -370,6 +381,7 @@ class Sightings(QObject):
         self._scanned_at = at if its else self._scanned_at
         # The one that has the card; and when that is not in the picture, the next tram or bus: its line may be there for three seconds.
         again = carries and self._fresh is None and (its or track.name.lower() in lettering.ON_RAILS | {"bus"} and at - self._scanned_at > 1.0)
+        self._carry_on(track, at)
         self.album.there(track.number, at)
         wanted = self.album.wants_view(track.number, w * h)
         if min(w, h) < LEAST_SIDE or not (again or wanted):
@@ -389,6 +401,21 @@ class Sightings(QObject):
             self._numbers = {str(t.number) for t in list(self.research.follower.tracker.shown)}
             if wanted:
                 self.album.vehicle(track.number, words, track.colour, view, at, w * h, whole)
+
+    def _carry_on(self, track: Any, at: float) -> None:
+        """A vehicle that was lost for a moment comes back under a new number, and often as another kind: the ship that lies there is a
+        "boat" and then a "cruise ship". In the same place it is the same one, for long when the picture stands still."""
+        if track.number not in self._stood:
+            follower = self.research.follower
+            shown = {other.number for other in list(follower.tracker.shown) if other.number != track.number}
+            still = bool(getattr(follower, "still", False))
+            for number, (name, box, last) in sorted(self._stood.items(), key=lambda kept: -kept[1][2]):
+                if number not in shown and at - last < (SAME_STILL_S if still else SAME_MOVING_S) and (still or name == track.name.lower()) and _overlap(box, track.box) > 0.6:
+                    self.album.same(track.number, number)
+                    break
+        self._stood[track.number] = (track.name.lower(), tuple(track.box), at)
+        if len(self._stood) > 60:
+            del self._stood[min(self._stood, key=lambda number: self._stood[number][2])]
 
     def _without_tags(self, view: Any, left: int, top: int, taken: Optional[float] = None) -> None:
         """Her own tags are taken out of a view, where they could not be kept out of the picture: "17 red tram" is no line 17. They get

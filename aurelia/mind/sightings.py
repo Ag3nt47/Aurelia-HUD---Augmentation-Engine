@@ -329,6 +329,15 @@ class Album:
             self._keep(one, picture, good)
             return one
 
+    def same(self, number: int, before: int) -> bool:
+        """What was followed under one number is followed under another now: it keeps its views and what is known of it."""
+        with self.lock:
+            one = next((s for s in reversed(self.all) if s.kind == VEHICLE and f"v{before}" in s.keys), None)
+            if one is None or any(f"v{number}" in s.keys for s in self.all):
+                return False
+            one.keys.add(f"v{number}")
+            return True
+
     def there(self, number: int, at: float) -> None:
         """It is still in the picture, also when no view of it is wanted: one that stands there is not gone by."""
         with self.lock:

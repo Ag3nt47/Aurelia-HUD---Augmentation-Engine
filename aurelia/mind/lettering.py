@@ -297,6 +297,15 @@ class Lettering:
             return [mark.text for mark in sorted(sure, key=lambda mark: -len(mark.moments)) if flat(mark.text) not in told and not _part_of_one(mark, [*sure, *driven])]
 
 
+#: How a firm that carries people or goods often ends its name, but not a word that only sounds so.
+_FIRM_ENDS = re.compile(r"^(?!(?:AIR|SKY|ON|OFF|HEAD|MAIN|PIPE|DEAD|OUT|TIME|COAST|TRAM|WATER|SHORE)LINES?$)([^\W\d_]{3,})(LINES?|FERRIES|CRUISES|TOURS|TRANSPORT|LOGISTICS|EXPRESS|CARGO|RAILWAYS?)$", re.IGNORECASE)
+
+
+def apart(name: str) -> str:
+    """The gap that was missed in a firm's name: "VIKINGLINE" is VIKING LINE."""
+    return _FIRM_ENDS.sub(r"\1 \2", name)
+
+
 def line_of(rows: dict[str, str]) -> str:
     """In one line: "Line M10 to S+U Hauptbahnhof · number 9068 · BVG"."""
     way = " ".join(filter(None, (f"Line {rows[LINE]}" if LINE in rows else "", f"to {rows[TO]}" if TO in rows else "")))

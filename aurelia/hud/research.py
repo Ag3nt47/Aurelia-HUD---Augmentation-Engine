@@ -77,8 +77,10 @@ _OWN_TAG = re.compile(rf"\[(?:info|[a-z]{{3}})\]|\[(?:info|img|vid|ent|obj|btn)\
 _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
 _OWN_NOTES = ("analyzing", "analysing")         # what she writes beside a thing while she looks into it
 #: What stands in her own windows, for one that opened just as the picture was taken.
-_CAPTIONS = {"itsays", "inenglish", "onthemap", "language", "sign", "lettering", "aurelia", "inthisvideo", "seenontheway", "whereitis", "whereisthis", "wherethisis", "gothere", "gofurther", "asseen",
+_CAPTIONS = {"itsays", "inenglish", "onthemap", "language", "sign", "lettering", "aurelia", "inthisvideo", "thisvideo", "inthis", "ontheway", "seenonthe", "vehiclescan", "thevehicle", "seenontheway", "whereitis", "whereisthis", "wherethisis", "gothere", "gofurther", "asseen",
              "standthereontheglobe", "whattheywear", "findonelikeit", "finditonamap", "howiknow", "nothingbythisnamenearhere", "lookingcloser", "lookingintoit", "asseeninthevideo", "vehicle"}
+#: What the bar at the foot of the desktop says: the search box, the date and the time.
+_TASKBAR = re.compile(r"(?:\W|[QO0]\s?)*(?:type here to )?search$|\d{1,2}[/.]\d{1,2}[/.]\d{4}$|\d{1,2}:\d{2}\s?[AP]M$", re.IGNORECASE)
 _ROWS = {"colour", "number", "airline", "writtenonit", "vehiclenumber", "whatitis", "owner", "type", "registeredin"}         # and in the rows of a vehicle's
 STOOD, NOTED_S = 400, 3.0       # so many places of her windows are kept in mind, and a place is noted at most so long too late
 
@@ -1733,6 +1735,11 @@ class Research(QObject):
         called = {word for seen in self.sightings.album.known("vehicle") for name in (seen.name, seen.text) if name.islower() for word in re.findall(r"[a-z]{3,}", name)}
         if words and all(any(word == other or min(len(word), len(other)) >= 5 and word[:5] == other[:5] or word == other[1:] for other in called) for word in words):
             return True
+        if _TASKBAR.match(one.text.strip()):
+            return True                         # the desktop, in the moment another window came over the video
+        title = re.sub(r"[^a-z]", "", str(self.ambient.title or "").lower())
+        if len(words) >= 2 and len(joined := re.sub(r"[^a-z]", "", one.text.lower())) >= 12 and joined in title:
+            return True                         # the name of the page, as her own label has it
         return bool(self._own_label(one.text) or _OWN_TAG.search(one.text) or _own_note(one.text) or one.text.lower().strip(" .") in _OWN_WORDS)
 
     def _written_on(self, pictures: list) -> dict[str, str]:

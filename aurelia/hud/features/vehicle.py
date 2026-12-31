@@ -15,7 +15,7 @@ from urllib.parse import quote_plus
 
 from PySide6.QtCore import QTimer
 
-from ...mind import lines, vehicles
+from ...mind import lettering, lines, vehicles
 from ...mind.commands import Command
 from ...mind.lettering import ALOFT, LINE, NUMBER, SAYS, TO
 from ...mind.sightings import VEHICLE
@@ -62,6 +62,7 @@ class VehicleScan(Feature):
         self._firms: dict[str, str] = {}
         self._sorts: dict[str, dict[str, str]] = {}
         self._busy: set[Any] = set()
+        self.hud.manager.always.add(super().story_id(""))
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._look)
@@ -152,8 +153,8 @@ class VehicleScan(Feature):
             return
         now = time.monotonic()
         story = self.hud.manager.stories.get(self.story_id()) if self.one is not None else None
-        if self.one is not None and self._shown_at and now - self._shown_at > 2 and (story is None or story.state != "open"):
-            self._closed.add(id(self.one))      # by the person, and that comes before what else there is to show
+        if self.one is not None and self._shown_at and now - self._shown_at > 2 and (story is None or story.state not in ("open", "held")):
+            self._closed.add(id(self.one))      # by the person (held back is not closed), and that comes before what else there is to show
             self.one = None
             return self._point()
         if not self.hud.research.follower.on:
@@ -195,7 +196,7 @@ class VehicleScan(Feature):
         if badge := next((BADGES[word] for word in says if word in BADGES), ""):
             return badge
         # On a ship and a locomotive the largest thing that is written is whose they are: "VIKING LINE", "MOGIANA".
-        return next((word.title() for word in says if self.kind(self.one) in ("boat", "train") and re.fullmatch(r"[^\W\d_]{4,}(?: [^\W\d_]{2,}){0,3}", word) and len(word) >= 6), "")
+        return next((lettering.apart(word).title() for word in says if self.kind(self.one) in ("boat", "train") and re.fullmatch(r"[^\W\d_]{4,}(?: [^\W\d_]{2,}){0,3}", word) and len(word) >= 6), "")
 
     def _ask(self) -> None:
         if not self.hud.research.scholar.online:

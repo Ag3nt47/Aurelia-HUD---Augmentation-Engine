@@ -154,6 +154,7 @@ class SceneManager(QObject):
         self._pointer_was: Optional[tuple] = None       # where the pointer was when the windows were last put in order
         self.frozen = False                     # asked to hold all windows as they are: see ``freeze``
         self._back_later: set[str] = set()
+        self.always: set[str] = set()           # stories whose names begin so are never held back for want of room: one stands at a time, about what is looked at
         self._settling = QTimer(self)
         self._settling.setSingleShot(True)
         self._settling.setInterval(260)         # when one has folded away, the others close the gap
@@ -208,7 +209,7 @@ class SceneManager(QObject):
         self.journal.opened(scene.storyline_id, story.title, scene.provider or "")
         wants_voice = not scene.briefing or scene.briefing.voice == "auto"
         mode = self.policy.mode(self._now(), wants_voice)
-        crowded = sum(1 for other in self.stories.values() if other.state == "open") > MAX_OPEN
+        crowded = sum(1 for other in self.stories.values() if other.state == "open") > MAX_OPEN and not scene.storyline_id.startswith(tuple(self.always))
         if mode == "held" or crowded:
             story.state = "held"
             self.dock.put(Pill(scene.storyline_id, story.title, "held", story.severity))
