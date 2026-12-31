@@ -26,8 +26,10 @@ from ..child import Child, Pipe
 
 log = logging.getLogger("aurelia.mind")
 ON = sys.platform == "win32"            # elsewhere a thread cannot be put behind the others like this in the first place
-#: How far each process stands behind, all of its threads alike: none of them can hold up another.
-LEVELS = {True: 0, False: -1}
+#: How far each process stands behind, all of its threads alike: none of them can hold up another. The processes themselves are below
+#: normal already. One step further back for the reader kept a playing video no smoother (its longest gap was 64 ms either way, as without
+#: her), and she read less than half as many pictures.
+LEVELS = {True: 0, False: 0}
 OPEN_S, RUN_S = 90.0, 300.0             # longer than this no answer comes any more
 
 

@@ -104,6 +104,33 @@ def test_a_car_shows_its_make_and_never_its_plate(app, helper, scan, monkeypatch
     assert until(app, lambda: any("Volkswagen Golf" in said for said in helper.said))
 
 
+def test_whose_a_ship_is_is_read_off_it_and_a_word_that_is_no_company_is_dropped(app, scan, monkeypatch):  # noqa: F811
+    lookup = scan.hud.research.scholar.lookup
+    monkeypatch.setattr(lookup, "about", lambda name, sort="", news=True: SimpleNamespace(line="A Finnish shipping company." if name == "Viking Line" else "A 1987 film.", facts={}))
+    one = seen(scan, 5, "red boat", "red", written={"Written on it": "VIKING LINE"}, done=True)
+    scan.hud.research.follower.tracker.locked = 5
+    scan._look()
+    assert until(app, lambda: "Viking Line" in scan._firms)
+    assert {s["id"]: s.get("output") for s in scan.steps()}["firm"] == "Viking Line: A Finnish shipping company."
+    one.written = {"Written on it": "SUNSET"}
+    scan._look()
+    assert until(app, lambda: "Sunset" in scan._firms) and "firm" not in states(scan)
+
+
+def test_what_her_closer_look_found_goes_into_the_card_and_no_second_window_stands(helper, scan):
+    one = seen(scan, 2, "grey car", "grey", name="Volkswagen Golf", done=True)
+    look = SimpleNamespace(track=2, state="ready", rows={"Colour": "grey", "In short": "A small family car"}, deeper={"Built": "2008 to 2012"}, sort="car", links=[("For sale", "https://example.org/golf")])
+    monkey = helper.research.scholar
+    before, monkey.standing = monkey.standing, look
+    try:
+        scan.one = one
+        facts = {s["id"]: s.get("output") for s in scan.steps()}["facts"]
+        assert facts == "A small family car. Built: 2008 to 2012" and scan._links() == {"link0": ("For sale", "https://example.org/golf")}
+    finally:
+        monkey.standing = before
+    assert helper.research._scanned("car") and not helper.research._scanned("dog") and not helper.research._scanned("airplane")
+
+
 def test_one_card_at_a_time_and_what_is_locked_on_to_comes_first(app, helper, scan):  # noqa: F811
     tram = seen(scan, 1, "yellow tram", "yellow", written={"Line": "M10"}, done=True)
     van = seen(scan, 3, "white van", "white", size=(60, 90))

@@ -209,7 +209,7 @@ class Sightings(QObject):
         people = [box for name, box in self._followed() if name.lower() in PEOPLE]
         for board in signs.whole(written):
             pieces = [one for row in board for one in row]
-            lines = [" ".join(one.text for one in row) for row in board]
+            lines = [lettering.maker(" ".join(one.text for one in row)) for row in board]
             left, top = min(p.box[0] for p in pieces), min(p.box[1] for p in pieces)
             right, bottom = max(p.box[0] + p.box[2] for p in pieces), max(p.box[1] + p.box[3] for p in pieces)
             score, tall = sum(p.score for p in pieces) / len(pieces), max(p.size[1] for p in pieces)

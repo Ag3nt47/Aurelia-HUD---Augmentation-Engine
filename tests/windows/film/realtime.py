@@ -138,7 +138,7 @@ def main():
     time.sleep(25)
     told("the video alone", began, time.time(), before)
     # Each way twice, by turns: the computer itself is not always as fast.
-    for turn, levels in enumerate(("0,-1", "here", "0,0", "0,-1", "here", "1,-1")):
+    for turn, levels in enumerate(("0,0", "0,-1", "0,0")):
         with_her(f"her {levels}", {**env, "FILM_LEVELS": levels}, ffmpeg if turn in (0, 1) else "")
     log = (OUT / "app.log").read_text(encoding="utf-8", errors="replace")
     if "Traceback" in log:                  # what went wrong, the first time

@@ -48,6 +48,8 @@ def is_plate(text: str) -> bool:
 def says_something(text: str) -> bool:
     """Not a single stroke, nor a letter of a script that stands alone where a window frame was."""
     said = flat(text)
+    if re.fullmatch(r"\d[a-z]{3,}", text.strip()):          # "1frey": the beginning of a word that was cut off, or none at all
+        return False
     return len(said) >= 2 and len(set(said)) > (0 if said.isdigit() and said.strip("0") else 1) and not re.fullmatch(r"[IL1|T]+", said)
 
 
@@ -90,7 +92,7 @@ class Mark:
 _MAKERS = ("Dornier", "Fairchild", "Embraer", "Bombardier", "Bernina", "Alstom", "Stadler", "Siemens")
 
 
-def _maker(text: str) -> str:
+def maker(text: str) -> str:
     """An r and an n side by side are an m to a reader: "Domier" is Dornier."""
     words = text.split(" ")
     return " ".join(next((name for name in _MAKERS if word != name and word.replace("m", "rn") == name.replace("m", "rn")), word) for word in words)
@@ -185,7 +187,7 @@ class Lettering:
                 self._into(self.loose, one, at)
 
     def _into(self, marks: list[Mark], one: Any, at: float) -> Mark:
-        text = _maker(" ".join(one.text.split()).strip(" .,:;-_|'\""))
+        text = maker(" ".join(one.text.split()).strip(" .,:;-_|'\""))
         mark = next((mark for mark in marks if any(_one(text, said) for said in mark.readings)), None)
         if mark is None:
             mark = Mark()

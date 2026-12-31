@@ -8,6 +8,7 @@ looked up, kept or told: the card says at most which country it is from. Whose a
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, Optional
 from urllib.parse import quote_plus
@@ -27,7 +28,10 @@ STAYS_S = 10.0              # one keeps the card at least so long, unless anothe
 UNSEEN_S = 25.0             # and so long after it went by
 GONE_S = 6.0
 SCANNED_S = 40.0            # what is not known by then will not be
+NOT_TOLD = {"Plate", "Colour", "Number plate", LINE, NUMBER, TO, SAYS}      # said in a step of their own, or not at all
 RUNS = {"tram", "bus", "train"}
+#: What the encyclopedia says of a company that runs ships, trains or buses.
+_CARRIES = re.compile(r"\b(?:rail\w*|ferr\w+|shipping|cruise|transport\w*|tram\w*|bus|line|locomotive\w*|operator|compan\w+)\b", re.IGNORECASE)
 BADGES = {"BVG": "Berliner Verkehrsbetriebe", "RATP": "RATP", "TfL": "Transport for London", "SBB": "Swiss Federal Railways", "ÖBB": "Austrian Federal Railways",
           "SNCF": "SNCF", "MTA": "Metropolitan Transportation Authority", "GVB": "GVB"}
 _KIND = r"(?:car|tram|streetcar|bus|train|truck|lorry|van|motorcycle|motorbike|boat|ship|ferry|vehicle)"
@@ -148,7 +152,12 @@ class VehicleScan(Feature):
 
     def _operator(self) -> str:
         line, says = self._line(), self.one.written.get(SAYS, "").split(", ")
-        return line.operator if line is not None and line.operator else next((BADGES[word] for word in says if word in BADGES), "")
+        if line is not None and line.operator:
+            return line.operator
+        if badge := next((BADGES[word] for word in says if word in BADGES), ""):
+            return badge
+        # On a ship and a locomotive the largest thing that is written is whose they are: "VIKING LINE", "MOGIANA".
+        return next((word.title() for word in says if self.kind(self.one) in ("boat", "train") and re.fullmatch(r"[^\W\d_]{4,}(?: [^\W\d_]{2,}){0,3}", word) and len(word) >= 6), "")
 
     def _ask(self) -> None:
         if not self.hud.research.scholar.online:
@@ -171,8 +180,14 @@ class VehicleScan(Feature):
 
             def told(found: Any) -> None:
                 self._busy.discard(firm)
-                self._firms[firm] = getattr(found, "line", "") or ""
+                line = f"{getattr(found, 'line', '') or ''}"
+                self._firms[firm] = line if firm in BADGES.values() or _CARRIES.search(line) else ""
             self.work(lambda: self.hud.research.scholar.lookup.about(firm, "", news=False), told)
+
+    def _closer(self) -> Any:
+        """What her closer look at this very vehicle found, when there was one."""
+        look = self.hud.research.scholar.standing
+        return look if look is not None and look.track is not None and f"v{look.track}" in self.one.keys and look.state == "ready" else None
 
     # -- what it shows
     def steps(self) -> list[dict[str, Any]]:
@@ -203,11 +218,15 @@ class VehicleScan(Feature):
                 step("line", "Where it runs", "done" if line is not None and line.said else "failed", line.said if line is not None and line.said else "not on the open map" if online else "I am offline")
             else:
                 step("line", "Where it runs", *(("failed", "the open map does not answer") if key in self._silent else ("doing",)))
-        if firm := self._operator():
+        firm = self._operator()
+        if firm and (self._firms.get(firm, "?") or kind in RUNS - {"train"} or self._line() is not None):      # a word that turned out to be no company is dropped
             step("firm", "Who runs it", "done" if firm in self._firms or not online else "doing", ": ".join(filter(None, (firm, self._firms.get(firm, "")))))
-        facts = [f"{label}: {value}" if label != "What it is" else value for label, value in one.rows.items() if label != "Plate"]
+        look = self._closer()
+        found = {**one.rows, **({**look.rows, **look.deeper} if look is not None else {})}
+        found.pop("What it is" if "In short" in found else "In short", None)
+        facts = [str(value) if label in ("What it is", "In short") else f"{label}: {value}" for label, value in found.items() if label not in NOT_TOLD]
         if sure or facts:
-            step("facts", "What is known of it", "done" if facts else "failed" if late or not online else "doing", ". ".join(facts[:4]))
+            step("facts", "What is known of it", "done" if facts else "failed" if late or not online else "doing", ". ".join(fact.rstrip(".") for fact in facts[:6]))
         return out
 
     def _links(self) -> dict[str, tuple[str, str]]:
@@ -218,6 +237,9 @@ class VehicleScan(Feature):
             return {"times": ("Timetable", f"https://www.google.com/search?q={quote_plus(f'{line} {self.kind(one)} {town} timetable')}")} if line and town else {}
         if not one.name or not vehicles.exact(one.name) or self.kind(one) == "boat":
             return {}
+        look = self._closer()
+        if look is not None and look.sort == "car" and look.links:
+            return {f"link{n}": (label, address) for n, (label, address) in enumerate(look.links[:3])}
         asked = quote_plus(one.name)
         return {"sale": ("Find one for sale", f"https://www.google.com/search?q={asked}+for+sale"), "tests": ("Tests and safety", f"https://www.google.com/search?q={asked}+review+safety+rating")}
 

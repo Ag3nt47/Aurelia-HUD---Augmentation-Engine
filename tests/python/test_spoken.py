@@ -125,6 +125,7 @@ def test_dictation_writes_until_it_is_told_to_stop(app, hands):  # noqa: F811
     hands.hear("start dictation", typed=False)
     for said in ("dear sam comma", "we meet on friday full stop", "bring the maps", "new line", "delete the last word", "stop dictation", "this is not written"):
         hands._on_heard(said, False)
+    until(app, lambda: len(hands.done) >= 5)
     assert through(app, hands) == [("type", "Dear sam, "), ("type", "we meet on friday. "), ("type", "Bring the maps "), ("press", "enter"), ("press", "ctrl+backspace")]
     assert not hands.steps.dictating
 

@@ -28,11 +28,15 @@ VIDEOS = {
     "hanoi": ("Train street 20220807 120538.webm", 0, 72, "Train street in Hanoi, Vietnam - Video"),
     "vancouver": ("Walking in Downtown, Vancouver during coronavirus pandemic.webm", 0, 126, "Walking downtown Vancouver, Canada - Video"),
     "lukla": (LUKLA, 20, 200, "Lukla airport, Nepal - Video"),
+    "ferry": ("Viking XPRS Helsinki Harbor 5 May 2016.webm", 0, 33, "Ferry in Helsinki harbour, Finland - Video"),
+    "steam": ("Locomotiva chegando na Estação ferroviária-Locomotive arriving at Station train in Brazil.webm", 30, 66, "Steam locomotive arriving at a station, Brazil - Video"),
+    "rally": ("The Statesman Vintage & Classic Car Rally - Eastern Command Sports Stadium - Fort William - Kolkata 2013-01-13 3157.ogv", 0, 66, "Vintage car rally in Kolkata, India - Video"),
+    "motorway": ("Motorway A40 - on bridge above the traffic.webm", 0, 25, "Motorway A40 from a bridge - Video"),
     "rotor": (LUKLA, 370, 50, "Helicopter at Lukla airport, Nepal - Video"),
 }
 #: The computer that films has no graphics card and draws, records and plays the video on four cores besides: there a street goes by
 #: at half its speed, and the film is cut at twice that. Whoever shows the film has to say so.
-HALF = {"berlin", "crossing", "lyon", "hanoi", "vancouver"}
+HALF = {"steam", "rally", "motorway", "berlin", "crossing", "lyon", "hanoi", "vancouver"}
 # Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
 PHOTOS = {"apron": "Ural Airbus A321 VQ-BKG Ben Gurion 2019 (01)", "stairs": "QantasLink Boeing 717 Port Hedland 2012 (1)"}
 NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
@@ -40,7 +44,7 @@ GLOBE = []                                      # the globe that was started bef
 TOWNS = {"g": ("Berlin",)}           # the globe has a take of its own
 SPOT = {"Lukla": (27.6869, 86.7298)}   # no town in her own table: in the film she asks the map for it
 #: Which translators and readers a take needs: on anybody's computer she fetches them when the first such sign comes by.
-ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
+ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "k": "reader_latin", "m": "reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
 
 
 def pictures():
@@ -49,7 +53,7 @@ def pictures():
     return {}
 
 
-IN = {"a": ("berlin",), "b": ("hanoi",), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor", "crossing"), "h": ("crossing",)}
+IN = {"k": ("ferry", "steam"), "m": ("rally", "motorway"), "a": ("berlin",), "b": ("hanoi",), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor", "crossing"), "h": ("crossing",)}
 
 
 def videos():
@@ -527,6 +531,8 @@ def berlin():
     time.sleep(4.0)
     shot("berlin")
     along("tram|streetcar|train|bus", 3.0, 60)
+    until(lambda: up("aurelia-vehicle"), 8)
+    shot("scan-berlin-0")
     sign()
     place("berlin")
     along("car|van|truck|suv|taxi", 3.0, 40)
@@ -534,6 +540,7 @@ def berlin():
     person(least=60)
     along("tram|streetcar|train|bus", 3.0, 60)
     report("berlin", 9.0)
+    mark("scan", name="berlin", card=up("aurelia-vehicle"))
     all_she_read("berlin")
     leave()
 
@@ -583,6 +590,45 @@ def vancouver():
     sign(9.0)
     report("vancouver", 12.0)
     leave()
+
+
+def scanned(name, wanted, turns=2, long=6.0):
+    """Each vehicle gets its scan at the side: the hand goes on to it, along with it, and reads the card."""
+    if not play(name):
+        return
+    watched(name)
+    time.sleep(3.0)
+    shot(name)
+    for turn in range(turns):
+        along(wanted, long, 60, 16.0, 5.0)
+        until(lambda: up("aurelia-vehicle"), 6)
+        mark("scan", name=name, turn=turn, card=up("aurelia-vehicle"), windows=[k for k in where() if "/" in k and "#" not in k][:20])
+        shot(f"scan-{name}-{turn}")
+        box = next((where()[k] for k in up("aurelia-vehicle", "steps")), None)
+        if box:
+            move(box[0] + box[2] * 0.45, box[1] + box[3] * 0.5, 0.7)
+            time.sleep(5.0)
+            shot(f"scan-{name}-{turn}-later")
+        off()
+        time.sleep(4.0)
+    all_she_read(name)
+    leave()
+
+
+def ferry():
+    scanned("ferry", "boat|ship|ferry")
+
+
+def steam():
+    scanned("steam", "train|locomotive|tram|truck")
+
+
+def rally():
+    scanned("rally", "car|truck|vehicle", 4)
+
+
+def motorway():
+    scanned("motorway", "truck|car|van|bus", 2)
 
 
 FLIES = "aircraft|airliner|plane|jet|helicopter|glider"
@@ -698,11 +744,11 @@ def stairs():
 
 
 # One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
-take.PARTS = {"a": [berlin], "b": [hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla, city], "h": [hands_off]}
+take.PARTS = {"k": [ferry, steam], "m": [rally, motorway], "a": [berlin], "b": [hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla, city], "h": [hands_off]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself
-take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "d", "e", "g", "h", "berlin", "lyon", "hanoi", "vancouver", "lukla", "over_lukla", "city", "hands_off"}, set()
+take.NEEDS_VIDEO, take.NEEDS_WRITER = {"k", "m", "ferry", "steam", "rally", "motorway", "a", "b", "d", "e", "g", "h", "berlin", "lyon", "hanoi", "vancouver", "lukla", "over_lukla", "city", "hands_off"}, set()
 take.SHUT = set()
 take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
 

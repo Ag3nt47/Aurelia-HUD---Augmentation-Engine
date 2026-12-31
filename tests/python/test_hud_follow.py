@@ -299,7 +299,7 @@ def test_the_shops_are_asked_for_what_is_certain(app, helper, monkeypatch):
 
 def test_a_closer_name_is_taken_only_when_it_clearly_leads(app, helper, monkeypatch):
     """A grey car in a row of parked ones, cut small out of a walk: taxi 0.106, police car 0.104, SUV 0.103. That says it is a
-    car and nothing more. It stays a car, a car is looked up and not a taxi, and the tag over it says no taxi either. With the
+    car and nothing more. It stays a car, nothing is looked up for that word, and the tag over it says no taxi either. With the
     taxi clearly ahead of the rest it is one."""
     from aurelia.hud import research
     from aurelia.mind.lookup import Found
@@ -310,11 +310,11 @@ def test_a_closer_name_is_taken_only_when_it_clearly_leads(app, helper, monkeypa
     work.eyes = StillEyes(Guess("taxi", "vehicle", 0.106), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))
     work._study_one(track(colour="grey"), [piece])
     look = work.scholar.standing
-    assert (look.name, look.sort, look.rows["Colour"]) == ("car", "vehicle", "grey") and asked == ["car"]
+    assert (look.name, look.sort, look.rows["Colour"]) == ("car", "vehicle", "grey") and asked == []        # what a car is everybody knows
     assert work._name_moving(piece, "Car") == ("", 0)
     work.eyes = StillEyes(Guess("taxi", "vehicle", 0.126), Guess("police car", "vehicle", 0.104), Guess("SUV", "car", 0.103))
     work._study_one(track(colour="grey"), [piece])
-    assert work.scholar.standing.name == "taxi" and asked == ["car", "taxi"]
+    assert work.scholar.standing.name == "taxi" and asked == []
     assert work._name_moving(piece, "Car")[0] == "taxi"
     # What kind of body a car has and which car it is are two questions: a sedan is one though a Camry, which is a sedan, comes right behind it.
     work.eyes = StillEyes(Guess("sedan", "car", 0.111), Guess("Toyota Camry", "car", 0.109), Guess("hatchback", "car", 0.100))

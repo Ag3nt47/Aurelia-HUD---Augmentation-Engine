@@ -46,7 +46,7 @@ from ..spatial.paths import set_store
 from ..spatial.storyteller import Story, fresh
 
 from .ambient import PLACE_STORY, SIGN_STORY, Ambient
-from .sightings import ALOFT, Sightings
+from .sightings import ALOFT, VEHICLES, Sightings
 from .closeup import Closeups
 from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof, first
@@ -1576,7 +1576,7 @@ class Research(QObject):
                 return                          # let go of for good while she looked: nothing is asked about it
             if name.lower() not in EVERYDAY:
                 self._thing.emit(look, ASKING, run, None)       # what it is stands in its window while the encyclopedia is asked
-        plain = first is not None and name.lower() in EVERYDAY
+        plain = name.lower() in EVERYDAY and (first is not None or track.name.lower() in VEHICLES)     # asked for or not: that an airplane has wings, and a picture of another one, help nobody
         if self.scholar.online and not plain:   # what a car is everybody knows
             look.found = self.scholar.lookup.about(re.split(r" or |, ", name)[0], look.sort, news=not name.islower() and name.lower() not in BODIES)     # cars and SUVs are in the news everywhere
             look.rows |= {**({"In short": look.found.line} if look.found.line else {}), **look.found.facts}
@@ -1699,7 +1699,16 @@ class Research(QObject):
         else:                                   # no picture of it: its name and that line all the same, in the window that what is found will stand in
             story.entity("facts", words[:110], "generic", words[:110], {**look.rows, **({"Status": line} if line else {})}, subtitle="in the video", slot="secondary_right", severity="info")
         scene = story.build()
+        if picture and self._scanned(kind):     # the scan's card tells all of it, and takes what was found here along: one card for one vehicle
+            return scene
         return {**more, "windows": [*scene["windows"], *more["windows"]]} if more else scene
+
+    def _scanned(self, kind: str) -> bool:
+        """Whether a vehicle of this kind has the card of its scan, or gets it."""
+        scan, trace = (self.host.features.all.get(key) for key in ("vehicle", "trace"))
+        if kind in ALOFT:
+            return trace is not None and trace.on and trace.story_id() in self.host.manager.stories
+        return scan is not None and scan.on and kind in VEHICLES
 
     def _thing_came(self, look: Look, line: str, run: int, more: Optional[dict]) -> None:
         """More is known about the thing she took up by herself: it goes into the story that stands about it. On the window's thread,
