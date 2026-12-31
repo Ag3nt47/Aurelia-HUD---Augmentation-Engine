@@ -168,8 +168,8 @@ class Nets:
 
     # -- what is written on things
     def writing(self, picture: np.ndarray, least: float = 0.6, longest: int = 1280, letters: str = "", known: Optional[Callable[[Box], bool]] = None, soon: bool = False,
-                fine: bool = False) -> list[Written]:
-        """``letters``: another reader that is asked as well, for the letters of the country this is in. ``known``: tells of a place
+                fine: bool = False, traces: Optional[list] = None) -> list[Written]:
+        """``traces``: gets the chart of where lettering may be, over the whole of the picture. ``letters``: another reader that is asked as well, for the letters of the country this is in. ``known``: tells of a place
         that what stands there was read well already, and need not be read again. ``soon``: it goes by and will be gone. ``fine``: what is not read well is given to the large, slow reader."""
         import cv2
         height, width = picture.shape[:2]
@@ -178,6 +178,8 @@ class Nets:
         given = (cv2.resize(picture[..., :3], (wide, tall), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC).astype(np.float32) / 255 - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
         with quiet.counting(quiet.SOON if soon else quiet.LOWEST):
             chart = self._net("reader", "where.onnx", soon).run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
+        if traces is not None:
+            traces.append(chart)
         out, doubtful = [], []
         for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
             if len(outline) < 4:

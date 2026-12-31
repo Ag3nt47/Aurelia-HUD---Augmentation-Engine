@@ -66,7 +66,7 @@ def test_what_the_edge_of_a_part_cuts_is_taken_from_the_part_that_has_all_of_it(
     class Reader:
         looks = 0
 
-        def writing(self, part, least, longest, letters, known):
+        def writing(self, part, least, longest, letters, known, traces=None):
             type(self).looks += 1
             if self.looks == 1:
                 return []                       # too small to be found in the whole picture
@@ -165,7 +165,7 @@ def test_beside_a_picture_already_read_only_the_parts_with_lettering_are_looked_
     class Reader:
         looks = 0
 
-        def writing(self, part, least, longest, letters, known):
+        def writing(self, part, least, longest, letters, known, traces=None):
             type(self).looks += 1
             return []
     assert len(list(closer.pieces(Reader(), street(), only={1}))) == 2 == Reader.looks       # the whole, and that part
@@ -202,3 +202,19 @@ def test_a_vehicle_that_is_close_goes_first_and_is_read_by_itself():
     nets = SimpleNamespace(writing=lambda cut, least, **more: (given.append(cut.shape[:2]), [Written("9068", 0.99, (30, 180), (40, 14), 0.0)])[1])
     (one, written), = closer.on_vehicles(nets, first.picture(), [*first.carriers, ("bus", (0, 0, 40, 40), 8)])
     assert one == tram and given == [(200, 300)] and written[0].middle == (130, 230)
+
+
+def test_parts_without_a_hint_of_lettering_are_not_read_again():
+    from aurelia.mind import closer
+    looks = []
+
+    class Nets:
+        def writing(self, picture, least, longest=0, letters="", known=None, traces=None, **_):
+            looks.append(picture.shape)
+            if traces is not None:
+                chart = np.zeros((54, 96), np.float32)
+                chart[2:5, 2:6] = 0.15              # a faint trace, at the top left only
+                traces.append(chart)
+            return []
+    list(closer.pieces(Nets(), np.zeros((1080, 1920, 3), np.uint8)))
+    assert len(looks) == 2

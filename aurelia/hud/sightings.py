@@ -120,7 +120,7 @@ class Sightings(QObject):
                 self.moments.had(moment, boxes, picture.shape[1], picture.shape[0])
             except Exception:
                 log.exception("A kept picture could not be gone through")
-            log.debug("a kept picture took %.1f s; %d more to read, %d let go; %d signs so far", time.monotonic() - began, len(self.moments), self.moments.dropped, len(self.album.known(SIGN)))
+            log.info("a kept picture took %.1f s; %d more to read, %d let go; %d signs so far", time.monotonic() - began, len(self.moments), self.moments.dropped, len(self.album.known(SIGN)))
             self.closely_now = False
             self.changed.emit()
         self.moments.clear()

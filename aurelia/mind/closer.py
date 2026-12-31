@@ -27,6 +27,7 @@ LEAST_TALL = 9          # letters lower than this say nothing, even enlarged
 CHANGED = 5.0           # a picture that differs less than this from the one before shows nothing new
 COLUMNS, ROWS, OVER = 3, 2, 0.3
 TIMES = 4               # so often a vehicle's pictures go before all others; by then its number was read twice, or is not to be read
+HINT = 0.1              # of 1: lettering is where the chart says 0.3. In 50 pictures of streets no part without so much as this had any
 CLOSE = 0.05            # a vehicle that fills so much of a picture is near enough for what stands on it, and such a picture goes first
 
 
@@ -195,14 +196,22 @@ def _parts(width: int, height: int) -> list[tuple[int, int, int, int, int]]:
     return [(0, 0, width, height, 1600)] + [(round(c * wide * (1 - OVER)), round(r * tall * (1 - OVER)), round(wide), round(tall), 1280) for r in range(ROWS) for c in range(COLUMNS)]
 
 
+def _hint(chart: Any, left: float, top: float, right: float, bottom: float) -> bool:
+    high, wide = chart.shape[:2]
+    return bool((chart[int(top * high):int(np.ceil(bottom * high)), int(left * wide):int(np.ceil(right * wide))] > HINT).any())
+
+
 def pieces(nets: Any, picture: Any, letters: str = "", go_on: Callable[[], bool] = lambda: True, only: Optional[set[int]] = None) -> Iterator[list]:
     """All lettering of one picture, a part at a time: the whole of it, and then overlapping parts of it, enlarged."""
     from .nets import _shared, clearer
     height, width = picture.shape[:2]
     there: list = []
+    traces: list = []                           # where the look at the whole found the faintest hint of lettering
     for n, (x, y, w, h, longest) in enumerate(_parts(width, height)):
         if n and only is not None and n not in only and not any(x <= one.middle[0] <= x + w and y <= one.middle[1] <= y + h for one in there):
             continue
+        if n and traces and not _hint(traces[0], x / width, y / height, (x + w) / width, (y + h) / height):
+            continue                                # none there: nearer by there is none either, and most of the time went into that
         if not go_on():
             return
         part = clearer(picture[y:y + h, x:x + w])
@@ -211,7 +220,7 @@ def pieces(nets: Any, picture: Any, letters: str = "", go_on: Callable[[], bool]
         def known(box: tuple) -> bool:
             return any(one.score >= 0.9 and _shared((box[0] + x, box[1] + y, box[2], box[3]), one.box) > 0.4 for one in there)
         new = []
-        for one in nets.writing(part, 0.6, longest=longest, letters=letters, known=known):
+        for one in nets.writing(part, 0.6, longest=longest, letters=letters, known=known, traces=traces if n == 0 else None):
             left, top, across, down = one.box
             if one.size[1] < LEAST_TALL or x and left < 5 or y and top < 4 or x + w < width - 2 and left + across > broad - 5 or y + h < height - 2 and top + down > high - 4:
                 continue                            # cut through by the edge of this part, and whole in the next

@@ -123,3 +123,14 @@ def test_bits_of_words_and_patterns_are_no_signs():
     from aurelia.mind.sightings import garbled
     assert garbled("cYanaGntaYelow") and garbled("ne ane") and garbled("ERDDERERD")
     assert not any(garbled(sign) for sign in ("Tara Air", "Mississippi", "BANANA BAR", "Bar", "S+U-Bahnhof", "To let", "McDonald's", "PlayStation", "exit", "no entry"))
+
+
+def test_a_number_read_once_on_the_tram_and_once_beside_it_is_the_trams():
+    mine = Lettering()
+    mine.on_vehicle(1, "tram", [piece("9060", 300, 400, 0.85)], 3.0)
+    assert mine.rows(1) == {}
+    mine.by_itself(piece("9060", 310, 400, 0.9), 5.0)
+    assert mine.rows(1) == {NUMBER: "9060"}
+    assert "9060" not in mine.by_themselves()
+    mine.on_vehicle(2, "tram", [piece("9061", 300, 400, 0.85)], 9.0)      # another figure is another tram
+    assert mine.rows(2) == {}

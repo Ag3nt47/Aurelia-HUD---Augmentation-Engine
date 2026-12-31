@@ -218,7 +218,7 @@ class Lettering:
     def rows(self, number: int) -> dict[str, str]:
         """What stands on a vehicle, each piece by what it is."""
         with self._lock:
-            kind, marks = self._kind.get(number, ""), [mark for mark in self._on.get(number, ()) if mark.sure]
+            kind, marks = self._kind.get(number, ""), [mark for mark in self._on.get(number, ()) if mark.sure or self._borne_out(number, mark)]
         tail = flat(self.tail(number))
         marks = [mark for mark in marks if not _part_of_one(mark, marks) and not (tail and flat(mark.text) in tail)]
         out: dict[str, list[str]] = {}
@@ -247,6 +247,15 @@ class Lettering:
                 out[what].append(text)
         return {what: ", ".join(out[what]) for what in (LINE, TO, NUMBER, SAYS) if out.get(what)}
 
+    def _borne_out(self, number: int, mark: Mark) -> bool:
+        """A vehicle's number or line that was read on it only once, and the same once more where no vehicle was seen, or on the one
+        it was taken for before: a tram that is lost for a moment gets another number of hers, and is the same tram."""
+        said = flat(mark.text)
+        if mark.best < 0.8 or not (_NUMBER.fullmatch(mark.text) or _LINE.fullmatch(mark.text) and not mark.text[0].isdigit()):
+            return False
+        others = [*self.loose, *(one for other, marks in self._on.items() if other != number and self._kind.get(other) == self._kind.get(number) for one in marks)]
+        return any(good >= 0.75 and flat(text) == said and any(abs(at - mark.moments[-1]) >= APART_S for at in one.moments) for one in others for text, (_, good) in one.readings.items())
+
     def _lines_like(self, text: str) -> set[str]:
         """The same figures with another letter before them, wherever they were read: in lamps M10 is now and then an H10."""
         figures = re.sub(r"\D", "", text)
@@ -257,7 +266,7 @@ class Lettering:
     def by_themselves(self) -> list[str]:
         """Numbers and short words that stand on no vehicle and are no sign, the ones seen most first. What stands on a vehicle is not told twice."""
         with self._lock:
-            told = {flat(mark.text) for marks in self._on.values() for mark in marks if mark.sure}
+            told = {flat(mark.text) for number, marks in self._on.items() for mark in marks if mark.sure or self._borne_out(number, mark)}
             sure = [mark for mark in self.loose if mark.sure]
             driven = [mark for marks in self._on.values() for mark in marks if mark.sure]
             return [mark.text for mark in sorted(sure, key=lambda mark: -len(mark.moments)) if flat(mark.text) not in told and not _part_of_one(mark, [*sure, *driven])]
