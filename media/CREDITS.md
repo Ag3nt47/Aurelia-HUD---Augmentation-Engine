@@ -25,6 +25,9 @@ These were shown to Aurelia in the films, cropped by the screen they are on.
 | Crossing video | Cruce peatonal de Eje Central Lázaro Cárdenas y Avenida Madero, Ciudad de México | ProtoplasmaKid | CC BY-SA 4.0 |
 | Crossing photo | Girls in Shibuya Scramble Crossing (2014-05-31 16.29.05) | Yoshikazu TAKADA | CC BY 2.0 |
 | Istanbul video | One Day in Istanbul 4K | yasin ilcebay | CC BY 3.0 |
+| Berlin video | Strassenbahn in Berlin - Villamos - trams- street car - light rail - VBB - Tramway | jazzcool | CC BY 3.0 |
+| Lukla video | Lukla Airport Nepal Take-off and Landing in HD | Kanaal van ArtellChill | CC BY 3.0 |
+| Vancouver video | Walking in Downtown, Vancouver during coronavirus pandemic | GoToVan | CC BY 2.0 |
 
 The photos come from [Open Images](https://storage.googleapis.com/openimages/web/index.html) and
 [Wikimedia Commons](https://commons.wikimedia.org). Licences: [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/),

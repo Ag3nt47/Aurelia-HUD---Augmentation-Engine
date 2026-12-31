@@ -11,15 +11,16 @@
 
 ## See it work
 
-[![Aurelia over playing videos: she reads the signs of a night market in Taiwan and puts them into English, reads what a tram in Osaka says, reads the number on an aircraft's tail, lists what somebody wears, and opens a 3D globe over Istanbul](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+[![Aurelia over playing videos: she reads the numbers on aircraft at Lukla, notes the trams and cars of Berlin, opens the city on a 3D globe, and works out which street of Vancouver a walk is on, with a board of what ties together](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
 
-**[Watch the short video](media/aurelia-demo.mp4)** (72 seconds). Nobody speaks and nobody types. She reads the street by herself: signs into
-English, people's clothes, vehicles, an aircraft's number. The map is at the top left, what she looks into on the right, what she knows on the left.
+**[Watch the short video](media/aurelia-demo.mp4)** (73 seconds). Nobody speaks and nobody types. She reads the numbers on aircraft, notes the
+vehicles and signs that pass, works out which street a walk is on from the shops that stand together there, and puts it all on one board: the
+field report. The map is at the top left, what she looks into on the right, what she knows on the left.
 
 *The real program on a real Windows desktop, a test computer at GitHub without a graphics card, with no AI model connected. A script moves
-the pointer. The scenes come from several recordings, waits are cut out or run fast, and passages with plainly wrong names were mostly left out. She
-still misses signs, translates some clumsily, and calls a tram a train. Looking at somebody's clothes took her 15 to 50 seconds on that
-computer. Photos and videos: [credits](media/CREDITS.md).*
+the pointer. Because of that computer the Berlin and Vancouver videos were played at half speed while recording and are shown at normal speed. The
+scenes come from several recordings, and waits are cut out or run fast. She named the street in two of three recordings of that walk. She still
+misses and misreads signs: here the street sign "Thurlow" is listed as a restaurant, which 0.6.3 no longer does. Photos and videos: [credits](media/CREDITS.md).*
 
 ```
 python -m pip install -e ".[assistant,natural-voice]"
@@ -120,6 +121,8 @@ with your approval.
 | [Hand gestures](docs/abilities/hand-gestures.md) | Take hold of her windows in front of a webcam, flick them away, or stop everything with an open palm | **off** |
 
 These were tested with made-up counterparts: no real webcam, Home Assistant, tool server of somebody else, lost line or microphone was used yet. Each guide says what it cannot do.
+
+![The field report on a walk through Vancouver: the street she worked out, how she knows, what came by when, and a board of which shops stand together](media/assistant-report.jpg)
 
 ![A night market in Taiwan: a lantern read and put into English, the signs already seen on the left, and a map that shows the island, because the town is not known](media/assistant-signs.jpg)
 
