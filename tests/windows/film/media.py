@@ -13,10 +13,10 @@ import numpy as np
 
 AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
 API = "https://commons.wikimedia.org/w/api.php"
-VIDEOS = ("aircraft take-off airport", "airplane landing runway", "Boeing 737 takeoff", "Airbus A320 landing", "plane spotting airport", "helicopter landing", "walking downtown Vancouver", "Hong Kong street tram",
-          "Berlin Straße Verkehr", "Praha ulice tramvaj", "Napoli strada", "Kraków street walk", "Melbourne tram street", "San Francisco cable car street", "dashcam driving city street",
-          "Lyon rue scooter", "ferry arriving harbour", "Hanoi train street", "Seoul street walk", "Tokyo Akihabara street")
-PHOTOS = ("airliner apron registration", "street signs shops Europe", "harbour ship name port")
+VIDEOS = ("Zürich tram street", "Amsterdam tram street traffic", "Hong Kong tram street", "London bus street traffic", "Lisbon tram 28", "Melbourne tram", "Helsinki tram traffic",
+          "ferry leaving harbour ship", "container ship port passing", "train station departure locomotive", "steam locomotive train passing", "motorcycles street traffic", "truck highway traffic",
+          "classic cars parade", "vintage car rally", "city traffic intersection cars", "New York taxi street traffic", "Tokyo street traffic bus", "fire truck responding", "car show walk")
+PHOTOS = ()
 
 
 def get(url, params=None, most=70_000_000):
