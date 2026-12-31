@@ -72,8 +72,8 @@ class Mark:
     def sure(self) -> bool:
         times, good = self.readings[self.text]
         said = flat(self.text)
-        if said.isdigit() and len(said) <= 2 and good < 0.93:
-            return False                        # the edge of a door is an 11 and a 28, and the same one each time
+        if said.isdigit() and len(said) <= 3 and good < 0.93:
+            return False                        # the edge of a door is an 11 and a 28, and M10 in lamps a 104: the same each time
         if len(self.moments) >= 2 and good >= 0.75:
             return times >= 2 or not re.search(r"\d", said)      # a number is the same number twice, or it is not known
         return good >= PLAIN and len(said) >= 3
@@ -85,6 +85,15 @@ class Mark:
             self.moments.append(at)
         self.readings[text] = (times + (apart or not times), max(good, score))
         self.tall = max(self.tall, tall)
+
+
+_MAKERS = ("Dornier", "Fairchild", "Embraer", "Bombardier", "Bernina", "Alstom", "Stadler", "Siemens")
+
+
+def _maker(text: str) -> str:
+    """An r and an n side by side are an m to a reader: "Domier" is Dornier."""
+    words = text.split(" ")
+    return " ".join(next((name for name in _MAKERS if word != name and word.replace("m", "rn") == name.replace("m", "rn")), word) for word in words)
 
 
 def _one(a: str, b: str) -> bool:
@@ -175,7 +184,7 @@ class Lettering:
                 self._into(self.loose, one, at)
 
     def _into(self, marks: list[Mark], one: Any, at: float) -> Mark:
-        text = " ".join(one.text.split()).strip(" .,:;-_|'\"")
+        text = _maker(" ".join(one.text.split()).strip(" .,:;-_|'\""))
         mark = next((mark for mark in marks if any(_one(text, said) for said in mark.readings)), None)
         if mark is None:
             mark = Mark()
@@ -210,7 +219,7 @@ class Lettering:
         for mark in sorted(marks, key=lambda mark: (-len(mark.moments), -mark.tall)):
             text = mark.text
             if kind in ALOFT:
-                if tails.number(text) or re.search(r"\w-[A-Z0-9]{3,}$", text):
+                if len(flat(text)) < 4 or tails.number(text) or re.search(r"\w-[A-Z0-9]{3,}$", text):
                     continue                    # the aircraft's number has a line of its own, once it is sure
                 what = SAYS
             elif _NUMBER.fullmatch(text):

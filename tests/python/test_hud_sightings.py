@@ -180,3 +180,13 @@ def test_a_sign_that_runs_beneath_her_own_window_is_only_a_part_of_it(playing):
     picture[:, :100] = 0
     cut = playing.sightings._under_a_window
     assert cut(picture, 102, 40, 200, 60) and not cut(picture, 150, 40, 250, 60)
+
+
+def test_the_number_on_her_own_box_is_not_taken_for_a_trams(playing):
+    from types import SimpleNamespace
+    playing.follower.tracker.tracks = [SimpleNamespace(number=298)]
+    picture = np.zeros((1080, 1920, 3), np.uint8)
+    tag = playing.sightings._a_tag
+    assert tag(Written("298", 1.0, (10, 10), (30, 15), 0.0), picture)
+    assert not tag(Written("298", 1.0, (10, 10), (80, 40), 0.0), picture) and not tag(Written("299", 1.0, (10, 10), (30, 15), 0.0), picture)
+    playing.follower.tracker.tracks = []

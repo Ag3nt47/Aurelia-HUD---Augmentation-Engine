@@ -15,6 +15,8 @@ from typing import Any, Callable, Iterator, Optional
 
 import numpy as np
 
+from .lettering import CARRIERS
+
 EVERY_S = 0.19          # the best picture of so long is kept: while somebody walks a small sign is plain for a few pictures only
 MOST = 280              # and no more than these: some ninety megabytes
 BESIDE_S = 0.6          # so near in time to one that was gone through, only the parts of it that had lettering are looked at from near
@@ -24,6 +26,7 @@ CRISPER = 1.25          # so much sharper than the one before, a picture is kept
 LEAST_TALL = 9          # letters lower than this say nothing, even enlarged
 CHANGED = 5.0           # a picture that differs less than this from the one before shows nothing new
 COLUMNS, ROWS, OVER = 3, 2, 0.3
+CLOSE = 0.05            # a vehicle that fills so much of a picture is near enough for what stands on it, and such a picture goes first
 
 
 @dataclass
@@ -33,6 +36,7 @@ class Moment:
     small: Any = field(repr=False)
     carriers: list = field(default_factory=list)    # the vehicles in it: what is written on one is told of that one
     only: Optional[set[int]] = None                 # the parts to look at from near: those that had lettering a moment before or after. None: all of them
+    near: bool = False                              # a vehicle that bears lettering is close in it
     glimpse: bool = False                           # only the whole of it, and from near where that shows lettering
     theirs: Optional[Callable[[Any], bool]] = field(default=None, repr=False)      # tells what was laid over the video then, and is no sign
 
@@ -115,7 +119,8 @@ class Moments:
         if not ok:
             return
         with self._lock:
-            self._kept.append(Moment(best[1], jpeg.tobytes(), best[3], best[4], theirs=best[5]))
+            near = any(share(one, best[2].shape) >= CLOSE for one in best[4])
+            self._kept.append(Moment(best[1], jpeg.tobytes(), best[3], best[4], theirs=best[5], near=near))
             if len(self._kept) > MOST:              # of the closest two in time one goes: every stretch keeps a picture
                 kept = list(self._kept)
                 del self._kept[min(range(1, len(kept) - 1), key=lambda n: kept[n + 1].at - kept[n - 1].at)]
@@ -127,7 +132,7 @@ class Moments:
         with self._lock:
             if len(self._kept) > BEHIND and (due := self._unseen()):
                 seen = [*self._glimpsed, *self._gone]
-                n = max(due, key=lambda n: (min((abs(self._kept[n].at - at) for at in seen), default=0.0), self._kept[n].at))
+                n = max(due, key=lambda n: (self._kept[n].near, min((abs(self._kept[n].at - at) for at in seen), default=0.0), self._kept[n].at))
                 one = self._kept[n]
                 del self._kept[n]
                 self._later.append(one)
@@ -152,6 +157,25 @@ class Moments:
         with self._lock:
             if one.at in self._gone:
                 self._gone[one.at] = parts
+
+
+def share(carrier: tuple, shape: tuple) -> float:
+    """How much of a picture a vehicle fills that bears lettering."""
+    name, (x, y, w, h), _ = carrier
+    if not name or name.lower().split()[-1] not in CARRIERS:
+        return 0.0
+    across, down = min(x + w, shape[1]) - max(x, 0), min(y + h, shape[0]) - max(y, 0)
+    return max(0.0, across) * max(0.0, down) / (shape[0] * shape[1])
+
+
+def on_vehicles(nets: Any, picture: Any, carriers: list, letters: str = "", fine: bool = False, most: int = 2) -> Iterator[tuple[tuple, list]]:
+    """What stands on the vehicles that are close in a picture: each cut out and enlarged by itself, where the whole picture shows a smear."""
+    for one in sorted(carriers, key=lambda one: -share(one, picture.shape))[:most]:
+        if share(one, picture.shape) < CLOSE:
+            return
+        x, y, w, h = (max(0, int(v)) for v in one[1])
+        cut = picture[y:y + h, x:x + w]
+        yield one, [replace(piece, middle=(piece.middle[0] + x, piece.middle[1] + y)) for piece in nets.writing(cut, 0.6, longest=1600, letters=letters, fine=fine)]
 
 
 def _parts(width: int, height: int) -> list[tuple[int, int, int, int, int]]:

@@ -106,6 +106,10 @@ class Sightings(QObject):
             self.changed.emit()
             try:
                 picture, boxes = moment.picture(), []
+                if moment.near and (moment.glimpse or not moment.only):
+                    for carrier, written in closer.on_vehicles(self.research.nets, picture, moment.carriers, self.letters(), self.research.abilities.has("reader_fine")):
+                        if video == self._video and self._room():
+                            self.read([one for one in written if moment.theirs is None or not moment.theirs(one)], {}, picture, moment.at, moment.carriers)
                 for written in closer.pieces(self.research.nets, picture, self.letters(), lambda: video == self._video and self._room(), moment.only):
                     boxes += [one.box for one in written]
                     written = [one for one in written if moment.theirs is None or not moment.theirs(one)]
@@ -180,6 +184,7 @@ class Sightings(QObject):
             carriers = self._carriers()
             if keep:                            # no other program's window lay over the video
                 self.moments.offer(picture, at, carriers, theirs)
+        written = [one for one in written if not self._a_tag(one, picture)]
         written, touched = self.lettering.sort_out(written, carriers, at)       # what stands on a tram or an aircraft is told of that
         for number in touched:
             self._written_on(number)
@@ -224,6 +229,11 @@ class Sightings(QObject):
             if strip.size and strip.shape[1] >= 8 and strip[:, :3].any() != strip[:, -3:].any():
                 return True
         return False
+
+    def _a_tag(self, one: Any, picture: Any) -> bool:
+        """The small number on one of her own boxes, where her windows are in the picture."""
+        said = one.text.strip()
+        return said.isdigit() and one.size[1] <= 0.024 * picture.shape[0] and any(track.number == int(said) for track in list(self.research.follower.tracker.tracks))
 
     def _carriers(self) -> list[tuple[str, tuple, int]]:
         """The vehicles in the picture now: what they are called, where they are in the video's own pixels, and their numbers."""
@@ -333,7 +343,10 @@ class Sightings(QObject):
                 one.english, one.language = said.english, said.language
             else:
                 wait = wait or any(key.startswith("translate_") for key in list(research.abilities.getting))
-        if one.found is None and research.scholar.online and not everyday(one.text):
+        titled = set(re.findall(r"\w+", (research.ambient.title or "").lower()))
+        # "be Berlin" in a video of Berlin is no shop of that name, and nor is a word of the page's title
+        said_so = all(word in titled for word in re.findall(r"\w{3,}", one.text.lower()))
+        if one.found is None and research.scholar.online and not everyday(one.text) and not said_so:
             where = research.ambient.where
             near = (where.lat, where.lon) if where is not None and not where.wide else None
             names = [one.text, *one.lines] if len(one.lines) > 1 else [one.text]

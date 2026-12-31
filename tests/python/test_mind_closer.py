@@ -19,10 +19,10 @@ def street(shift=0, blur=0):
 def test_of_every_moment_the_sharpest_picture_is_kept():
     moments, clear = closer.Moments(), street()
     for at, picture in ((0.0, street(blur=6)), (0.5, clear), (1.0, street(blur=4)), (1.7, street(blur=5))):
-        moments.offer(picture, at, ["over there"])
+        moments.offer(picture, at, [("person", (0, 0, 9, 9), 1)])
     assert len(moments) == 1
     kept = moments.next()
-    assert kept.at == 0.5 and kept.carriers == ["over there"] and np.abs(kept.picture().astype(int) - clear).mean() < 6
+    assert kept.at == 0.5 and kept.carriers == [("person", (0, 0, 9, 9), 1)] and np.abs(kept.picture().astype(int) - clear).mean() < 6
     assert moments.next() is None
 
 
@@ -186,3 +186,19 @@ def test_when_she_is_behind_every_stretch_gets_a_glimpse_first():
         pass
     assert moments.unseen == 0 and one.only is None and moments.left > 5
     assert len(moments) == 49                   # nothing that only had a glimpse is lost
+
+
+def test_a_vehicle_that_is_close_goes_first_and_is_read_by_itself():
+    from types import SimpleNamespace
+    from aurelia.mind.nets import Written
+    kept, noise = closer.Moments(), np.random.default_rng(3)
+    tram = ("train", (100, 50, 300, 200), 7)
+    for n in range(closer.BEHIND + 6):
+        kept.offer(noise.integers(0, 255, (360, 640, 3), np.uint8), 2.0 * n, [tram] if n == 4 else [("car", (0, 0, 600, 300), 1)])
+        kept.settle()
+    first = kept.next()
+    assert first.at == 8.0 and first.near and first.carriers == [tram]
+    given = []
+    nets = SimpleNamespace(writing=lambda cut, least, **more: (given.append(cut.shape[:2]), [Written("9068", 0.99, (30, 180), (40, 14), 0.0)])[1])
+    (one, written), = closer.on_vehicles(nets, first.picture(), [*first.carriers, ("bus", (0, 0, 40, 40), 8)])
+    assert one == tram and given == [(200, 300)] and written[0].middle == (130, 230)

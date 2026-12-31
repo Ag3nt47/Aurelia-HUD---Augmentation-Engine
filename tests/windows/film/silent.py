@@ -698,3 +698,5 @@ if __name__ == "__main__":
     import sys
     os.environ["FILM_ALSO"] = " ".join(also for part, also in ALSO.items() if not sys.argv[2:] or part in sys.argv[2:]) + " reader_fine"
     take.main()
+
+# The takes end with everything she read, in one table.
