@@ -141,7 +141,7 @@ jobs:
       - run: python -m pip install -q numpy pydantic httpx PySide6-Essentials opencv-python-headless
       - run: python -u tests/windows/film/newsprobe.py
   lookups:
-    if: "!contains(github.event.head_commit.message, '[scout]')"
+    if: "!contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[measure]')"
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -151,8 +151,23 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -q numpy PySide6-Essentials pydantic opencv-python-headless
       - run: PYTHONPATH=. python tests/windows/film/lookups.py
+  # "[measure]" only measures how long what draws is held up while she reads on a full processor
+  stalls:
+    if: contains(github.event.head_commit.message, '[measure]')
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -q -e ".[assistant]"
+      - run: python -u tests/windows/film/stalls.py
+        env: {PYTHONUTF8: "1"}
   reads:
-    if: "!contains(github.event.head_commit.message, '[scout]')"
+    if: "!contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[measure]')"
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
@@ -168,7 +183,7 @@ jobs:
       - run: python -u tests/windows/film/reads.py
         env: {PYTHONUTF8: "1"}
   film:
-    if: "!contains(github.event.head_commit.message, '[scout]')"
+    if: "!contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[measure]')"
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
