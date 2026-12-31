@@ -293,7 +293,9 @@ class Sightings(QObject):
         with self.album.lock:
             found = {id(one): one for one in self.album.known(SIGN) if one.found is not None}
             found[id(new)] = new
-        chosen = premises.together({str(key): one.found for key, one in found.items()})
+        where = self.research.ambient.where
+        town = (where.town or where.name) if where is not None and not where.wide else ""
+        chosen = premises.together({str(key): one.found for key, one in found.items()}, town)
         for key, shop in chosen.items():
             one = found[int(key)]
             if (shop.lat, shop.lon) != (one.found.lat, one.found.lon):
@@ -356,7 +358,7 @@ class Sightings(QObject):
         research = self.research
         views, kind = [view for _, view in list(one.views)], one.text.split()[-1] if one.text else "car"
         refused = set().union(*(research.follower.refused.get(int(key[1:]), set()) for key in one.keys))
-        seen, now, there = vehicles.judge(research.eyes, views, kind, refused)
+        seen, now, there = vehicles.judge(research.eyes, views, kind, refused, vehicles.named_in(research.ambient.title or ""))
         from .research import _leads
         best = seen.best
         one.nothing, one.chance = not there, seen.chance

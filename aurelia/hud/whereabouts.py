@@ -163,8 +163,8 @@ class Whereabouts:
             return []
         out = []
         for name in [n for n in deduce.names_in(words) if len(n.split()) <= 4][:3]:
-            line = self.research.scholar.lookup.about(name.title() if name.islower() or name.isupper() else name, "firm", news=False).line
-            if (one := deduce.firm(name, line)) is not None:
+            known = self.research.scholar.lookup.about(name.title() if name.islower() or name.isupper() else name, "firm", news=False)
+            if (one := deduce.firm(name, known.line, known.title)) is not None:
                 out.append(one)
         return out
 

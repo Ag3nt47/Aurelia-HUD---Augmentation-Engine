@@ -49,7 +49,7 @@ def pictures():
     return {}
 
 
-IN = {"a": ("berlin",), "b": ("lyon", "hanoi"), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor",), "h": ("crossing",)}
+IN = {"a": ("berlin",), "b": ("hanoi",), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor",), "h": ("crossing",)}
 
 
 def videos():
@@ -74,7 +74,7 @@ def videos():
 def pages(key):
     for name, (_, _, _, title) in VIDEOS.items():
         (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>{title}</title></head><body style="{take.DARK};background:#000;overflow:hidden">
-<video src="{name}.mp4" autoplay muted loop onplaying="this.playbackRate={0.5 if name in HALF else 1}" style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
+<video src="{name}.mp4" autoplay muted loop onplaying="this.playbackRate={0.5 if name in HALF else 1}" style="width:100vw;height:100vh;object-fit:cover"></video><script>addEventListener("keydown",e=>{{if(e.key==" "){{const v=document.querySelector("video");v.paused?v.play():v.pause()}}}})</script></body></html>""", encoding="utf-8")
     take.MAIL, take.SHEETS, take.THINGS, take.ALONE = "<title>-</title>", {}, (), tuple(f"p{n}" for n in NUMBER.values())
     served(key)                                 # starts the server, and writes a page for each photo
 
@@ -469,7 +469,16 @@ def hands_off():
 
 
 def report(name, long=7.0):
-    """The button under her map: all she gathered from this video on one board, and what ties it together."""
+    """The button under her map: all she gathered from this video on one board, and what ties it together. Before that the video is
+    halted for a while: she goes through the pictures she kept of what went by too fast."""
+    keys(" ")
+    began, ends = time.time(), time.time() + 75
+    time.sleep(4.0)
+    while time.time() < ends and where().get("to_read"):
+        time.sleep(0.5)
+    mark("caught up", name=name, after=round(time.time() - began, 1), left=where().get("to_read"))
+    keys(" ")
+    time.sleep(1.5)
     if not press("aurelia-video-place", "go", "report", 0.6):
         return False
     began = time.time()
@@ -654,7 +663,7 @@ def stairs():
 
 
 # One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
-take.PARTS = {"a": [berlin], "b": [lyon, hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla], "h": [hands_off]}
+take.PARTS = {"a": [berlin], "b": [hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla], "h": [hands_off]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself

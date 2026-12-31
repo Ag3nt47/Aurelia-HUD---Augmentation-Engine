@@ -47,7 +47,7 @@ def test_a_street_sign_counts_with_the_shops_in_it():
 
 def test_the_report_says_so_first():
     said = ties(Gathered(agree=["Roots", "Bell", "Ecco"], street="Robson Street"))
-    assert "on Robson Street" in said[0].what and len(said[0].from_) == 3
+    assert " on Robson Street" in said[0].what and len(said[0].from_) == 3
 
 
 def test_a_bank_is_at_home_in_one_country():
@@ -59,3 +59,15 @@ def test_a_bank_is_at_home_in_one_country():
 def test_an_airline_says_nothing_about_where_its_plane_stands():
     assert deduce.firm("Ural Airlines", "Ural Airlines is an airline based in Yekaterinburg, Russia") is None
     assert deduce.firm("Citibank", "Citibank is an American bank with branches worldwide") is None
+
+
+def test_the_mall_of_the_next_town_has_the_same_shops():
+    found = {name: shop(name, 0.1 * n, 0, "Main Street 9") for n, name in enumerate(("Roots", "Bell", "Plenty"))}
+    for one in found.values():
+        one.town = "West Vancouver"
+    assert premises.together(found) and not premises.together(found, "Vancouver")
+
+
+def test_the_encyclopedia_says_it_without_the_name():
+    assert deduce.firm("bank hapoalim", "Israeli bank", "Bank Hapoalim").lands == {"IL"}
+    assert deduce.firm("bank hapoalim", "Israeli bank", "Discount Bank") is None

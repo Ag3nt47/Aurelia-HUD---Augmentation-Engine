@@ -160,3 +160,10 @@ def test_a_second_look_at_a_piece_of_a_board_does_not_swallow_the_whole_of_it():
     piece.lines, piece.text, piece.said = ("\u8d85\u9762",), "\u8d85\u9762", {("\u8d85\u9762",): (1, 0.67)}
     album.sign(["\u73fe\u70e4\u751c\u751c\u5708"], [], None, 2.4, 0.97, 0.0, of=piece)
     assert whole not in album.all and piece.lines == ("\u771f\u5e78\u798f", "\u73fe\u70e4\u751c\u751c\u5708")
+
+
+def test_the_page_says_what_the_look_alikes_are():
+    assert vehicles.named_in("Trams in Berlin, Germany - Video") == "tram" and not vehicles.named_in("Trams and buses in Berlin") and not vehicles.named_in("Berlin")
+    close = Eyes([g("city bus", 0.14), g("tram", 0.12)])
+    assert vehicles.judge(close, [CLEAR], "bus").kind == "bus" and vehicles.judge(close, [CLEAR], "bus", (), "tram").kind == "tram"
+    assert vehicles.judge(Eyes([g("city bus", 0.18), g("tram", 0.10)]), [CLEAR], "bus", (), "tram").kind == "bus"      # a bus among the trams

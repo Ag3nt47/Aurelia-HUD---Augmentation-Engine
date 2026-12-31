@@ -698,6 +698,8 @@ class Research(QObject):
                     self._leaving.stop()
                     self.record.add("left", story=self._up, why=f"on to the next thing: {data.name}"[:80])
                     host._back.emit(self._up)
+        elif what == "notice" and self.follower.on and host.quiet and data.startswith("New to me"):
+            self.record.add("noticed", text=data)   # a video is playing, and its window says as much
         elif what == "notice":
             host.sounds.play("fetch" if "Getting" in data else "notice")
             host.manager.caption.say(data, tag="RESEARCHING", controls=False, linger_ms=5000)
@@ -738,7 +740,7 @@ class Research(QObject):
             return True
         if message.get("storyline_id") == PLACE_STORY:
             if message.get("type") == "USER_ACTION":
-                QTimer.singleShot(1500, self, lambda: self.host.manager.again(PLACE_STORY, message["window_id"]))
+                QTimer.singleShot(1500, self, lambda: self.host.manager.again(PLACE_STORY, "go"))
             if message.get("type") == "USER_ACTION" and message["action_id"] == "globe":
                 self.ambient.on_globe()
             elif message.get("type") == "USER_ACTION" and message["action_id"] == "report" and "report" in self.host.features.all:
@@ -1100,7 +1102,7 @@ class Research(QObject):
     def _judge(self, pictures: list, kind: str, but: Iterable[str] = ()) -> tuple:
         """What the views of one thing show together, and what kind of thing it is by now: what was found as a train may be a tram."""
         if kind.lower() in vehicles.KINDS:
-            return vehicles.judge(self.eyes, pictures, kind, but)
+            return vehicles.judge(self.eyes, pictures, kind, but, vehicles.named_in(self.ambient.title or ""))
         import numpy as np
         numbers = np.mean([self.eyes.numbers(crop(p, (0, 0, p.shape[1], p.shape[0]), 0.0)) for p in pictures], axis=0)
         seen = fitting(self.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), kind)
@@ -1517,6 +1519,17 @@ class Research(QObject):
             return
         self.scholar.standing = look
         self.scholar._put(look)
+
+    def make_room(self) -> None:
+        """The windows about single things in the video go, for something about all of it."""
+        self.wardrobe.leave()
+        look = self.scholar.standing
+        if look is not None and look.track is not None:
+            self.scholar.standing = None
+            self.host._back.emit(look.story)
+        self.ambient._let_go()
+        self.ambient._drop_late()
+        self.ambient._drop_thing()
 
     def number_read(self, tracks: Iterable[int], rows: dict[str, str]) -> None:
         """What is painted on an aircraft was read after its window went up: it goes into the window. From any thread."""

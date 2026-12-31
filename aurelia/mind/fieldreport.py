@@ -127,7 +127,7 @@ def ties(all_: Gathered) -> list[Tie]:
             if km > 60:
                 out.append(Tie(AGAINST, f"The {one.kind or 'place'} {one.name} I found is {places.far(km)} from {all_.where.name}: likely another one of that name", (f"sign: {one.name}", f"place: {all_.where.name}")))
     if len(all_.agree) >= 3:
-        out.append(Tie(NEAR, f"{_several(all_.agree, 5)} stand together in one place only{f', on {all_.street}' if all_.street else ''}: that is where the camera went", tuple(f"sign: {name}" for name in all_.agree[:5])))
+        out.append(Tie(NEAR, f"{_several(all_.agree, 5)} stand close together{f' on {all_.street}' if all_.street else ''}, and nowhere else in town on the map: likely where the camera went", tuple(f"sign: {name}" for name in all_.agree[:5])))
     near: list[tuple[float, Seen, Seen]] = []
     for n, one in enumerate(there):
         for other in there[n + 1:]:

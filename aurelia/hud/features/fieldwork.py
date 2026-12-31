@@ -131,6 +131,7 @@ class FieldReport(Feature):
         if not all_.anything:
             return False
         self._up, self._made, self._last, self._gone = True, time.monotonic(), all_, 0.0 if self.hud.research.follower.on else float("inf")      # asked for after the video: it stays
+        self.hud.research.make_room()               # the report takes the right side: what stood there about one thing in the video is in it
         self._put(all_)
         self.hud.research.record.add("field report", ties=len(fr.ties(all_)), signs=len(all_.signs), vehicles=len(all_.vehicles), aircraft=len(all_.aircraft), open=len(fr.open_questions(all_)))
         return True

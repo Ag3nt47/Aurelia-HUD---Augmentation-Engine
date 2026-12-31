@@ -258,6 +258,8 @@ class Wardrobe(QObject):
             self.host.sounds.play("found")
             if one.number is not None and self.research.follower.tracker.locked == one.number:
                 self.research.follower.called("")
+            if not worn.pieces and not beside and one.number is not None:      # in a video, and nothing was to be seen: its window has nothing to say
+                QTimer.singleShot(2500, self.host, lambda: self.host._back.emit(one.story))
             self.research.record.add("clothes", pieces=len(worn.pieces), ms=round((one.known - one.began) * 1000))      # how many, and nothing about whom
 
     def outbound(self, message: dict) -> bool:

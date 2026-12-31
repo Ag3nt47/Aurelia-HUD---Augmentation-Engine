@@ -123,4 +123,4 @@ def test_the_shops_tell_which_street_it_is(app, helper, playing):
         sign.found, ambient.behind[f"s{n}"] = one, one
         sightings._which_branch(sign)
     assert until(app, lambda: ambient.where.name == "Robson Street, Vancouver")
-    assert ambient.where.exact and "stand together" in ambient.where.how and ambient.behind["s0"].address.startswith("Robson")
+    assert ambient.where.exact and "close together" in ambient.where.how and ambient.behind["s0"].address.startswith("Robson")

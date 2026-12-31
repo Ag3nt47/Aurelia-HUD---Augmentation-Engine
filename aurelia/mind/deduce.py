@@ -419,11 +419,11 @@ def _street(line: str) -> bool:
 _AT_HOME = re.compile(r"\b(?:banks?|supermarkets?|grocery|pharmacy|pharmacies|drugstores?|telecom\w*|mobile (?:phone )?operator|post office|postal|petrol stations?|department stores?|retail\w*|newspaper)\b", re.IGNORECASE)
 
 
-def firm(name: str, line: str) -> Optional[Written]:
+def firm(name: str, line: str, title: str = "") -> Optional[Written]:
     """A bank or a shop that is at home in one country, by the encyclopedia's first line about it."""
     if not line or not _AT_HOME.search(line) or re.search(r"\bairlines?\b|multinational|worldwide|\binternational\b", line, re.IGNORECASE):
         return None
-    if not all(word in line.lower() for word in re.findall(r"\w{4,}", name.lower())):
+    if not all(word in f"{title} {line}".lower() for word in re.findall(r"\w{4,}", name.lower())):
         return None                             # the article is about something else of a like name
     codes = _codes()
     named = {code for land, code in codes.items() if re.search(rf"\b{re.escape(land.removeprefix('the '))}\b|\b{re.escape(land)}(?:i|n|an|ian|ish|ese)\b", line)}

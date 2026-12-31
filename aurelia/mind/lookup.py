@@ -745,7 +745,7 @@ class Lookup:
 
 
 #: Nobody looks for one of these in a shop.
-_IN_NO_SHOP = re.compile(r"\b(train|tram|metro|subway|locomotive|railcar|airplane|aeroplane|airliner|aircraft|jet|ferry|ship|traffic light|building|bridge|tower|church|mosque|person|people)s?$", re.IGNORECASE)
+_IN_NO_SHOP = re.compile(r"\b(train|tram|metro|subway|locomotive|railcar|airplane|aeroplane|airliner|aircraft|jet|ferry|ship|traffic light|building|bridge|tower|church|mosque|person|people|helicopter|seaplane)s?$|^(?:car|bus|van|truck|taxi|suv|vehicle|sedan|hatchback|estate car|minivan|city bus|garbage truck|police car|ambulance)$", re.IGNORECASE)
 
 
 def shop_links(thing: str) -> list[tuple[str, str]]:

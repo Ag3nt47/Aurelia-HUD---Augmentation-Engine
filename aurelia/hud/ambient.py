@@ -440,7 +440,7 @@ class Ambient(QObject):
         lat, lon = sum(one.lat for one in chosen) / len(chosen), sum(one.lon for one in chosen) / len(chosen)
         town = where.town or where.name
         self.where = replace(where, name=f"{sightings.street}, {town}" if sightings.street else town, town=town, lat=lat, lon=lon, exact=True, street=True,
-                             how=f"{', '.join(sightings.agree[:-1])} and {sightings.agree[-1]} stand together only there")
+                             how=f"{', '.join(sightings.agree[:-1])} and {sightings.agree[-1]} stand close together there, and nowhere else in {town} on the map")
         self._put_place()
 
     def _show(self, key: str, found: Optional[premises.Premises]) -> None:

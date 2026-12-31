@@ -189,11 +189,13 @@ def _km(a: Premises, b: Premises) -> float:
     return 111.2 * math.hypot(a.lat - b.lat, (a.lon - b.lon) * math.cos(math.radians(a.lat)))
 
 
-def together(found: Mapping[str, Premises]) -> dict[str, Premises]:
+def together(found: Mapping[str, Premises], town: str = "") -> dict[str, Premises]:
     """Which branch of each it was. A chain has shops all over a town, and the map answers with any of them: but only in one
-    street do all of those stand that the camera went by. Nothing when fewer than three agree, or when two streets would do."""
-    several = {key: one.branches or [one] for key, one in found.items() if one.lat or one.lon}
-    if len({one.name.lower() for one in found.values()}) < AGREE:
+    street do all of those stand that the camera went by. Nothing when fewer than three agree, or when two streets would do.
+    ``town``: where the video says it is. The mall of the next town has the same chains, and is not where one walked."""
+    here = lambda one: not town or not one.town or one.town.lower() == town.lower()
+    several = {key: those for key, one in found.items() if (one.lat or one.lon) and (those := [b for b in one.branches or [one] if here(b)])}
+    if len({found[key].name.lower() for key in several}) < AGREE:
         return {}
 
     def around(middle: Premises) -> dict[str, Premises]:

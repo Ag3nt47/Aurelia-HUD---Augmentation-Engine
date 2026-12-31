@@ -75,9 +75,22 @@ ON_DUTY = {"police car", "police van", "ambulance", "fire truck", "fire engine",
 DUTY_CHANCE = 70
 
 
-def judge(eyes: Any, pictures: Sequence[Any], kind: str, but: Iterable[str] = ()) -> Judged:
+#: What a page calls the thing it shows, among those that look alike.
+_TITLED = re.compile(r"\b(?:(trams?|streetcars?|strassenbahn|straßenbahn|tramway)|(bus(?:es)?)|(trains?|railway|locomotives?))\b", re.IGNORECASE)
+SAME_KIND = 0.03
+#: On wheels at an airfield, and named for its broad wings: said of a dozen small planes and right of none.
+_NEVER = {"seaplane", "floatplane"}
+
+
+def named_in(title: str) -> str:
+    """Trams in Berlin: what the page says it shows. "" when it names none of the long ones, or several."""
+    kinds = {("tram", "bus", "train")[next(n for n, part in enumerate(m.groups()) if part)] for m in _TITLED.finditer(title)}
+    return kinds.pop() if len(kinds) == 1 else ""
+
+
+def judge(eyes: Any, pictures: Sequence[Any], kind: str, but: Iterable[str] = (), titled: str = "") -> Judged:
     """What the views of one thing show together, with every name left out that they are not good enough for. ``but``: what it was said not to be."""
-    kind, but = kind.lower(), {name.lower() for name in but}
+    kind, but = kind.lower(), {name.lower() for name in but} | _NEVER
     views = [picture for picture in pictures if picture is not None and picture.size]
     looks = [eyes.numbers(crop(view, (0, 0, view.shape[1], view.shape[0]), 0.0)) for view in views]
     mean = np.mean(looks, axis=0)
@@ -92,6 +105,9 @@ def judge(eyes: Any, pictures: Sequence[Any], kind: str, but: Iterable[str] = ()
             kind = what if what in ("tram", "bus", "train") and next(g.score for g in every.guesses if g.name.lower() in LONG[what]) >= max(cars, LIKELY) + FAR_AHEAD else kind
         elif what and lead >= AHEAD:
             kind = what
+        if titled and titled != kind and kind in LONG and titled not in but:       # the page names it, and it looks like that as well
+            theirs = max((g.score for g in every.guesses if g.name.lower() in LONG[titled]), default=0.0)
+            kind = titled if theirs and theirs >= max((g.score for g in every.guesses if g.name.lower() in LONG[kind]), default=0.0) - SAME_KIND else kind
     if kind in LONG:
         return Judged(replace(every, guesses=_one_of(kind, every)), kind, there >= LEAST_LONG)
     seen = fitting(every, kind)
