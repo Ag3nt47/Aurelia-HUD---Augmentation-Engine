@@ -71,9 +71,8 @@ class Guide(QObject):
             found = look_up(self._home) if self._home else look_up("London")
             if self._home:
                 self.foresight.atlas.home = found
-            from PySide6.QtNetwork import QSslSocket
-            QSslSocket.supportsSsl()            # reads in what a safe connection needs: the first piece of a map held the HUD up for over a second with it
         quiet.start(threading.Thread(target=ready, name="aurelia-places", daemon=True))
+        streets().warm()
 
     # -- choices ----------------------------------------------------------------------------------------------
     def set_level(self, level: str) -> None:

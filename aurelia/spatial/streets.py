@@ -10,15 +10,16 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import urlencode
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxyFactory, QNetworkProxyQuery, QNetworkReply, QNetworkRequest, QSslConfiguration, QSslSocket
 
 from .. import __version__
 from ..mind import fetch
@@ -34,6 +35,7 @@ AT_ONCE, KEPT, MOST_FILES, DEEPEST = 4, 96, 1500, 18
 
 class Streets(QObject):
     arrived = Signal()
+    _warmed = Signal()
 
     def __init__(self, folder: Optional[Path] = None, *, tiles: str = TILES, search: str = SEARCH) -> None:
         super().__init__()
@@ -47,15 +49,43 @@ class Streets(QObject):
         self._failed: dict[tuple[int, int, int], float] = {}
         self._found: dict[str, Optional[tuple[float, float]]] = {}
         self._last_search = -1e9
+        self._soon = self._warming = False
+        self._proxy: Any = None
+        self._warmed.connect(self._go_on)
 
     @property
     def folder(self) -> Path:
         return self._folder or data_dir() / "tiles"
 
+    def warm(self) -> None:
+        """What the first question to the network needs, on a thread of its own: what secure sockets are made of, and which proxy this
+        network has. Windows searches for one before every first question, and drawing the first map waited a second and a half for it."""
+        if self._warming:
+            return
+        self._warming = True
+
+        def load() -> None:
+            try:
+                QSslSocket.supportsSsl()
+                QSslConfiguration.defaultConfiguration().caCertificates()
+                found = QNetworkProxyFactory.systemProxyForQuery(QNetworkProxyQuery(QUrl(self._tiles.format(z=1, x=0, y=0))))
+                self._proxy = found[0] if found else None
+            finally:
+                self._warming = False
+                self._warmed.emit()
+        threading.Thread(target=load, name="aurelia-streets", daemon=True).start()
+
+    def _go_on(self) -> None:
+        if self._net is not None and self._proxy is not None:
+            self._net.setProxy(self._proxy)
+        self._pump()
+
     def _get(self, url: str) -> QNetworkReply:
         if self._net is None:
             self._net = QNetworkAccessManager(self)
             self._net.setTransferTimeout(15000)
+            if self._proxy is not None:
+                self._net.setProxy(self._proxy)
         request = QNetworkRequest(QUrl(url))
         request.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, CLIENT)
         return self._net.get(request)
@@ -81,7 +111,9 @@ class Streets(QObject):
                 self._wanted[(z, x, y)] = None
                 while len(self._wanted) > 40:   # the view moved on
                     self._wanted.popitem(last=False)
-                self._pump()
+                if not self._soon:              # never from within the drawing that asked for it
+                    self._soon = True
+                    QTimer.singleShot(0, self, self._pump)
             return None
         self._have[key] = _tinted(image, dark, light)
         while len(self._have) > KEPT:
@@ -89,7 +121,8 @@ class Streets(QObject):
         return self._have[key]
 
     def _pump(self) -> None:
-        while self.on and not fetch.held and self._wanted and len(self._asked) < AT_ONCE:
+        self._soon = False
+        while self.on and not self._warming and not fetch.held and self._wanted and len(self._asked) < AT_ONCE:
             spot, _ = self._wanted.popitem(last=True)
             self._asked.add(spot)
             reply = self._get(self._tiles.format(z=spot[0], x=spot[1], y=spot[2]))
@@ -107,6 +140,7 @@ class Streets(QObject):
         else:
             self.trouble = "Streets cannot be loaded right now."
             self._failed[spot] = time.monotonic()
+            self.warm()                         # the computer may be in another network by now
         self._pump()
         self.arrived.emit()
 
