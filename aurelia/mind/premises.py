@@ -95,7 +95,11 @@ def _alike(name: str, theirs: str) -> bool:
         return bool(a) and a == b
     short, long = sorted((a, b), key=len)
     # "Peoples" on a platform is not the restaurant "Peoples 7": with nothing but a number between them they are two places.
-    return len(a) >= 5 and short in long and not long.replace(short, "", 1).isdigit()
+    if len(a) < 5 or short not in long or long.replace(short, "", 1).isdigit():
+        return False
+    # "Coral" is the "Cervejaria Coral", but the street sign "Thurlow" is not the restaurant "Guu Original Thurlow".
+    more = [word for word in re.findall(r"[^\W_]+", (name if long == a else theirs).lower()) if word not in short and word not in _ANYBODYS]
+    return len(more) <= 1
 
 
 def _read(found: dict, name: str) -> Optional[Premises]:

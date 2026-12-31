@@ -71,7 +71,7 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 
 
 #: Her own tag on a thing in a video, where the system does not keep her drawing out of the picture.
-_OWN_TAG = re.compile(rf"\[(?:info|img|vid|ent|obj|btn)\b|^my eyes, now|analy[sz]ing|\b\w*gle chrome\b|\bchrome$|full ?screen|press (?:and hold )?esc|press and hold|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
+_OWN_TAG = re.compile(rf"\[(?:info|[a-z]{{3}})\]|\[(?:info|img|vid|ent|obj|btn)\b|^my eyes, now|analy[sz]ing|\b\w*gle chrome\b|\bchrome$|full ?screen|press (?:and hold )?esc|press and hold|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
 _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
 _OWN_NOTES = ("analyzing", "analysing")         # what she writes beside a thing while she looks into it

@@ -80,3 +80,10 @@ def test_one_line_of_a_sign_is_not_the_square_of_that_name():
     assert found is not None and found.name == "London Drugs"
     assert premises.find("London", (49.28, -123.12), "CA", ask=lambda *a, **k: rows[:1], whole="LONDON DRUOS") is None
     assert premises.find("Roots", (49.28, -123.12), "CA", ask=lambda *a, **k: [row("Roots", "clothes", 49.28)], whole="Roots Canada 1973 goods").name == "Roots"
+
+
+def test_a_word_in_the_middle_of_a_longer_name_is_not_that_place():
+    row = lambda name: {"name": name, "type": "restaurant", "category": "amenity", "lat": 49.28, "lon": -123.12, "address": {"city": "Vancouver"}}
+    ask = lambda name, theirs: premises.find(name, (49.28, -123.12), "CA", ask=lambda *a, **k: [row(theirs)])
+    assert ask("Thurlow", "Guu Original Thurlow") is None and ask("Taiwan", "Taiwan Presbyterian Church In Canada") is None
+    assert ask("Velhinho", "Restaurante Velhinho") is not None and ask("Steve Madden Shoes", "Steve Madden") is not None
