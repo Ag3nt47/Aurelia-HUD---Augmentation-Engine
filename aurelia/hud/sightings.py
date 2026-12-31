@@ -86,7 +86,7 @@ class Sightings(QObject):
         """Waits until the processor has room. A video that plays, or a game, never waits for this: on a computer with four cores
         and no graphics card that means she catches up when the video is paused or over."""
         while self._may():
-            if quiet.busy() < ROOM:
+            if quiet.busy() < ROOM or self.research.follower.still:       # a video that is halted has nothing to stutter
                 return True
             time.sleep(0.6)
         return False

@@ -14,6 +14,7 @@ import os
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
@@ -45,11 +46,11 @@ WIDEST = 1280
 STILL_S = 2.0
 PEOPLE = {"person"}
 #: Of these the colour helps to tell one from another.
-COLOURED = {"car", "truck", "bus", "motorcycle", "bicycle", "umbrella", "kite", "suitcase", "handbag", "backpack", "boat", "train", "airplane"}
+COLOURED = {"car", "truck", "bus", "motorcycle", "bicycle", "umbrella", "kite", "suitcase", "handbag", "backpack", "boat", "train", "tram", "airplane"}
 #: What a street is full of and nobody follows: left out as long as somebody or something that moves by itself is in sight.
 SCENERY = {"chair", "dining table", "potted plant", "bench", "couch", "bottle", "wine glass", "cup", "bowl", "book", "vase", "clock", "handbag", "backpack", "tie", "umbrella",
            "television", "refrigerator", "fork", "knife", "spoon", "cell phone", "remote", "parking meter", "fire hydrant", "traffic light", "stop sign", "sink", "bed", "toilet", "oven", "microwave"}
-GOES = {"person", "car", "truck", "bus", "motorcycle", "bicycle", "train", "airplane", "boat", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"}
+GOES = {"person", "car", "truck", "bus", "motorcycle", "bicycle", "train", "tram", "airplane", "boat", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"}
 REST_S = 1.5
 #: Somebody walks on while the pointer goes along with them: it need not lie still, only stay on the same one for so long.
 WITH_S = 0.9
@@ -477,6 +478,8 @@ class Follower(QObject):
         self._asked_at: Optional[tuple[float, float]] = None
         self._shots_since = 0.0
         self._shots: list[tuple[float, Any]] = []           # the best views of the one asked for
+        self.to_read: Callable[[], int] = lambda: 0         # how many pictures of what went by wait to be read
+        self.titled = ""                                    # "tram" where the page says that trams are what it shows
         self._best: Optional[tuple[bool, float, float, Any, Any]] = None      # the picture to read signs in: seen beneath her windows, how sharp, when, the picture, what stays hidden in it
         self.unseen: Any = None                             # of the picture that is read now: what is hidden in it, or None where that is not known
         self._read_of = 0.0                                 # when the picture was taken that is read for signs now: her tags have moved on since
@@ -507,6 +510,11 @@ class Follower(QObject):
     @property
     def on(self) -> bool:
         return self.area is not None
+
+    @property
+    def still(self) -> bool:
+        """The video is halted: its picture has not changed for a while."""
+        return self.on and time.monotonic() - self._moved > STILL_S
 
     # -- begins and ends, on the window's thread
     def start(self, area: tuple[int, int, int, int], pid: int = 0) -> None:
@@ -917,7 +925,7 @@ class Follower(QObject):
                 self._chasing = glimpse is not None
                 if glimpse is not None:
                     continue
-                rest = took * (1 / (max(self.share, 0.85) if self._looked_for else self.share) - 1) + (0.8 if began - self._moved > STILL_S else 0.0)
+                rest = took * (1 / (max(self.share, 0.85) if self._looked_for else self.share) - 1) + (0.0 if began - self._moved <= STILL_S else max(5.0, 2 * took) if self.to_read() else 0.8)       # a halted picture was looked at: the time is for what is still to be read
                 with self._fresh:
                     self._fresh.wait_for(lambda: run != self._run, timeout=rest)
         except Exception:
@@ -1030,6 +1038,8 @@ class Follower(QObject):
 
     def _worth(self, seen: list) -> list:
         """Without the furniture of a street, once there is anybody in it. What is asked for by name, held, or under the pointer stays."""
+        if getattr(self, "titled", ""):                         # a finder that knows no trams calls one a train and then a bus: the page says which it is
+            seen = [replace(one, name=self.titled.capitalize() if one.name[:1].isupper() else self.titled) if one.name.lower() in ("train", "bus", "tram") else one for one in seen]
         if not any(one.name.lower() in GOES and one.score >= 0.4 for one in seen):
             return seen
         held, spot = self.locked, None

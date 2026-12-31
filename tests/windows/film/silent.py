@@ -23,7 +23,7 @@ LYON = "20200319 - Patrice Pierart - Confinement Lyon – De Bellecour à Hôtel
 LUKLA = "Lukla Airport Nepal Take-off and Landing in HD.ogv"
 VIDEOS = {
     "berlin": ("Strassenbahn in Berlin - Villamos - trams- street car - light rail - VBB - Tramway.webm", 0, 64, "Trams in Berlin, Germany - Video"),
-    "crossing": ("Strassenbahn in Berlin - Villamos - trams- street car - light rail - VBB - Tramway.webm", 62, 60, "Berlin, Germany - Video"),
+    "crossing": ("Strassenbahn in Berlin - Villamos - trams- street car - light rail - VBB - Tramway.webm", 62, 60, "Trams in Berlin, Germany - Video"),
     "lyon": (LYON, 20, 125, "By scooter through Lyon, France - Video"),
     "hanoi": ("Train street 20220807 120538.webm", 0, 72, "Train street in Hanoi, Vietnam - Video"),
     "vancouver": ("Walking in Downtown, Vancouver during coronavirus pandemic.webm", 0, 126, "Walking downtown Vancouver, Canada - Video"),
@@ -37,7 +37,7 @@ HALF = {"berlin", "crossing", "lyon", "hanoi", "vancouver"}
 PHOTOS = {"apron": "Ural Airbus A321 VQ-BKG Ben Gurion 2019 (01)", "stairs": "QantasLink Boeing 717 Port Hedland 2012 (1)"}
 NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
 GLOBE = []                                      # the globe that was started before the camera ran
-TOWNS = {"g": ("Lukla",)}           # the globe has a take of its own
+TOWNS = {"g": ("Berlin",)}           # the globe has a take of its own
 SPOT = {"Lukla": (27.6869, 86.7298)}   # no town in her own table: in the film she asks the map for it
 #: Which translators and readers a take needs: on anybody's computer she fetches them when the first such sign comes by.
 ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
@@ -49,7 +49,7 @@ def pictures():
     return {}
 
 
-IN = {"a": ("berlin",), "b": ("hanoi",), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor",), "h": ("crossing",)}
+IN = {"a": ("berlin",), "b": ("hanoi",), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor", "crossing"), "h": ("crossing",)}
 
 
 def videos():
@@ -472,7 +472,7 @@ def report(name, long=7.0):
     """The button under her map: all she gathered from this video on one board, and what ties it together. Before that the video is
     halted for a while: she goes through the pictures she kept of what went by too fast."""
     keys(" ")
-    began, ends = time.time(), time.time() + 75
+    began, ends = time.time(), time.time() + 110
     time.sleep(4.0)
     while time.time() < ends and where().get("to_read"):
         time.sleep(0.5)
@@ -583,7 +583,7 @@ def lukla():
 
 
 def over_lukla():
-    """A helicopter at the same field, and then the globe over it, by the button under her map."""
+    """A helicopter at the same field, and its report."""
     if not play("rotor"):
         return
     watched("rotor")
@@ -593,7 +593,19 @@ def over_lukla():
     off()
     place("rotor")
     report("rotor", 6.0)
-    globe("lukla", 18.0)
+    leave()
+
+
+def city():
+    """From the street to the globe, by the button under her map."""
+    if not play("crossing"):
+        return
+    watched("crossing")
+    time.sleep(4.0)
+    along("tram|train|bus", 3.0, 30)
+    off()
+    place("crossing")
+    globe("berlin", 18.0)
     leave()
 
 
@@ -663,11 +675,11 @@ def stairs():
 
 
 # One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
-take.PARTS = {"a": [berlin], "b": [hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla], "h": [hands_off]}
+take.PARTS = {"a": [berlin], "b": [hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla, city], "h": [hands_off]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself
-take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "d", "e", "g", "h", "berlin", "lyon", "hanoi", "vancouver", "lukla", "over_lukla", "hands_off"}, set()
+take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "d", "e", "g", "h", "berlin", "lyon", "hanoi", "vancouver", "lukla", "over_lukla", "city", "hands_off"}, set()
 take.SHUT = set()
 take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
 

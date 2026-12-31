@@ -124,3 +124,28 @@ def test_the_shops_tell_which_street_it_is(app, helper, playing):
         sightings._which_branch(sign)
     assert until(app, lambda: ambient.where.name == "Robson Street, Vancouver")
     assert ambient.where.exact and "close together" in ambient.where.how and ambient.behind["s0"].address.startswith("Robson")
+
+
+def test_a_halted_video_leaves_the_time_to_what_is_still_to_be_read(app, helper, playing, monkeypatch):
+    import time
+
+    from aurelia.hud import sightings as module
+    follower, sightings = helper.research.follower, helper.research.sightings
+    monkeypatch.setattr(module.quiet, "busy", lambda: 0.99)
+    monkeypatch.setattr(type(sightings), "to_read", property(lambda self: 3))
+    follower._moved = time.monotonic() - 10
+    assert follower.still and sightings._room() and helper.research._reads_first()
+    follower._moved = time.monotonic()
+    assert not follower.still and not helper.research._reads_first()
+
+
+def test_a_page_about_trams_has_trams_and_no_trains(app, helper, playing):
+    from aurelia.hud.research import _OWN_TAG
+    from aurelia.mind.nets import Seen
+    follower = helper.research.follower
+    follower.titled = "tram"
+    seen = follower._worth([Seen("Train", 0.8, (0, 0, 90, 40)), Seen("Bus", 0.6, (200, 0, 90, 40)), Seen("Car", 0.8, (400, 0, 90, 40))])
+    assert [one.name for one in seen] == ["Tram", "Tram", "Car"]
+    follower.titled = ""
+    assert [one.name for one in follower._worth(seen)] == ["Tram", "Tram", "Car"]
+    assert _OWN_TAG.search("[INFO] AIRPLA") and _OWN_TAG.search("My eyes, now") and not _OWN_TAG.search("Tourist info")

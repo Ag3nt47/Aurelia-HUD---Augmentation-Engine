@@ -207,6 +207,8 @@ class Scholar:
     """``see(rect)`` gives (blue-green-red pixels, JPEG) of a place on the screen, or None.
     ``tell(what, look)`` with what one of state, say, notice; ``show(scene)`` puts windows up."""
 
+    later: Callable[[], bool] = staticmethod(lambda: False)         # whether something else has the first call on the processor
+
     def __init__(self, *, eyes: Eyes, lookup: Lookup, knowledge: Knowledge, braid: Braid, record: Record, see: Callable[[tuple], Optional[tuple[Any, bytes]]],
                  tell: Callable[[str, Any], None], show: Callable[[dict], None], online: bool = True, rest: tuple[float, float] = (REST_S, DIG_S), projects: Callable[[], list[str]] = list) -> None:
         self.town: Callable[[], str] = lambda: ""          # where the video plays that is being watched, once that is known
@@ -264,6 +266,8 @@ class Scholar:
 
     def on(self, target: Optional[Target], address: str = "", frame: Optional[tuple] = None) -> None:
         """The reticle locked on to this, or left."""
+        if target is not None and picture_like(target) and "detail" not in target.extra and self.look is None and self.later():
+            return                              # it is offered again as long as the pointer rests there
         with self._wake:
             key = (*target.key(), target.extra.get("turn", 0)) if target else None
             def elsewhere(look: Look) -> bool:          # another page, with a photo of the same size in the same place

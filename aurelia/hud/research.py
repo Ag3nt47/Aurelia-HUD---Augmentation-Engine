@@ -71,7 +71,7 @@ SKIN = (("A", "Uneven", "One half is unlike the other"), ("B", "Ragged edge", "T
 
 
 #: Her own tag on a thing in a video, where the system does not keep her drawing out of the picture.
-_OWN_TAG = re.compile(rf"analy[sz]ing|\b\w*gle chrome\b|\bchrome$|full ?screen|press (?:and hold )?esc|press and hold|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
+_OWN_TAG = re.compile(rf"\[(?:info|img|vid|ent|obj|btn)\b|^my eyes, now|analy[sz]ing|\b\w*gle chrome\b|\bchrome$|full ?screen|press (?:and hold )?esc|press and hold|\bmicrosoft edge\b|\bmozilla firefox\b|https?:|^\W*\d+\s*\w+ (?:car|sedan|suv|truck|van|bus|person|bicycle|motorcycle)|^\W*\d{{1,3}} (?:traffic|street) lights?\b|^\W*\d{{1,3}} (?:dogs?|cats?|birds?|horses?|trees?|wheels?|boats?|trains?|airplanes?)\W*$|\d ?%|\d+ \W?(?:{'|'.join(COLOURS)})|\b(?:{'|'.join(COLOURS)})\s+(?:ca|se|suv|tr|va|bu|pe|mo|bi)", re.IGNORECASE)
 
 _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
 _OWN_NOTES = ("analyzing", "analysing")         # what she writes beside a thing while she looks into it
@@ -254,6 +254,8 @@ class Research(QObject):
         self._look_turn = 0             # which part of a street is looked at closely next
         self.sightings = Sightings(self)        # a snapshot of all that comes by in it, and what each turned out to be
         self.sightings.settled.connect(self.ambient._settled)
+        self.scholar.later = self._reads_first
+        self.follower.to_read = lambda: self.sightings.to_read
         self.follower.passing = self.sightings.passes
         self.follower.covered = lambda x, y: host._covered((x, y))
         self.wardrobe = Wardrobe(self)          # what somebody wears, once the pointer rests on them
@@ -1047,6 +1049,7 @@ class Research(QObject):
         root, _ = window_at(area[0] + area[2] / 2, area[1] + area[3] / 2)
         self._video_root = root         # whatever process the browser gives for the page: the window that is seen at the video's middle is the video's
         self.follower.start(tuple(round(v) for v in area), target.pid)
+        self.follower.titled = vehicles.named_in(target.window or "")
         self._area = tuple(area)
         self._figures = {}
         self._listing.start()
@@ -1519,6 +1522,10 @@ class Research(QObject):
             return
         self.scholar.standing = look
         self.scholar._put(look)
+
+    def _reads_first(self) -> bool:
+        """The video was halted, and pictures of what went by are still to be read: these come before a study of the halted one."""
+        return self.follower.still and time.monotonic() - self.follower._moved < 120 and self.sightings.to_read > 0
 
     def make_room(self) -> None:
         """The windows about single things in the video go, for something about all of it."""

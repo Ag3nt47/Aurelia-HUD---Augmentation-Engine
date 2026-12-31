@@ -98,6 +98,7 @@ def _ask(url: str, most: int, timeout: float) -> bytes:
     try:
         with client.stream("GET", url, timeout=timeout) as reply:
             if reply.status_code >= 400:
+                log.debug("%s refused: %s", urllib.parse.urlsplit(url).netloc, " ".join(b"".join(reply.iter_bytes())[:400].decode(errors="replace").split()))
                 raise urllib.error.HTTPError(url, reply.status_code, reply.reason_phrase, reply.headers, None)       # type: ignore[arg-type]
             body = bytearray()
             for block in reply.iter_bytes(1 << 16):
