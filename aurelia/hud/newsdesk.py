@@ -14,6 +14,7 @@ import time
 from typing import TYPE_CHECKING, Optional
 from urllib.parse import quote
 
+from .. import quiet
 from ..mind import articles, fetch, newsroom
 from ..mind.articles import Article
 from ..mind.scholar import BROWSERS, OWN_DEEDS
@@ -94,7 +95,7 @@ class NewsDesk:
                 self.research.record.add("error", where="news", error=f"{type(error).__name__}: {error}")
                 if turn == self._turn:
                     self.research._say.emit("I could not gather the news. I made a note of why.")
-        threading.Thread(target=run, name="aurelia-news", daemon=True).start()
+        quiet.start(threading.Thread(target=run, name="aurelia-news", daemon=True))
 
     # -- the headlines
     def headlines(self, topic: str = "", opens: bool = False) -> None:
@@ -259,7 +260,7 @@ class NewsDesk:
             except Exception as error:          # no hands on this computer
                 log.info("The windows are not known: %s", error)
             done.set()
-        threading.Thread(target=ask, name="aurelia-windows", daemon=True).start()
+        quiet.start(threading.Thread(target=ask, name="aurelia-windows", daemon=True))
         return lambda: list(titles) if done.wait(PATIENCE_S) else []
 
     def _ties(self, found: newsroom.Briefing, article: Optional[Article], windows) -> list[str]:

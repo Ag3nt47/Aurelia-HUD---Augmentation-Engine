@@ -71,13 +71,13 @@ def test_workshop_mode_without_a_home_goes_on_and_off_and_leaves_no_trace(app, h
     hud.guide.keep = lambda name, value: kept.append(name)
     was = (hud.manager.tokens["name"], hud.visor.on, hud.sounds.on, hud.quiet, hud.guide.level, hud.manager.policy.muted)
     hud.hear("workshop mode", typed=False)
-    assert until(app, lambda: hud.said[-1] == "Workshop mode is on.")
+    assert until(app, lambda: (hud.said or [""])[-1] == "Workshop mode is on.")
     assert hud.manager.tokens["name"] == "netrunner" and hud.reticle.tokens["name"] == "netrunner" and hud.visor.on and not hud.sounds.on and hud.manager.policy.muted
     assert hud._readings().tag == "WORKSHOP" and "aurelia-modes" in hud.manager.stories
     hud.hear("workshop mode", typed=False)
     assert hud.said[-1] == "Workshop mode is on already."
     hud.hear("back to normal", typed=False)
-    assert until(app, lambda: hud.said[-1] == "Workshop mode is off.")
+    assert until(app, lambda: (hud.said or [""])[-1] == "Workshop mode is off.")
     assert (hud.manager.tokens["name"], hud.visor.on, hud.sounds.on, hud.quiet, hud.guide.level, hud.manager.policy.muted) == was and hud.features.tag() == "" and kept == []
 
 
@@ -93,7 +93,7 @@ def test_one_mode_at_a_time(app, hud):
     before = hud.manager.tokens["name"]
     hud.hear("workshop mode", typed=False)
     hud.hear("calm mode", typed=False)
-    assert until(app, lambda: hud.said[-1] == "Calm mode is on.") and hud.manager.tokens["name"] == before and hud.features.tag() == "CALM"
+    assert until(app, lambda: (hud.said or [""])[-1] == "Calm mode is on.") and hud.manager.tokens["name"] == before and hud.features.tag() == "CALM"
     hud.hear("leave calm mode", typed=False)
     assert hud.sounds.on and not hud.manager.policy.muted
 
@@ -137,7 +137,7 @@ def test_a_command_in_a_mode_is_typed_and_asked_about(app, hud):
     hud.hear("server mode", typed=False)
     assert until(app, lambda: hud.asker.card is not None) and "npm start" in hud.asker.card.ask.command and "~/site" in hud.asker.card.ask.command and hud.ran == []
     hud.hear("yes", typed=True)
-    assert until(app, lambda: hud.said[-1] == "Server mode is on.") and hud.ran[0]["folder"] == "~/site"
+    assert until(app, lambda: (hud.said or [""])[-1] == "Server mode is on.") and hud.ran[0]["folder"] == "~/site"
 
 
 def test_other_modes_stay_what_they_were(hud):

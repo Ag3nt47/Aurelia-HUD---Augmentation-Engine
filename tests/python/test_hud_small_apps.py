@@ -40,7 +40,7 @@ def test_a_trip_calculator_by_word(app, hud):
     assert hud.manager.stories[TRIP].scene.windows[0].slot == "secondary_right" and hud.manager.stories[TRIP].scene.ttl_seconds is None
     before = hud.said[-1]
     hud.hear("set people to three", typed=True)
-    assert until(app, lambda: hud.said[-1] != before) and hud.features.all["apps"].up[TRIP].live.at["people"] == 3
+    assert until(app, lambda: (hud.said or [""])[-1] != before) and hud.features.all["apps"].up[TRIP].live.at["people"] == 3
     assert not hud.brain.heard              # no model was asked for any of it
 
 

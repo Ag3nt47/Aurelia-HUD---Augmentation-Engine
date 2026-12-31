@@ -7,6 +7,7 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
+from .. import quiet
 from ..mind import fetch
 from ..mind.lookup import COMPANY, PRIVATE, Found
 from ..mind.places import Place, distance_km, heading, look_up
@@ -61,7 +62,7 @@ class Radar:
         self.close()
         self._wake, self.trail = threading.Event(), []
         self.host.reticle.set_state("think")
-        threading.Thread(target=self._go, args=(self._run, ask, name, self._wake), name="aurelia-radar", daemon=True).start()
+        quiet.start(threading.Thread(target=self._go, args=(self._run, ask, name, self._wake), name="aurelia-radar", daemon=True))
 
     # -- on its own thread
     def _around(self, spot: Place) -> Found:

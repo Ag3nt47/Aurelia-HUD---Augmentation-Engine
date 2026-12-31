@@ -36,7 +36,7 @@ from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from .. import __version__
+from .. import __version__, quiet
 from ..mind.fetch import Offline, may_ask
 from . import update_helper
 
@@ -374,7 +374,7 @@ class Updater(QObject):
             except Exception:
                 log.exception("Looking for an update failed")
                 self._done.emit(None, "Looking for an update failed. It is in the log.", asked)
-        threading.Thread(target=work, name="aurelia-update", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-update", daemon=True))
 
     def _on_done(self, found: Optional[Ready], trouble: str, asked: bool) -> None:
         self.why, self.part = trouble, 0.0

@@ -198,7 +198,7 @@ class Synth:
         self._jobs: queue.SimpleQueue = queue.SimpleQueue()
         self._made: deque[tuple[str, bytes]] = deque(maxlen=24)      # short things are said again and again
         self._engine, self._name, self._kokoro = None, "", None
-        threading.Thread(target=self._run, name="aurelia-voice", daemon=True).start()
+        quiet.start(threading.Thread(target=self._run, name="aurelia-voice", daemon=True))
 
     def make(self, text: str, wanted: Callable[[], bool], got: Callable[[bytes, bool], None], failed: Callable[[], None]) -> None:
         """``got`` is called on the voice's thread for each piece, with whether it is the last."""

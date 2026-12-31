@@ -12,7 +12,7 @@ from aurelia.mind.commands import called, orders, straight, understand
 from aurelia.sense.snap import Target
 from aurelia.sense.watch import Focus
 
-from test_hud_assistant import app, helper, until  # noqa: F401 - the fixtures
+from test_hud_assistant import begun, app, helper, until  # noqa: F401 - the fixtures
 
 
 @pytest.mark.parametrize("said,name,text", [
@@ -132,6 +132,7 @@ def test_dictation_writes_until_it_is_told_to_stop(app, hands):  # noqa: F811
 def test_stop_ends_what_was_still_to_come(app, hands):  # noqa: F811
     hands.steps.take(orders("open Notepad and type hello, then press enter"), True)
     hands.hear("stop", typed=True)
+    begun()
     for thread in [t for t in threading.enumerate() if t.name == "aurelia-hand"]:
         thread.join(10)
     app.processEvents()

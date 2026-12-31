@@ -355,7 +355,7 @@ class Eyes:
                     self._used = time.monotonic()
             except Exception as error:              # a broken file is found out, and said, when a picture is looked at
                 log.debug("The model could not be read ahead of time: %s", error)
-        threading.Thread(target=work, name="aurelia-eyes-warm", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-eyes-warm", daemon=True))
 
     # -- looking
     def numbers(self, picture: np.ndarray) -> np.ndarray:

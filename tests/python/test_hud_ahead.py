@@ -109,7 +109,7 @@ def test_an_invitation_a_silent_line_a_yes_and_the_draft_is_there(app, helper, w
     helper.guide.agenda._mine["d"] = Event("d", "Dentist", start, start + timedelta(hours=1), source="said")
     look(helper, work, MAIL())
     assert ready(app, work)
-    helper.features.tick(False)
+    assert until(app, lambda: helper.features.tick(False) or helper.lines)      # the word of it comes just after it is ready
     assert helper.lines == [("That invitation clashes with something of yours. I drafted a reply. Want it?", "PREPARED")] and helper.said == []
     assert work.story_id("one") not in helper.manager.stories       # nothing comes up unasked
     helper.hear("yes", typed=True)
@@ -287,17 +287,17 @@ def test_asked_for_it_is_done_at_once_also_on_battery(app, helper, work):  # noq
     helper.gauge = {"battery": 40.0, "charging": 0.0}
     helper._on_focus(MAIL())
     helper.hear("draft a reply", typed=True)
-    assert until(app, lambda: helper.said and "Maria asks for" in helper.said[-1])
+    assert until(app, lambda: helper.said and "Maria asks for" in (helper.said or [""])[-1])
     work._leave()
     helper._on_focus(MAIL("From: Tom Berg <t@example.org>\n\nThe printer is broken again. Who takes care of it?"))
     helper.hear("draft a reply", typed=True)
-    assert until(app, lambda: "I need a model on this computer" in helper.said[-1])
+    assert until(app, lambda: "I need a model on this computer" in (helper.said or [""])[-1])
     helper._on_focus(SHELL())
     helper.hear("why did that fail", typed=True)
-    assert until(app, lambda: "opencv-python" in helper.said[-1])
+    assert until(app, lambda: "opencv-python" in (helper.said or [""])[-1])
     helper._on_focus(SHELL("$ ls\na b c"))
     helper.hear("what went wrong", typed=True)
-    assert until(app, lambda: "nothing in that window" in helper.said[-1])
+    assert until(app, lambda: "nothing in that window" in (helper.said or [""])[-1])
 
 
 def test_work_of_other_parts(app, helper, work):  # noqa: F811
@@ -308,7 +308,7 @@ def test_work_of_other_parts(app, helper, work):  # noqa: F811
     helper.hear("yes", typed=False)
     assert helper.said[-1] == "Oslo, as you left it." and window(helper, work, "facts")
     prepare_ahead(helper, "asked", lambda turn: "plain words", asked=True)
-    assert until(app, lambda: helper.said[-1] == "Prepared.") and window(helper, work, "parts").payload["steps"][0]["output"] == "plain words"
+    assert until(app, lambda: (helper.said or [""])[-1] == "Prepared.") and window(helper, work, "parts").payload["steps"][0]["output"] == "plain words"
 
 
 def test_every_kind_of_window_can_be_shown(app, helper, work):  # noqa: F811

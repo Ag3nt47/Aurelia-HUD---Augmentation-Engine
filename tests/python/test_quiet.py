@@ -44,3 +44,22 @@ def _tiny() -> bytes:
     def value(name): return field(1, name) + field(2, field(1, b"\x08\x01" + field(2, b"")))
     graph = field(1, field(1, b"x") + field(2, b"y") + field(4, b"Identity")) + field(2, b"g") + field(11, value(b"x")) + field(12, value(b"y"))
     return b"\x08\x08" + field(7, graph) + field(8, b"\x10\x0d")
+
+
+def test_starting_a_thread_does_not_wait_until_it_runs(monkeypatch):
+    import threading
+    import time
+    from aurelia import quiet
+    ran = threading.Event()
+    quiet.start(threading.Thread(target=lambda: None, daemon=True))
+
+    class Slow(threading.Thread):
+        def start(self):
+            time.sleep(0.6)                     # as on a computer that has its hands full
+            super().start()
+    began = time.monotonic()
+    one = quiet.start(Slow(target=ran.set, daemon=True))
+    assert time.monotonic() - began < 0.3 and quiet.under_way(one)
+    assert ran.wait(5)
+    one.join(5)
+    assert not quiet.under_way(one) and not quiet.under_way(None)

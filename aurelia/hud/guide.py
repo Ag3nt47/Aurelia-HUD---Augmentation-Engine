@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from .. import quiet
 from ..mind import fetch
 from ..mind.agenda import Agenda, local_now
 from ..mind.commands import Command
@@ -70,7 +71,7 @@ class Guide(QObject):
             found = look_up(self._home) if self._home else look_up("London")
             if self._home:
                 self.foresight.atlas.home = found
-        threading.Thread(target=ready, name="aurelia-places", daemon=True).start()
+        quiet.start(threading.Thread(target=ready, name="aurelia-places", daemon=True))
 
     # -- choices ----------------------------------------------------------------------------------------------
     def set_level(self, level: str) -> None:
@@ -268,7 +269,7 @@ class Guide(QObject):
                     missed.append(re.sub(r"^https?://", "", what)[:60])
             if missed:
                 self._said.emit(f"I could not open {', '.join(missed[:3])}.")
-        threading.Thread(target=work, name="aurelia-open", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-open", daemon=True))
 
     # -- in words ------------------------------------------------------------------------------------------------------
     def obey(self, order: Command) -> bool:
@@ -333,7 +334,7 @@ class Guide(QObject):
                 say("Where is there? Rest on the place, or name it." if there else "Where? I do not know your home yet. Say my home is, and the town." if not text else f"I do not know where {text} is.")
                 return True
             self._last_place = place
-            threading.Thread(target=self._weather, args=(place,), name="aurelia-weather", daemon=True).start()
+            quiet.start(threading.Thread(target=self._weather, args=(place,), name="aurelia-weather", daemon=True))
         elif order.name == "time_in":
             place = self.meant() if text.lower() in THAT else look_up(text) or heard_as(text)
             if place is not None and not place.zone and (place.lat or place.lon):

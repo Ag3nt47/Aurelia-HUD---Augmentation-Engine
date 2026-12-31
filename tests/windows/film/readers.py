@@ -26,7 +26,8 @@ def main():
     if not abilities.has("reader"):
         abilities.fetch("reader")
     pictures = []
-    for number, _ in json.loads((Path(__file__).parent / "photos.json").read_text(encoding="utf-8")).get("planes", []):
+    known = json.loads((Path(__file__).parent / "photos.json").read_text(encoding="utf-8"))
+    for number in [*(one[0] for one in known["album"].values()), *(one[0] for one in known["blind"])]:
         try:
             pictures.append(cv2.resize(photo(number), (1920, 1080)))
         except OSError:

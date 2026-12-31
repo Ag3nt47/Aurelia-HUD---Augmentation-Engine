@@ -18,6 +18,7 @@ from datetime import date, datetime, time as clock, timedelta
 from pathlib import Path
 from typing import Iterable, Optional
 
+from .. import quiet
 from ..sense.privacy import redact
 from .fetch import may_ask
 
@@ -374,7 +375,7 @@ class Agenda:
         if not self.calendars or self._reading or not force and time.monotonic() - self._read_at < REFRESH_S:
             return
         self._reading, self._read_at = True, time.monotonic()
-        threading.Thread(target=self._read, name="aurelia-agenda", daemon=True).start()
+        quiet.start(threading.Thread(target=self._read, name="aurelia-agenda", daemon=True))
 
     def _read(self) -> None:
         found, trouble = [], ""

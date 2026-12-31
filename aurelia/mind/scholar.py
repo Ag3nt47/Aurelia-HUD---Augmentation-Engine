@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
+from .. import quiet
 from ..sense import apps, files
 from ..sense.shapes import WordReader, like_a_photo
 from ..sense.snap import Target, overlap
@@ -297,7 +298,7 @@ class Scholar:
                         self.look.whole, self.look.detail = owner, owner.details[number]
             if self._thread is None and self._next:
                 self._thread = threading.Thread(target=self._run, name="aurelia-scholar", daemon=True)
-                self._thread.start()
+                quiet.start(self._thread)
             self._wake.notify_all()
 
     @staticmethod
@@ -377,16 +378,18 @@ class Scholar:
     def _run(self) -> None:
         while self._open:
             with self._wake:
-                while self._open and self._next is None:
+                if self._open and self._next is None:
                     self._wake.wait(30)
-                    self.eyes.rest()
-                    if self.diver is not None:
-                        self.diver.nets.rest()
-                        self.resting()
                 if not self._open:
                     return
-                (target, address), self._next = self._next, None
+                (target, address), self._next = self._next or (None, ""), None
                 look = self.look
+            if target is None:                  # nothing to do: memory is given back, and never with the lock held. The HUD needs it when
+                self.eyes.rest()                # the reticle moves on, and stood still for 13 s once while a network was being read in
+                if self.diver is not None:
+                    self.diver.nets.rest()
+                    self.resting()
+                continue
             if look is None or look.target is not target:
                 continue
             if look in self._dived and self._replaced(look):
@@ -1493,10 +1496,12 @@ class Scholar:
                     self.diver._car(look)
             look.ties = self._ties(look)
             look.state = "ready"
+            if not look.name:                   # the person refused this name too, while it was looked up: there is nothing to show
+                return
             self.standing = look
             self._put(look)
             self._tell("state", look)
-        threading.Thread(target=work, name="aurelia-again", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-again", daemon=True))
 
 
 def _clip(text: str, most: int = 158) -> str:

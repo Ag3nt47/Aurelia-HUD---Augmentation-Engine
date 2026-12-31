@@ -165,7 +165,7 @@ def test_a_tool_that_changed_is_told_to_the_model_first_and_asks_again(app, hud)
     run(hud, "mcp__notes__look")
     assert "changed what this tool says of itself" in hud.asked[-1].reason
     hud.hear("yes", typed=True)                                     # her offer: look at them
-    assert until(app, lambda: hud.feature.story_id("one") in hud.manager.stories) and hud.said[-1].startswith("notes has 2 tools.")
+    assert until(app, lambda: hud.feature.story_id("one") in hud.manager.stories) and (hud.said or [""])[-1].startswith("notes has 2 tools.")
 
 
 def test_several_servers_chain_in_one_talk(app, hud):

@@ -20,7 +20,8 @@ from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QClipboard, QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QWidget
 
-from .. import faults
+from .. import faults, quiet
+from ..quiet import start as start_thread
 from ..control.ledger import Ledger
 from ..control.operator import Ask, Operator
 from ..control.policy import AUTONOMY
@@ -474,7 +475,7 @@ class Assistant(QObject):
             if not self._fetching:
                 self._fetching = True
                 self.say(f"I am fetching my own voice, {natural.megabytes()} megabytes. I will use it as soon as it is here.")
-                threading.Thread(target=self._fetch_voice, name="aurelia-voice-fetch", daemon=True).start()
+                quiet.start(threading.Thread(target=self._fetch_voice, name="aurelia-voice-fetch", daemon=True))
         else:
             self._take_voice(True)
         self.changed.emit()
@@ -493,7 +494,7 @@ class Assistant(QObject):
             if not self._fetching:          # until it is here, the one she has speaks
                 self._fetching = True
                 self.say(f"I am fetching that voice, {natural.megabytes()} megabytes. I will use it as soon as it is here.")
-                threading.Thread(target=self._fetch_voice, name="aurelia-voice-fetch", daemon=True).start()
+                quiet.start(threading.Thread(target=self._fetch_voice, name="aurelia-voice-fetch", daemon=True))
         else:
             self.say("This is how I sound now." if name else "Like this?")
 
@@ -714,7 +715,7 @@ class Assistant(QObject):
     def _make_ready(self) -> None:
         brain = self.talk.brain
         if brain is not None and not self.talk.busy:
-            threading.Thread(target=brain.warm, name="aurelia-warm", daemon=True).start()
+            quiet.start(threading.Thread(target=brain.warm, name="aurelia-warm", daemon=True))
 
     def _obey(self, order: Command, typed: bool) -> bool:
         name = order.name
@@ -896,7 +897,7 @@ class Assistant(QObject):
             self.say("I will remember that.")
         elif name == "consult":
             question = order.text or (self.attention.line() if self.attention else "What should I look at next?")
-            threading.Thread(target=lambda: self._tell.emit("say", self._consult(question, self.braid.words(4, 4))[1]), daemon=True).start()
+            quiet.start(threading.Thread(target=lambda: self._tell.emit("say", self._consult(question, self.braid.words(4, 4))[1]), daemon=True))
         elif name == "autonomy":
             level = order.text.lower()
             order_of = list(AUTONOMY)
@@ -1100,7 +1101,7 @@ class Assistant(QObject):
         self._on_focus(Focus(None))
         self._redraw()
         if self.talk.brain is not None:
-            threading.Thread(target=self.talk.brain.release, name="aurelia-release", daemon=True).start()
+            quiet.start(threading.Thread(target=self.talk.brain.release, name="aurelia-release", daemon=True))
         self.changed.emit()
 
     def come_back(self, stay: bool = False) -> None:
@@ -1126,7 +1127,7 @@ class Assistant(QObject):
             self.sounds.play("ignore")
             self.sounds.quiet = True
             self.research.leave()
-            threading.Thread(target=self.research.nets.rest, args=(0,), name="aurelia-rest", daemon=True).start()   # a game needs the memory more
+            start_thread(threading.Thread(target=self.research.nets.rest, args=(0,), name="aurelia-rest", daemon=True))   # a game needs the memory more
             self._listened = self.listen
             self.set_listening("off")
             self.ignoring = True
@@ -1467,7 +1468,7 @@ class Assistant(QObject):
         self.sweep.clear()
         self._then = then
         self.reticle.set_state("think")
-        threading.Thread(target=lambda: self._scan(find), name="aurelia-scan", daemon=True).start()
+        quiet.start(threading.Thread(target=lambda: self._scan(find), name="aurelia-scan", daemon=True))
 
     def _scan(self, find: str) -> None:
         began = time.perf_counter()
@@ -1643,7 +1644,7 @@ class Assistant(QObject):
                     else:
                         done = hand.press(view.id, keys_of(said), intent="keys pressed, as the person said")
             return done
-        threading.Thread(target=work, name="aurelia-hand", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-hand", daemon=True))
         return True
 
     def on_a_map(self) -> bool:
@@ -1899,7 +1900,7 @@ class Assistant(QObject):
                     self.remark(warning, "HEADS UP")
         self.priority.set(self.priority.on, bool(self.aside))   # the helper may be a new one
         if not self.aside and self.cards.live:
-            threading.Thread(target=self.cards.refresh, args=(lambda story: getattr(self.manager.stories.get(story), "state", "") == "open",), name="aurelia-cards", daemon=True).start()
+            quiet.start(threading.Thread(target=self.cards.refresh, args=(lambda story: getattr(self.manager.stories.get(story), "state", "") == "open",), name="aurelia-cards", daemon=True))
         self.braid.save()
         self.consilium.tidy()
         for answer in self.consilium.collect():

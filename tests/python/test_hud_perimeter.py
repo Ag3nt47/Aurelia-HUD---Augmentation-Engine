@@ -134,21 +134,21 @@ def test_the_perimeter_shows_what_there_is_what_shows_it_and_what_cannot_be_seen
 
 def test_how_the_computer_is_in_a_sentence_and_beside_what_is_usual(app, watch, helper):
     helper.hear("how is the computer?", typed=True)
-    assert until(app, lambda: watch.shown) and helper.said[-1] == "The computer is well. Nothing is unusual for this hour, and nothing new at its edges."
+    assert until(app, lambda: watch.shown) and (helper.said or [""])[-1] == "The computer is well. Nothing is unusual for this hour, and nothing new at its edges."
     assert "Processor" in texts(watch.shown[-1])
     watch.sentinel.days = [1]
     helper.hear("anything unusual?", typed=True)
-    assert until(app, lambda: "day 1 of 3" in helper.said[-1])
+    assert until(app, lambda: "day 1 of 3" in (helper.said or [""])[-1])
     watch._looked([finding("memory", "Chrome holds most of it.", raised=True, lasts=True, step=("details", "chrome"), ask="Shall I show its processes?")])
     watch.unusual.lasting.told.add("memory")
     helper.hear("anything unusual?", typed=True)
-    assert until(app, lambda: helper.said[-1] == "Chrome holds most of it. Shall I show its processes?") and helper.chat.offer == Command("perimeter.details", "chrome")
+    assert until(app, lambda: (helper.said or [""])[-1] == "Chrome holds most of it. Shall I show its processes?") and helper.chat.offer == Command("perimeter.details", "chrome")
 
 
 def test_who_has_the_microphone(app, watch, helper):
     watch.sentinel.state = State(microphone=["Zoom", "Firefox"], camera=None)
     helper.hear("who is using the microphone?", typed=True)
-    assert until(app, lambda: helper.said and helper.said[-1] == "Zoom and Firefox have the microphone. Who uses the camera cannot be known on this computer.")
+    assert until(app, lambda: helper.said and (helper.said or [""])[-1] == "Zoom and Firefox have the microphone. Who uses the camera cannot be known on this computer.")
 
 
 def test_that_is_mine_counts_only_right_after_her_line(app, watch, helper):
@@ -214,8 +214,9 @@ def test_containers_are_listed_and_stopping_one_goes_through_the_operator(app, w
     for outcome, said in ((Outcome(False, "The person said no. Do not try it another way.", result="refused"), "All right, I leave it."), (Outcome(False, "Not done: I am set to only look. A person has to do this.", result="refused"), "Not done: I am set to only look."),
                           (Outcome(False, "Exit code 1 in /\npermission denied", result="failed"), "That did not work: permission denied"), (Stopped(), "Stopped.")):
         hand(outcome)
+        before = len(helper.said)               # the fresh list of containers may be told of just after it
         press(helper, "containers", "stop-0")
-        assert until(app, lambda said=said: helper.said[-1] == said), said
+        assert until(app, lambda said=said, before=before: said in helper.said[before:]), (said, helper.said)
 
 
 def test_the_operators_rules_ask_about_every_command_offered_here():
@@ -228,7 +229,7 @@ def test_docker_that_does_not_answer_is_said_so(app, watch, helper, monkeypatch)
     monkeypatch.setattr(module.containers, "read", lambda: None)
     monkeypatch.setattr(module.containers, "there", lambda: True)
     helper.hear("show my containers", typed=True)
-    assert until(app, lambda: helper.said and helper.said[-1] == "Docker does not answer.")
+    assert until(app, lambda: helper.said and (helper.said or [""])[-1] == "Docker does not answer.")
 
 
 def test_programs_can_be_closed_but_not_those_the_computer_needs_and_not_herself(app, watch, helper, hand, monkeypatch):
@@ -236,7 +237,7 @@ def test_programs_can_be_closed_but_not_those_the_computer_needs_and_not_herself
     operator.own_pids = {7}
     table = watch.unusual.programs.table = {"chrome": Program("chrome", 4e9, 0, [5]), "explorer": Program("explorer", 3e9, 0, [6]), "python": Program("python", 2e9, 0, [7]), "my tool": Program("my tool", 1e9, 0, [8])}
     helper.hear("what holds the memory?", typed=True)
-    assert until(app, lambda: watch.shown) and helper.said[-1] == "Chrome holds the most, 4.0 gigabytes, then Explorer with 3.0 gigabytes."
+    assert until(app, lambda: watch.shown) and (helper.said or [""])[-1] == "Chrome holds the most, 4.0 gigabytes, then Explorer with 3.0 gigabytes."
     buttons = next(w for w in watch.shown[-1]["windows"] if w["component"] == "action_deck")["payload"]["actions"]
     assert [b["label"] for b in buttons] == ["Close Chrome", "Close My tool"]
     monkeypatch.setattr(module.sys, "platform", "linux")

@@ -1332,3 +1332,34 @@ def test_a_car_in_a_video_is_not_met_with_the_news_of_cars_anywhere():
     town[0] = "Lisbon"
     assert news_for("tram", "vehicle") == ["Lisbon tram line reopens"]
     assert len(news_for("lion", "animal")) == 2 and len(news_for("Ford Fiesta", "vehicle")) == 2
+
+
+def test_the_reticle_moves_on_while_she_gives_memory_back(tmp_path, monkeypatch):
+    """The HUD stood still for 13 seconds: it waited for the lock she held while a network was put away."""
+    import threading
+    resting, go = threading.Event(), threading.Event()
+
+    class Eyes:
+        def rest(self):
+            resting.set()
+            go.wait(5)
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+    mine = scholar(tmp_path, Eyes(), monkeypatch)
+    mine = mine[0] if isinstance(mine, tuple) else mine
+    try:
+        mine._thread = threading.Thread(target=mine._run, daemon=True)
+        mine._thread.start()
+
+        def nudged():
+            with mine._wake:
+                mine._wake.notify_all()
+            return resting.wait(0.05)
+        until(nudged)
+        began = time.monotonic()
+        mine.on(None)
+        assert time.monotonic() - began < 0.5
+    finally:
+        go.set()
+        mine.close()

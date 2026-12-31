@@ -1,5 +1,6 @@
 """The pieces drawn for the assistant, and the rules between them. No desktop is touched."""
 
+import threading
 import time
 
 import pytest
@@ -92,6 +93,15 @@ def test_the_storyboard_draws_empty_and_full(app):
 
 def test_a_provider_cannot_pass_for_aurelia():
     assert not outside_only({"storyline_id": "aurelia-card-1"}) and outside_only({"storyline_id": "incident-7"})
+
+
+def begun():
+    """All that was to start in the background until now has started: they begin one after the other."""
+    from aurelia import quiet
+    last = quiet.start(threading.Thread(target=lambda: None, daemon=True))
+    ends = time.monotonic() + 5
+    while last.ident is None and time.monotonic() < ends:
+        time.sleep(0.005)
 
 
 @pytest.fixture
@@ -1250,6 +1260,7 @@ def test_a_click_a_key_and_typing_by_word_go_through_the_operator(helper):
 
     def ask(text):
         helper.hear(text, typed=True)
+        begun()
         for thread in [t for t in threading.enumerate() if t.name == "aurelia-hand"]:
             thread.join(5)
     ask("double click this")
@@ -1335,6 +1346,7 @@ def test_a_word_is_changed_and_a_map_is_steered_and_searched_by_word(helper):
 
     def ask(text):
         helper.hear(text, typed=True)
+        begun()
         for thread in [t for t in threading.enumerate() if t.name == "aurelia-hand"]:
             thread.join(5)
         acts = list(done)

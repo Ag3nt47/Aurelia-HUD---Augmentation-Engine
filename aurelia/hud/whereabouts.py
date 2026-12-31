@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional, Sequence
 
+from .. import quiet
 from ..mind import deduce, roads, spot
 from ..mind.deduce import AREA, COUNTRY, FACING, HALF, ROAD, SPOT, Deduction, Step
 from ..mind.hunch import Hunch
@@ -123,7 +124,7 @@ class Whereabouts:
             if abilities.want("places", wait=False):
                 return self.tell(subject, pictures, name, setting)
             if "places" in abilities.getting:
-                threading.Thread(target=self._later, args=(turn, subject, list(pictures), name, setting), name="aurelia-places", daemon=True).start()
+                quiet.start(threading.Thread(target=self._later, args=(turn, subject, list(pictures), name, setting), name="aurelia-places", daemon=True))
             return False
         began, eyes = time.monotonic(), self.research.eyes
         self.research.scholar.hold_until = began + 120       # the question comes first: what she notices meanwhile is shown, and not said over the answer

@@ -8,8 +8,10 @@ Aurelia's own drawing, for as long as they count, and no longer: a thread that a
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import os
+import queue
 import sys
 import threading
 import time
@@ -17,11 +19,14 @@ from typing import Any, Callable, Iterator, Optional, TypeVar
 
 log = logging.getLogger("aurelia.quiet")
 _T = TypeVar("_T")
-_making = threading.Lock()
+_making, _making_starter = threading.Lock(), threading.Lock()
 LOWEST, SOON, NORMAL, HIGHEST = -2, -1, 0, 2          # ``SOON``: what is waited for in the same moment, such as where the ball is now
 
 
+@functools.lru_cache(maxsize=1)
 def _kernel() -> Any:
+    """Asked for once. Asking takes the lock that Windows also takes for every new thread, and a thread that stands behind all others
+    can be stopped with it in its hand: then nothing new began for up to nine seconds, and the HUD that waited for it stood still."""
     import ctypes
     from ctypes import wintypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -59,6 +64,37 @@ def threads() -> set[int]:
     finally:
         kernel.CloseHandle(shot)
     return found
+
+
+_to_start: "queue.SimpleQueue[threading.Thread]" = queue.SimpleQueue()
+_starter: Optional[threading.Thread] = None
+
+
+def start(thread: threading.Thread) -> threading.Thread:
+    """Starts it without waiting until it runs. Python's own start does wait, and where the processor is busy that is seconds in which
+    the HUD would stand still: so another thread does the waiting."""
+    global _starter
+    if _starter is None or not _starter.is_alive():
+        with _making_starter:
+            if _starter is None or not _starter.is_alive():
+                _starter = threading.Thread(target=_start_them, name="aurelia-starter", daemon=True)
+                _starter.start()
+    _to_start.put(thread)
+    return thread
+
+
+def _start_them() -> None:
+    while True:
+        thread = _to_start.get()
+        try:
+            thread.start()
+        except RuntimeError as error:           # the program is ending, or there is no room for one more
+            log.warning("%s could not begin: %s", thread.name, error)
+
+
+def under_way(thread: Optional[threading.Thread]) -> bool:
+    """Whether it runs, or is about to."""
+    return thread is not None and (thread.ident is None or thread.is_alive())
 
 
 def mine(level: int) -> None:

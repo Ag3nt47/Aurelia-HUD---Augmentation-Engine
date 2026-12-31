@@ -15,6 +15,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Optional
 
+from .. import quiet
 from ..mind import deduce, fetch, globe
 from ..mind.commands import Command
 from ..mind.deduce import COUNTRY, SPOT, STATE
@@ -58,7 +59,7 @@ class Earth:
             except (OSError, ValueError) as error:
                 log.info("The globe was not made ready: %s", error)
                 self._warmed = False
-        threading.Thread(target=work, name="aurelia-globe-warm", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-globe-warm", daemon=True))
 
     # -- having it
     def _have(self, asked: bool) -> bool:

@@ -564,7 +564,7 @@ class Follower(QObject):
         if self._plates is not None or self._lettering is not None:
             self._threads.append(threading.Thread(target=self._plates_on, args=(self._run,), name="aurelia-plates", daemon=True))
         for thread in self._threads:
-            thread.start()
+            quiet.start(thread)
 
     def stop(self) -> None:
         self._run += 1
@@ -588,7 +588,8 @@ class Follower(QObject):
         """For good: waits for a look that is under way, which must not outlive the program."""
         self.stop()
         for thread in self._threads:
-            thread.join(3.0)
+            if thread.ident is not None:        # one that has not begun yet ends as soon as it does
+                thread.join(3.0)
 
     # -- one of them
     def lock(self, words: str, pointer: Optional[tuple[int, int]] = None) -> Optional[Track]:
@@ -940,7 +941,7 @@ class Follower(QObject):
                     ready = self._keep_view(mine, seen, full) if mine and mine is not self.ball else None
                 if ready:
                     self._told_of = mine.number
-                    threading.Thread(target=self._study, args=(mine, ready), name="aurelia-study", daemon=True).start()
+                    quiet.start(threading.Thread(target=self._study, args=(mine, ready), name="aurelia-study", daemon=True))
                 self._chasing = glimpse is not None
                 if glimpse is not None:
                     continue
@@ -1129,7 +1130,7 @@ class Follower(QObject):
                     if len(self._shots) >= 3:
                         ready, self._told_of = [shot for _, shot in self._shots], mine.number
         if ready:
-            threading.Thread(target=self._study, args=(mine, ready), name="aurelia-study", daemon=True).start()
+            quiet.start(threading.Thread(target=self._study, args=(mine, ready), name="aurelia-study", daemon=True))
         return time.monotonic() - began
 
     def _pointed_at(self) -> Optional[Track]:

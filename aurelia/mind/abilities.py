@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from .. import quiet
 from ..spatial.paths import store_dir
 from . import card, fetch, globe
 from .languages import READERS, TRANSLATORS
@@ -180,7 +181,7 @@ class Abilities:
         self._tell(f"To {ability.does.split(':')[0]}, I need one more thing. Getting it: {megabytes(ability.size)}.")
         if wait:
             return self._bring(key)
-        threading.Thread(target=self._bring, args=(key,), name=f"aurelia-get-{key}", daemon=True).start()
+        quiet.start(threading.Thread(target=self._bring, args=(key,), name=f"aurelia-get-{key}", daemon=True))
         return False
 
     def _bring(self, key: str) -> bool:

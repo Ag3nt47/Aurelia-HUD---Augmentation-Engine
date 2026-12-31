@@ -338,10 +338,10 @@ def test_quiet_states_hold_nothing_and_say_nothing(lit):
 
 def test_the_network_is_measured_when_asked(app, lit, monkeypatch):
     lit.hear("how is the network", typed=True)
-    assert until(app, lambda: lit.said and lit.said[-1] == "The network answers in 12 milliseconds.")
+    assert until(app, lambda: lit.said and (lit.said or [""])[-1] == "The network answers in 12 milliseconds.")
     monkeypatch.setattr(aware_file, "reach", lambda *a: None)
     lit.hear("check the network", typed=True)
-    assert until(app, lambda: "Nothing answers" in lit.said[-1])
+    assert until(app, lambda: "Nothing answers" in (lit.said or [""])[-1])
 
 
 def test_no_measuring_by_herself_where_looking_things_up_is_off(app, lit, monkeypatch):

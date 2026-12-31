@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from .. import quiet
 from ..sense.profile import Profile
 from .brain import OLLAMA, SEES, Brain, BrainError, Call, OpenBrain, Reply, Result, Tool, _best
 from .fetch import AGENT
@@ -333,7 +334,7 @@ class Armour(Brain):
                 came.put(("reply", main.think(lambda *piece: came.put(("text", piece)), its_stop)))
             except BaseException as error:
                 came.put(("error", error))
-        threading.Thread(target=work, name="aurelia-think", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-think", daemon=True))
         last = looked = self._clock()
         ends = None
         while True:

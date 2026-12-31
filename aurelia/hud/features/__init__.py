@@ -21,6 +21,7 @@ from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, Signal
 
+from ... import quiet
 from ...mind.brain import Tool
 from ...mind.commands import Command, hers
 from ...mind.tools import _schema
@@ -191,7 +192,7 @@ class Feature(QObject):
                     self._done.emit(then, found)
                 except RuntimeError:            # she was closed meanwhile
                     pass
-        threading.Thread(target=run, name=f"aurelia-{self.key}", daemon=True).start()
+        quiet.start(threading.Thread(target=run, name=f"aurelia-{self.key}", daemon=True))
 
 
 class Features:

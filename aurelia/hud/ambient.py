@@ -18,6 +18,7 @@ from typing import Any, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from .. import quiet
 from ..mind import places, premises, signs, tongues
 from ..mind.finds import SIGN, one_board, reads_alike
 from ..mind.places import country_name
@@ -163,7 +164,7 @@ class Ambient(QObject):
             if (heart := places.heart_of(name)) is not None:
                 self._placed.emit(Where(name, heart.lat, heart.lon, land, TITLE_SAYS, wide=True))
             if self.research.scholar.online:
-                threading.Thread(target=self._ask_title, args=(title, land), name="aurelia-video-title", daemon=True).start()
+                quiet.start(threading.Thread(target=self._ask_title, args=(title, land), name="aurelia-video-title", daemon=True))
 
     def _ask_title(self, title: str, land: str) -> None:
         """A place no table of towns has, by the open map."""
@@ -251,12 +252,12 @@ class Ambient(QObject):
         self._things(follower, now)
         if not self.placed and not self.land and self.read and self._hunches < 3 and now - self._hunch_at > 8.0:
             self._hunch_at, self._hunches = now, self._hunches + 1
-            threading.Thread(target=self._hunch, name="aurelia-video-land", daemon=True).start()
+            quiet.start(threading.Thread(target=self._hunch, name="aurelia-video-land", daemon=True))
         if not self.placed and not self._placing and len(self.read) >= 2:
             self._work_out_where()
         if self.where is not None and now - self._sky_at > 45.0 and any("plane" in str(kind).lower() or "aircraft" in str(kind).lower() for kind in follower.counted):
             self._sky_at = now
-            threading.Thread(target=self._sky, name="aurelia-video-sky", daemon=True).start()
+            quiet.start(threading.Thread(target=self._sky, name="aurelia-video-sky", daemon=True))
 
     # -- things, with nobody at the pointer
     def _idle(self, now: float) -> float:
@@ -401,7 +402,7 @@ class Ambient(QObject):
         self.read[one.key] = sign
         self.asking.add(one.key)
         self.asked[one.key] = one.text
-        threading.Thread(target=self._look_up, args=(one.key, sign, self.where if self.placed else None, self.land), name="aurelia-video-sign", daemon=True).start()
+        quiet.start(threading.Thread(target=self._look_up, args=(one.key, sign, self.where if self.placed else None, self.land), name="aurelia-video-sign", daemon=True))
 
     def _look_up(self, key: str, sign: signs.Sign, where: Optional[Where], land: str) -> None:
         found = None
@@ -595,7 +596,7 @@ class Ambient(QObject):
                 log.exception("Working out where a video is failed")
             finally:
                 self._placing = False
-        threading.Thread(target=work, name="aurelia-video-where", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-video-where", daemon=True))
 
     def _place_known(self, where: Where) -> None:
         if self.placed or self.where is not None and where.wide:
@@ -605,7 +606,7 @@ class Ambient(QObject):
         self._put_place()
         self.research.proof.earth.warm()           # in case the globe is asked for: it opens at once then
         if self.research.scholar.online:
-            threading.Thread(target=self._fetch_news, args=(premises.bare_name(where.name),), name="aurelia-video-news", daemon=True).start()
+            quiet.start(threading.Thread(target=self._fetch_news, args=(premises.bare_name(where.name),), name="aurelia-video-news", daemon=True))
 
     def _fetch_news(self, town: str) -> None:
         try:

@@ -21,6 +21,7 @@ from urllib.parse import quote_plus
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QCursor
 
+from .. import quiet
 from ..mind import card, eyes as sight, closer, fetch, games, mood, natural, registered, signs, vehicles
 from ..mind.abilities import BY_KEY, Abilities, megabytes
 from ..mind.dive import Diver, View
@@ -398,7 +399,7 @@ class Research(QObject):
             finally:
                 self._asking_there = False
                 self._there_now.emit(story, seen)
-        threading.Thread(target=work, name="aurelia-there", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-there", daemon=True))
 
     def _on_there(self, story: str, seen: Any) -> None:
         if story != self._as_seen[0] or story != self._up or seen is None:
@@ -486,7 +487,7 @@ class Research(QObject):
                 self.knowledge.need("recognise pictures", f"The model could not be fetched: {error}", "know")
             finally:
                 self._getting = False
-        threading.Thread(target=work, name="aurelia-eyes", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-eyes", daemon=True))
 
     def _see(self, rect: tuple) -> Optional[tuple[Any, bytes]]:
         """The thing alone, off the screen. Runs on the scholar's thread."""
@@ -868,7 +869,7 @@ class Research(QObject):
             self.knowledge.met(look.name, "", look.found.text[:400], look.target.window).keep = "asked"
             self.scholar.standing = look
             self._show(self.scholar.scene(look))
-        threading.Thread(target=work, name="aurelia-look-up", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-look-up", daemon=True))
 
     def _without_it(self, name: str) -> None:
         """Asked to look something up while nobody can be reached, and nothing is kept under that name: what comes near it is offered."""
@@ -921,7 +922,7 @@ class Research(QObject):
             self.host.say(f"I have that already. I can {ability.does}.")
         else:
             self.host.say(f"Getting it: {ability.name}, {megabytes(ability.size)}.")
-            threading.Thread(target=self.abilities._bring, args=(ability.key,), name=f"aurelia-get-{ability.key}", daemon=True).start()
+            quiet.start(threading.Thread(target=self.abilities._bring, args=(ability.key,), name=f"aurelia-get-{ability.key}", daemon=True))
         return True
 
     def _on_scholar(self, work: Any) -> None:
@@ -934,7 +935,7 @@ class Research(QObject):
                 log.exception("An order could not be carried out")
                 self.record.add("error", where="order", error=f"{type(error).__name__}: {error}")
                 self._say.emit("That did not work. I made a note of why.")
-        threading.Thread(target=run, name="aurelia-order", daemon=True).start()
+        quiet.start(threading.Thread(target=run, name="aurelia-order", daemon=True))
 
     def _clear_up(self) -> None:
         """Asked for: what the reticle is on is cleared up, whatever it is."""
@@ -1064,7 +1065,7 @@ class Research(QObject):
         self.record.add("following", area=list(self.follower.area or ()), of=self.scholar.look.record if self.scholar.look else "")
         if card.FILES and not self._card_asked:
             self._card_asked = True
-            threading.Thread(target=lambda: card.worth_it() and self.abilities.want("card", "to leave the processor to the video"), name="aurelia-card", daemon=True).start()
+            quiet.start(threading.Thread(target=lambda: card.worth_it() and self.abilities.want("card", "to leave the processor to the video"), name="aurelia-card", daemon=True))
 
     def _find_moving(self, picture: Any) -> list:
         """On the finder's thread. The small model for this if she has it, else the thorough one meanwhile."""
@@ -1634,7 +1635,7 @@ class Research(QObject):
         if look.picture is None:                # nothing to look at: what its window says is all there is
             look.state = "ready"
             return self._thing_came(look, "", self.follower.run, None)
-        threading.Thread(target=self._study_one, args=(track, [look.picture]), name="aurelia-study", daemon=True).start()
+        quiet.start(threading.Thread(target=self._study_one, args=(track, [look.picture]), name="aurelia-study", daemon=True))
 
     def _thing_scene(self, look: Look, line: str, more: Optional[dict] = None) -> dict:
         """What stands about a thing in a video from the moment she takes it up by herself: its name, how it looked there, and under
@@ -1766,7 +1767,7 @@ class Research(QObject):
                 self.host._scene.emit(story.build())
                 self._say.emit(answer[:400].rsplit(". ", 1)[0].rstrip(".") + ".")
         for one in chosen:
-            threading.Thread(target=work, args=(one,), name=f"aurelia-ask-{one}", daemon=True).start()
+            quiet.start(threading.Thread(target=work, args=(one,), name=f"aurelia-ask-{one}", daemon=True))
 
     # -- what is missing
     def _needs(self) -> None:
@@ -1793,7 +1794,7 @@ class Research(QObject):
                 return
             self.record.add("moved", to=str(target))
             self._say.emit(f"My large files are in {target} now.")
-        threading.Thread(target=work, name="aurelia-store", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-store", daemon=True))
 
     # -- a mark on the skin, when asked
     def _mark_on_skin(self) -> None:

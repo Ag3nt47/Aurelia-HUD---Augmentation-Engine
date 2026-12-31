@@ -58,7 +58,7 @@ def test_the_key_is_typed_into_a_covered_line_and_kept_nowhere(app, lone, fake, 
     assert card.isVisible() and "https" in card.wrong.text() and fake.asked == []       # that would show the key on the way
     card.where.setText(fake.where)
     card.give()
-    assert until(app, lambda: mine.home is not None and any("connected" in s for s in lone.said)) and "until I quit" in lone.said[-1] and mine.card is None
+    assert until(app, lambda: mine.home is not None and any("connected" in s for s in lone.said)) and "until I quit" in (lone.said or [""])[-1] and mine.card is None
     assert json.loads((tmp_path / "home.json").read_text())["address"] == fake.where
     for path in tmp_path.rglob("*"):
         assert not path.is_file() or TOKEN.encode() not in path.read_bytes(), path
@@ -91,14 +91,14 @@ def test_who_has_no_keyring_is_asked_for_the_key_when_it_is_needed(app, lone, fa
 
 def test_lights_by_word_with_the_room_once_asked(app, hud, fake):
     hud.hear("turn on the lights", typed=False)
-    assert until(app, lambda: hud.said[-1].startswith("Which room")) and fake.calls == []
+    assert until(app, lambda: (hud.said or [""])[-1].startswith("Which room")) and fake.calls == []
     hud.hear("the workshop", typed=False)
-    assert until(app, lambda: fake.state("light.bench") == "on" and hud.said[-1] == "Bench light is on.") and len(fake.calls) == 1
+    assert until(app, lambda: fake.state("light.bench") == "on" and (hud.said or [""])[-1] == "Bench light is on.") and len(fake.calls) == 1
     hud.hear("my desk is in the kitchen", typed=False)
     hud.hear("turn on the lights", typed=False)
-    assert until(app, lambda: hud.said[-1] == "The kitchen lights are on.") and hud.asker.card is None
+    assert until(app, lambda: (hud.said or [""])[-1] == "The kitchen lights are on.") and hud.asker.card is None
     hud.hear("which lights are on?", typed=False)
-    assert until(app, lambda: "Bench light" in hud.said[-1] and "Desk lamp" in hud.said[-1])
+    assert until(app, lambda: "Bench light" in (hud.said or [""])[-1] and "Desk lamp" in (hud.said or [""])[-1])
 
 
 def test_a_lock_is_asked_about_and_a_spoken_yes_is_not_enough(app, hud, fake):
@@ -109,23 +109,23 @@ def test_a_lock_is_asked_about_and_a_spoken_yes_is_not_enough(app, hud, fake):
     hud.hear("yes", typed=False)
     assert hud.asker.card is not None and fake.calls == []
     hud.hear("no", typed=False)
-    assert until(app, lambda: hud.said[-1] == "Then I leave it as it is.") and fake.calls == [] and fake.state("lock.front") == "locked"
+    assert until(app, lambda: (hud.said or [""])[-1] == "Then I leave it as it is.") and fake.calls == [] and fake.state("lock.front") == "locked"
     hud.hear("unlock the front door", typed=True)
     assert until(app, lambda: hud.asker.card is not None)
     hud.hear("yes", typed=True)
-    assert until(app, lambda: fake.state("lock.front") == "unlocked") and until(app, lambda: hud.said[-1] == "Front door is unlocked.")
+    assert until(app, lambda: fake.state("lock.front") == "unlocked") and until(app, lambda: (hud.said or [""])[-1] == "Front door is unlocked.")
 
 
 def test_a_home_that_goes_away_is_said_once_and_hurts_nobody(app, hud, fake):
     fake.breaks = True
     hud.hear("turn on the desk lamp", typed=False)
-    assert until(app, lambda: "error, 500" in hud.said[-1]) and fake.calls == []
+    assert until(app, lambda: "error, 500" in (hud.said or [""])[-1]) and fake.calls == []
 
 
 def test_the_house_in_a_window(app, hud, fake):
     fake.things["lock.front"]["state"] = "unlocked"
     hud.hear("how is the house?", typed=False)
-    assert until(app, lambda: "aurelia-home-house" in hud.manager.stories) and until(app, lambda: hud.said[-1] == "Unlocked: Front door.")
+    assert until(app, lambda: "aurelia-home-house" in hud.manager.stories) and until(app, lambda: (hud.said or [""])[-1] == "Unlocked: Front door.")
 
 
 def test_a_model_sees_states_as_data_and_does_not_get_past_the_question(app, hud, fake):
@@ -165,12 +165,12 @@ def test_a_mode_changes_the_home_and_ending_it_puts_back_what_nobody_touched_sin
     hud.hear("make a bench mode: turn on the workshop lights, set the desk lamp to 30 percent, pause the music and do not disturb", typed=False)
     assert "4 steps" in hud.said[-1]
     hud.hear("bench mode", typed=False)
-    assert until(app, lambda: hud.said[-1] == "Bench mode is on.", 6)
+    assert until(app, lambda: (hud.said or [""])[-1] == "Bench mode is on.", 6)
     assert fake.state("light.bench") == "on" and fake.things["light.desk"]["attributes"]["brightness"] == 76 and fake.state("media_player.kitchen") == "paused"
     assert modes.tag() == "BENCH" and hud.manager.policy.muted and not hud.sounds.on
     fake.things["media_player.kitchen"]["state"] = "off"                    # somebody turned it off meanwhile
     hud.hear("end bench mode", typed=False)
-    assert until(app, lambda: hud.said[-1] == "Bench mode is off.", 6)
+    assert until(app, lambda: (hud.said or [""])[-1] == "Bench mode is off.", 6)
     assert fake.state("light.bench") == "off" and fake.things["light.desk"]["attributes"]["brightness"] == 200 and fake.state("media_player.kitchen") == "off"
     assert not hud.manager.policy.muted and hud.sounds.on and modes.tag() == ""
 
@@ -181,7 +181,7 @@ def test_a_lock_in_a_mode_is_asked_about_and_a_no_leaves_the_rest_standing(app, 
     hud.hear("goodbye mode", typed=True)
     assert until(app, lambda: hud.asker.card is not None) and fake.calls == []
     hud.asker.dismiss()
-    assert until(app, lambda: hud.said[-1] == "Goodbye mode is on, except “lock the front door”: you said no.", 6)
+    assert until(app, lambda: (hud.said or [""])[-1] == "Goodbye mode is on, except “lock the front door”: you said no.", 6)
     assert fake.state("lock.front") == "unlocked" and fake.state("light.desk") == "off" and hud.features["modes"].tag() == "GOODBYE PARTLY"
 
 
@@ -190,7 +190,7 @@ def test_stop_ends_a_mode_in_the_middle(app, hud, fake):
     hud.hear("goodbye mode", typed=True)
     assert until(app, lambda: hud.asker.card is not None)
     hud.stop_everything()
-    assert until(app, lambda: hud.said[-1].startswith("Stopped. Goodbye mode is on in part"), 5)
+    assert until(app, lambda: (hud.said or [""])[-1].startswith("Stopped. Goodbye mode is on in part"), 5)
     assert [state for _, state, _ in hud.features["modes"].now.steps] == ["skipped", "skipped"]
     assert fake.state("light.desk") == "on"
 
@@ -210,14 +210,14 @@ def test_a_switch_nobody_knows_is_asked_about_once_and_never_again(app, hud, fak
     hud.hear("turn on the coffee machine", typed=False)
     assert until(app, lambda: hud.asker.card is not None) and fake.calls == [] and hud.asker.card.ask.risk == "medium" and "Coffee machine" in str(hud.asker.card.ask)
     hud.hear("no", typed=False)
-    assert until(app, lambda: hud.said[-1] == "Then I leave it as it is.") and hud.features["home"].known == {}
+    assert until(app, lambda: (hud.said or [""])[-1] == "Then I leave it as it is.") and hud.features["home"].known == {}
     hud.hear("turn on the coffee machine", typed=False)
     assert until(app, lambda: hud.asker.card is not None)
     hud.hear("yes", typed=False)
-    assert until(app, lambda: fake.state("switch.coffee") == "on") and until(app, lambda: hud.said[-1] == "Coffee machine is on.")
+    assert until(app, lambda: fake.state("switch.coffee") == "on") and until(app, lambda: (hud.said or [""])[-1] == "Coffee machine is on.")
     assert json.loads((tmp_path / "home.json").read_text())["known"] == {"switch.coffee": "Coffee machine"}
     hud.hear("turn off the coffee machine", typed=False)
-    assert until(app, lambda: hud.said[-1] == "Coffee machine is off.") and hud.asker.card is None
+    assert until(app, lambda: (hud.said or [""])[-1] == "Coffee machine is off.") and hud.asker.card is None
     fake.things["switch.coffee"]["attributes"]["friendly_name"] = "Relay"            # it hangs on something else now
     hud.features["home"]._fresh()
     hud.hear("turn on the relay", typed=False)
@@ -296,7 +296,7 @@ def test_a_step_that_was_made_when_the_mode_ends_is_put_back(app, hud, fake):
     until(app, lambda: False, 0.2)
     assert fake.state("light.bench") == "on"
     fake.goes.set()
-    assert until(app, lambda: hud.said[-1] == "Evening mode is off.", 6) and fake.state("light.bench") == "off"
+    assert until(app, lambda: (hud.said or [""])[-1] == "Evening mode is off.", 6) and fake.state("light.bench") == "off"
 
 
 @pytest.mark.parametrize("then", ["back to normal", "party mode"])
@@ -308,7 +308,7 @@ def test_the_question_of_a_mode_goes_with_it(app, hud, fake, then):
     hud.hear(then, typed=False)
     assert hud.asker.card is None
     card.answer("once")                                                      # a click that was on its way
-    assert until(app, lambda: hud.said[-1] in ("Evening mode is off.", "Party mode is on."), 6) and fake.calls == []
+    assert until(app, lambda: (hud.said or [""])[-1] in ("Evening mode is off.", "Party mode is on."), 6) and fake.calls == []
     hud.hear("yes", typed=True)
     assert "asked you nothing" in hud.said[-1] or hud.talk.brain is not None
     until(app, lambda: False, 0.2)
@@ -332,27 +332,27 @@ def test_the_question_of_a_mode_that_is_switched_off_goes_too_and_no_other(app, 
 
 def test_a_home_that_does_not_answer_at_the_end_is_named_and_can_be_tried_again(app, hud, fake):
     evening(app, hud)
-    assert until(app, lambda: hud.said[-1] == "Evening mode is on.", 6)
+    assert until(app, lambda: (hud.said or [""])[-1] == "Evening mode is on.", 6)
     fake.breaks = True
     hud.hear("back to normal", typed=False)
-    assert until(app, lambda: hud.said[-1].startswith("Evening mode is off. Not as before: your home answered with an error, 500."), 6) and "try again" in hud.said[-1]
+    assert until(app, lambda: (hud.said or [""])[-1].startswith("Evening mode is off. Not as before: your home answered with an error, 500."), 6) and "try again" in (hud.said or [""])[-1]
     hud.hear("back to normal", typed=False)
-    assert until(app, lambda: hud.said[-1].startswith("Not as before"), 6)
+    assert until(app, lambda: (hud.said or [""])[-1].startswith("Not as before"), 6)
     fake.breaks = False
     hud.hear("back to normal", typed=False)
-    assert until(app, lambda: hud.said[-1] == "All is as before.", 6) and fake.state("light.bench") == "off"
+    assert until(app, lambda: (hud.said or [""])[-1] == "All is as before.", 6) and fake.state("light.bench") == "off"
     assert not hud.features["modes"].minds(commands.Command("back"))         # and that is that
 
 
 def test_a_thing_that_is_silent_at_the_end_is_named_and_not_taken_for_changed(app, hud, fake):
     evening(app, hud)
-    assert until(app, lambda: hud.said[-1] == "Evening mode is on.", 6)
+    assert until(app, lambda: (hud.said or [""])[-1] == "Evening mode is on.", 6)
     fake.things["light.bench"]["state"] = "unavailable"
     hud.hear("back to normal", typed=False)
-    assert until(app, lambda: "Bench light does not answer" in hud.said[-1], 6)
+    assert until(app, lambda: "Bench light does not answer" in (hud.said or [""])[-1], 6)
     fake.things["light.bench"]["state"] = "on"
     hud.hear("end evening mode", typed=False)
-    assert until(app, lambda: hud.said[-1] == "All is as before.", 6) and fake.state("light.bench") == "off"
+    assert until(app, lambda: (hud.said or [""])[-1] == "All is as before.", 6) and fake.state("light.bench") == "off"
 
 
 def test_stop_takes_the_question_away_even_while_she_asks_it(app, hud, fake):

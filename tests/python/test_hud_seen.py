@@ -122,7 +122,7 @@ def test_only_the_day_that_was_named_is_forgotten(app, helper, lit):  # noqa: F8
     for name, at in (("today.txt", midnight + timedelta(minutes=10)), ("yesterday.txt", midnight - timedelta(hours=23, minutes=50))):
         lit._now(lambda store: store.add("Editor", name, f"{TIDES} {name}", at.timestamp(), at.timestamp() + 60))
     helper.hear("forget yesterday between 0:05 and 0:30", typed=False)
-    assert until(app, lambda: helper.said and helper.said[-1] == "Forgotten.") and [page.title for page in pages(lit)] == ["today.txt"]
+    assert until(app, lambda: helper.said and (helper.said or [""])[-1] == "Forgotten.") and [page.title for page in pages(lit)] == ["today.txt"]
     helper.hear("forget last week between 9 and 11", typed=False)
     assert "nothing is deleted" in helper.said[-1] and len(pages(lit)) == 1
     helper.hear("forget the last week", typed=False)
@@ -141,7 +141,7 @@ def test_a_window_stayed_on_is_kept_and_found_again(app, helper, lit):  # noqa: 
     assert count(app, lit, 1)
     helper.hear("pull up that terminal error I had today", typed=False)
     assert until(app, lambda: lit._found[0])
-    assert until(app, lambda: helper.said and "No module named 'pandas'" in helper.said[-1]) and helper.said[-1].startswith("Today at")
+    assert until(app, lambda: helper.said and "No module named 'pandas'" in (helper.said or [""])[-1]) and (helper.said or [""])[-1].startswith("Today at")
     story = helper.manager.stories[lit.story_id("found")]
     fields = {f["label"]: f["value"] for f in next(w for w in story.scene.windows if w.id == "page").payload["fields"]}
     assert fields["It said"].startswith("ModuleNotFoundError") and "not installed" in fields["Means"] and fields["At"] == "run.py, line 4" and fields["In"] == "gnome-terminal"
@@ -163,7 +163,7 @@ def test_private_windows_passwords_and_spared_ones_are_never_kept(app, helper, l
     look(helper, lit, on("Sign in - Firefox", TIDES, app="Firefox"))                    # and away from it again: still not
     helper._on_focus(on("mail", TIDES, app="Thunderbird"))
     helper.hear("never remember this app", typed=False)
-    assert until(app, lambda: "never keep anything of Thunderbird" in helper.said[-1])
+    assert until(app, lambda: "never keep anything of Thunderbird" in (helper.said or [""])[-1])
     look(helper, lit, on("another mail", TIDES, app="Thunderbird"))
     look(helper, lit, on("notes.txt", OLD))
     assert count(app, lit, 1) and pages(lit)[0].title == "notes.txt"
@@ -215,7 +215,7 @@ def test_forgetting_the_last_hour_and_the_window_in_front_is_not_back_at_once(ap
     look(helper, lit, on("tides.txt", TIDES))
     assert count(app, lit, 1)
     helper.hear("forget the last hour", typed=False)
-    assert until(app, lambda: helper.said[-1] == "Forgotten.") and pages(lit) == []
+    assert until(app, lambda: (helper.said or [""])[-1] == "Forgotten.") and pages(lit) == []
     look(helper, lit, on("tides.txt", TIDES + " And more of it."))
     assert pages(lit) == []
     helper._on_focus(on("other.txt", ""))
@@ -231,18 +231,18 @@ def test_everything_goes_at_once_when_typed_and_after_a_yes_when_spoken(app, hel
     helper.hear("no", typed=False)
     helper.hear("forget everything", typed=False)
     helper.hear("yes", typed=False)
-    assert until(app, lambda: "is gone" in helper.said[-1]) and pages(lit) == []
+    assert until(app, lambda: "is gone" in (helper.said or [""])[-1]) and pages(lit) == []
 
 
 def test_nothing_that_fits_is_said_and_not_guessed(app, helper, lit):  # noqa: F811
     helper.hear("what was I reading about whales yesterday", typed=False)
-    assert until(app, lambda: helper.said and helper.said[-1] == "I kept nothing yesterday that fits.")
+    assert until(app, lambda: helper.said and (helper.said or [""])[-1] == "I kept nothing yesterday that fits.")
     look(helper, lit, on("tides.txt", TIDES))
     assert count(app, lit, 1)
     helper.hear("what was I reading about tides yesterday", typed=False)
-    assert until(app, lambda: helper.said[-1].startswith("Not yesterday, but today at"))
+    assert until(app, lambda: (helper.said or [""])[-1].startswith("Not yesterday, but today at"))
     helper.hear("what was I doing today", typed=False)
-    assert until(app, lambda: helper.said[-1] == "tides.txt.")
+    assert until(app, lambda: (helper.said or [""])[-1] == "tides.txt.")
 
 
 def test_the_table_in_front_beside_the_pdf_of_today(app, helper, lit, monkeypatch):  # noqa: F811
@@ -252,14 +252,14 @@ def test_the_table_in_front_beside_the_pdf_of_today(app, helper, lit, monkeypatc
         Target("line", (200 if n % 2 else 10, 20 * (n // 2), 60, 14), cell, app="Editor", window="now.ods", source="ocr") for n, cell in enumerate(NEW.replace("\t", "\n").split("\n"))])
     helper._on_focus(on("now.ods", "Rent"))
     helper.hear("compare the table in front of me with the PDF I had open today", typed=False)
-    assert until(app, lambda: helper.said and "Rent is 1,250 here and 1,200 there" in helper.said[-1])
+    assert until(app, lambda: helper.said and "Rent is 1,250 here and 1,200 there" in (helper.said or [""])[-1])
     assert "1 is only here" in helper.said[-1].lower() and "1 is only in budget.pdf" in helper.said[-1].lower()
     rows = helper.manager.stories[lit.story_id("beside")].scene.windows[0].payload["rows"]
     assert (rows[0]["label"], rows[0]["left"], rows[0]["right"], rows[0]["change"]) == ("Rent", 1200, 1250, "changed")
     assert {row["label"]: row["change"] for row in rows} == {"Rent": "changed", "Phone": "added", "Insurance": "removed", "Food": "same", "Travel": "same"}
     helper._on_focus(on("poem.txt", "No table"))
     helper.hear("compare this with the PDF I had open today", typed=False)
-    assert until(app, lambda: helper.said[-1] == "I can read no rows with numbers in this window.")
+    assert until(app, lambda: (helper.said or [""])[-1] == "I can read no rows with numbers in this window.")
 
 
 def test_an_app_that_says_nothing_is_read_off_its_picture_once(app, helper, lit, monkeypatch):  # noqa: F811
@@ -294,7 +294,7 @@ def test_what_belongs_to_a_project_is_shown_with_its_ties(app, helper, lit):  # 
     assert fields["People"] == "Maria Lopez" and "prices.csv" in fields["Files"] and fields["Places"] == "Bergen"
     assert scene.links and helper.said[-1].startswith("Maria Lopez, ")
     helper.hear("what belongs to Heron", typed=False)
-    assert until(app, lambda: helper.said[-1] == "I have seen nothing that belongs to Heron.")
+    assert until(app, lambda: (helper.said or [""])[-1] == "I have seen nothing that belongs to Heron.")
 
 
 def test_a_model_gets_it_as_material(app, helper, lit):  # noqa: F811
@@ -325,7 +325,7 @@ def test_its_buttons_open_it_again_go_on_and_forget_it(app, helper, lit, monkeyp
     press("open")
     assert until(app, lambda: opened == ["https://example.org/tides"])                    # through the operator, with its rules
     press("forget")
-    assert until(app, lambda: helper.said[-1] == "Forgotten.") and [page.app for page in pages(lit)] == ["Notes"]
+    assert until(app, lambda: (helper.said or [""])[-1] == "Forgotten.") and [page.app for page in pages(lit)] == ["Notes"]
 
 
 def test_what_it_tells_is_not_written_to_her_record(app, helper, lit, monkeypatch):  # noqa: F811
@@ -335,7 +335,7 @@ def test_what_it_tells_is_not_written_to_her_record(app, helper, lit, monkeypatc
     assert count(app, lit, 1)
     written.clear()
     helper.hear("pull up the terminal error I had today", typed=False)
-    assert until(app, lambda: helper.said and "pandas" in helper.said[-1])
+    assert until(app, lambda: helper.said and "pandas" in (helper.said or [""])[-1])
     assert not any("pandas" in str(more) for _, more in written)
 
 

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QStandardPaths, QTimer
 
+from .. import quiet
 from ..control.desktop import bare_desktop
 from ..control.operator import Outcome
 from ..mind import spoken
@@ -232,7 +233,7 @@ class Steps(QObject):
             story.card("open", "table", "Open windows", {"columns": ["Window", "Program"], "rows": [[brief(w["title"])[:110] or "–", (w["app"] or "–")[:60]] for w in there[:14]], "caption": "Say switch to, and a word of its name."}, slot="secondary_right")
             self.host._scene.emit(story.build())
             self.host._speak.emit(f"{len(there)} window{'s' if len(there) != 1 else ''}. {'In front' if len(there) > 1 else 'It is'}: {brief(there[0]['title'])[:80]}.")
-        threading.Thread(target=work, name="aurelia-windows", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-windows", daemon=True))
         return True
 
     # -- dictation

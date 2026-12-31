@@ -79,14 +79,14 @@ class Sightings(QObject):
             self._pictures.clear()
         self._run += 1
         for able in ((SIGN, CALLSIGN), (VEHICLE,)):
-            threading.Thread(target=self._work, args=(self._run, able), name=f"aurelia-look-into-{able[0]}", daemon=True).start()
+            quiet.start(threading.Thread(target=self._work, args=(self._run, able), name=f"aurelia-look-into-{able[0]}", daemon=True))
         self._ended = 0.0
-        if self._closer is None or not self._closer.is_alive():
+        if not quiet.under_way(self._closer):
             self._closer = threading.Thread(target=self._go_through, name="aurelia-look-closely", daemon=True)
-            self._closer.start()
-        if (os.cpu_count() or 1) >= TWO_FROM and (self._beside is None or not self._beside.is_alive()):
+            quiet.start(self._closer)
+        if (os.cpu_count() or 1) >= TWO_FROM and not quiet.under_way(self._beside):
             self._beside = threading.Thread(target=self._go_through, args=(True,), name="aurelia-look-closely-too", daemon=True)
-            self._beside.start()
+            quiet.start(self._beside)
 
     def _calm(self) -> bool:
         """Whether nothing plays that a second reader could make stutter: the video is halted, or it is over and little else goes on."""

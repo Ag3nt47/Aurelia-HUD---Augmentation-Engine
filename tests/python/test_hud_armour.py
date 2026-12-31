@@ -107,14 +107,14 @@ def test_without_a_model_here_her_own_orders_go_on(app, hud, server):
     main.close()
     hud.there = False
     hud.hear("What do you make of the plan so far?", typed=True)
-    assert until(app, lambda: hud.said and "no model on this computer can take over" in hud.said[-1], 8)
+    assert until(app, lambda: hud.said and "no model on this computer can take over" in (hud.said or [""])[-1], 8)
     assert until(app, lambda: hud.talk.brain is None) and hud.features.tag() == "NO MODEL" and count(hud, "fallback") == 1
     hud.hear("what time is it", typed=True)
-    assert until(app, lambda: hud.said[-1].startswith("It is") or ":" in hud.said[-1])
+    assert until(app, lambda: (hud.said or [""])[-1].startswith("It is") or ":" in (hud.said or [""])[-1])
     hud.hear("compare these", typed=True)                               # with a model this is the model's; now it is hers
     assert "nothing yet that belongs together" in hud.said[-1]
     hud.hear("What do you make of the plan so far, then?", typed=True)
-    assert until(app, lambda: hud.said[-1] == "The line is down, and that needs a model. Ask me again when it is back.")
+    assert until(app, lambda: (hud.said or [""])[-1] == "The line is down, and that needs a model. Ask me again when it is back.")
     hud.there = True
     hud.armour.heard("hm")                                              # somebody talks to her: she looks at once
     assert until(app, lambda: hud.talk.brain is hud.armour.armour) and hud.features.tag() == ""
@@ -126,12 +126,12 @@ def test_work_offline_and_back(app, hud, server):
     hud.think_with(far(main.url))
     hud.hear("Work offline.", typed=False)
     assert fetch.held                                                   # at once, before any word
-    assert until(app, lambda: hud.said and hud.said[-1] == "I work offline now. I think with near:4b on this computer, and look nothing up.")
+    assert until(app, lambda: hud.said and (hud.said or [""])[-1] == "I work offline now. I think with near:4b on this computer, and look nothing up.")
     assert hud.kept["offline"] is True and hud.features.tag() == "WORKING OFFLINE"
     hud.hear("What do you make of my secret plan?", typed=True)
     assert until(app, lambda: "From here." in hud.said, 8) and main.seen == []
     hud.hear("are you online?", typed=True)
-    assert until(app, lambda: hud.said[-1].startswith("No. I am working offline, as you asked. I think with near:4b"))
+    assert until(app, lambda: (hud.said or [""])[-1].startswith("No. I am working offline, as you asked. I think with near:4b"))
     hud.hear("go back online", typed=True)
     assert not fetch.held and hud.kept["offline"] is False and "stays on this computer" in hud.said[-1]
     hud.hear("What do you make of the weather plan?", typed=True)
@@ -142,9 +142,9 @@ def test_offline_without_a_model_here(app, hud, server):
     main = server()
     hud.think_with(far(main.url))
     hud.hear("go offline", typed=True)
-    assert until(app, lambda: hud.said and "There is no model on this computer" in hud.said[-1]) and hud.talk.brain is None
+    assert until(app, lambda: hud.said and "There is no model on this computer" in (hud.said or [""])[-1]) and hud.talk.brain is None
     hud.hear("What do you make of the plan so far?", typed=True)
-    assert until(app, lambda: hud.said[-1].startswith("I am working offline, and that needs a model")) and main.seen == []
+    assert until(app, lambda: (hud.said or [""])[-1].startswith("I am working offline, and that needs a model")) and main.seen == []
 
 
 def test_working_offline_outlives_a_restart(app, hud, server):
@@ -164,7 +164,7 @@ def test_are_you_online_is_looked_up_now(app, hud, server, there, why, said):
     hud.think_with(far(server().url))
     hud.armour.armour.why, hud.there = why, there
     hud.hear("Are you online?", typed=True)
-    assert until(app, lambda: hud.said and hud.said[-1].startswith(said)), hud.said
+    assert until(app, lambda: hud.said and (hud.said or [""])[-1].startswith(said)), hud.said
 
 
 def test_switched_off_the_chosen_model_is_as_it_was_and_the_talk_goes_on(app, hud, server):
@@ -195,7 +195,7 @@ def test_what_works_offline_is_looked_up_and_shown(app, hud, server):
     scenes = []
     hud.armour.show = lambda story: scenes.append(str(story.build()))
     hud.hear("What works offline?", typed=True)
-    assert until(app, lambda: hud.said and hud.said[-1].startswith("Offline I can")) and "thinking needs a model here" in hud.said[-1]
+    assert until(app, lambda: hud.said and (hud.said or [""])[-1].startswith("Offline I can")) and "thinking needs a model here" in (hud.said or [""])[-1]
     assert "ollama pull" in scenes[0] and "not without the line" in scenes[0]
 
 
@@ -209,15 +209,15 @@ def test_looking_up_says_that_it_is_offline_and_gives_what_was_kept(app, hud, tm
     up = []
     hud.research._show = lambda scene: up.append(str(scene))
     hud.hear("look up lion", typed=True)
-    assert until(app, lambda: hud.said and hud.said[-1].startswith("The internet is out of reach just now, so I cannot look up lion. This is what I kept from ")) and until(app, lambda: up)
+    assert until(app, lambda: hud.said and (hud.said or [""])[-1].startswith("The internet is out of reach just now, so I cannot look up lion. This is what I kept from ")) and until(app, lambda: up)
     fetch.held = True
     hud.hear("look up sea lion", typed=True)
-    assert until(app, lambda: hud.said[-1] == "I am working offline, so I cannot look up sea lion. I have kept something on lion. Shall I show it?")
+    assert until(app, lambda: (hud.said or [""])[-1] == "I am working offline, so I cannot look up sea lion. I have kept something on lion. Shall I show it?")
     up.clear()
     hud.hear("yes", typed=True)
     assert until(app, lambda: up)
     hud.hear("look up quasar", typed=True)
-    assert until(app, lambda: "I have nothing kept on it" in hud.said[-1])
+    assert until(app, lambda: "I have nothing kept on it" in (hud.said or [""])[-1])
     good, words = hud.research.tell_model("quasar")
     assert not good and "working offline" in words
     good, words = hud.research.tell_model("lion")
@@ -228,7 +228,7 @@ def test_the_news_says_why_there_is_none(app, hud):
     hud.features.start()
     fetch.held = True
     hud.research.proof.desk.headlines("cargo ships")
-    assert until(app, lambda: hud.said and hud.said[-1] == "I am working offline, so I cannot fetch the news.")
+    assert until(app, lambda: hud.said and (hud.said or [""])[-1] == "I am working offline, so I cannot fetch the news.")
 
 
 @pytest.mark.parametrize("said, order", [
@@ -293,7 +293,7 @@ def test_one_silent_weather_service_is_not_told_as_the_line(app, hud, monkeypatc
         return b"{}"
     monkeypatch.setattr(fetch, "_ask", ask)
     hud.guide._weather(SimpleNamespace(name="Paris", lat=48.9, lon=2.4))
-    assert until(app, lambda: hud.said) and hud.said[-1] == "I cannot get the weather for Paris just now."
+    assert until(app, lambda: hud.said) and (hud.said or [""])[-1] == "I cannot get the weather for Paris just now."
 
 
 def test_ears_that_do_not_load_close_the_microphone_and_say_so_once(app, helper):

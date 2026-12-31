@@ -20,6 +20,7 @@ from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 
+from .. import quiet
 from ..control.operator import Ask
 from ..mind.commands import Command
 from ..providers import noca as provider
@@ -144,7 +145,7 @@ class Noca(QObject):
                 log.warning("NOCA could not be asked: %s", error)
                 reply = {"ok": False, "operation": operation, "error": {"code": "failed", "message": str(error)[:300]}}
             self._replied.emit(request, reply, then)
-        threading.Thread(target=work, name="aurelia-noca", daemon=True).start()
+        quiet.start(threading.Thread(target=work, name="aurelia-noca", daemon=True))
 
     def _on_reply(self, request: dict, reply: dict, then: Callable[[dict, dict], None]) -> None:
         self.host.research.record.add("noca", operation=request.get("operation"), target=request.get("target"), task=request.get("task_id"), ok=reply["ok"],
