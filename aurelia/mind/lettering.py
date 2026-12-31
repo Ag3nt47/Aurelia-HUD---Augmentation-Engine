@@ -64,7 +64,10 @@ class Mark:
 
     @property
     def text(self) -> str:
-        return max(self.readings, key=lambda said: (self.readings[said][0] * self.readings[said][1], self.readings[said][1], len(said)))
+        best = max(self.readings, key=lambda said: (self.readings[said][0] * self.readings[said][1], self.readings[said][1], len(said)))
+        # A gap between two words is missed far more easily than one is seen where there is none.
+        apart = [said for said, (_, good) in self.readings.items() if flat(said) == flat(best) and flat(said).isalpha() and good >= 0.85]
+        return max(apart, key=lambda said: said.count(" "), default=best) if best.count(" ") == 0 else best
 
     @property
     def best(self) -> float:
@@ -72,8 +75,8 @@ class Mark:
 
     @property
     def sure(self) -> bool:
-        times, good = self.readings[self.text]
         said = flat(self.text)
+        times, good = max(self.readings[text] for text in self.readings if flat(text) == said)
         if said.isdigit() and len(said) <= 3 and good < 0.93:
             return False                        # the edge of a door is an 11 and a 28, and M10 in lamps a 104: the same each time
         if len(self.moments) >= 2 and good >= 0.75:
@@ -109,11 +112,12 @@ def _one(a: str, b: str) -> bool:
 
 
 def _part_of_one(mark: Mark, others: Iterable[Mark]) -> bool:
-    """A number that is the beginning or the end of a longer one, cut off by the edge: 905 of 9055. Or the same number with one figure
+    """A word that is a piece of a longer one read there too: LIN, LINE and KING LINE of VIKING LINE. A number that is the beginning or the end of a longer one, cut off by the edge: 905 of 9055. Or the same number with one figure
     wrong, read less often and less well: 0055."""
     said = flat(mark.text)
     if not said.isdigit():
-        return False
+        return said.isalpha() and any(other is not mark and (said in (full := flat(other.text)) and len(full) > len(said) and full.isalpha() or full == said and other.text.count(" ") > mark.text.count(" "))
+                                      for other in others)
     for other in others:
         full = flat(other.text)
         if other is mark or not full.isdigit() or len(full) < 4:

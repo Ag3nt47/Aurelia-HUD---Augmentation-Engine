@@ -20,10 +20,12 @@ from ...mind.commands import Command
 from ...mind.lettering import ALOFT, LINE, NUMBER, SAYS, TO
 from ...mind.sightings import VEHICLE
 from ...spatial.storyteller import Story
+from ..research import EVERYDAY
 from ..sightings import jpeg
 from . import Feature
 
 LARGE = 240                 # pixels: from this length on a vehicle nobody pointed at is worth the card
+LARGE_CAR = 420             # and a car, of which there are many and little is to be told
 STAYS_S = 10.0              # one keeps the card at least so long, unless another is locked on to
 UNSEEN_S = 25.0             # and so long after it went by
 GONE_S = 6.0
@@ -58,6 +60,7 @@ class VehicleScan(Feature):
         self._lines: dict[tuple, Optional[lines.Line]] = {}     # what the map said, also that it knew nothing
         self._silent: set[tuple] = set()        # asked, and no answer came: once more in a minute
         self._firms: dict[str, str] = {}
+        self._sorts: dict[str, dict[str, str]] = {}
         self._busy: set[Any] = set()
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -97,15 +100,35 @@ class VehicleScan(Feature):
         number = self.hud.research.follower.tracker.locked
         return next((one for one in self._known() if f"v{number}" in one.keys), None) if number is not None else None
 
+    def _under_pointer(self) -> Any:
+        """The vehicle the pointer is on. Nobody has to wait for the lock to see its card."""
+        follower = self.hud.research.follower
+        if follower._pointer is None or follower.area is None or follower.covered(*follower._pointer()[:2]):
+            return None
+        on = min((track for track in list(follower.tracker.shown) if not track.lost and follower._is_on(track)), key=lambda track: track.box[2] * track.box[3], default=None)
+        return next((one for one in self._known() if f"v{on.number}" in one.keys), None) if on is not None else None
+
+    def _worth(self, one: Any, now: float) -> tuple:
+        """What says most of itself, then what there is most to tell of, then the largest."""
+        kind, size = self.kind(one), max(one.best.shape[:2])
+        there = now - one.last < 4.0
+        return (there, bool(one.written.get(LINE)) + bool(one.written.get(NUMBER)) + bool(self._sort(one)), kind != "car", size // 200)
+
+    @staticmethod
+    def _sort(one: Any) -> str:
+        """What it is more closely than its kind: a model, or a sort there is something to say of, as a steam locomotive."""
+        return one.name if one.name and (vehicles.exact(one.name) or one.name.lower() not in EVERYDAY) else ""
+
     def _choose(self, now: float) -> Any:
-        if (locked := self._locked()) is not None and id(locked) not in self._closed:
-            return locked
+        for one in (self._locked(), self._under_pointer()):
+            if one is not None and id(one) not in self._closed:
+                return one
         if self.one is not None and now - self._since < STAYS_S:
             return self.one
-        tells = lambda one: (bool(one.written.get(LINE)), bool(one.written.get(NUMBER)), vehicles.exact(one.name) if one.name else False)       # noqa: E731
-        there = [one for one in self._known() if id(one) not in self._closed and now - one.last < 4.0 and max(one.best.shape[:2]) >= LARGE and (any(tells(one)) or self.kind(one) in RUNS)]
-        best = max(there, key=lambda one: (*tells(one), one.last), default=None)
-        if best is None or self.one is not None and tells(best) <= tells(self.one) and now - self.one.last < UNSEEN_S:
+        there = [one for one in self._known() if id(one) not in self._closed and now - one.last < 4.0
+                 and max(one.best.shape[:2]) >= (LARGE_CAR if self.kind(one) == "car" and not self._sort(one) else LARGE)]
+        best = max(there, key=lambda one: (*self._worth(one, now), one.last), default=None)
+        if best is None or self.one is not None and self._worth(best, now) <= self._worth(self.one, now):
             return self.one
         return best
 
@@ -183,6 +206,14 @@ class VehicleScan(Feature):
                 else:
                     self._lines[key] = found[0]
             self.work(lambda: (lines.find(key[0], key[1], key[2:]),), heard)
+        sort = self._sort(self.one)
+        if sort and not vehicles.exact(sort) and sort not in self._sorts and f"sort {sort}" not in self._busy:
+            self._busy.add(f"sort {sort}")
+
+            def sorted_out(found: Any) -> None:
+                self._busy.discard(f"sort {sort}")
+                self._sorts[sort] = {**({"What it is": found.line} if found.line else {}), **dict(list(found.facts.items())[:3])} if found is not None else {}
+            self.work(lambda: self.hud.research.scholar.lookup.about(sort, "vehicle", news=False), sorted_out)
         firm = self._operator()
         if firm and firm not in self._firms and firm not in self._busy:
             self._busy.add(firm)
@@ -208,17 +239,22 @@ class VehicleScan(Feature):
         def step(key: str, title: str, state: str, said: str = "") -> None:
             out.append({"id": key, "title": title, "state": state, **({"output": said[:300]} if said else {})})
         step("scan", f"Scan the {kind}", "done" if one.done or one.name else "doing", " ".join(filter(None, (one.colour, kind))) or one.text)
-        sure = bool(one.name) and vehicles.exact(one.name)
-        if kind in RUNS:
+        sort = self._sort(one)
+        sure = bool(sort) and vehicles.exact(sort)
+        rails = kind in RUNS and not re.search(r"locomotive|steam", sort, re.IGNORECASE)      # an old engine has no line and no destination
+        if sort and not sure:
+            step("sort", "What kind", "done", sort)
+        if rails:
             read = [f"{what} {one.written[key]}" for what, key in (("line", LINE), ("number", NUMBER), ("to", TO)) if one.written.get(key)]
-            step("marks", "Line and number", "done" if read else "failed" if late else "doing", ", ".join(read) or ("not readable so far" if late else ""))
-        else:
-            step("model", "Make and model", "done" if sure else "failed" if late else "doing", one.name if sure else f"{one.name}, I can't tell which one".lstrip(", ") if late else "")
+            step("marks", "Line and number", "done" if read else "skipped" if late else "doing", ", ".join(read) or ("not readable so far" if late else ""))
+        elif kind in ("car", "truck", "van", "motorcycle") or sure:
+            body = f"{one.name}, " if one.name and one.name.lower() != kind else ""
+            step("model", "Make and model", "done" if sure else "skipped" if late else "doing", sort if sure else f"{body}I can't tell which one" if late else "")
         if says := one.written.get(SAYS, ""):
             step("says", "Written on it", "done", says)
         if land := one.rows.get("Plate", ""):
             step("plate", "Number plate", "done", f"from {land}. I don't look plates up")
-        if kind in RUNS:
+        if rails and (one.written.get(LINE) or not late):
             key, line = self._key(), self._line()
             if key is None:
                 known = one.written.get(LINE)
@@ -228,14 +264,14 @@ class VehicleScan(Feature):
             else:
                 step("line", "Where it runs", *(("failed", "the open map does not answer") if key in self._silent else ("doing",)))
         firm = self._operator()
-        if firm and (self._firms.get(firm, "?") or kind in RUNS - {"train"} or self._line() is not None):      # a word that turned out to be no company is dropped
+        if firm and (self._firms.get(firm, "?") or rails and kind != "train" or self._line() is not None):      # a word that turned out to be no company is dropped
             step("firm", "Who runs it", "done" if firm in self._firms or not online else "doing", ": ".join(filter(None, (firm, self._firms.get(firm, "")))))
         look = self._closer()
-        found = {**one.rows, **({**look.rows, **look.deeper} if look is not None else {})}
+        found = {**self._sorts.get(sort, {}), **one.rows, **({**look.rows, **look.deeper} if look is not None else {})}
         found.pop("What it is" if "In short" in found else "In short", None)
         facts = [str(value) if label in ("What it is", "In short") else f"{label}: {value}" for label, value in found.items() if label not in NOT_TOLD]
-        if sure or facts:
-            step("facts", "What is known of it", "done" if facts else "failed" if late or not online else "doing", ". ".join(fact.rstrip(".") for fact in facts[:6]))
+        if facts or sort and online and not late:
+            step("facts", "What is known of it", "done" if facts else "doing", ". ".join(fact.rstrip(".") for fact in facts[:6]))
         return out
 
     def _links(self) -> dict[str, tuple[str, str]]:

@@ -150,3 +150,10 @@ def test_what_looks_like_an_aircrafts_number():
     from aurelia.mind.tails import may_be
     assert all(may_be(text) for text in ("9N-AIY", "GN-AIV", "AIN-NG", "一AIN", "D–AIXA"))
     assert not any(may_be(text) for text in ("U-Bahn", "Drive-in", "EXIT", "Wi-Fi", "T-Mobile"))
+
+
+def test_the_pieces_of_a_ships_name_are_the_name():
+    letters = Lettering()
+    for at, texts in ((0.0, ("LIN", "VIKING LINE")), (1.0, ("LINE", "VIKINGLINE")), (2.0, ("KING LINE", "VIKING LINE")), (3.0, ("LIN", "LINE")), (4.0, ("VIKINGLINE",))):
+        letters.on_vehicle(1, "boat", [Written(text, 0.97, (100 * n, 50), (90, 30), 0.0) for n, text in enumerate(texts, 1)], at)
+    assert letters.rows(1) == {"Written on it": "VIKING LINE"}

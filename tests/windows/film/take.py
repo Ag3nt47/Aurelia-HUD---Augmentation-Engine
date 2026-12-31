@@ -1475,7 +1475,7 @@ def main():
     move(960, 640, 0.2)
     print("DIGITIZER", user.GetSystemMetrics(94), "MOUSE", user.GetSystemMetrics(19), flush=True)
     told = open(OUT / "ffmpeg.log", "w")
-    camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "take.mkv")],
+    camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", os.environ.get("FILM_FPS", "30"), "-draw_mouse", "1", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "take.mkv")],
                               creationflags=subprocess.HIGH_PRIORITY_CLASS,         # what is filmed may wait, the camera may not
                               stdin=subprocess.PIPE, stdout=told, stderr=told)
     def tidy():                             # Windows wants to talk about its paging file

@@ -90,9 +90,9 @@ def test_a_map_that_does_not_answer_is_not_taken_for_one_that_knows_no_such_line
 
 
 def test_a_car_shows_its_make_and_never_its_plate(app, helper, scan, monkeypatch):  # noqa: F811
-    one = seen(scan, 2, "grey car", "grey")
+    one = seen(scan, 2, "grey car", "grey", size=(200, 330))
     scan._look()
-    assert scan.one is None                     # a car nobody pointed at, and of which nothing is known, is not worth the card
+    assert scan.one is None                     # a small one that nobody points at, and of which nothing is known, is not worth the card
     one.name, one.done, one.rows = "Volkswagen Golf", True, {"Plate": "Germany", "What it is": "A small family car", "Made by": "Volkswagen"}
     scan._look()
     steps = {step["id"]: step.get("output", "") for step in scan.steps()}
@@ -129,6 +129,33 @@ def test_what_her_closer_look_found_goes_into_the_card_and_no_second_window_stan
     finally:
         monkey.standing = before
     assert helper.research._scanned("car") and not helper.research._scanned("dog") and not helper.research._scanned("airplane")
+
+
+def test_an_old_engine_is_told_of_as_what_it_is_and_takes_the_card_from_a_parked_car(app, scan, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(scan.hud.research.scholar.lookup, "about", lambda name, sort="", news=True: SimpleNamespace(line="An engine that runs on steam.", facts={"Invented": "1804"}))
+    car = seen(scan, 1, "grey car", "grey", done=True)
+    scan._look()
+    assert scan.one is car
+    engine = seen(scan, 2, "black train", "black", name="steam locomotive", done=True)
+    scan._since -= 60
+    scan._look()
+    assert scan.one is engine and until(app, lambda: scan._sorts)
+    steps = {s["id"]: s.get("output", "") for s in scan.steps()}
+    assert steps["sort"] == "steam locomotive" and steps["facts"] == "An engine that runs on steam. Invented: 1804" and "marks" not in steps and "line" not in steps
+
+
+def test_the_vehicle_under_the_pointer_has_the_card_before_the_lock(scan, monkeypatch):
+    seen(scan, 1, "yellow tram", "yellow", written={"Line": "M10"}, done=True)
+    car = seen(scan, 2, "grey car", "grey", size=(60, 90))
+    follower = scan.hud.research.follower
+    monkeypatch.setattr(follower, "_pointer", lambda: (50, 50, 0.0))
+    monkeypatch.setattr(follower, "area", (0, 0, 800, 600))
+    monkeypatch.setattr(follower, "covered", lambda x, y: False)
+    monkeypatch.setattr(follower, "_scale", 1.0)
+    monkeypatch.setattr(follower.tracker, "tracks", follower.tracker.tracks, raising=False)
+    monkeypatch.setattr(type(follower.tracker), "shown", property(lambda self: [SimpleNamespace(number=2, lost=False, box=(0, 0, 100, 100))]), raising=False)
+    scan._look()
+    assert scan.one is car
 
 
 def test_one_card_at_a_time_and_what_is_locked_on_to_comes_first(app, helper, scan):  # noqa: F811

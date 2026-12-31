@@ -36,7 +36,7 @@ VIDEOS = {
 }
 #: The computer that films has no graphics card and draws, records and plays the video on four cores besides: there a street goes by
 #: at half its speed, and the film is cut at twice that. Whoever shows the film has to say so.
-HALF = {"steam", "rally", "motorway", "berlin", "crossing", "lyon", "hanoi", "vancouver"}
+HALF = {"ferry", "steam", "rally", "motorway", "berlin", "crossing", "lyon", "hanoi", "vancouver"}
 # Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
 PHOTOS = {"apron": "Ural Airbus A321 VQ-BKG Ben Gurion 2019 (01)", "stairs": "QantasLink Boeing 717 Port Hedland 2012 (1)"}
 NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
@@ -755,4 +755,5 @@ take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; an
 if __name__ == "__main__":
     import sys
     os.environ["FILM_ALSO"] = " ".join(also for part, also in ALSO.items() if not sys.argv[2:] or part in sys.argv[2:]) + " reader_fine"
+    os.environ.setdefault("FILM_FPS", "24")      # its videos play at half their speed and are shown at the whole: 48 pictures a second are left of 24
     take.main()

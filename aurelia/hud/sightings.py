@@ -75,6 +75,7 @@ class Sightings(QObject):
             self.lettering.clear()
             self.moments.clear()
             self.street, self.agree = "", []
+            self.host._back.emit("aurelia-signs")       # the list that was asked for told of the video before
             self._video += 1
             self._pictures.clear()
         self._run += 1
@@ -558,7 +559,9 @@ class Sightings(QObject):
         if not research.abilities.has("reader"):
             return
         fine = research.abilities.has("reader_fine")
-        read = [[w for w in research.nets.writing(view, 0.6, longest=1600, letters=self.letters(), fine=fine and now not in ALOFT) if not research.is_hers(w)]
+        own = {lettering.flat(word) for word in (one.title, one.text, f"{one.colour} {one.name}")}       # her own tag over it, cut off or not
+        read = [[w for w in research.nets.writing(view, 0.6, longest=1600, letters=self.letters(), fine=fine and now not in ALOFT)
+                 if not research.is_hers(w) and not (len(lettering.flat(w.text)) >= 6 and any(lettering.flat(w.text) in word for word in own))]
                 for _, view in list(one.views[:2])]
         for number in [int(key[1:]) for key in list(one.keys)]:
             for n, written in enumerate(read):

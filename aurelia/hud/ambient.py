@@ -605,7 +605,7 @@ class Ambient(QObject):
         self.research.record.add("video placed", place=where.name, how=where.how, lat=round(where.lat, 4), lon=round(where.lon, 4))
         self._put_place()
         self.research.proof.earth.warm()           # in case the globe is asked for: it opens at once then
-        if self.research.scholar.online:
+        if self.research.scholar.online and not where.wide:       # what is new in a whole country has nothing to do with the street in the video
             quiet.start(threading.Thread(target=self._fetch_news, args=(premises.bare_name(where.name),), name="aurelia-video-news", daemon=True))
 
     def _fetch_news(self, town: str) -> None:
