@@ -565,6 +565,11 @@ def tell(text, stay=4.0, most=25):
     mark("told", text=text)
     keys("ctrl", "alt", "space")
     time.sleep(0.9)
+    began = time.time()
+    while where().get("bar") is False and time.time() - began < 8:      # a person looks whether the bar is there before typing
+        time.sleep(0.2)
+    if time.time() - began > 0.5:
+        mark("the bar was late", after=round(time.time() - began + 0.9, 1))
     write(text)
     time.sleep(0.5)
     keys("enter")

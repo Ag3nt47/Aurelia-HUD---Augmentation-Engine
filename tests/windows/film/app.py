@@ -110,11 +110,43 @@ def saved(self, picture, at, still=()):
 
 
 flight.Flights.next = saved
+STILL_S = 0.5
+
+
+def watch_for_freezes(owner):
+    """Whenever her own thread does nothing for half a second, what it is at just then goes into the log: a HUD that stands still."""
+    import logging
+    import threading
+    import traceback
+    from PySide6.QtCore import QTimer
+    log, main, beat = logging.getLogger("aurelia.freeze"), threading.get_ident(), [time.monotonic()]
+    timer = QTimer(owner)
+    timer.timeout.connect(lambda: beat.__setitem__(0, time.monotonic()))
+    timer.start(50)
+
+    def watch():
+        while True:
+            time.sleep(0.1)
+            since = beat[0]
+            if time.monotonic() - since < STILL_S:
+                continue
+            at = []
+            while beat[0] == since:
+                frame = sys._current_frames().get(main)
+                if frame is not None and len(at) < 40:
+                    at.append(" < ".join(f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in reversed(traceback.extract_stack(frame)[-6:])))
+                time.sleep(0.25)
+            most = max(set(at), key=at.count) if at else ""
+            log.warning("STOOD STILL %.1f s, %d of %d times at: %s", beat[0] - since, at.count(most), len(at), most)
+    threading.Thread(target=watch, name="freeze-watch", daemon=True).start()
+
+
 begin = assistant.Assistant.start
 
 
 def started(self, *a, **k):
     out = begin(self, *a, **k)
+    watch_for_freezes(self)
     self._heard.connect(lambda text, addressed: note(kind="heard", text=text, addressed=addressed))    # beside her own listener, never in its place
 
     def tell():
@@ -129,6 +161,7 @@ def started(self, *a, **k):
                             at[f"{name}/{part}#{key}"] = [spot.x(), spot.y()]
             # Which of her buttons was pressed, by its window: a press that arrived shows here.
             at["chosen"] = {f"{name}/{part}": frame.content.chosen for name, story in self.manager.stories.items() for part, frame in story.frames.items() if getattr(frame.content, "chosen", None)}
+            at["bar"] = bool(self.bar.isVisible() and self.bar.isActiveWindow())
             at["to_read"] = self.research.sightings.unseen
             board = getattr(self.features.all.get("report"), "board", None)
             at["board"] = [*board.geometry().getRect()] if board is not None and board.isVisible() else None
