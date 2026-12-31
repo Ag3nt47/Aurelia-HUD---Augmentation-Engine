@@ -476,7 +476,7 @@ def report(name, long=7.0):
     time.sleep(4.0)
     while time.time() < ends and where().get("to_read"):
         time.sleep(0.5)
-    mark("caught up", name=name, after=round(time.time() - began, 1), left=where().get("to_read"))      # how long each took stands in her log
+    mark("caught up", name=name, after=round(time.time() - began, 1), left=where().get("to_read"))      # how long each picture took stands in her log
     keys(" ")
     time.sleep(1.5)
     if not press("aurelia-video-place", "go", "report", 0.6):

@@ -134,3 +134,19 @@ def test_a_number_read_once_on_the_tram_and_once_beside_it_is_the_trams():
     assert "9060" not in mine.by_themselves()
     mine.on_vehicle(2, "tram", [piece("9061", 300, 400, 0.85)], 9.0)      # another figure is another tram
     assert mine.rows(2) == {}
+
+
+def test_a_tail_number_read_once_on_the_plane_is_borne_out_by_what_was_read_beside_it():
+    mine = Lettering()
+    mine.on_vehicle(1, "airplane", [piece("9N-AIY", 300, 400, 0.95)], 1.0)
+    mine.on_vehicle(2, "airplane", [piece("9N-AFX", 300, 400, 0.95)], 1.0)
+    assert mine.tail(1) == ""
+    for at in (3.0, 5.0):
+        mine.by_itself(piece("9N-AIY", 310, 400, 0.9), at)
+    assert mine.tail(1) == "9N-AIY" and mine.tail(2) == ""
+
+
+def test_what_looks_like_an_aircrafts_number():
+    from aurelia.mind.tails import may_be
+    assert all(may_be(text) for text in ("9N-AIY", "GN-AIV", "AIN-NG", "一AIN", "D–AIXA"))
+    assert not any(may_be(text) for text in ("U-Bahn", "Drive-in", "EXIT", "Wi-Fi", "T-Mobile"))

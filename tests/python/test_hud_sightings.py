@@ -211,3 +211,16 @@ def test_her_own_tags_are_no_signs():
     from aurelia.hud.sightings import _LABEL
     assert all(_LABEL.search(text) for text in ("[VID] gre", "[IMG#", '[vpl ere"', "and 2 more", "[IMG] Lukla"))
     assert not any(_LABEL.search(text) for text in ("Bed and Breakfast", "[A] Exit", "9N-AIY", "Rooms and more"))
+
+
+def test_a_number_beside_the_planes_box_is_the_planes_and_no_sign(playing):
+    from aurelia.mind.nets import Written
+    mine = playing.sightings
+    mine.begin("Lukla", False)
+    picture, now = np.full((1080, 1920, 3), 90, np.uint8), time.monotonic()
+    mine.album.vehicle(1, "white airplane", "white", picture[:300, :600], now, 180000.0)
+    for n, said in enumerate(("9N-AIY", "GN-AIV", "9N-AIY", "9N-AIY")):
+        mine.read([Written(said, 0.95, (900, 500), (200, 40), 0.0)], {}, picture, now + n, [("airplane", (300, 300, 550, 300), 1)] if n % 2 == 0 else [])
+    assert mine.album.of("v1").tail == "9N-AIY"
+    assert not [one.text for one in mine.album.all if one.kind == "sign"]
+    mine.end()

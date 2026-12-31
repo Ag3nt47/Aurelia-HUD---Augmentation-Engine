@@ -146,7 +146,7 @@ def garbled(text: str) -> bool:
     """Whether a reading of several words is mostly bits of words: "-Jgl SL Soutn shExp West"."""
     if re.search(r"\w\.html?\b|:\d{4}/|^https?:", text):
         return True                             # the address of a page, read off the browser
-    if len(re.findall(r"[\u3400-\u9fff]", text)) == 1 and len(re.findall(r"[A-Za-z0-9]", text)) >= 4:
+    if len(re.findall(r"[\u3400-\u9fff]", text)) == 1 and len(re.findall(r"[A-Za-z0-9]", text)) >= 3:
         return True                             # one Chinese character amid Latin letters: a drawing beside them
     if re.fullmatch(r"[a-z]{1,3}(?: [a-z]{1,3})+", text.strip()):
         return True                             # "ne ane": bits of a word, and nothing else

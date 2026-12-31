@@ -130,6 +130,13 @@ def one_misread(a: str, b: str) -> bool:
     return rest == same and len(mark) == len(other) and sum(x != y for x, y in zip(mark, other)) == 1
 
 
+def may_be(text: str) -> bool:
+    """Whether this looks like an aircraft's number, read right or not: "9N-AIY", and also "GN-AIV" and the "AIN-N6" of one that
+    stands on its head under a wing. Where aircraft are about, that is no sign."""
+    said = _DASH.sub("-", text.strip().replace("一", "-"))
+    return bool(re.fullmatch(r"[A-Z0-9]{0,3}-[A-Z0-9]{2,5}", said)) and len(said) >= 4
+
+
 def agreed(readings: Iterable[tuple[str, int, float]]) -> str:
     """The number several hazy readings of one aircraft have between them: each with how often and how well it was read.
     "9N-AFXE", "ON-AFXE" and "BN-AFXE" are 9N-AFX with the edge of a door behind it. What stands after the dash must have been read

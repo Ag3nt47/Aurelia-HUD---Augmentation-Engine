@@ -157,7 +157,8 @@ class Lettering:
             if self.on_vehicle(number, kind, pieces, at):
                 touched.add(number)
         for one in rest:                        # it stands there by itself too: it was behind the vehicle, not on it
-            self._not_on(one.text)
+            if not tails.may_be(one.text):      # but an aircraft's number is on the aircraft, also where the box around it was late
+                self._not_on(one.text)
         return rest, touched
 
     def on_vehicle(self, number: int, kind: str, pieces: Sequence[Any], at: float) -> bool:
@@ -207,7 +208,17 @@ class Lettering:
             if self._kind.get(number) not in ALOFT:
                 return ""
             said = [(text, times, good) for mark in self._on.get(number, ()) for text, (times, good) in mark.readings.items()]
-        return tails.agreed(said)
+            all_ = [(text, times, good) for marks in (*(marks for other, marks in self._on.items() if self._kind.get(other) in ALOFT), self.loose)
+                    for mark in marks for text, (times, good) in mark.readings.items()]
+        if own := tails.agreed(said):
+            return own
+        # Read plainly on this one once, and by all that was read in this video it is a number that is there.
+        for text, _, good in sorted(said, key=lambda reading: -reading[2]):
+            if good >= 0.85 and (plain := tails.number(text)) and "-" in plain:
+                rest = plain.split("-")[1]
+                if tails.agreed(r for r in all_ if flat(r[0]).endswith(rest)) == plain:
+                    return plain
+        return ""
 
     def support(self, text: str) -> float:
         """How often and how well something was read, on whatever: which of two readings of one thing is the right one."""

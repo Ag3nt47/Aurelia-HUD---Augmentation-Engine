@@ -200,6 +200,13 @@ class Sightings(QObject):
             score, tall = sum(p.score for p in pieces) / len(pieces), max(p.size[1] for p in pieces)
             if makers_mark(" ".join(lines), (left + right) / 2 / width, (top + bottom) / 2 / height, tall / height):
                 continue
+            if len(lines) == 1 and len(pieces) == 1 and tails.may_be(lines[0]) and (tails.number(lines[0]) or self._aloft(at)):
+                plane = self._whose(pieces[0], carriers, at)          # an aircraft's number, where the box around the aircraft was not over it
+                if plane is None:
+                    self.lettering.by_itself(pieces[0], at)
+                elif self.lettering.on_vehicle(*plane, pieces, at):
+                    self._written_on(plane[0])
+                continue
             if not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) or everyday(line) for line in lines):
                 for one in pieces:              # no sign, and written there all the same: a platform's number, a line, three letters
                     self.lettering.by_itself(one, at)
@@ -207,9 +214,6 @@ class Sightings(QObject):
             for one in pieces:
                 if signs.figure(one.text):      # the number beside a name: a house, a bus stop's lines
                     self.lettering.by_itself(one, at)
-            if len(lines) == 1 and "-" in lines[0] and tails.number(lines[0]):       # an aircraft's number, where she had no box around the aircraft
-                self.lettering.by_itself(pieces[0], at)
-                continue
             if garbled(" ".join(lines)) or re.search(r"[|→←↑↓⇒]", " ".join(lines)) and not re.search(r"[^\W\d_]{4,}", " ".join(lines)):
                 continue
             room = 0.35 * tall
@@ -246,6 +250,28 @@ class Sightings(QObject):
         follower = self.research.follower
         up = 1 / max(1e-6, follower._scale)
         return [(t.name, tuple(v * up for v in t.box), t.number) for t in list(follower.tracker.shown) if not t.lost and t.name.lower() in VEHICLES]
+
+    def _aloft(self, at: float) -> list[Sighting]:
+        """The aircraft that were in the video about then."""
+        with self.album.lock:
+            return [one for one in self.album.known(VEHICLE) if not one.nothing and one.first - AROUND_S <= at <= one.last + AROUND_S
+                    and one.text.lower().split()[-1:] and one.text.lower().split()[-1] in {"airplane", "plane", "aircraft", "helicopter", "jet"}]
+
+    def _whose(self, one: Any, carriers: list, at: float) -> Optional[tuple[int, str]]:
+        """The aircraft a number belongs to that stands beside its box, or was read while the box was lost: its number with the follower,
+        and what it is. None when there are several it could be."""
+        x, y = one.middle
+        near = []
+        for name, (left, top, w, h), number in carriers:
+            kind = name.lower().split()[-1] if name else ""
+            if kind in lettering.ALOFT and left - 0.3 * w <= x <= left + 1.3 * w and top - 0.3 * h <= y <= top + 1.3 * h:
+                near.append((number, kind))
+        if len(near) == 1:
+            return near[0]
+        planes = self._aloft(at) if not near else []
+        if len(planes) != 1:
+            return None
+        return max(int(key[1:]) for key in planes[0].keys if key[1:].isdigit()), "helicopter" if "helicopter" in planes[0].text.lower() else "airplane"
 
     def _written_on(self, number: int) -> None:
         """Something new was read on a vehicle: it goes into its line, and an aircraft's number is looked up."""
@@ -641,6 +667,9 @@ def aircraft_line(one: Sighting) -> str:
 
 #: What her own tags begin with, "[VID] grey car", also cut short or misread, and the foot of her lists, "and 2 more".
 _LABEL = re.compile(r"^\[ ?[a-z]{3}(?:\W|$)|^and \d+ more$", re.IGNORECASE)
+
+
+AROUND_S = 4.0          # an aircraft's number read so shortly before or after the aircraft was followed is about that aircraft
 
 
 def signs_kind(text: str) -> str:
