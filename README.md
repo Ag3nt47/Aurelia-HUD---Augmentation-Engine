@@ -27,26 +27,26 @@ python -m pip install -e ".[assistant,natural-voice]"
 aurelia --voice natural
 ```
 
-[What she can do](#the-assistant) · [The full guide](aurelia/hud/README.md) · [Releases](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases)
+[New in 0.6](#new-in-06) · [What she can do](#the-assistant) · [Keys](#keys) · [How well it works](#how-well-it-works) · [The full guide](aurelia/hud/README.md) · [Releases](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases)
 
 **Status: early.** [The assistant](aurelia/hud/README.md) and [storyline scenes](aurelia/spatial/README.md) run today. They
-are tested on a Windows desktop at GitHub with every change, and on Linux. **Not yet measured: a GTX 1060, more than one screen, or a
-real AI model driving her.** She can be wrong while sounding sure, so check what matters. This repository also holds
-the blueprint, the public contracts and the migration tools; the [Roadmap](#roadmap) says what is still planned.
+are tested on a Windows desktop at GitHub with every change to the program, and on Linux. **Not yet tried by us: a GTX 1060 or any other real graphics card, more
+than one screen on Windows, a real microphone, or a real AI model driving her.** She can be wrong while sounding sure, so check what matters. This
+repository also holds the blueprint, the public contracts and the migration tools; the [Roadmap](#roadmap) says what is still planned.
 
-## Unified vision and JARVIS ingestion
+## New in 0.6
 
-Aurelia HUD is the first subsystem of the larger Aurelia platform. The approved direction is to build the augmentation engine first, audit the existing JARVIS application, bridge it temporarily, migrate verified reusable capabilities, then retire the standalone installation only after feature parity, security validation, data migration and rollback tests. Preserve the original repository and Git history as an archive. No JARVIS source has been migrated as part of this documentation update.
-
-Consilium AI, AngeronaSuite and Daedalus remain independent specialized providers connected through scoped Wire Bus interfaces. Future capabilities include natural voice, encrypted local memory, proactive assistance, mission management, named operational protocols, multimodal interaction, cross-device coordination and controlled self-improvement.
-
-**Full specification:** the [Aurelia Unified Master Blueprint](docs/aurelia-unified-master-blueprint.md) is the single reference document. It merges the original master blueprint, the expanded blueprint and the ecosystem consolidation plan, and adds the focus, eye-tracking and instant-analysis design. The [Tool Center release contract](tool-center/v1/README.md) keeps provider discovery separate from signed-installer, compatibility and rollback acceptance.
-
-See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.md) for the fifteen planned subsystems, sixteen companion capabilities, five research pillars, operating modes, autonomy levels, benchmark targets and migration acceptance gates. The [JARVIS migration audit and parity ledger](docs/jarvis-migration-audit.md) pins the first source baseline, maps settings and durable data, and names the evidence required before archive approval. The [JARVIS migration v1 tools](migration/jarvis-v1/README.md) provide deterministic read-only inspection plus backup-bound apply, verify and rollback for non-secret settings, tasks and projects. Imported settings remain staged and the tools have no archive operation.
-
-See the [Aurelia execution roadmap](docs/aurelia-execution-roadmap.md) for current candidate evidence, provider order and the exact acceptance gates required before work is promoted. The implementation phases below describe build order; execution gate numbers are separate.
-
----
+- **[Field report](docs/abilities/field-report.md).** Say *field report*, or press the button under a video's map: all she gathered from the video on one
+  board, with a numbered line for whatever ties two findings together, what does not fit, and what is still open. It can be saved as a file.
+- **Which street this is.** When shops she read on the way stand close together in one street of that town and nowhere else, she names the street and says why.
+- **Signs into English.** Each sign she makes out in a video is kept as a snapshot, read, translated on your computer and looked up, also after it has gone by.
+- **Vehicles, plates and tail numbers.** Cars, trams, boats and aircraft are named from a snapshot of each. A plate is shown beside its car and never looked
+  up. An aircraft's number gives its country, type and airline, and where it is now.
+- **One person at a time.** Point at somebody, and she follows them and lists what they wear, with buttons to find something like it. Never who it is.
+- **Smooth video.** A playing video comes before her own work, and her finders can use the graphics card on Windows.
+- **Fixed places.** The map at the top left, what she is looking into at the right, what is known below the map, the middle free.
+- **[AI sign reader](docs/abilities/sign-reader.md)**, off until you switch it on: signs she cannot make out go to an AI that sees, one on your computer first.
+- **[Abilities with a switch and a guide each](#abilities-with-a-switch-of-their-own)**, from screen memory to small apps, holograms, tool servers and hand gestures.
 
 ## The assistant
 
@@ -54,53 +54,72 @@ A reticle takes the place of the mouse pointer and snaps onto the word, line, co
 it. Talk or type to it: it answers, can be interrupted, draws on the screen, and operates the computer
 with your approval.
 
+### Seeing and finding out
+
 | | |
 |---|---|
-| **Knows what it sees** | Rest on a photo, a video or a drawing: ANALYZING, then its name. Stay, and she looks up facts, pictures, where it lives, the news, the parts of the picture with where to buy them, and what links it to your own mails. Meeting something new, she fetches what she lacks and tells you |
-| **Keeps the middle free** | Her windows stand in two tidy columns at the left and right edge, as wide as the space beside your picture or video allows. When a column is full, the least important ones roll up to their title; a click opens them again |
-| **Goes deeper the longer you look** | Each thing in a picture gets thin numbered brackets and a line in one list at the side, numbers and prices included, and is looked up: tyres, helmet, plants, weather, the seas and craters of the Moon. How sure she is, she tells where there is real doubt. Hazy numbers are cleared up first |
-| **Fetches what she lacks** | A small start. She knows what else there is, and gets it when it is of use or when you ask |
-| **Lets go at once** | When Windows asks for an administrator, or the screen is locked, she pauses, the normal pointer is back in a blink, and she goes on afterwards. If she ever falls over she comes back by herself and writes down why |
-| **Steps aside** | Ctrl+Alt+I and she ignores the screen, for homework, a film or a game, until you press it again |
-| **Reads pages, games and code** | Who wrote an article and what others say, the best move in 2048, what an error means, where a map is and how far from the places in your mail |
-| **Learns, and asks** | Say *this is my bike* and she knows it from then on. She can ask a free AI, a paid one or the council, after showing you what would be sent |
-| **Follows what moves** | In a playing video she names and follows cars, people, animals, a ball or a frisbee, each with a box. *Lock onto that white car*, then *find one for sale* |
-| **Tracks aircraft, live** | A tail number on a photo, *track flight BA117*, or *what is flying over Boston*: where it is now, its height, speed and route, on a map that moves on, from four open trackers. For airlines and public services also where they are stationed. Planes of private people are not followed |
-| **Works through a street video by herself** | Rest on a video of a street: each sign is locked on to in turn, with a card of what the place is, where and when it is open, which goes when the sign does. Cars, trams and aircraft are followed, number plates are read and shown beside the car, somebody gets a box when you point at them, and a map shows where the street is, with the news from there. All without a word |
-| **Hands off** | Leave the mouse alone while a video plays anywhere on the screen: after a few seconds she follows it by herself, takes cars, animals, boats and aircraft in turn, each with brackets and a window of what she knows, and lets go again. Signs come first, people get no box unless you point at one. Move the mouse and it is yours again |
-| **Reads signs and plates** | Road signs and what they ask, exits and where they lead, street names with their map, signs on shops and buildings, in photos and in videos. In a video each is kept as a snapshot, so the work goes on after it has gone by, and she goes through the sharpest pictures once more for what she missed. Signs in other languages are put into English on your computer. An aircraft's number tells where it is registered. A number plate is shown beside its car while the video is up, and never looked up |
-| **What somebody wears** | Rest the pointer on one person: each piece of clothing with its colour, bags and jewellery where she can make them out, and buttons to look for something like it. Never who it is |
-| **Works out where a photo was taken** | *Where was this taken?* From the trees and the light to the half of the world, from the signs and the streets to the country and the area, from names in the picture to the very road, and from other people's photos to the spot and the way the camera looked. Each step says what it goes by and how sure it is. Of a person or a home she names the country or state and goes no closer |
-| **Gets to the bottom of a picture** | Where else it appears, signs of editing or AI, two pictures side by side, who says so and how old it is, and a *that's wrong* key (Ctrl+Alt+W) |
+| **Any program** | Rest on a button, link, field, word, picture or plain shape: the reticle locks on, and a box says what it is, what it holds and what can be done with it. *Scan the screen* marks everything at once |
+| **The box and the word** | In a paragraph, a mail or a dialog she reads all of it: what it says, what it asks, its days, places and amounts. On a word, the brackets close on the word. *What does this say*, *lay this out* |
+| **What is in a picture** | ANALYZING, then its name, facts, pictures, where it lives and the news. The longer you stay, the deeper she goes: tyres, helmet, plants, weather, the seas and craters of the Moon, each with a number and a line in one list at the side. How sure she is, she says where there is real doubt |
+| **Hazy numbers** | Cleared up in a window of their own, then read and used |
+| **Is it real?** | Where else a picture appears, signs of editing or AI, two pictures side by side, who says so and how old it is. *That's wrong* (Ctrl+Alt+W) makes her take her next guess |
+| **Where was this taken?** | From the light and the trees to the half of the world, from signs and streets to the country and the area, from names to the very road, and from other people's photos to the spot and the way the camera looked. Each step says what it goes by and how sure it is. Of a person or a home she names the country or state and goes no closer |
 | **Looks first** | What a file says about itself, such as when and where a photo was taken, is read only when looking did not tell her or when you ask, and she says so. *Eyes only* turns it off |
-| **Can be checked** | What she saw and did is on record, on your computer, and [a second program](aurelia/hud/README.md#checking-her-work) goes over it |
-| **Reads the box, focuses on the word** | With the pointer in a paragraph, a mail or a dialog she reads all of it: what it says, what it asks, its days, places and amounts. On a word, the brackets close on the word and its box is marked. *What does this say*, *lay this out* |
-| **Sums and timers** | *What is 15% of this*, *split it by four*, *what's the total*, *convert this to miles*, *how long until this*: worked out exactly on the figure under the reticle. *Set a timer for ten minutes* rings when it is up |
-| **Does what you say, without a model** | *Click save*, *scroll down*, *open a new tab*, *snap this to the left*, *replace Monday with Tuesday*, *take dictation*, *turn it up*, or several in one breath: *open notepad and type Dear Sam*. Done where the reticle is, through the same rules, log and stop as everything she does. *How far is Kyoto*, *what time is it in Tokyo*, *copy this*, *remind me of this*, *how many words is this*, *show my notes* |
-| **Reads what you copied** | *What did I copy* or *lay out what I copied*: she reads it like a box on the screen and answers questions from it for two minutes. Only when you ask, never kept, and a password is left alone |
-| **Talks without a model** | Greets you with what is next, says it again, goes on at *more*, answers from the text under the pointer, offers to look up the rest. Windows about a picture leave when the picture does |
-| **Hands tasks to NVIDIA NOCA** | *Have NOCA …* shows the exact task on a card and starts it only on your yes. What NOCA reports is shown, never obeyed |
-| **Sees any program** | Rest on a button, link, field, word or picture: the reticle locks on, and a box says what it is, what it holds and what can be done with it. *Scan the screen* marks everything at once |
-| **Live storyboard** | What you rest on is woven into threads, with a knot where two sources agree, change or contradict each other |
-| **Places** | Read about a city, an airport or coordinates, and a map comes up with the distance, the local time and what links it to your other places |
-| **Trips** | *Plan my Kyoto trip* gives the days, the route and what does not fit, with buttons for the flight, train and hotel pages. It never books or pays |
-| **Schedule and tasks** | It speaks up before what you kept begins, and gets the files and links for a task ready |
-| **Windows it makes** | Cards, tables, charts and forms, drawn while it talks |
-| **Instruments** | What you lock onto and what is known about it, your day on a scale, and where your attention went |
-| **Her voice** | Angerona: warm, bright and quick, made on the processor, so the graphics card stays free. 94 MB, once. Four more voices to choose from |
-| **A story in depth** | *Open the news*, *open the second story*, *research this story further*: what a dozen newsrooms report on it, in order and on a map, where their figures differ, what it has to do with your own plans, and what may come: announced, expected by others, or her own estimate, always called one |
-| **News, side by side** | *Compare this with the last article* shows what two newsrooms both say, what only one says, and where their figures differ. *How does this relate to my trip* ties it to what you looked at |
-| **A case** | *Lay out the case* puts everything you read into one timeline and says what does not fit together. Asked who did it, she names nobody |
-| **Documents** | *Analyse this document* gives its outline, names, figures, dates and open points. *Replace this with …*, *make this bold* and *undo* change the word under the reticle |
-| **Maps by word** | *Search the map for Cusco*, *zoom in*, *pan left*, in Google Maps and Google Earth |
-| **Games** | She reads a board off the screen. In Mines she marks the squares that are proven safe. A game she was never taught is recognised by how it is built, or she reads its rules off the page |
-| **Moods** | Her voice and her words go with what she reads: grave over bad news, glad over good. She jokes when asked, and not over a grave page |
-| **Updates** | Checks, downloads, installs and restarts by itself, and goes back when the new version does not start |
 
-**New, each with its own switch in the menu under *Abilities* and its own guide:**
+### Video
+
+| | |
+|---|---|
+| **A street that goes by** | Rest on a video of a street and she works through it without a word: signs, vehicles, plates, aircraft, a map of where it is and the news from there |
+| **Signs** | Shops, streets, exits, menus, each with a card of what the place is, where and when it is open, when the map knows it. *What signs did you see* lists them all |
+| **Hands off** | Leave the mouse alone while a video plays, and she follows it by herself, takes cars, animals, boats and aircraft in turn, and lets go again. Move the mouse and it is yours |
+| **Locks onto what moves** | Cars, people, animals, a ball or a frisbee. *Lock onto that white car*, then *find one for sale* |
+| **What somebody wears** | Rest on one person: each piece of clothing with its colour, bags, and jewellery where she can make it out. Nobody else gets a box |
+| **Aircraft, live** | A tail number, *track flight BA117* or *what is flying over Boston*: where it is now, its height, speed and route, from four open trackers. Planes of private people are not followed |
+| **The globe** | *Show it on the globe* opens the spot in God's Eye View, a live 3D globe she fetches the first time |
+| **Field report** | All she gathered on one board: what ties together, what does not fit, what is open |
+
+### Reading and connecting
+
+| | |
+|---|---|
+| **Live storyboard** | What you rest on is woven into threads, with a knot where two sources agree, change or contradict each other |
+| **News** | *Open the news*, *research this story further*: what a dozen newsrooms report, in order and on a map, where their figures differ, and what may come, always marked as announced, expected by others or her own estimate. *Compare this with the last article*, *how does this relate to my trip* |
+| **A case** | *Lay out the case* puts everything you read into one timeline and says what does not fit. Asked who did it, she names nobody |
+| **Documents, code, what you copied** | *Analyse this document* gives its outline, figures, dates and open points. She says what an error means. *What did I copy*: read only when you ask, and never kept |
+| **Places and trips** | A place in a mail brings up a map with the distance, the local time and what links it to your other places. *Plan my Kyoto trip* gives the days, the route and what does not fit, with buttons for the flight, train and hotel pages. She never books or pays |
+| **Schedule, sums and timers** | Speaks up before what you kept begins, and gets the files for it ready. *What is 15% of this*, *split it by four*, *set a timer for ten minutes* |
+| **Games** | Reads the board off the screen: the best move in 2048, the squares proven safe in Mines. A game she was never taught she goes by how it is built, or she reads its rules off the page |
+
+### Talking and doing
+
+| | |
+|---|---|
+| **Does what you say, without a model** | *Click save*, *scroll down*, *open a new tab*, *snap this to the left*, *replace Monday with Tuesday*, *make this bold*, *take dictation*, *search the map for Cusco*, or several in one breath: *open notepad and type Dear Sam*. All under the same rules, log and stop |
+| **Talks** | Answers from what is under the reticle, goes on at *more*, understands *go deeper* and *map it*, jokes when asked. Free conversation needs a model: one on your computer, Claude, or any OpenAI-compatible server |
+| **Quiet unless asked** | What she finds by herself she shows. She speaks when spoken to; `--chatty` changes that |
+| **Her voice** | Angerona: warm, bright and quick, made on the processor, 94 MB, fetched once. Her tone goes with what she reads: grave over bad news, glad over good. Four more voices to choose from |
+| **Hands tasks to NVIDIA NOCA** | *Have NOCA …* shows the exact task on a card and starts it only on your yes. What NOCA reports is shown, never obeyed. NOCA is a program of its own; no real task has been run this way yet |
+| **Windows she makes** | Cards, tables, charts, forms and small apps, made on the spot. They stand in two tidy columns at the edges and leave when what they are about is gone |
+
+### Learning, and staying out of the way
+
+| | |
+|---|---|
+| **Fetches what she lacks** | A small start. She knows [what else there is](aurelia/hud/README.md#what-she-can-add-to-herself), and gets it when it is of use or when you ask. Large files can go to another drive: *store your files on F:* |
+| **Learns, and asks** | *This is my bike*, and she knows it from then on. She can ask a free AI, a paid one or the council, after showing you what would be sent |
+| **Can be checked** | What she saw and did is on record, on your computer, and [a second program](aurelia/hud/README.md#checking-her-work) goes over it |
+| **Steps aside** | Ctrl+Alt+I and she ignores the screen, for homework, a film or a game. During a call she keeps to captions |
+| **Lets go at once** | When Windows asks for an administrator, or the screen is locked, the normal pointer is back in a blink. If she ever falls over she comes back by herself and writes down why |
+| **Updates** | Checks, downloads, installs and restarts by herself, and goes back when the new version does not start |
+
+### Abilities with a switch of their own
+
+In the menu under *Abilities*, each with its own guide. The last column says how it starts out.
 
 | | | |
 |---|---|---|
+| [Field report](docs/abilities/field-report.md) | "Field report": all she gathered from a video on one board, with a line for whatever ties two findings together, what does not fit, and what is still open | on |
 | [Knows what you are at](docs/abilities/aware.md) | Working, reading, watching, playing, in a call or away. From that she decides whether a word from her is welcome: a silent line first, her voice only for what cannot wait | on |
 | [Glance and pointing](docs/abilities/pointing-and-glance.md) | *What am I missing here?*, *where is the third function down?*, *click the second link*, *read me the third paragraph* | on |
 | [Short answers](docs/abilities/brevity.md) | The conclusion first, and the rest on one card | on |
@@ -116,11 +135,43 @@ with your approval.
 | [Sounds with a place](docs/abilities/sounds.md) and [small animations](docs/abilities/small-animations.md) | Each kind of event has its own sound, from the side it happens on; movement only where something is really going on | on |
 | [Screen memory](docs/abilities/screen-memory.md) | *Pull up that terminal error I had on Tuesday*. Kept on this computer only | **off** |
 | [Work ahead](docs/abilities/work-ahead.md) | A reply, a cause or a summary made ready in quiet moments. She never sends anything | **off** |
-| [Field report](docs/abilities/field-report.md) | "Field report": all she gathered from a video on one board, with a line for whatever ties two findings together, what does not fit, and what is still open | on |
+| [Notice what I copy](docs/abilities/aware.md#what-you-copy) | Tells a copied error, address or link from plain text, and offers the next step in one line | **off** |
 | [AI sign reader](docs/abilities/sign-reader.md) | The signs she cannot make out go to an AI that sees, as small cut-outs: one on your computer first, else the one you pay for | **off** |
 | [Hand gestures](docs/abilities/hand-gestures.md) | Take hold of her windows in front of a webcam, flick them away, or stop everything with an open palm | **off** |
 
-These were tested with made-up counterparts: no real webcam, Home Assistant, tool server of somebody else, lost line or microphone was used yet. Each guide says what it cannot do.
+Those that need a webcam, a microphone, Home Assistant, a tool server or a lost line were tested with made-up counterparts, not yet with real ones. Each guide says what it cannot do.
+
+### Keys
+
+| | |
+|---|---|
+| Ctrl+Alt+Space | Talk or type |
+| Ctrl+Alt+L | Hold on to what is locked, or let go |
+| Ctrl+Alt+S | Mark everything on the screen, and again to clear it |
+| Ctrl+Alt+W | *That's wrong*: she takes her next guess |
+| Ctrl+Alt+I | Ignore the screen, and again to come back |
+| Ctrl+Alt+R | Reticle off, with the normal pointer, and on |
+| **Ctrl+Alt+Shift+F12** | **Stop everything** |
+
+*Help* shows the rest, and *what can you add* what she could still fetch.
+
+### How well it works
+
+Measured, not promised. How each was counted is in [the guide](aurelia/hud/README.md).
+
+| | |
+|---|---|
+| Signs in three street videos | 24 of 37 by herself, 31 of 37 with a free AI on the computer helping; a letter off still counts. Counted before 0.6.3 |
+| Number plates | All 8 on clear photos, none of 8 smeared by a video: those get a box and no guess |
+| Clothes, on 32 people | Of 101 pieces named 70 were right, 23 there but with a wrong colour or sort, 8 not there |
+| Country of a random street photo | Right at the first guess about 6 times in 10; about 99 in 100 where she says she stands by it |
+| 48 random photos without any text | 34 named right, 7 named something else in the photo, 7 wrong or doubtful |
+| A playing video, on the Windows test computer | 52 pictures a second with her, 57 without |
+| From resting the pointer to the lock, on Windows | About a tenth of a second |
+
+**What she still gets wrong:** ornate, handwritten and smeared signs, clumsy translations, small jewellery, and the model of a car, which is mostly only colour and type.
+
+### Pictures
 
 ![The field report on a walk through Vancouver: the street she worked out, how she knows, what came by when, and a board of which shops stand together](media/assistant-report.jpg)
 
@@ -196,9 +247,25 @@ one window at a time, with back, pause, voice-off and quiet hours under your con
 
 ---
 
-## What it is
+## Unified vision and JARVIS ingestion
 
-Aurelia HUD is a Python + PySide6 app for **Windows 10/11** that runs in the background from login. Windows is the primary platform. macOS is a secondary target for after the Windows version is stable, so the code keeps OS-specific parts behind adapters. It draws a transparent overlay that you can click straight through, and it adds four things to your desktop:
+Aurelia HUD is the first subsystem of the larger Aurelia platform. The approved direction is to build the augmentation engine first, audit the existing JARVIS application, bridge it temporarily, migrate verified reusable capabilities, then retire the standalone installation only after feature parity, security validation, data migration and rollback tests. Preserve the original repository and Git history as an archive. No JARVIS source has been migrated as part of this documentation update.
+
+Consilium AI, AngeronaSuite and Daedalus remain independent specialized providers connected through scoped Wire Bus interfaces. Future capabilities include natural voice, encrypted local memory, proactive assistance, mission management, named operational protocols, multimodal interaction, cross-device coordination and controlled self-improvement.
+
+**Full specification:** the [Aurelia Unified Master Blueprint](docs/aurelia-unified-master-blueprint.md) is the single reference document. It merges the original master blueprint, the expanded blueprint and the ecosystem consolidation plan, and adds the focus, eye-tracking and instant-analysis design. The [Tool Center release contract](tool-center/v1/README.md) keeps provider discovery separate from signed-installer, compatibility and rollback acceptance.
+
+See the [Unified development and JARVIS ingestion roadmap](docs/unified-roadmap.md) for the fifteen planned subsystems, sixteen companion capabilities, five research pillars, operating modes, autonomy levels, benchmark targets and migration acceptance gates. The [JARVIS migration audit and parity ledger](docs/jarvis-migration-audit.md) pins the first source baseline, maps settings and durable data, and names the evidence required before archive approval. The [JARVIS migration v1 tools](migration/jarvis-v1/README.md) provide deterministic read-only inspection plus backup-bound apply, verify and rollback for non-secret settings, tasks and projects. Imported settings remain staged and the tools have no archive operation.
+
+See the [Aurelia execution roadmap](docs/aurelia-execution-roadmap.md) for current candidate evidence, provider order and the exact acceptance gates required before work is promoted. The implementation phases below describe build order; execution gate numbers are separate.
+
+---
+
+## The design it grew from
+
+*From here on this is the original plan, written before most of the program. What runs today is under [The assistant](#the-assistant). Of what follows, the reticle, the lock, the boxes with details, the scan of a window, the cards and the hotkeys are built. **Not built:** eye tracking and everything that rests on it, starting at login, a second computer as a sensor, and macOS.*
+
+Aurelia HUD is a Python + PySide6 app for **Windows 10/11** that is meant to run in the background from login. Windows is the primary platform. macOS is a secondary target for after the Windows version is stable, so the code keeps OS-specific parts behind adapters. It draws a transparent overlay that you can click straight through, and it adds four things to your desktop:
 
 1. **Adaptive Targeting Reticle.** A reticle follows your pointer and uses spring-animated brackets to lock onto whatever you hover: text, links, images, or UI controls. Each lock gets a small entity tag (`[TXT]`, `[URL]`, `[EVT]`, `[LOC]`, `[CNT]`, `[SEC]`).
 2. **Context & Action Engine.** Aurelia scans the active window (an email, a document, a web page) for things you can act on, such as dates, addresses, people, phones and links. It shows one-click **Calendar**, **Map** and **Contact** panels side by side.
@@ -318,9 +385,9 @@ Capability scopes: `READ_HOVER`, `READ_WINDOW`, `READ_FOCUS`, `SPAWN_OVERLAY`, `
 
 A tool that reads your screen and accepts commands from other programs needs firm limits. These are design requirements, not extras:
 
-- **Local-first.** Screen content never leaves the machine unless you send it somewhere yourself, for example with "Broadcast to Hive".
-- **Blocklists.** Aurelia ignores password managers, banking apps, private browser windows and any app you add to the list.
-- **Instant kill switch.** A global hotkey pauses all perception and the bus at once.
+- **Local-first.** Pictures of your screen stay on your computer unless you connect a model elsewhere or say yes to sending one. To look things up, she asks open services for the *name* of a thing, such as a sign, a place or a flight. `--no-research` stops that.
+- **Blocklists.** Aurelia does not look at password managers, private browser windows and any window you name with `--private WORD`. Add your bank's name there yourself.
+- **Instant kill switch.** Ctrl+Alt+Shift+F12 stops everything she is doing, and Ctrl+Alt+I makes her look away.
 - **Scoped agent trust.** Every bus client authenticates and receives the smallest set of capabilities it needs. LAN access is off by default.
 - **Treat screen text as untrusted.** Text Aurelia captures from the screen is data. It never becomes instructions for a connected agent without your confirmation, which guards against prompt injection from web pages and emails.
 - **Visible indicator.** The HUD always shows when it is capturing the screen or a camera.
@@ -344,22 +411,20 @@ Windows 10/11 is the primary target. The macOS column shows the planned equivale
 
 Python 3.11+ and PySide6 6.6+ are expected.
 
-## Planned repository layout
+## Where things are
 
-```
-aurelia-hud/
-├── core/          engine.py, focus_pointer.py, lock_on.py, wire_bus.py, hive_bridge.py,
-│                  entity_parser.py, preanalysis.py, config.py
-├── gaze/          sensor_base.py, webcam_sensor.py, ir_sensor.py, glasses_sensor.py,
-│                  arbiter.py, calibration.py, remote_agent.py
-├── startup/       windows_autostart.py (macos_autostart.py later)
-├── wires/         base.py, accessibility_wire.py, ocr_vision_wire.py,
-│                  calendar_wire.py, map_wire.py, contact_wire.py
-├── ui/            overlay_window.py, reticle_renderer.py, link_peek_card.py, context_cluster.py,
-│                  panel_pool.py, analysis_panel.py, coordination_view.py
-├── extensions/    future modules: voice and gestures, telemetry, recall memory, 3D sandbox, protocol macros
-└── main.py        daemon entry point, wire registry, tray UI
-```
+| | |
+|---|---|
+| `aurelia/sense` | What is on the screen: controls, words, shapes, movement, and what to snap to. A process of its own |
+| `aurelia/reticle` | The reticle, the hidden pointer, and marks on the screen |
+| `aurelia/mind` | Pictures, signs, places, news, conversation, voice and models |
+| `aurelia/control` | Rules, approvals, the log, and NOCA's computer and terminal controllers |
+| `aurelia/hud` | What ties them together; the abilities are in `aurelia/hud/features` |
+| `aurelia/openui` | The language a model writes windows in |
+| `aurelia/spatial` | Storyline scenes and the windows themselves |
+| `aurelia/review` | The program that checks her record |
+| `wire`, `migration`, `tool-center` | Public contracts and the JARVIS migration tools |
+| `docs/abilities` | A guide for each ability with a switch |
 
 ## Roadmap
 

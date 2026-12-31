@@ -446,6 +446,19 @@ saying so. *What can you add* shows the list; *get clearing pictures* fetches on
 Each comes from a fixed version and is checked before use. They run on the processor and leave the memory again when they are not needed.
 All but the last are data her own code reads. The globe is the one program among them.
 
+## Abilities with a guide of their own
+
+Each has a switch in the menu under *Abilities*.
+
+- **About a video:** [field report](../../docs/abilities/field-report.md), [AI sign reader](../../docs/abilities/sign-reader.md)
+- **About you and your day:** [knows what you are at](../../docs/abilities/aware.md), [good morning](../../docs/abilities/good-morning.md), [screen memory](../../docs/abilities/screen-memory.md), [work ahead](../../docs/abilities/work-ahead.md)
+- **Talking and pointing:** [natural conversation](../../docs/abilities/natural-conversation.md), [short answers](../../docs/abilities/brevity.md), [pointing and glance](../../docs/abilities/pointing-and-glance.md), [hand gestures](../../docs/abilities/hand-gestures.md)
+- **Windows:** [widgets](../../docs/abilities/widgets.md), [small apps](../../docs/abilities/small-apps.md), [holograms](../../docs/abilities/holograms.md), [sounds](../../docs/abilities/sounds.md), [small animations](../../docs/abilities/small-animations.md)
+- **Around her:** [your home](../../docs/abilities/home.md), [modes](../../docs/abilities/modes.md), [tool servers](../../docs/abilities/tool-servers.md), [watching over the computer](../../docs/abilities/perimeter.md), [carrying on offline](../../docs/abilities/armour.md)
+
+Screen memory, work ahead, the AI sign reader, hand gestures and *notice what I copy* are off until you switch them on.
+
+
 ## Checking her work
 
 What she saw, named, looked up, said and did is written to `record` in Aurelia's folder, with the pictures she named, on this computer
@@ -791,7 +804,7 @@ has been run through this yet; the tests use a stand-in.
 
 **On a real Windows desktop**, a test computer at GitHub, on every push (`tests/windows`): finding buttons, fields, lists, links and the
 taskbar of other programs, a web page in Edge, words and shapes that no program names, the lock, the box, the scan and the
-hotkeys; clicking and typing in other programs; and staying on the screen without flicker, over full-screen apps too; letting go at a prompt, coming back after a crash, and six minutes without growing. The
+hotkeys; clicking and typing in other programs; and staying on the screen without flicker, over full-screen apps too; letting go at a prompt, coming back after a crash, six minutes without growing, and an installed copy replacing itself with the newest release. The
 demo film was made there as well, with a script moving the pointer.
 
 **Photos in black and white** were not taken for photos where no program said they were one, and neither was a small photo on plain
@@ -806,8 +819,7 @@ while sounding sure, so check what matters.
 
 **Not tried yet:** a GTX 1060; more than one screen, enlarged display settings and touch on Windows; a real AI model driving her through
 a task (the models in the tests are stand-ins); a real microphone (listening was tested with synthetic speech); address search with the real server.
-The test computer has no loudspeaker, so nobody has judged her voice there. A running copy replacing itself with a real release was not
-tried either; finding, fetching and checking one was. NOCA's browser controller is not connected, on purpose for now: it needs
+The test computer has no loudspeaker, so nobody has judged her voice there. NOCA's browser controller is not connected, on purpose for now: it needs
 the `browser-use` package, which brings some seventy more with it, a usage-reporting client among them, and NOCA's own settings run
 that browser with web security off. Browsers are operated like any other app, and a page is read from its source.
 A real NOCA task has not been run from the HUD; a stand-in was. macOS and Wayland are not supported.
