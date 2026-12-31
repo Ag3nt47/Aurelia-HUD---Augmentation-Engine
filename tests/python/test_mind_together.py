@@ -1,0 +1,61 @@
+"""Shops with branches all over a town: only one street has all of those the camera went by."""
+
+import math
+
+from aurelia.mind import deduce, premises
+from aurelia.mind.fieldreport import Gathered, ties
+from aurelia.mind.premises import Premises
+
+TOWN = (49.28, -123.12)
+
+
+def shop(name, east, north, road="", kind="shop"):
+    return Premises(name, kind, address=road, town="Vancouver", country="CA", lat=TOWN[0] + north / 111.2, lon=TOWN[1] + east / (111.2 * math.cos(math.radians(TOWN[0]))))
+
+
+def chain(*branches):
+    branches[0].branches = list(branches)
+    return branches[0]
+
+
+def test_the_street_where_all_of_them_stand():
+    found = {"a": chain(shop("Roots", 5, 4, "West 4th Avenue 2000"), shop("Roots", 0, 0, "Robson Street 1001")),
+             "b": chain(shop("Bell", -6, 2, "Oak Street 5"), shop("Bell", 0.1, 0.05, "Robson Street 1040")),
+             "c": chain(shop("Ecco", 0.15, 0, "Robson Street 1080"))}
+    chosen = premises.together(found)
+    assert {one.address.split(" ")[0] for one in chosen.values()} == {"Robson"} and len(chosen) == 3
+    assert premises.their_street(chosen) == "Robson Street"
+
+
+def test_two_shops_are_no_proof():
+    assert premises.together({"a": shop("Roots", 0, 0), "b": shop("Bell", 0.1, 0)}) == {}
+
+
+def test_one_shop_read_three_times_is_one():
+    assert premises.together({key: shop("Roots", 0, 0) for key in "abc"}) == {}
+
+
+def test_two_streets_that_would_do_are_none():
+    names = ("Roots", "Bell", "Ecco")
+    assert premises.together({name: chain(shop(name, 0.1 * n, 0), shop(name, 5 + 0.1 * n, 3)) for n, name in enumerate(names)}) == {}
+
+
+def test_a_street_sign_counts_with_the_shops_in_it():
+    found = {"a": shop("Roots", 0, 0, "Robson Street 1001"), "b": shop("Bell", 0.1, 0, "Robson Street 9"), "c": shop("Robson Street", 1.2, 0.6, kind="street")}
+    assert len(premises.together(found)) == 3
+
+
+def test_the_report_says_so_first():
+    said = ties(Gathered(agree=["Roots", "Bell", "Ecco"], street="Robson Street"))
+    assert "on Robson Street" in said[0].what and len(said[0].from_) == 3
+
+
+def test_a_bank_is_at_home_in_one_country():
+    one = deduce.firm("bank hapoalim", "Bank Hapoalim is one of the largest banks in Israel")
+    one = one or deduce.firm("bank hapoalim", "Bank Hapoalim is an Israeli bank, established in 1921")
+    assert one is not None and one.lands == {"IL"}
+
+
+def test_an_airline_says_nothing_about_where_its_plane_stands():
+    assert deduce.firm("Ural Airlines", "Ural Airlines is an airline based in Yekaterinburg, Russia") is None
+    assert deduce.firm("Citibank", "Citibank is an American bank with branches worldwide") is None

@@ -9,7 +9,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from .fetch import get_json
 from .tongues import ordinary
@@ -43,6 +43,7 @@ class Premises:
     lon: float = 0.0
     others: int = 0                 # how many other places bear the name as well
     more: dict[str, str] = field(default_factory=dict)
+    branches: list["Premises"] = field(default_factory=list, repr=False)         # all of that name about there, this one among them
 
     @property
     def street(self) -> bool:
@@ -127,9 +128,11 @@ def bare_name(name: str) -> str:
 def titled(title: str, country: str, ask: Callable[..., Any] = get_json) -> Optional[Premises]:
     """The place a title names that is in no table of towns: "Lukla airport, Nepal". Only within the country the title names too,
     and only when the map knows one such place there: a first word that is just a word ("Morning drive") is none."""
+    from .places import country_name
+    land = country_name(country).lower()
     for said in re.finditer(rf"\b([A-ZÀ-Ý][\w'’-]{{2,}}(?: [A-ZÀ-Ý][\w'’-]+)*)(?: ({_KIND_WORDS})\b)?", title):
         name, kind = said[1], said[2] or ""
-        if not kind and (said.start() == 0 or name.lower() in ("video", "youtube")):
+        if not kind and (said.start() == 0 or name.lower() in ("video", "youtube", land, land.removeprefix("the "))):
             continue
         try:
             found = ask(SEARCH, {"q": f"{name} {kind}".strip(), "format": "jsonv2", "limit": 6, "addressdetails": 1, "countrycodes": country.lower(), "accept-language": "en"}, pause=1.1)
@@ -137,7 +140,9 @@ def titled(title: str, country: str, ask: Callable[..., Any] = get_json) -> Opti
             log.info("The map was not reached: %s", error)
             return None
         there = [one for one in (found if isinstance(found, list) else []) if isinstance(one, dict) and one.get("category") in _SOMEWHERE and "lat" in one
-                 and re.search(rf"\b{re.escape(name)}\b", f"{one.get('name', '')} {one.get('display_name', '')}".split(",")[0], re.IGNORECASE)]
+                 and re.search(rf"\b{re.escape(name)}\b", " ".join([str(one.get("name", "")), str(one.get("display_name", "")).split(",")[0], *(str(v) for v in (one.get("address") or {}).values())]), re.IGNORECASE)]
+        if kind and (of_that_kind := [one for one in there if one["category"] != "place"]):
+            there = of_that_kind                    # the field goes by a man's name on the map, and lies in the town of this one
         if not there:
             continue
         lat, lon = float(there[0]["lat"]), float(there[0]["lon"])
@@ -156,7 +161,7 @@ def find(name: str, near: Optional[tuple[float, float]] = None, country: str = "
     if near is not None:
         span = within_km / 111.0
         wide = span / max(0.2, abs(math.cos(math.radians(near[0]))))
-        asked |= {"viewbox": f"{near[1] - wide},{near[0] + span},{near[1] + wide},{near[0] - span}", "bounded": 1}
+        asked |= {"limit": 40, "viewbox": f"{near[1] - wide},{near[0] + span},{near[1] + wide},{near[0] - span}", "bounded": 1}
     elif country:
         asked["countrycodes"] = country.lower()
     try:
@@ -172,4 +177,45 @@ def find(name: str, near: Optional[tuple[float, float]] = None, country: str = "
     if near is None and not town and apart:
         return None                                 # the same name in several towns, and nothing says which
     best.others = len(apart)
+    best.branches = read if near is not None else []
     return best
+
+
+#: So near to each other stand shops that one walk goes by, and so far away a second such place must not be.
+TOGETHER_KM, AGREE = 0.4, 3
+
+
+def _km(a: Premises, b: Premises) -> float:
+    return 111.2 * math.hypot(a.lat - b.lat, (a.lon - b.lon) * math.cos(math.radians(a.lat)))
+
+
+def together(found: Mapping[str, Premises]) -> dict[str, Premises]:
+    """Which branch of each it was. A chain has shops all over a town, and the map answers with any of them: but only in one
+    street do all of those stand that the camera went by. Nothing when fewer than three agree, or when two streets would do."""
+    several = {key: one.branches or [one] for key, one in found.items() if one.lat or one.lon}
+    if len({one.name.lower() for one in found.values()}) < AGREE:
+        return {}
+
+    def around(middle: Premises) -> dict[str, Premises]:
+        out: dict[str, Premises] = {}
+        for key, those in several.items():
+            near = min(those, key=lambda one: _km(middle, one))
+            if _km(middle, near) <= TOGETHER_KM or near.street and middle.address.lower().startswith(near.name.lower()):
+                out[key] = near
+        return out
+
+    def names(those: Mapping[str, Premises]) -> int:
+        return len({one.name.lower() for one in those.values()})
+    tried = [(middle, around(middle)) for those in several.values() for middle in those]
+    middle, best = max(tried, key=lambda one: (names(one[1]), -sum(_km(one[0], two) for two in one[1].values())))
+    if names(best) < AGREE or any(names(those) >= names(best) and _km(middle, other) > 3 * TOGETHER_KM for other, those in tried):
+        return {}
+    return best
+
+
+def their_street(those: Mapping[str, Premises]) -> str:
+    """The street most of them stand in."""
+    roads = [one.name if one.street else re.sub(r"[\s,]*\d+[\s-]*\w?$|^\d+\w?[\s,]+", "", one.address) for one in those.values()]
+    roads = [road for road in roads if road]
+    best = max(set(roads), key=roads.count) if roads else ""
+    return best if best and roads.count(best) * 2 >= len(roads) else ""

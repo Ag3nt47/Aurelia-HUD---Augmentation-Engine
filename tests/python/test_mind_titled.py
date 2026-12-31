@@ -39,3 +39,17 @@ def test_no_map_no_place():
     def ask(*a, **k):
         raise OSError("no line")
     assert premises.titled("Lukla airport, Nepal", "NP", ask) is None
+
+
+def test_a_field_named_after_a_man_is_known_by_its_town():
+    ask = answers({**one("Tenzing-Hillary Airport", 27.687, 86.73), "address": {"aeroway": "Tenzing-Hillary Airport", "town": "Lukla", "country": "Nepal"}})
+    assert premises.titled("Lukla airport, Nepal - Video", "NP", ask).name == "Lukla airport"
+
+
+def test_the_country_itself_is_no_place_in_it():
+    ask = answers(one("Nepal", 28.1, 84.0, "boundary"))
+    assert premises.titled("Mountains of Nepal - Video", "NP", ask) is None and not ask.asked
+
+
+def test_the_papers_leave_the_airport_out():
+    assert premises.bare_name("Lukla airport") == "Lukla" and premises.bare_name("Berlin") == "Berlin"

@@ -40,12 +40,14 @@ WIDEST_VIEW, WIDEST_ALOFT = 960, 1600       # a view is kept no larger than this
 class Sightings(QObject):
     changed = Signal()
     ready = Signal(object)              # one is looked into: on whichever thread it was
+    settled = Signal()                  # the shops she found agree on a street
 
     def __init__(self, research: Any) -> None:
         super().__init__(research)
         self.research, self.host = research, research.host
         self.album = Album()
         self.translator = Translator(research.abilities, max(1, min(2, research.nets.threads)))
+        self.street, self.agree = "", []        # where the shops she found all stand together, and which these are
         self.first = ""                 # the one she or the person is on now: it goes before all others
         self.panel = ScanPanel(self.host.manager.tokens, self.host.manager.tidy)
         self.panel.place, self.panel.foot = "left", 1
@@ -65,6 +67,7 @@ class Sightings(QObject):
         if not same:
             self.album.clear()
             self.moments.clear()
+            self.street, self.agree = "", []
             self._video += 1
             self._pictures.clear()
         self._run += 1
@@ -281,8 +284,26 @@ class Sightings(QObject):
                     continue
                 one.found = premises.find(name.title() if name.isupper() else name, near, land, ask=research.scholar.lookup._web)
                 if one.found is not None:
+                    self._which_branch(one)
                     break
         return wait
+
+    def _which_branch(self, new: Sighting) -> None:
+        """One more was found on the map: with the others it may tell which branch of each the camera went by, and so the street."""
+        with self.album.lock:
+            found = {id(one): one for one in self.album.known(SIGN) if one.found is not None}
+            found[id(new)] = new
+        chosen = premises.together({str(key): one.found for key, one in found.items()})
+        for key, shop in chosen.items():
+            one = found[int(key)]
+            if (shop.lat, shop.lon) != (one.found.lat, one.found.lon):
+                shop.branches = one.found.branches
+                one.found = shop
+        if chosen:
+            self.street = premises.their_street(chosen)
+            self.agree = [found[int(key)].title for key in chosen]
+            log.info("%s stand together%s", ", ".join(self.agree), f" on {self.street}" if self.street else "")
+            self.settled.emit()
 
     def _callsign(self, one: Sighting) -> bool:
         """What the open networks and lists tell of an aircraft. One that belongs to a person is told by its type alone: that is seen to there."""
@@ -309,11 +330,24 @@ class Sightings(QObject):
                 plane.rows = plane.rows | {label: facts[label] for label in ("Owner", "Registered in", "Now") if label in facts}
                 self._told(plane)
 
+    def painted_on(self, track: int) -> dict[str, str]:
+        """The number, the airline and whatever is known by them, of the aircraft the follower has under this number."""
+        with self.album.lock:
+            one = next((one for one in self.album.known(VEHICLE) if f"v{track}" in one.keys and (one.tail or one.airline)), None)
+            number = next((n for n in self.album.known(CALLSIGN) if one is not None and one.tail and n.text == one.tail), None)
+        if one is None:
+            return {}
+        rows = {"Number": one.tail, "Airline": one.airline, "Type": one.name if vehicles.exact(one.name) else "", **one.rows, **(number.rows if number is not None else {})}
+        return {label: value for label, value in rows.items() if value}
+
     def _told(self, one: Sighting) -> None:
         """What a vehicle was found to be stands on its tag over the video too."""
         name = one.name or one.kind_now
         for key in one.keys if name else ():
             self.research.follower.settled(int(key[1:]), name, one.chance)
+        if one.tail or one.airline:
+            tracks = [int(key[1:]) for key in one.keys]
+            self.research.number_read(tracks, self.painted_on(tracks[0]) if tracks else {})
 
     def _vehicle(self, one: Sighting) -> bool:
         """What it is, from its best views together. Which model only when two sharp ones agree: rather a true "estate car" than a guess."""

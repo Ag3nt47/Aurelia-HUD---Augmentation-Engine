@@ -290,7 +290,7 @@ def deduce(world: World, logs: np.ndarray, seen: Sequence[tuple[Clue, float]] = 
             against = next((w for w in sorted(read, key=lambda w: -w.weight) if str(lands[n]) not in w.lands), None)
             if against is not None:
                 out.out.append((country_name(str(lands[n])), f"{against.label.lower()} {against.said}"))
-    for_it = [_BY[w.label].format(w.said) for w in sorted(read, key=lambda w: -w.weight) if best in w.lands] + [c.said for c, _ in seen if best in c.lands]
+    for_it = [_BY.get(w.label, f"{w.label} {{}}").format(w.said) for w in sorted(read, key=lambda w: -w.weight) if best in w.lands] + [c.said for c, _ in seen if best in c.lands]
 
     half, sure = ("Northern hemisphere", north) if north >= 0.5 else ("Southern hemisphere", 1 - north)
     grows = [c.said for c, _ in seen if c.kind in ("tree", "plant", "land") and np.all((world.spots[world.within(c.lands), 0] > 0) == (north >= 0.5))]
@@ -413,6 +413,26 @@ def _street(line: str) -> bool:
     from .signs import STREET, read
     sign = read(line.strip()) if line.strip() else None
     return sign is not None and sign.kind == STREET
+
+
+#: Who keeps to one country. An airline's name on a plane says where it is from, and not where it stands: it is none of these.
+_AT_HOME = re.compile(r"\b(?:banks?|supermarkets?|grocery|pharmacy|pharmacies|drugstores?|telecom\w*|mobile (?:phone )?operator|post office|postal|petrol stations?|department stores?|retail\w*|newspaper)\b", re.IGNORECASE)
+
+
+def firm(name: str, line: str) -> Optional[Written]:
+    """A bank or a shop that is at home in one country, by the encyclopedia's first line about it."""
+    if not line or not _AT_HOME.search(line) or re.search(r"\bairlines?\b|multinational|worldwide|\binternational\b", line, re.IGNORECASE):
+        return None
+    if not all(word in line.lower() for word in re.findall(r"\w{4,}", name.lower())):
+        return None                             # the article is about something else of a like name
+    codes = _codes()
+    named = {code for land, code in codes.items() if re.search(rf"\b{re.escape(land.removeprefix('the '))}\b|\b{re.escape(land)}(?:i|n|an|ian|ish|ese)\b", line)}
+    return Written(f"{name} is", brief_line(line), frozenset(named), 4.5) if len(named) == 1 else None
+
+
+def brief_line(line: str) -> str:
+    said = re.split(r"\bis (?=an? |one |the )", line, maxsplit=1)[-1]
+    return " ".join(re.split(r"[.,;(]", said)[0].split())[:80]
 
 
 def names_in(lines: Iterable[str]) -> list[str]:

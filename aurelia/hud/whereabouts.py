@@ -130,7 +130,7 @@ class Whereabouts:
         self._began, self._took, self._grows, self._doing, self.evidence = began, {}, {}, "", []
         words = self._read(pictures)
         logs = self.hunch.look(pictures)
-        read, looks = deduce.written(words), [eyes.numbers(p) for p in pictures]
+        read, looks = [*deduce.written(words), *self._firms(words)], [eyes.numbers(p) for p in pictures]
         closer = deduce.may_go_closer(name, setting, self._people(pictures[0]))
         world = self.hunch.world()
         found = deduce.deduce(world, logs, read=read, closer=closer)
@@ -156,6 +156,17 @@ class Whereabouts:
                 self.research._say.emit(agrees)
         self._keep(found, subject, time.monotonic() - began)
         return True
+
+    def _firms(self, words: Sequence[str]) -> list:
+        """Whose bank or shop it is, where the encyclopedia knows it: that says in which country the picture was taken."""
+        if not self.research.scholar.online:
+            return []
+        out = []
+        for name in [n for n in deduce.names_in(words) if len(n.split()) <= 4][:3]:
+            line = self.research.scholar.lookup.about(name.title() if name.islower() or name.isupper() else name, "firm", news=False).line
+            if (one := deduce.firm(name, line)) is not None:
+                out.append(one)
+        return out
 
     @staticmethod
     def _also(seen: Sequence[tuple[Any, float]], before: Optional[Step], now: Step) -> str:

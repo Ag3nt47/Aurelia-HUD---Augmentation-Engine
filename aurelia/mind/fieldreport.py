@@ -52,6 +52,8 @@ class Gathered:
     how: str = ""                       # how the place is known
     wide: bool = False                  # only the country is
     exact: bool = False
+    agree: list[str] = field(default_factory=list)          # the shops that stand together in one street only
+    street: str = ""
     signs: list[Seen] = field(default_factory=list)
     vehicles: list[Seen] = field(default_factory=list)
     aircraft: list[Seen] = field(default_factory=list)
@@ -124,6 +126,8 @@ def ties(all_: Gathered) -> list[Tie]:
             km = places.distance_km(_at(one), all_.where)
             if km > 60:
                 out.append(Tie(AGAINST, f"The {one.kind or 'place'} {one.name} I found is {places.far(km)} from {all_.where.name}: likely another one of that name", (f"sign: {one.name}", f"place: {all_.where.name}")))
+    if len(all_.agree) >= 3:
+        out.append(Tie(NEAR, f"{_several(all_.agree, 5)} stand together in one place only{f', on {all_.street}' if all_.street else ''}: that is where the camera went", tuple(f"sign: {name}" for name in all_.agree[:5])))
     near: list[tuple[float, Seen, Seen]] = []
     for n, one in enumerate(there):
         for other in there[n + 1:]:
@@ -171,11 +175,16 @@ def open_questions(all_: Gathered) -> list[str]:
     return out
 
 
+#: What is counted as having come by. A finder that knows eighty things takes a rotor blade for a baseball bat.
+_COUNTED = set("""person car truck bus train tram motorcycle bicycle boat airplane aircraft helicopter van taxi suv scooter dog cat horse sheep cow elephant bear zebra giraffe bird""".split())
+
+
 def findings(all_: Gathered) -> dict[str, str]:
     """The report in a few rows: what is known, each in one line."""
     rows: dict[str, str] = {}
     if all_.where:
         land = places.country_name(all_.where.country) if all_.where.country and not all_.wide else ""
+        land = "" if land == all_.where.name else land
         rows["Place"] = ", ".join(filter(None, (all_.where.name, land))) + (f" · {all_.how}" if all_.how else "")
     if all_.signs:
         tongues = [language for language, _ in Counter(one.language for one in all_.signs if one.language).most_common(3)]
@@ -184,8 +193,8 @@ def findings(all_: Gathered) -> dict[str, str]:
             rows["Signs"] += f", {helped} by {next(one.by for one in all_.signs if one.by)}"
     if known := all_.found:
         rows["On the map"] = _several([f"{one.name} ({one.kind})" if one.kind else one.name for one in known], 4)
-    if all_.counted:
-        rows["Came by"] = ", ".join(f"{many} {_plural(kind, many)}" for kind, many in sorted(all_.counted.items(), key=lambda item: -item[1])[:5])
+    if came := [(kind, many) for kind, many in sorted(all_.counted.items(), key=lambda item: -item[1]) if kind.lower() in _COUNTED]:
+        rows["Came by"] = ", ".join(f"{many} {_plural(kind, many)}" for kind, many in came[:5])
     cars = list(dict.fromkeys(one.name for one in all_.vehicles if one.name))
     if cars:
         rows["Vehicles"] = _several(cars, 4)

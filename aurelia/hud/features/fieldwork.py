@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from PySide6.QtCore import QTimer
 from PySide6.QtCore import QPointF
 
 from ...mind import fieldreport as fr
@@ -40,6 +41,7 @@ class FieldReport(Feature):
     def setup(self) -> None:
         self._up, self._made, self._last, self._pictures = False, 0.0, None, {}
         self.board: Optional[LinkBoard] = None
+        self._gone = 0.0
 
     def stop(self) -> None:
         self._down()
@@ -106,6 +108,7 @@ class FieldReport(Feature):
             for one in numbers:
                 pictures[f"aircraft: {one.text}"] = sightings._picture(one)
                 out.aircraft.append(fr.Seen(one.text, one.first - began, kind=one.name, spot=one.spot, owner=one.rows.get("Owner", ""), state=one.rows.get("Registered in", "")))
+        out.agree, out.street = list(sightings.agree), sightings.street
         out.counted = {kind: many for kind, many in dict(research.follower.counted).items() if many > 0}
         out.news = [(title, outlet) for title, outlet, _ in ambient.headlines]
         out.flying = list(ambient.flying)
@@ -127,7 +130,7 @@ class FieldReport(Feature):
         all_ = self.gather()
         if not all_.anything:
             return False
-        self._up, self._made, self._last = True, time.monotonic(), all_
+        self._up, self._made, self._last, self._gone = True, time.monotonic(), all_, 0.0 if self.hud.research.follower.on else float("inf")      # asked for after the video: it stays
         self._put(all_)
         self.hud.research.record.add("field report", ties=len(fr.ties(all_)), signs=len(all_.signs), vehicles=len(all_.vehicles), aircraft=len(all_.aircraft), open=len(fr.open_questions(all_)))
         return True
@@ -139,7 +142,19 @@ class FieldReport(Feature):
         if story is None or story.state != "open":
             self._down()
             return
+        playing = self.hud.research.follower.on
+        if not playing and self._gone != float("inf"):       # the video is closed: what was up about it goes too. "Field report" brings it back
+            self._gone = self._gone or now
+            if now - self._gone > 4:
+                self._down()
+                self.take_back()
+            return
+        self._gone = 0.0 if playing else self._gone
         all_ = self.gather()
+        if self._last is not None and all_.title != self._last.title and playing:      # another video: the report was about the one before
+            self._down()
+            self.take_back()
+            return
         if all_ != self._last:
             self._made, self._last = now, all_
             self._put(all_)
@@ -165,6 +180,7 @@ class FieldReport(Feature):
     def pressed(self, message: dict) -> bool:
         if message.get("type") == "USER_ACTION" and message.get("action_id") == "save":
             self._saved()
+            QTimer.singleShot(1500, self.hud, lambda: self.hud.manager.again(self.story_id(), "do"))
         elif message.get("type") == "WINDOW_CLOSED" and message.get("window_id", "") in ("", "known"):
             self._down()
         return True

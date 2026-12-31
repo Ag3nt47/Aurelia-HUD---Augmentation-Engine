@@ -69,3 +69,11 @@ def test_moments_are_spread_over_the_video():
     all_ = Gathered(signs=[Seen(f"Shop {n}", n * 10.0, kind="shop") for n in range(20)])
     found = fr.moments(all_)
     assert len(found) == 8 and found[0][0] == "0:00" and found[-1][0] == "3:10"
+
+
+def test_a_rotor_blade_is_no_baseball_bat():
+    assert fr.findings(Gathered(counted={"Person": 4, "Baseball bat": 1}))["Came by"] == "4 people"
+
+
+def test_a_country_is_not_named_twice():
+    assert fr.findings(Gathered(where=Place("Nepal", "NP", lat=28.0, lon=84.0)))["Place"] == "Nepal"

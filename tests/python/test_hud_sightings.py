@@ -98,3 +98,29 @@ def test_her_own_lists_are_never_read_as_signs(app, helper, playing):
     helper._measure()
     assert mine.panel.geometry().getRect() in [tuple(box) for box in helper._boxes]
     mine.end()
+
+
+def test_the_number_on_the_tail_stands_in_the_window_of_the_plane(helper):  # noqa: F811
+    import numpy as np
+    sightings = helper.research.sightings
+    view = np.full((60, 120, 3), 120, np.uint8)
+    plane = sightings.album.vehicle(7, "white airplane", "white", view, 1.0, 7200.0)
+    assert sightings.painted_on(7) == {}
+    plane.tail, plane.airline = "9N-AIY", "Tara Air"
+    sightings.album.callsign("9N-AIY", "tail9N-AIY", view, 1.0, 1.0).rows = {"Registered in": "Nepal"}
+    assert sightings.painted_on(7) == {"Number": "9N-AIY", "Airline": "Tara Air", "Registered in": "Nepal"}
+
+
+def test_the_shops_tell_which_street_it_is(app, helper, playing):
+    from test_mind_together import chain, shop
+
+    from aurelia.hud.ambient import TITLE_SAYS, Where
+    ambient, sightings = helper.research.ambient, helper.research.sightings
+    ambient._place_known(Where("Vancouver", 49.28, -123.12, "CA", TITLE_SAYS))
+    found = (chain(shop("Roots", 5, 4, "West 4th Avenue 2000"), shop("Roots", 0, 0, "Robson Street 1001")), shop("Bell", 0.1, 0, "Robson Street 1040"), shop("Ecco", 0.15, 0, "Robson Street 1080"))
+    for n, one in enumerate(found):
+        sign = sightings.album.sign([one.name], [f"s{n}"], None, 1.0 + n, 0.99, 40.0)
+        sign.found, ambient.behind[f"s{n}"] = one, one
+        sightings._which_branch(sign)
+    assert until(app, lambda: ambient.where.name == "Robson Street, Vancouver")
+    assert ambient.where.exact and "stand together" in ambient.where.how and ambient.behind["s0"].address.startswith("Robson")

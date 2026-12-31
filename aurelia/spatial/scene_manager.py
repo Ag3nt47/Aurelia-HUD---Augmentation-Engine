@@ -900,6 +900,14 @@ class SceneManager(QObject):
                 frame.content.close_answers()  # a vote, a form, a review or an approval, the same
         self.changed.emit()
 
+    def again(self, storyline_id: str, window_id: str) -> None:
+        """The buttons of this window can be pressed once more: two things to do, and not one answer to a question."""
+        story = self.stories.get(storyline_id)
+        frame = story.frames.get(window_id) if story else None
+        if frame is not None and isinstance(frame.content, ActionDeckView) and frame.content.chosen:
+            frame.content.chosen = None
+            frame.content.update()
+
     def dismiss_pill(self, storyline_id: str) -> None:
         story = self.stories.get(storyline_id)
         self.dock.remove(storyline_id)

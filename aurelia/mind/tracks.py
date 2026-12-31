@@ -113,6 +113,11 @@ def colour_of(small: np.ndarray, box: Place, scale: float) -> str:
     piece = small[max(0, int(y + h * 0.1)):max(0, int(y + h * 0.8)), left:right]
     if piece.shape[0] < 4 or piece.shape[1] < 4:
         return ""
+    cast = small[::8, ::8].reshape(-1, 3).mean(axis=0)
+    if cast[0] > 1.2 * cast[2] > 12:            # all the picture lies in blue shade: a white plane there is white, as it is to anybody who looks
+        gain = np.clip(cast.mean() / np.maximum(cast, 1.0), 0.7, 1.4)
+        small = np.clip(small * gain, 0, 255).astype(np.uint8)
+        piece = small[max(0, int(y + h * 0.1)):max(0, int(y + h * 0.8)), left:right]
     lower = small[max(0, int(y + h * 0.4)):max(0, int(y + h * 0.8)), left:right]
     share, blue = 0.0, 0.0
     if lower.size:

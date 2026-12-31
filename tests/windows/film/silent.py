@@ -22,14 +22,17 @@ from take import AT, CREDITS, PORT, SITE, _reach, at, browse, click, front, hush
 LYON = "20200319 - Patrice Pierart - Confinement Lyon – De Bellecour à Hôtel de Ville en trottinette.webm"
 LUKLA = "Lukla Airport Nepal Take-off and Landing in HD.ogv"
 VIDEOS = {
-    "berlin": ("Strassenbahn in Berlin - Villamos - trams- street car - light rail - VBB - Tramway.webm", 0, 128, "Trams in Berlin, Germany - Video"),
+    "berlin": ("Strassenbahn in Berlin - Villamos - trams- street car - light rail - VBB - Tramway.webm", 0, 64, "Trams in Berlin, Germany - Video"),
+    "crossing": ("Strassenbahn in Berlin - Villamos - trams- street car - light rail - VBB - Tramway.webm", 62, 60, "Berlin, Germany - Video"),
     "lyon": (LYON, 20, 125, "By scooter through Lyon, France - Video"),
     "hanoi": ("Train street 20220807 120538.webm", 0, 72, "Train street in Hanoi, Vietnam - Video"),
     "vancouver": ("Walking in Downtown, Vancouver during coronavirus pandemic.webm", 0, 126, "Walking downtown Vancouver, Canada - Video"),
     "lukla": (LUKLA, 20, 200, "Lukla airport, Nepal - Video"),
-    "rotor": (LUKLA, 290, 125, "Helicopter at Lukla airport, Nepal - Video"),
-    "scooter": (LYON, 150, 130, "Lyon, France - Video"),
+    "rotor": (LUKLA, 370, 50, "Helicopter at Lukla airport, Nepal - Video"),
 }
+#: The computer that films has no graphics card and draws, records and plays the video on four cores besides: there a street goes by
+#: at half its speed, and the film is cut at twice that. Whoever shows the film has to say so.
+HALF = {"berlin", "crossing", "lyon", "hanoi", "vancouver"}
 # Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
 PHOTOS = {"apron": "Ural Airbus A321 VQ-BKG Ben Gurion 2019 (01)", "stairs": "QantasLink Boeing 717 Port Hedland 2012 (1)"}
 NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
@@ -37,7 +40,7 @@ GLOBE = []                                      # the globe that was started bef
 TOWNS = {"g": ("Lukla",)}           # the globe has a take of its own
 SPOT = {"Lukla": (27.6869, 86.7298)}   # no town in her own table: in the film she asks the map for it
 #: Which translators and readers a take needs: on anybody's computer she fetches them when the first such sign comes by.
-ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_romance reader_latin"}
+ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
 
 
 def pictures():
@@ -46,7 +49,7 @@ def pictures():
     return {}
 
 
-IN = {"a": ("berlin",), "b": ("lyon", "hanoi"), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor",), "h": ("scooter",)}
+IN = {"a": ("berlin",), "b": ("lyon", "hanoi"), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor",), "h": ("crossing",)}
 
 
 def videos():
@@ -71,7 +74,7 @@ def videos():
 def pages(key):
     for name, (_, _, _, title) in VIDEOS.items():
         (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>{title}</title></head><body style="{take.DARK};background:#000;overflow:hidden">
-<video src="{name}.mp4" autoplay muted loop style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
+<video src="{name}.mp4" autoplay muted loop onplaying="this.playbackRate={0.5 if name in HALF else 1}" style="width:100vw;height:100vh;object-fit:cover"></video></body></html>""", encoding="utf-8")
     take.MAIL, take.SHEETS, take.THINGS, take.ALONE = "<title>-</title>", {}, (), tuple(f"p{n}" for n in NUMBER.values())
     served(key)                                 # starts the server, and writes a page for each photo
 
@@ -429,18 +432,18 @@ def click_at(x, y):
 def hands_off():
     """Nobody at the mouse. A video plays in a window, the pointer is parked on the taskbar, and she takes the video up by
     herself: brackets on what moves, the signs in turn, and one car after another with its window."""
-    if not (SITE / "scooter.mp4").is_file():
-        mark("no video", name="scooter")
+    if not (SITE / "crossing.mp4").is_file():
+        mark("no video", name="crossing")
         return
     move(1500, 880, 0.4)
-    browse(f"http://127.0.0.1:{PORT}/scooter.html", 4)
+    browse(f"http://127.0.0.1:{PORT}/crossing.html", 4)
     move(300, 1064)                             # on an empty stretch of the taskbar, away from the video, and left there
     mark("parked", at=[300, 1064])
     began = time.time()
     got = until(lambda: where().get("hands_off") and where().get("following"), 45)
     mark("hands off", found=bool(got), after=round(time.time() - began, 1), following=where().get("following"))
     shot("hands-off")
-    seen, ends, shots = [], time.time() + 70, 0         # the clip is 78 s long: it is left before it starts over
+    seen, ends, shots = [], time.time() + 70, 0         # at half speed the clip is 120 s long: it is left before it starts over
     while time.time() < ends:
         time.sleep(0.4)
         at = where()

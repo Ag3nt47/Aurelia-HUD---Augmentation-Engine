@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -53,6 +53,8 @@ class Where:
     country: str = ""
     how: str = ""                   # "the page's title says so", "two names I read meet there"
     exact: bool = False             # the very street, and not only the town
+    town: str = ""                  # the name it had before the street was known
+    street: bool = False            # worked out from shops that stand together
     wide: bool = False              # only the country is known: it stands on the map by its largest city, and nothing is looked for near there
 
 
@@ -420,6 +422,26 @@ class Ambient(QObject):
             self._placed.emit(Where(found.town or found.name, found.lat, found.lon, found.country, f"{found.name} is there, and nowhere else by that name", exact=True))
         if key == self.on:
             self._show(key, found)
+
+    def _settled(self) -> None:
+        """The shops she found stand together in one street only: these are the branches it was, and there the camera went."""
+        sightings, where = self.research.sightings, self.where
+        chosen = []
+        for key, found in list(self.behind.items()):
+            one = sightings.album.of(key)
+            if one is None or one.found is None:
+                continue
+            if found is None or (found.lat, found.lon) != (one.found.lat, one.found.lon):
+                self.behind[key] = one.found
+        with sightings.album.lock:
+            chosen = [one.found for one in sightings.album.all if one.found is not None and one.title in sightings.agree]
+        if where is None or not chosen or where.exact and where.how != TITLE_SAYS and not where.street:
+            return self._put_place()
+        lat, lon = sum(one.lat for one in chosen) / len(chosen), sum(one.lon for one in chosen) / len(chosen)
+        town = where.town or where.name
+        self.where = replace(where, name=f"{sightings.street}, {town}" if sightings.street else town, town=town, lat=lat, lon=lon, exact=True, street=True,
+                             how=f"{', '.join(sightings.agree[:-1])} and {sightings.agree[-1]} stand together only there")
+        self._put_place()
 
     def _show(self, key: str, found: Optional[premises.Premises]) -> None:
         sign = self.read.get(key)

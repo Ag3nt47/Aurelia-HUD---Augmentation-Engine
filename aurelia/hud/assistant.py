@@ -1157,6 +1157,8 @@ class Assistant(QObject):
         if sentence not in self._missed:
             self._missed = [*self._missed, sentence][-40:]
         self.research.record.add("noted", text=sentence)
+        if self.research.follower.on:
+            return                                  # a video is playing: what she finds in it stands at the sides, and nothing is laid over it
         self.sounds.play("notice")
         self.manager.caption.say(sentence, tag=tag, controls=False, linger_ms=6000)
         self.features.tell("noticed", sentence, tag)

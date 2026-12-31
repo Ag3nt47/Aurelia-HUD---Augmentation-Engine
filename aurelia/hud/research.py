@@ -253,6 +253,7 @@ class Research(QObject):
         self.ambient = Ambient(self)            # what she does with a playing video by herself
         self._look_turn = 0             # which part of a street is looked at closely next
         self.sightings = Sightings(self)        # a snapshot of all that comes by in it, and what each turned out to be
+        self.sightings.settled.connect(self.ambient._settled)
         self.follower.passing = self.sightings.passes
         self.follower.covered = lambda x, y: host._covered((x, y))
         self.wardrobe = Wardrobe(self)          # what somebody wears, once the pointer rests on them
@@ -736,6 +737,8 @@ class Research(QObject):
                 self.host.guide._open([self.SKIN_PAGES[message["action_id"]]])
             return True
         if message.get("storyline_id") == PLACE_STORY:
+            if message.get("type") == "USER_ACTION":
+                QTimer.singleShot(1500, self, lambda: self.host.manager.again(PLACE_STORY, message["window_id"]))
             if message.get("type") == "USER_ACTION" and message["action_id"] == "globe":
                 self.ambient.on_globe()
             elif message.get("type") == "USER_ACTION" and message["action_id"] == "report" and "report" in self.host.features.all:
@@ -1501,6 +1504,7 @@ class Research(QObject):
             if look.sort == "car":
                 self.scholar.diver._car(look)
             self.record.add("looked_up", name=name, sources=look.found.sources, empty=look.found.empty, of=step)
+        look.rows = self.sightings.painted_on(track.number) | look.rows
         look.ties = [tie for tie in self.scholar._ties(look) if "In the video:" not in tie]        # her own note is no connection
         self.host.braid.add(subject_of(look.target.window, look.target.app) or "A video", f"In the video: {name}", kind="seen", app=look.target.app)
         look.state = "ready"
@@ -1513,6 +1517,14 @@ class Research(QObject):
             return
         self.scholar.standing = look
         self.scholar._put(look)
+
+    def number_read(self, tracks: Iterable[int], rows: dict[str, str]) -> None:
+        """What is painted on an aircraft was read after its window went up: it goes into the window. From any thread."""
+        look = self.scholar.standing
+        if look is None or look.track not in tracks or look.state != "ready" or all(look.rows.get(label) == value for label, value in rows.items()):
+            return
+        look.rows |= rows
+        self._thing.emit(look, "", self.follower.run, self.scholar.scene(look))
 
     def _has_window(self, number: Optional[int]) -> bool:
         """Whether a window about it stood before anything was known of it: she took it up by herself, or the pointer rests on it."""

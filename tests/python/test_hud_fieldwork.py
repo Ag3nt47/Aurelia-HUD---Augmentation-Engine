@@ -108,3 +108,44 @@ def test_every_tie_has_its_line_on_the_board(app, helper, work):  # noqa: F811
     assert all(source in spots for tie in work.board.ties for source in tie.from_)
     assert all(area.contains(spot) for spot in spots.values())
     assert not work.board.grab().toImage().isNull()
+
+
+def test_both_buttons_under_the_map_can_be_pressed(app, helper, work):  # noqa: F811
+    from aurelia.spatial.storyteller import Story
+    story = Story(PLACE_STORY, "Lisbon")
+    story.actions("go", "GO THERE", {"globe": "Globe", "report": "Field report"})
+    helper._on_scene(story.build())
+    helper.manager.open_all(PLACE_STORY)
+    deck = helper.manager.stories[PLACE_STORY].frames["go"].content
+    deck.chosen = "report"
+    helper.manager.again(PLACE_STORY, "go")
+    assert deck.chosen is None
+
+
+def test_it_goes_with_the_video(app, helper, work, monkeypatch):  # noqa: F811
+    signs(helper)
+    monkeypatch.setattr(type(helper.research.follower), "on", property(lambda self: playing[0]), raising=False)
+    playing = [True]
+    helper.hear("field report", typed=True)
+    up(app, helper, work)
+    playing[0] = False
+    now = time.monotonic()
+    work.tick(now + 10)
+    assert work._up
+    work.tick(now + 15)
+    assert not work._up and not work.board.isVisible()
+    helper.hear("field report", typed=True)            # asked for afterwards: it stays
+    work.tick(now + 60)
+    work.tick(now + 90)
+    assert work._up
+
+
+def test_another_video_gets_no_old_report(app, helper, work, monkeypatch):  # noqa: F811
+    signs(helper)
+    monkeypatch.setattr(type(helper.research.follower), "on", property(lambda self: True), raising=False)
+    helper.research.ambient.title = "Lyon, France - Video"
+    helper.hear("field report", typed=True)
+    up(app, helper, work)
+    helper.research.ambient.title = "Hanoi, Vietnam - Video"
+    work.tick(time.monotonic() + 10)
+    assert not work._up

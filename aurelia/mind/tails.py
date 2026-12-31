@@ -30,7 +30,11 @@ _LANDS = {"N": "the United States", "G": "the United Kingdom", "D": "Germany", "
           "SX": "Greece", "TC": "Turkey", "4X": "Israel", "A6": "the United Arab Emirates", "A7": "Qatar", "9V": "Singapore", "9M": "Malaysia", "VT": "India", "VH": "Australia", "ZK": "New Zealand", "ZS": "South Africa", "PK": "Indonesia",
           "HS": "Thailand", "CS": "Portugal", "CN": "Morocco", "TS": "Tunisia", "ET": "Ethiopia", "5Y": "Kenya", "5B": "Cyprus", "9H": "Malta", "T7": "San Marino", "9A": "Croatia", "S5": "Slovenia", "YU": "Serbia", "TF": "Iceland",
           "ES": "Estonia", "YL": "Latvia", "LY": "Lithuania", "LX": "Luxembourg", "UR": "Ukraine", "RA": "Russia", "SU": "Egypt", "HZ": "Saudi Arabia", "PP": "Brazil", "PR": "Brazil", "PS": "Brazil", "PT": "Brazil", "PU": "Brazil",
-          "LV": "Argentina", "CC": "Chile", "HK": "Colombia", "XA": "Mexico", "XB": "Mexico", "XC": "Mexico", "RP": "the Philippines", "VN": "Vietnam"}
+          "LV": "Argentina", "CC": "Chile", "HK": "Colombia", "XA": "Mexico", "XB": "Mexico", "XC": "Mexico", "RP": "the Philippines", "VN": "Vietnam",
+          "9N": "Nepal", "4K": "Azerbaijan", "4L": "Georgia", "4R": "Sri Lanka", "5N": "Nigeria", "5H": "Tanzania", "9G": "Ghana", "9K": "Kuwait", "9Y": "Trinidad and Tobago", "A4O": "Oman", "AP": "Pakistan", "OD": "Lebanon",
+          "JY": "Jordan", "ST": "Sudan", "D2": "Angola", "V5": "Namibia", "V8": "Brunei", "CP": "Bolivia", "TG": "Guatemala", "TI": "Costa Rica", "HI": "the Dominican Republic", "8P": "Barbados", "8Q": "the Maldives",
+          "S2": "Bangladesh", "S7": "the Seychelles", "XU": "Cambodia", "XY": "Myanmar", "ZP": "Paraguay", "ZU": "South Africa", "ER": "Moldova", "EK": "Armenia", "E7": "Bosnia and Herzegovina", "Z3": "North Macedonia",
+          "3A": "Monaco", "UP": "Kazakhstan", "UK": "Uzbekistan", "EW": "Belarus", "7T": "Algeria", "EP": "Iran", "HC": "Ecuador", "OB": "Peru", "YV": "Venezuela", "A9C": "Bahrain", "5X": "Uganda", "6V": "Senegal", "TU": "Ivory Coast"}
 _FIGURE = {"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "T": "7", "Z": "2", "S": "5", "G": "6", "B": "8", "A": "4"}
 _LETTER = {"0": "O", "1": "I", "5": "S", "8": "B", "2": "Z", "6": "G", "4": "A"}
 _DASH = re.compile(r"[‐-―−_~·•.:=]")
