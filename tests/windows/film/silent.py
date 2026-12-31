@@ -614,7 +614,7 @@ def scanned(name, wanted, turns=2, long=6.0):
             shot(f"scan-{name}-{turn}-later")
         off()
         time.sleep(4.0)
-    caught_up(name)
+    caught_up(name, 60.0 if name == "prague" else 35.0)         # a tram's line stands small on its front: there is more to read
     all_she_read(name)
     leave()
 
