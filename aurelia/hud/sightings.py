@@ -22,6 +22,7 @@ from ..mind import eyes as sight
 from ..mind.eyes import PEOPLE
 from ..mind.lookup import COMPANY, PRIVATE, UNSHOWN
 from ..mind.nets import SURE
+from ..mind.places import country_name
 from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat, garbled
 from ..mind.tongues import READER, SPOKEN, Translator
 from ..spatial.storyteller import Story
@@ -205,6 +206,9 @@ class Sightings(QObject):
             for one in pieces:
                 if signs.figure(one.text):      # the number beside a name: a house, a bus stop's lines
                     self.lettering.by_itself(one, at)
+            if len(lines) == 1 and "-" in lines[0] and tails.number(lines[0]):       # an aircraft's number, where she had no box around the aircraft
+                self.lettering.by_itself(pieces[0], at)
+                continue
             if garbled(" ".join(lines)) or re.search(r"[|→←↑↓⇒]", " ".join(lines)) and not re.search(r"[^\W\d_]{4,}", " ".join(lines)):
                 continue
             room = 0.35 * tall
@@ -256,9 +260,29 @@ class Sightings(QObject):
             self.research.record.add("written on", on=one.title, rows=rows, number=tail)
             if tail and one.views:
                 one.tail = tail
-                self.album.callsign(tail, f"tail{tail}", one.views[0][1], one.last, one.views[0][0])
+                self._number(one, one.views[0][1])
         self._told(one)
         self.changed.emit()
+
+    def _number(self, one: Sighting, picture: Any) -> Sighting:
+        """An aircraft's number goes into the album. Another there that is this one with a sign of the state's mark misread: the one of
+        them stays that is from the country this is in, or else the one that was read more often."""
+        where = self.research.ambient.where
+        land = country_name(where.country) if where is not None and where.country else ""
+
+        def worth(number: str) -> tuple:
+            return bool(land) and tails.state(number) == land, self.lettering.support(number)
+        with self.album.lock:
+            like = [s for s in self.album.all if s.kind == CALLSIGN and tails.one_misread(s.text, one.tail)]
+            right = max([one.tail, *(s.text for s in like)], key=worth)
+            wrong = {one.tail, *(s.text for s in like)} - {right}
+            self.album.all[:] = [s for s in self.album.all if not (s.kind == CALLSIGN and s.text in wrong)]
+            for plane in self.album.all:
+                if plane.kind == VEHICLE and plane.tail in wrong:
+                    plane.tail = right
+                    plane.rows = {label: value for label, value in plane.rows.items() if label not in ("Number", "Owner", "Registered in", "Now")}
+            one.tail = right
+            return self.album.callsign(right, f"tail{right}", picture, one.last, one.views[0][0])
 
     def _written_on_vehicles(self) -> list[tuple[str, dict[str, str]]]:
         return [(one.title, one.written) for one in self.album.known(VEHICLE) if one.written and not one.nothing]
@@ -455,7 +479,7 @@ class Sightings(QObject):
         one.rows = rows
         self._told(one)
         if one.tail:                            # last of all: the register's answer may come at once, and goes before what the eye says
-            number = self.album.callsign(one.tail, f"tail{one.tail}", strip if strip is not None else views[0], one.last, one.views[0][0])
+            number = self._number(one, strip if strip is not None else views[0])
             self._known_by_number(number, number.rows)
             with self._wake:
                 self._wake.notify_all()

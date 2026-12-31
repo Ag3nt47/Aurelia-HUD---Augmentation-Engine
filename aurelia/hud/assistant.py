@@ -41,7 +41,7 @@ from ..mind.voice import Hearing, Microphone, Speaker, open_ear
 from ..reticle import space
 from ..reticle.annotate import Marks
 from ..reticle.motion import Timing
-from ..reticle.window import Reticle
+from ..reticle.window import Reticle, _Piece
 from ..sense import calls
 from ..sense.privacy import Privacy
 from ..sense.process import Senses
@@ -1036,7 +1036,16 @@ class Assistant(QObject):
         front = getattr(self.fullscreen, "front", int)()
         if front and front != self._front and not self.aside:
             self._front = front
-            over_everything([w for w in QApplication.topLevelWidgets() if w.isVisible() and w.windowFlags() & Qt.WindowType.WindowStaysOnTopHint])
+            over_everything(sorted((w for w in QApplication.topLevelWidgets() if w.isVisible() and w.windowFlags() & Qt.WindowType.WindowStaysOnTopHint), key=self._layer))
+
+    def _layer(self, widget: QWidget) -> int:
+        """Which of hers lies over which: the windows, the quick menu, and the reticle, which is the pointer, over all."""
+        return 2 if isinstance(widget, _Piece) else 1 if widget is self.quick else 0
+
+    def _menu_above(self) -> None:
+        """A window that came up meanwhile does not lie on the quick menu."""
+        if self.quick is not None and self.quick.isVisible():
+            over_everything(sorted((w for w in QApplication.topLevelWidgets() if w.isVisible() and self._layer(w)), key=self._layer))
 
     def make_room(self, on: bool) -> None:
         """An admin prompt, a password or the lock screen. The reticle has given the pointer back; everything else waits,
@@ -1773,6 +1782,7 @@ class Assistant(QObject):
 
     def _tick(self) -> None:
         self._quarters = (self._quarters + 1) % 4
+        self._menu_above()
         if self._timers:
             self._ring()
         if self._quarters == 0:

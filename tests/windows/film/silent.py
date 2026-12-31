@@ -509,6 +509,7 @@ def all_she_read(name):
     time.sleep(2.5)
     shot(f"menu-{name}")
     time.sleep(2.5)
+    shot(f"menu-later-{name}")          # still above her windows, which came up meanwhile
     keys("ctrl", "alt", "m")
     time.sleep(1.0)
 

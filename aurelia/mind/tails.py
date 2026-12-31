@@ -122,6 +122,14 @@ def _readings(said: str) -> Iterable[tuple[int, int, str]]:
         yield 0, 1, f"RA-{flat[2:]}"
 
 
+def one_misread(a: str, b: str) -> bool:
+    """Whether two numbers differ in one sign of the state's mark only: 5N-AIY and 9N-AIY, in one video, are one aircraft."""
+    if "-" not in a or "-" not in b:
+        return False
+    (mark, rest), (other, same) = a.split("-", 1), b.split("-", 1)
+    return rest == same and len(mark) == len(other) and sum(x != y for x, y in zip(mark, other)) == 1
+
+
 def agreed(readings: Iterable[tuple[str, int, float]]) -> str:
     """The number several hazy readings of one aircraft have between them: each with how often and how well it was read.
     "9N-AFXE", "ON-AFXE" and "BN-AFXE" are 9N-AFX with the edge of a door behind it. What stands after the dash must have been read

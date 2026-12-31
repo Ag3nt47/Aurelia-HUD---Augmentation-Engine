@@ -99,3 +99,12 @@ def test_a_part_of_a_number_is_not_another_number():
         mine.by_itself(piece("0055", 10, 10, 0.9), at)
     assert mine.rows(7) == {NUMBER: "9055"}
     assert mine.by_themselves() == []
+
+
+def test_a_line_in_lamps_is_the_one_read_most_often_on_any_tram():
+    mine = Lettering()
+    for at in (0.0, 1.0, 2.0):
+        mine.on_vehicle(1, "tram", [piece("M10", 200, 130, 0.85)], at)
+    for at in (3.0, 4.0):
+        mine.on_vehicle(2, "tram", [piece("H10", 200, 130, 0.9), piece("NG", 300, 300, 0.9), piece("23", 300, 200, 0.95)], at)
+    assert mine.rows(1) == {LINE: "M10"} and mine.rows(2) == {LINE: "M10"}

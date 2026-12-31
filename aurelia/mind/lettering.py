@@ -209,6 +209,12 @@ class Lettering:
             said = [(text, times, good) for mark in self._on.get(number, ()) for text, (times, good) in mark.readings.items()]
         return tails.agreed(said)
 
+    def support(self, text: str) -> float:
+        """How often and how well something was read, on whatever: which of two readings of one thing is the right one."""
+        said = flat(text)
+        with self._lock:
+            return sum(times * good for marks in (*self._on.values(), self.loose) for mark in marks for text, (times, good) in mark.readings.items() if said in flat(text))
+
     def rows(self, number: int) -> dict[str, str]:
         """What stands on a vehicle, each piece by what it is."""
         with self._lock:
@@ -216,8 +222,12 @@ class Lettering:
         tail = flat(self.tail(number))
         marks = [mark for mark in marks if not _part_of_one(mark, marks) and not (tail and flat(mark.text) in tail)]
         out: dict[str, list[str]] = {}
-        for mark in sorted(marks, key=lambda mark: (-len(mark.moments), -mark.tall)):
+        for mark in sorted(marks, key=lambda mark: (-self.support(mark.text) if _LINE.fullmatch(mark.text) else 0, -len(mark.moments), -mark.tall)):
             text = mark.text
+            if len(flat(text)) <= 2 and len(mark.moments) < 3:
+                continue                        # an NG and a 23: the corner of something, read alike twice
+            if _LINE.fullmatch(text) and not text[0].isdigit():
+                text = max((said for said in self._lines_like(text)), key=self.support)
             if kind in ALOFT:
                 if len(flat(text)) < 4 or tails.number(text) or re.search(r"\w-[A-Z0-9]{3,}$", text):
                     continue                    # the aircraft's number has a line of its own, once it is sure
@@ -234,6 +244,13 @@ class Lettering:
             if len(out.setdefault(what, [])) < most and text not in out[what]:
                 out[what].append(text)
         return {what: ", ".join(out[what]) for what in (LINE, TO, NUMBER, SAYS) if out.get(what)}
+
+    def _lines_like(self, text: str) -> set[str]:
+        """The same figures with another letter before them, wherever they were read: in lamps M10 is now and then an H10."""
+        figures = re.sub(r"\D", "", text)
+        with self._lock:
+            return {text} | {said for marks in (*self._on.values(), self.loose) for mark in marks for said in mark.readings if _LINE.fullmatch(said) and not said[0].isdigit() and re.sub(r"\D", "", said) == figures
+                             and said[0] in "MHNW" and text[0] in "MHNW"}
 
     def by_themselves(self) -> list[str]:
         """Numbers and short words that stand on no vehicle and are no sign, the ones seen most first. What stands on a vehicle is not told twice."""

@@ -10,7 +10,7 @@ from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication, QPainter, QPen
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ..spatial.widgets import paint
 
@@ -188,6 +188,7 @@ class QuickMenu(QWidget):
             mark, more = ("●" if action.isChecked() else "○") if action.isCheckable() else "·", keys
         row = QPushButton()
         row.setFont(paint.font(self.tokens, -1))
+        row.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)      # the row fits the menu, not the menu the row
         room = WIDE - 74 - (18 if inner else 0)
         short = words.partition(" (")[0].partition(": ")[0] if choices is None and not inner else words      # the whole of it is in the tip
         line = f"{mark}  {short}" + (f"   {more}" if more else "")
@@ -228,7 +229,9 @@ class QuickMenu(QWidget):
         self._open = ""
         self.fill()
         tall = min(TALLEST, room.height() - 2 * BESIDE)
-        self.setGeometry(room.right() - WIDE - BESIDE, room.top() + BESIDE, WIDE, tall)
+        wide = min(WIDE, room.width() - 2 * BESIDE)
+        self.setFixedWidth(wide)            # whatever its rows would like: a wider font is no reason to stick out of the screen
+        self.setGeometry(room.right() - wide - BESIDE, room.top() + BESIDE, wide, tall)
         self.show()
         self.raise_()
         self.activateWindow()

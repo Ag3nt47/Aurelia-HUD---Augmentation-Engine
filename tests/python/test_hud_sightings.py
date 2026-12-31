@@ -190,3 +190,18 @@ def test_the_number_on_her_own_box_is_not_taken_for_a_trams(playing):
     assert tag(Written("298", 1.0, (10, 10), (30, 15), 0.0), picture)
     assert not tag(Written("298", 1.0, (10, 10), (80, 40), 0.0), picture) and not tag(Written("299", 1.0, (10, 10), (30, 15), 0.0), picture)
     playing.follower.tracker.tracks = []
+
+
+def test_one_sign_of_the_states_mark_misread_does_not_make_a_second_aircraft(playing, monkeypatch):
+    from aurelia.mind.places import Place
+    mine = playing.sightings
+    mine.begin("Lukla", False)
+    monkeypatch.setattr(playing.ambient, "where", Place("Lukla", "NP", lat=27.7, lon=86.7))
+    picture = np.full((200, 400, 3), 90, np.uint8)
+    for number, tail in ((1, "5N-AIY"), (2, "9N-AIY"), (3, "5N-AIY"), (4, "9N-AFX")):
+        plane = mine.album.vehicle(number, "white airplane", "white", picture, time.monotonic(), 80000.0) or mine.album.of(f"v{number}")
+        plane.tail = tail
+        mine._number(plane, picture)
+    assert sorted(one.text for one in mine.album.all if one.kind == "aircraft number") == ["9N-AFX", "9N-AIY"]
+    assert [mine.album.of(f"v{n}").tail for n in (1, 2, 3, 4)] == ["9N-AIY", "9N-AIY", "9N-AIY", "9N-AFX"]
+    mine.end()
