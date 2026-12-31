@@ -150,3 +150,13 @@ def test_a_route_that_cannot_be_right_is_not_told():
     lhr, muc, jfk = {"lat": 51.47, "lon": -0.46}, {"lat": 48.35, "lon": 11.79}, {"lat": 40.64, "lon": -73.78}
     assert off_route([{"lat": 15.5, "lon": -76.9}, lhr, muc])               # near Jamaica, from London to Munich
     assert not off_route([{"lat": 50.0, "lon": 6.0}, lhr, muc]) and not off_route([{"lat": 60.0, "lon": -30.0}, lhr, jfk]) and not off_route([lhr])
+
+
+def test_a_second_look_at_a_piece_of_a_board_does_not_swallow_the_whole_of_it():
+    from aurelia.mind.sightings import Album
+    album, view = Album(), np.zeros((30, 90, 3), np.uint8)
+    whole = album.sign(["\u771f\u5e78\u798f", "\u73fe\u70e4\u751c\u751c\u5708"], [], view, 8.0, 0.96, 30.0)
+    piece = album._new("sign", 2.4)
+    piece.lines, piece.text, piece.said = ("\u8d85\u9762",), "\u8d85\u9762", {("\u8d85\u9762",): (1, 0.67)}
+    album.sign(["\u73fe\u70e4\u751c\u751c\u5708"], [], None, 2.4, 0.97, 0.0, of=piece)
+    assert whole not in album.all and piece.lines == ("\u771f\u5e78\u798f", "\u73fe\u70e4\u751c\u751c\u5708")

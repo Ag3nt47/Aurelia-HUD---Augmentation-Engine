@@ -33,7 +33,14 @@ class Advisers:
             out.append("paid")
         return [*out, "council"]
 
-    def _brain(self, who: str) -> Brain:
+    def reader(self, who: str, system: str) -> Brain:
+        """One that takes pictures, for a small task of its own that the person has agreed to beforehand. Raises ``BrainError`` when there is none."""
+        brain = self._brain(who, system, "low")
+        if not brain.sees:
+            raise BrainError("The AI on this computer cannot see pictures. Run: ollama pull qwen3-vl:4b")
+        return brain
+
+    def _brain(self, who: str, system: str = SYSTEM, effort: str = "medium") -> Brain:
         if self._make is not None:
             brain = self._make(who)
             if brain is None:
@@ -45,11 +52,11 @@ class Advisers:
                 raise BrainError("There is no AI on this computer yet. Install Ollama and run: ollama pull qwen3:4b")
             seeing = next((m for m in there if any(w in m for w in ("vl", "vision", "llava", "gemma3", "minicpm"))), "")
             model = seeing or _best(there, self.profile)
-            return OpenBrain(SYSTEM, [], model=model, base_url=OLLAMA, sees=bool(seeing), context_tokens=self.profile.context_tokens)
+            return OpenBrain(system, [], model=model, base_url=OLLAMA, sees=bool(seeing), context_tokens=self.profile.context_tokens)
         if self.url and self.model:
-            return OpenBrain(SYSTEM, [], model=self.model, base_url=self.url, key=os.environ.get("AURELIA_BRAIN_KEY", ""), sees=True, context_tokens=32000)
+            return OpenBrain(system, [], model=self.model, base_url=self.url, key=os.environ.get("AURELIA_BRAIN_KEY", ""), sees=True, context_tokens=32000)
         if claude_ready():
-            return ClaudeBrain(SYSTEM, [], effort="medium")
+            return ClaudeBrain(system, [], effort=effort)
         raise BrainError("There is no paid AI set up. Sign in to Claude, or give a server with --brain-url and --brain-model.")
 
     def ask(self, who: str, question: str, context: str = "", jpeg: Optional[bytes] = None, stop: Optional[threading.Event] = None) -> str:

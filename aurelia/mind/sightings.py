@@ -54,6 +54,9 @@ class Sighting:
     chance: int = 0
     colour: str = ""
     kind_now: str = ""                          # what it was found to be, where that is another kind of thing than it was taken for: "tram"
+    private: bool = False                       # a person or a plate is in the snapshot: it is shown to nobody else
+    doubted: bool = False                       # that AI read something else here, and her own reading was hazy
+    by: str = ""                                # the AI that read it, where her own readers could not
     nothing: bool = False                       # no vehicle at all: a sun shade that was taken for a bus
     airline: str = ""                           # what is painted on an aircraft
     tail: str = ""
@@ -85,6 +88,8 @@ class Sighting:
     @property
     def sure(self) -> bool:
         """Whether it says what is written here. One hazy reading, never confirmed, is not a sign that was read."""
+        if self.kind == SIGN and self.doubted and not self.by and max((good for _, good in self.said.values()), default=0.0) < 0.85:
+            return False
         if self.kind != SIGN or self.told:
             return True
         if self.fixed:
@@ -189,6 +194,8 @@ class Album:
                         or any(alike(a, b) and len(flat(a)) >= 5 for a in lines for b in s.lines))), None)
             if one is None and score < 0.85:
                 one = next((s for s in reversed(self.all) if s.kind == kind and at - s.last < 3.0 and max(good for _, good in s.said.values()) < 0.85 and smeared(s.text, text)), None)
+            if one is None and score < 0.9:         # as hazy as it was before somebody else read it: that sign once more
+                one = next((s for s in reversed(self.all) if s.by and s.kind == kind and at - s.last < SAME_S and any(alike(" ".join(said), text) for said in s.said)), None)
             if one is None:
                 if cut and len(re.findall(r"[^\W\d_]{3,}", text)) < 3:
                     return None                     # but a line of several words says something, though it goes on outside the picture
@@ -216,6 +223,31 @@ class Album:
                 one.done, one.english, one.language = False, "", ""       # it says something else than was looked up
             return one
 
+    def stands(self, one: Sighting, lines: Iterable[str], by: str) -> None:
+        """Somebody who reads better was shown the snapshot: that is what it says. It is translated and looked for anew."""
+        lines = tuple(line.strip() for line in lines if line.strip())
+        if not lines:
+            return
+        with self.lock:
+            same = " ".join(lines) == one.text
+            one.said[lines] = (max(3, one.said.get(lines, (0, 0.0))[0]), 0.97)
+            one.lines = one.fixed = lines
+            one.text, one.by = " ".join(lines), by
+            if one in self.all:
+                self._absorb(one)
+                twin = next((s for s in self.all if s is not one and s.by and not s.busy and s.kind == one.kind and abs(s.last - one.last) < SAME_S and smeared(s.text, one.text)), None)
+                if twin is not None:            # one sign, made out in two ways: what was read off the better view stays
+                    if twin.views and (not one.views or twin.views[0][0] > one.views[0][0]):
+                        one.lines = one.fixed = twin.lines
+                        one.text, same = twin.text, False
+                    one.said |= twin.said
+                    one.keys |= twin.keys
+                    one.first, one.last, one.shown = min(one.first, twin.first), max(one.last, twin.last), one.shown or twin.shown
+                    one.views = sorted([*one.views, *twin.views], key=lambda view: -view[0])[:VIEWS]
+                    self.all.remove(twin)
+            if not same:
+                one.done, one.tries, one.again_at, one.english, one.language, one.found = False, 0, 0.0, "", "", None
+
     @staticmethod
     def _between(one: Sighting) -> tuple[str, ...]:
         """No picture had it plainly: what its readings have in common, line by line."""
@@ -241,6 +273,17 @@ class Album:
     def _absorb(self, one: Sighting) -> None:
         """The same sign may have been taken up twice, as long as one reading of it was garbled."""
         for other in [s for s in self.all if s is not one and s.kind == one.kind and not s.busy and abs(s.last - one.last) < SAME_S and alike(s.text, one.text)]:
+            # What stands was read off a piece of the board: where the whole of it was read well too, that is what it says.
+            # Not where an AI has read it: it was shown the sign, and her own reading was the hazy one.
+            more = [said for said, (_, good) in other.said.items() if not one.by and good >= 0.88 and flat(one.text) in flat("".join(said)) and len(flat("".join(said))) >= len(flat(one.text)) + 2
+                    and not garbled(" ".join(said))]
+            if more:
+                one.lines = one.fixed = max(more, key=lambda said: (len(flat("".join(said))), other.said[said][1]))
+                one.text = " ".join(one.lines)
+            for said, (times, good) in other.said.items():
+                before = one.said.get(said, (0, 0.0))
+                one.said[said] = (before[0] + times, max(before[1], good))
+            one.by = one.by or other.by
             one.keys |= other.keys
             one.first, one.last, one.shown = min(one.first, other.first), max(one.last, other.last), one.shown or other.shown
             one.views = sorted([*one.views, *other.views], key=lambda view: -view[0])[:VIEWS]

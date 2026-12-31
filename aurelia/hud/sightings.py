@@ -125,7 +125,9 @@ class Sightings(QObject):
         story.card("signs", "table", f"{many} in this video", {"columns": ["It says", "In English, or what it is"],
                    "rows": [[one.text[:80], (one.english or getattr(one.found, "kind", "") or everyday(one.text) or "")[:90]] for one in found[-30:]]}, slot="primary_left")
         self.host._scene.emit(story.build())
-        self.host.say(f"{many}.{still}")
+        by = sorted({one.by for one in found if one.by})
+        helped = sum(bool(one.by) for one in found)
+        self.host.say(f"{many}.{f' {helped} of them {by[0]} read for me.' if by else ''}{still}")
 
 
     @property
@@ -159,6 +161,7 @@ class Sightings(QObject):
             flying = [box for name, box in self._followed() if name.lower() in ALOFT]
             if keep:                            # no other program's window lay over the video
                 self.moments.offer(picture, at, flying, theirs)
+        people = [box for name, box in self._followed() if name.lower() in PEOPLE]
         for board in signs.whole(written):
             pieces = [one for row in board for one in row]
             lines = [" ".join(one.text for one in row) for row in board]
@@ -176,7 +179,9 @@ class Sightings(QObject):
             room = 0.35 * tall
             view = picture[max(0, int(top - room)):min(height, int(bottom + room)), max(0, int(left - room)):min(width, int(right + room))].copy()
             cut = left < 4 or top < 4 or right > width - 4 or bottom > height - 4       # by the edge: not the view to keep
-            self.album.sign(lines, [keys.get(id(p), "") for p in pieces], view, at, score, tall * (0.45 if cut else 1.0), cut=cut)
+            sign = self.album.sign(lines, [keys.get(id(p), "") for p in pieces], view, at, score, tall * (0.45 if cut else 1.0), cut=cut)
+            if sign is not None and not sign.private:
+                sign.private = any(min(right, x + w) - max(left, x) > 0.2 * (right - left) and min(bottom, y + h) - max(top, y) > 0.2 * (bottom - top) for x, y, w, h in people)
         self.album.forget_marks([one.text for one in list(self.research.follower.finds.laid_over)])
         with self._wake:
             self._wake.notify_all()

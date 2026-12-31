@@ -115,6 +115,7 @@ with your approval.
 | [Sounds with a place](docs/abilities/sounds.md) and [small animations](docs/abilities/small-animations.md) | Each kind of event has its own sound, from the side it happens on; movement only where something is really going on | on |
 | [Screen memory](docs/abilities/screen-memory.md) | *Pull up that terminal error I had on Tuesday*. Kept on this computer only | **off** |
 | [Work ahead](docs/abilities/work-ahead.md) | A reply, a cause or a summary made ready in quiet moments. She never sends anything | **off** |
+| [AI sign reader](docs/abilities/sign-reader.md) | The signs she cannot make out go to an AI that sees, as small cut-outs: one on your computer first, else the one you pay for | **off** |
 | [Hand gestures](docs/abilities/hand-gestures.md) | Take hold of her windows in front of a webcam, flick them away, or stop everything with an open palm | **off** |
 
 These were tested with made-up counterparts: no real webcam, Home Assistant, tool server of somebody else, lost line or microphone was used yet. Each guide says what it cannot do.

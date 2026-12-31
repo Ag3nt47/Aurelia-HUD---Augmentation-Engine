@@ -266,9 +266,17 @@ with the video. It never holds the video up: she does
 it only while less than 70 % of the processor is in use. On four cores without a graphics card that is when the video is paused, or
 in the five minutes after it. Ask *what signs did you see* for all of them, and for how many pictures she still has to read.
 
-**How many signs she really gets.** Counted against lists a person made from the pictures: 13 of 15 on a night market that was never
-used for tuning, and 13 of 22 on two street videos that are smeared by walking and by the video's own compression. What she misses there
-is handwriting, ornate letters and lettering that is plain for a few pictures only. So: most signs, and not all of them.
+**How many signs she really gets.** Counted against lists a person made from the pictures. The two walks are smeared by walking and by
+the video's own compression.
+
+| | Her own readers | With the [AI sign reader](../../docs/abilities/sign-reader.md) (a free 4B model on the computer) |
+|---|---|---|
+| Night market, Taiwan | 11 of 15 | 12 of 15 |
+| Street walk, Funchal | 12 of 16 | 14 of 16 |
+| Tram street, Lisbon | 1 of 6 | 5 of 6 |
+
+What she misses is handwriting, ornate letters and lettering that is plain for a few pictures only. A name can be a letter off
+("Velinho" for "Velhinho") and still counts here. So: most signs, and not all of them.
 
 **The video comes first.** While she follows one, her networks take turns instead of all working at once, she stands level with other
 programs instead of ahead of them, and only the pieces of the screen where a box moved are painted again. Between two of her pictures
