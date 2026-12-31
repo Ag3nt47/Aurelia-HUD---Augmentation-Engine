@@ -171,7 +171,7 @@ def test_what_stands_on_a_tram_goes_into_its_line_and_the_rest_is_kept_too(app, 
     says = []
     monkeypatch.setattr(helper, "say", lambda text, *a, **k: says.append(text))
     mine.tell()
-    assert says and "stands on" in says[0]
+    assert says and "written on one vehicle" in says[0]
     mine.end()
 
 
@@ -205,3 +205,9 @@ def test_one_sign_of_the_states_mark_misread_does_not_make_a_second_aircraft(pla
     assert sorted(one.text for one in mine.album.all if one.kind == "aircraft number") == ["9N-AFX", "9N-AIY"]
     assert [mine.album.of(f"v{n}").tail for n in (1, 2, 3, 4)] == ["9N-AIY", "9N-AIY", "9N-AIY", "9N-AFX"]
     mine.end()
+
+
+def test_her_own_tags_are_no_signs():
+    from aurelia.hud.sightings import _LABEL
+    assert all(_LABEL.search(text) for text in ("[VID] gre", "[IMG#", '[vpl ere"', "and 2 more", "[IMG] Lukla"))
+    assert not any(_LABEL.search(text) for text in ("Bed and Breakfast", "[A] Exit", "9N-AIY", "Rooms and more"))

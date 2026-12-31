@@ -140,7 +140,8 @@ class Sightings(QObject):
         self.host._scene.emit(story.build())
         by = sorted({one.by for one in found if one.by})
         helped = sum(bool(one.by) for one in found)
-        beside = f" And what stands on {len(others) - bool(self.lettering.by_themselves())} vehicles and by itself." if others else ""
+        on = len(others) - bool(self.lettering.by_themselves())
+        beside = f" The list also has what is written on {'one vehicle' if on == 1 else f'{on} vehicles'}." if on else " The list also has numbers and letters that stand by themselves." if others else ""
         self.host.say(f"{many}.{beside}{f' {helped} of them {by[0]} read for me.' if by else ''}{still}")
 
 
@@ -186,7 +187,7 @@ class Sightings(QObject):
             carriers = self._carriers()
             if keep:                            # no other program's window lay over the video
                 self.moments.offer(picture, at, carriers, theirs)
-        written = [one for one in written if not self._a_tag(one, picture)]
+        written = [one for one in written if not self._a_tag(one, picture) and not _LABEL.search(one.text.strip())]
         written, touched = self.lettering.sort_out(written, carriers, at)       # what stands on a tram or an aircraft is told of that
         for number in touched:
             self._written_on(number)
@@ -636,6 +637,10 @@ def vehicle_line(one: Sighting, plated: bool = False) -> str:
 def aircraft_line(one: Sighting) -> str:
     owner, now, state = (one.rows.get(label, "") for label in ("Owner", "Now", "Registered in"))
     return " · ".join(filter(None, (one.name, owner, "" if now.startswith("not") else now, f"registered in {state}" if state and not owner else ""))) or "aircraft number"
+
+
+#: What her own tags begin with, "[VID] grey car", also cut short or misread, and the foot of her lists, "and 2 more".
+_LABEL = re.compile(r"^\[ ?[a-z]{3}(?:\W|$)|^and \d+ more$", re.IGNORECASE)
 
 
 def signs_kind(text: str) -> str:

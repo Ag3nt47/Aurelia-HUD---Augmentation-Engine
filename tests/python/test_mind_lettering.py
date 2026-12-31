@@ -121,5 +121,5 @@ def test_three_figures_alone_on_a_tram_are_no_line_until_a_destination_stands_be
 
 def test_bits_of_words_and_patterns_are_no_signs():
     from aurelia.mind.sightings import garbled
-    assert garbled("ne ane") and garbled("ERDDERERD")
-    assert not any(garbled(sign) for sign in ("Tara Air", "Mississippi", "BANANA BAR", "Bar", "S+U-Bahnhof", "To let", "exit", "no entry"))
+    assert garbled("cYanaGntaYelow") and garbled("ne ane") and garbled("ERDDERERD")
+    assert not any(garbled(sign) for sign in ("Tara Air", "Mississippi", "BANANA BAR", "Bar", "S+U-Bahnhof", "To let", "McDonald's", "PlayStation", "exit", "no entry"))

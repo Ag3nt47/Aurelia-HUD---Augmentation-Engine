@@ -152,6 +152,8 @@ def garbled(text: str) -> bool:
         return True                             # "ne ane": bits of a word, and nothing else
     if any(len(word) >= 7 and len(set(word)) <= 3 for word in re.findall(r"[a-z]+", text.lower())):
         return True                             # "ERDDERERD": a pattern, a grille
+    if any(len(re.findall(r"[a-z](?=[A-Z])", word)) >= 3 for word in re.findall(r"[A-Za-z]+", text)):
+        return True                             # "cYanaGntaYelow": small print, guessed at
     words = re.findall(r"[A-Za-z]{2,}", text)
     odd = [w for w in words if re.search(r"[a-z][A-Z]", w) and not re.match(r"(?:Mc|Mac|De|La|Le)[A-Z]", w) or len(w) > 2 and not w.isupper() and not re.search(r"[aeiouyAEIOUY]", w) and w.lower() not in ("str", "blvd", "rd", "mrs", "ltd")]
     return len(words) >= 3 and len(odd) >= 0.4 * len(words)
