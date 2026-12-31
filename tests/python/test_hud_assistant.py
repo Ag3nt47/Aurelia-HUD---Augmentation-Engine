@@ -806,9 +806,9 @@ def test_windows_left_open_do_not_hold_up_an_update_for_ever(helper):
     helper.manager.stories["left"] = Some(state="open")
     try:
         helper.speaker.stop()
-        helper._stirred = time.monotonic() - 90
+        helper._stirred = time.monotonic() - 30
         assert helper.busy_with() == "windows of mine are open"
-        helper._stirred = time.monotonic() - 700
+        helper._stirred = time.monotonic() - 90
         assert helper.busy_with() == "" and helper._idle()
         helper._stirred = time.monotonic()
         assert helper.busy_with() == "the pointer moved"

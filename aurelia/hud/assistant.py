@@ -16,7 +16,7 @@ import time
 from dataclasses import replace
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QObject, QRect, QRectF, QTimer, Qt, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QClipboard, QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -79,7 +79,7 @@ from .vitals import Vitals
 log = logging.getLogger("aurelia.hud")
 OWN = "aurelia-"                 # storylines the HUD opens itself; no provider may use such an id
 DWELL_S = 0.9                    # resting this long on something is reading it
-LEFT_S = 600.0                  # so long after the pointer last moved nobody is looking at her windows
+LEFT_S = 60.0                   # so long after the pointer last moved nobody is working with her windows
 BOARD_STAYS_MS = 14000
 RESTLESS_S = 20                 # out of the way twice within this, and she stays
 DETAIL_MS = 130                  # after the lock, before the box comes: passing over things brings up nothing
@@ -143,6 +143,7 @@ class Assistant(QObject):
         self.marks = Marks(tokens, self, self._redraw)
         self.board = Storyboard(self.braid, tokens)
         self.bar = CommandBar(tokens)
+        self.quick: Any = None          # the quick menu, once there is a menu to show
         self.heard: tuple = ()
         self.asker = Asker(tokens)
         self.chat = Chat()
@@ -361,7 +362,7 @@ class Assistant(QObject):
 
     def set_theme(self) -> None:
         tokens = self.manager.tokens
-        for piece in (self.reticle, self.board, self.bar, self.visor):
+        for piece in (self.reticle, self.board, self.bar, self.visor, *([self.quick] if self.quick is not None else [])):
             piece.set_tokens(tokens)
         self.research.closeups.tokens = tokens
         self.marks.tokens = self.asker.tokens = self.sweep.tokens = tokens
@@ -587,7 +588,7 @@ class Assistant(QObject):
 
     def help(self, sentence: str = "These are my keys, and what you can say.") -> None:
         rows = {"Talk or type": "talk", "Stop everything": "stop", "Hold on to it": "pin", "Wider": "widen", "Narrower": "narrow",
-                "Scan the screen": "scan", "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor", "Ignore the screen": "ignore", "That is wrong": "wrong"}
+                "Scan the screen": "scan", "Quick menu and updates": "menu", "Storyboard": "board", "Reticle": "reticle", "Instruments": "visor", "Ignore the screen": "ignore", "That is wrong": "wrong"}
         rows = {label: self.words(name) or "in the menu" for label, name in rows.items()}
         rows |= {"“Brief me”": "the story so far", "“Compare these”": "what disagrees", "“What’s next?”": "your schedule", "“Set up for …”": "what a task needs", "“Where is …”": "a map", "“Find the …”": "I lock on to it", "“Is this real?”": "signs of editing", "“What did I copy?”": "I read it to you", "“Where was this taken?”": "a guess, in percent", "“Look away”": "I stop looking"}
         rows["Thinking"] = self.talk.brain.name if self.talk.brain else "no model yet"
@@ -803,7 +804,11 @@ class Assistant(QObject):
             self.set_style(named or names[(names.index(natural.style.name) + 1) % len(names)])
         elif name in ("visor_on", "visor_off"):
             self.show_visor(name == "visor_on")
-        elif name == "update":
+        elif name == "menu":
+            self.show_quick(not order.text.lower().startswith(("close", "hide")))
+        elif name == "update_now" and self.updater is not None:
+            self.updater.go()
+        elif name in ("update", "update_now"):
             if self.updater is None:
                 self.say("I do not look for updates in this session.")
             elif self.updater.state == "ready":
@@ -938,10 +943,29 @@ class Assistant(QObject):
             self.show_visor(not self.visor.on)
         elif name == "scan":
             self.sweep.clear() if self.sweep.shown else self.scan()
+        elif name == "menu":
+            self.show_quick(self.quick is not None and not self.quick.isVisible())
         elif name == "wrong":
             self.research.obey(Command("wrong"))
         elif name == "stop":
             self.stop_everything()
+
+    def with_menu(self, menu: Any) -> None:
+        """The menu of the notification area is there: the quick menu shows the same settings."""
+        from .. import __version__
+        from .quickmenu import QuickMenu
+        self.quick = QuickMenu(self.manager.tokens, menu, self.updater, __version__)
+        self.quick.on_close = self.senses.clicked           # the app under it has the keyboard again
+        self.changed.connect(lambda: self.quick.isVisible() and self.quick.fill())
+
+    def show_quick(self, on: bool = True) -> None:
+        if self.quick is None:
+            return
+        if on and not self.prompted:
+            at = self.manager._pointer()
+            self.quick.open(QPoint(int(at.x()), int(at.y())))
+        else:
+            self.quick.dismiss()
 
     def set_details(self, on: bool) -> None:
         """The ring and the box on whatever is rested on. What is held has them always."""
@@ -1026,6 +1050,7 @@ class Assistant(QObject):
             self.speaker.stop()
             self.manager.director.stop()
             self.bar.hide()
+            self.show_quick(False)
             self._clear_out()
             self.changed.emit()
             return
@@ -1088,6 +1113,7 @@ class Assistant(QObject):
                 self.talk.stop()
             self._release_all("no")
             self.bar.hide()
+            self.show_quick(False)
             self.sounds.play("ignore")
             self.sounds.quiet = True
             self.research.leave()
@@ -1264,7 +1290,7 @@ class Assistant(QObject):
             self._uncovered(self._hidden.point)     # perhaps it has gone again, with the pointer still there
 
     def _measure(self) -> None:
-        solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card) if piece is not None and piece.isVisible()]
+        solid = [piece for piece in (*self.manager.surfaces(), self.board, self.bar, self.asker.card, self.quick) if piece is not None and piece.isVisible()]
         self._solid = [space.rect_to_pixels(QRectF(piece.geometry())) for piece in solid if piece is not self.manager.overlay]
         columns = [box.getRect() for box in self._columns()]
         if columns != self._columns_were:
@@ -1772,8 +1798,14 @@ class Assistant(QObject):
             return "a question of mine"
         if self.prompted or self.aside and self.aside > 0:
             return "something in front"
-        if gone <= 60:
+        if gone <= 15:
             return "the pointer moved"
+        if self.quick is not None and self.quick.isVisible():
+            return "the quick menu is open"
+        if self._timers:
+            return "a timer is running"        # it would end with her
+        if self.research.follower.on:
+            return "a video is being followed"
         if gone <= LEFT_S and any(story.state == "open" for story in self.manager.stories.values()):
             return "windows of mine are open"
         return ""

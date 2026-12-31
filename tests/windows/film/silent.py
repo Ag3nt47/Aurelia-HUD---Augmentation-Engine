@@ -505,6 +505,12 @@ def all_she_read(name):
         time.sleep(2.0)
         shot(f"read-{name}")
     time.sleep(5.0)
+    keys("ctrl", "alt", "m")            # the quick menu: her version, the update button, every setting
+    time.sleep(2.5)
+    shot(f"menu-{name}")
+    time.sleep(2.5)
+    keys("ctrl", "alt", "m")
+    time.sleep(1.0)
 
 
 def berlin():
@@ -698,5 +704,3 @@ if __name__ == "__main__":
     import sys
     os.environ["FILM_ALSO"] = " ".join(also for part, also in ALSO.items() if not sys.argv[2:] or part in sys.argv[2:]) + " reader_fine"
     take.main()
-
-# The takes end with everything she read, in one table.

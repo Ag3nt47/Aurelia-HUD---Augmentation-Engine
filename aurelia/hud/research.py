@@ -78,6 +78,7 @@ _OWN_NOTES = ("analyzing", "analysing")         # what she writes beside a thing
 #: What stands in her own windows, for one that opened just as the picture was taken.
 _CAPTIONS = {"itsays", "inenglish", "onthemap", "language", "sign", "lettering", "aurelia", "inthisvideo", "seenontheway", "whereitis", "whereisthis", "wherethisis", "gothere", "gofurther", "asseen",
              "standthereontheglobe", "whattheywear", "findonelikeit", "finditonamap", "howiknow", "nothingbythisnamenearhere", "lookingcloser", "lookingintoit", "asseeninthevideo", "vehicle"}
+_ROWS = {"colour", "number", "airline", "writtenonit", "vehiclenumber", "whatitis", "owner", "type", "registeredin"}         # and in the rows of a vehicle's
 OWN_SHARE = 0.25                # a word of which so much lies in one of her own tags is hers, though the rest of it sticks out
 
 
@@ -1670,6 +1671,13 @@ class Research(QObject):
 
     def is_hers(self, one: Any) -> bool:
         """Whether a piece of lettering is her own label, drawn beside the thing."""
+        words = re.findall(r"[a-z]{3,}", one.text.lower())
+        if "".join(words) in _CAPTIONS | _ROWS:
+            return True
+        # what her window calls the vehicle: "propeller plane". A type by its name, "Boeing 717", may well stand on it
+        called = {word for seen in self.sightings.album.known("vehicle") for name in (seen.name, seen.text) if name.islower() for word in re.findall(r"[a-z]{3,}", name)}
+        if words and all(any(word == other or min(len(word), len(other)) >= 5 and word[:5] == other[:5] or word == other[1:] for other in called) for word in words):
+            return True
         return bool(self._own_label(one.text) or _OWN_TAG.search(one.text) or _own_note(one.text) or one.text.lower().strip(" .") in _OWN_WORDS)
 
     def _written_on(self, pictures: list) -> dict[str, str]:

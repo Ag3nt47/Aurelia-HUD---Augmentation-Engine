@@ -22,6 +22,7 @@ and `libpulse0` for sound.
 | Keys | |
 |---|---|
 | Ctrl+Alt+Space | Talk or type |
+| **Ctrl+Alt+M** | **Quick menu**: her version, one button that brings her up to date, and every setting |
 | Ctrl+Alt+L | Hold on to what is locked, or let go |
 | Ctrl+Alt+S | Mark everything on the screen, and again to clear it |
 | Ctrl+Alt+Up / Down | Widen or narrow: word, line, paragraph, control, window |
@@ -708,11 +709,16 @@ normal pointer comes back, she is started again (three times in ten minutes at m
 ## Updates
 
 Twenty seconds after the start and every half hour it asks GitHub for a newer version, fetches it and checks it. It is put in
-when nothing has been going on for a while, and Aurelia starts again. When the new one does not start, the old one is put
-back and that version is not tried again by itself. *Update now* or the tray menu does it at once.
+about a minute after you last did something, and Aurelia starts again: never while you talk with her, a video is followed or a timer runs.
+While a new version is being built, she looks every five minutes. Both are as Consilium does it. When the new one does not start, the old one is put
+back and that version is not tried again by itself. 
+
+**The quick menu** (Ctrl+Alt+M, a click on her tray icon, or *quick menu*) stands at the right edge with her version beside her name. Its one
+button does all of it: it checks GitHub, downloads, verifies the file against GitHub's checksum, installs and starts her again. Below are the
+same settings as in the tray menu.
 
 A clone follows its branch and is left alone when you changed files in it. An installed package follows the
-[releases](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases). The tray menu can make it ask first;
+[releases](https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine/releases). The menu can make it ask first;
 `--no-updates` never asks GitHub.
 
 ## How it acts

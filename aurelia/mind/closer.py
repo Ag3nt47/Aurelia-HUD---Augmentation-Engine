@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import threading
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from typing import Any, Callable, Iterator, Optional
@@ -26,6 +26,7 @@ CRISPER = 1.25          # so much sharper than the one before, a picture is kept
 LEAST_TALL = 9          # letters lower than this say nothing, even enlarged
 CHANGED = 5.0           # a picture that differs less than this from the one before shows nothing new
 COLUMNS, ROWS, OVER = 3, 2, 0.3
+TIMES = 4               # so often a vehicle's pictures go before all others; by then its number was read twice, or is not to be read
 CLOSE = 0.05            # a vehicle that fills so much of a picture is near enough for what stands on it, and such a picture goes first
 
 
@@ -36,7 +37,7 @@ class Moment:
     small: Any = field(repr=False)
     carriers: list = field(default_factory=list)    # the vehicles in it: what is written on one is told of that one
     only: Optional[set[int]] = None                 # the parts to look at from near: those that had lettering a moment before or after. None: all of them
-    near: bool = False                              # a vehicle that bears lettering is close in it
+    near: dict[int, float] = field(default_factory=dict)      # the vehicles that bear lettering and are close in it, and how well each is seen: large and crisp
     glimpse: bool = False                           # only the whole of it, and from near where that shows lettering
     theirs: Optional[Callable[[Any], bool]] = field(default=None, repr=False)      # tells what was laid over the video then, and is no sign
 
@@ -58,6 +59,7 @@ class Moments:
         self._later: list[Moment] = []              # had a glimpse, and are to be gone through from near
         self._glimpsed: list[float] = []            # when those were taken
         self._gone: dict[float, Optional[set[int]]] = {}      # when those that were gone through were taken, and which parts had lettering
+        self._read_on: Counter = Counter()          # how often each vehicle was read from near
         self.dropped = 0
 
     def clear(self) -> None:
@@ -66,6 +68,7 @@ class Moments:
             self._best, self._last, self._since, self.dropped = None, None, 0.0, 0
             self._last_crisp = 0.0
             self._gone.clear()
+            self._read_on.clear()
             self._later, self._glimpsed = [], []
 
     def __len__(self) -> int:
@@ -119,7 +122,7 @@ class Moments:
         if not ok:
             return
         with self._lock:
-            near = any(share(one, best[2].shape) >= CLOSE for one in best[4])
+            near = {one[2]: best[0] ** 0.5 * part for one in best[4] if (part := share(one, best[2].shape)) >= CLOSE}
             self._kept.append(Moment(best[1], jpeg.tobytes(), best[3], best[4], theirs=best[5], near=near))
             if len(self._kept) > MOST:              # of the closest two in time one goes: every stretch keeps a picture
                 kept = list(self._kept)
@@ -132,8 +135,16 @@ class Moments:
         with self._lock:
             if len(self._kept) > BEHIND and (due := self._unseen()):
                 seen = [*self._glimpsed, *self._gone]
-                n = max(due, key=lambda n: (self._kept[n].near, min((abs(self._kept[n].at - at) for at in seen), default=0.0), self._kept[n].at))
+                def worth(n: int) -> tuple:
+                    one = self._kept[n]
+                    # Of a vehicle that is close its best picture first, and one read less often before one read more often.
+                    least = min((self._read_on[number] for number in one.near), default=None)
+                    if least is not None and least < TIMES:
+                        return 1, -least, max(good for number, good in one.near.items() if self._read_on[number] == least)
+                    return 0, min((abs(one.at - at) for at in seen), default=0.0), one.at
+                n = max(due, key=worth)
                 one = self._kept[n]
+                self._read_on.update(one.near.keys())
                 del self._kept[n]
                 self._later.append(one)
                 self._glimpsed.append(one.at)

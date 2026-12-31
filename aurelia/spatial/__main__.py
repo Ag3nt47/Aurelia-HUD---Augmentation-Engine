@@ -52,7 +52,10 @@ def _assistant_menu(menu, assistant, settings) -> None:
 
     menu.addSeparator()
     keyed = {menu.addAction(words, lambda name=name: assistant.key(name)): (words, name) for name, words in
-             (("talk", "Talk or type"), ("scan", "Mark everything on the screen"), ("board", "Live storyboard"), ("wrong", "That's wrong: take the next guess"), ("stop", "Stop everything"), ("reticle", "Reticle on or off"))}
+             (("talk", "Talk or type"), ("menu", "Quick menu"), ("scan", "Mark everything on the screen"), ("board", "Live storyboard"), ("wrong", "That's wrong: take the next guess"), ("stop", "Stop everything"), ("reticle", "Reticle on or off"))}
+
+    for action, (_, name) in keyed.items():
+        action.setProperty("quick", name != "menu")       # it is there already
 
     def name_keys() -> None:  # those it really got: another app may have had the usual ones
         for action, (words, name) in keyed.items():
@@ -165,7 +168,8 @@ def _assistant_menu(menu, assistant, settings) -> None:
     menu.addAction(first)
     if assistant.updater:
         updater = assistant.updater
-        update = menu.addAction(updater.words(), updater.press)
+        update = menu.addAction(updater.words(), updater.go)
+        update.setProperty("quick", False)       # there it has a button of its own
         by_itself = QAction("Install updates by yourself when nothing is going on", menu, checkable=True, checked=updater.automatic)
 
         def alone(on: bool) -> None:
@@ -177,7 +181,7 @@ def _assistant_menu(menu, assistant, settings) -> None:
 
         def name_update() -> None:
             update.setText(updater.words())
-            update.setEnabled(updater.state not in ("checking", "downloading", "installing"))
+            update.setEnabled(updater.state not in ("checking", "downloading", "verifying", "installing"))
 
         updater.changed.connect(name_update)
 
@@ -217,6 +221,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     from .. import faults
     from . import themes
     from .wire_bus import DEFAULT_PORT
+    from .. import __version__
 
     faults.watch()
     parser = argparse.ArgumentParser(prog="python -m aurelia.spatial", description="The Aurelia storyline HUD.")
@@ -343,8 +348,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     painter.drawEllipse(24, 24, 16, 16)
     painter.end()
     tray = None
-    if QSystemTrayIcon.isSystemTrayAvailable():
-        tray = QSystemTrayIcon(QIcon(pixmap), app)
+    if assistant or QSystemTrayIcon.isSystemTrayAvailable():       # the quick menu shows it too, where there is no tray
         menu = QMenu()
         menu.addAction("Brief me on the story so far", manager.brief_me)
         mute = QAction("Voice off", menu, checkable=True, checked=policy.muted)
@@ -371,8 +375,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             _assistant_menu(menu, assistant, settings)
         menu.addSeparator()
         menu.addAction("Quit Aurelia HUD", app.quit)
+        if assistant:
+            assistant.with_menu(menu)
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        tray = QSystemTrayIcon(QIcon(pixmap), app)
         tray.setContextMenu(menu)
-        tray.setToolTip("Aurelia HUD")
+        tray.setToolTip(f"Aurelia {__version__}")
+        if assistant:           # a click opens the quick menu, the other button the plain one
+            tray.activated.connect(lambda how: how == QSystemTrayIcon.ActivationReason.Trigger and assistant.quick.toggle())
         tray.show()
 
     if options.demo:

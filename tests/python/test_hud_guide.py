@@ -563,7 +563,7 @@ def test_an_update_waits_until_nothing_is_going_on(app, tmp_path, monkeypatch):
     u.told.connect(told.append)
     u.begin(0)
     until(app, lambda: u.state == "ready")
-    assert u.words() == "Update now: 2.0" and not told
+    assert u.words() == "Update now · 2.0" and not told
     ends = time.monotonic() + 0.6
     while time.monotonic() < ends:
         app.processEvents()

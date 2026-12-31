@@ -111,7 +111,7 @@ with your approval.
 | **Can be checked** | What she saw and did is on record, on your computer, and [a second program](aurelia/hud/README.md#checking-her-work) goes over it |
 | **Steps aside** | Ctrl+Alt+I and she ignores the screen, for homework, a film or a game. During a call she keeps to captions |
 | **Lets go at once** | When Windows asks for an administrator, or the screen is locked, the normal pointer is back in a blink. If she ever falls over she comes back by herself and writes down why |
-| **Updates** | Checks, downloads, installs and restarts by herself, and goes back when the new version does not start |
+| **Updates** | Checks, downloads, verifies, installs and restarts by herself or with one button in the quick menu, and goes back when the new version does not start |
 
 ### Abilities with a switch of their own
 
@@ -146,6 +146,7 @@ Those that need a webcam, a microphone, Home Assistant, a tool server or a lost 
 | | |
 |---|---|
 | Ctrl+Alt+Space | Talk or type |
+| **Ctrl+Alt+M** | **Quick menu**: her version, the update button and every setting |
 | Ctrl+Alt+L | Hold on to what is locked, or let go |
 | Ctrl+Alt+S | Mark everything on the screen, and again to clear it |
 | Ctrl+Alt+W | *That's wrong*: she takes her next guess |

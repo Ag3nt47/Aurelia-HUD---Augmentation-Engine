@@ -106,11 +106,12 @@ class Sightings(QObject):
             self.changed.emit()
             try:
                 picture, boxes = moment.picture(), []
-                if moment.near and (moment.glimpse or not moment.only):
+                vehicles_only = bool(moment.near) and moment.glimpse       # the rest of this picture has its turn when it is gone through
+                if vehicles_only:
                     for carrier, written in closer.on_vehicles(self.research.nets, picture, moment.carriers, self.letters(), self.research.abilities.has("reader_fine")):
                         if video == self._video and self._room():
-                            self.read([one for one in written if moment.theirs is None or not moment.theirs(one)], {}, picture, moment.at, moment.carriers)
-                for written in closer.pieces(self.research.nets, picture, self.letters(), lambda: video == self._video and self._room(), moment.only):
+                            self.read([one for one in written if (moment.theirs is None or not moment.theirs(one)) and not self.research.is_hers(one)], {}, picture, moment.at, moment.carriers)
+                for written in () if vehicles_only else closer.pieces(self.research.nets, picture, self.letters(), lambda: video == self._video and self._room(), moment.only):
                     boxes += [one.box for one in written]
                     written = [one for one in written if moment.theirs is None or not moment.theirs(one)]
                     if written and video == self._video:

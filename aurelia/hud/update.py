@@ -44,8 +44,10 @@ log = logging.getLogger("aurelia.hud")
 REPO = "Ag3nt47/Aurelia-HUD---Augmentation-Engine"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 FILES = f"https://github.com/{REPO}/releases/download/"
+MAIN = f"https://raw.githubusercontent.com/{REPO}/main/pyproject.toml"
 EVERY_S = 30 * 60
-QUIET_S = 120.0                  # nothing going on for this long before she restarts by herself
+EXPECTED_S = 5 * 60              # while main has a newer version than the newest release, whose files are being made: as Consilium does it
+QUIET_S = 30.0                  # nothing going on for this long before she restarts by herself
 MOST_BYTES = 200_000_000
 PATIENCE_S = 90
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -167,6 +169,8 @@ class Package:
     def __init__(self, folder: Path, *, api: str = API, files: str = FILES, fetch: Optional[Callable[[str, Path], str]] = None) -> None:
         self.folder, self._api, self._files = folder, api, files
         self._etag, self._last = "", None
+        self.expected = ""              # a version that is on main and not released yet
+        self.on_stage: Callable[[str, float], None] = lambda state, part: None
 
     def version(self) -> str:
         return __version__
@@ -183,6 +187,7 @@ class Package:
                     self._etag, self._last = reply.headers.get("etag", ""), reply.json()
                 found = self._last or {}
                 version = str(found.get("tag_name", "")).lstrip("vV")
+                self.expected = self._on_main(web, version)
                 if not re.fullmatch(r"\d+(\.\d+){1,2}", version) or numbers(version) <= numbers(__version__):
                     return None
                 wheel = next((a for a in found.get("assets", ()) if re.fullmatch(r"aurelia_hud-[\w.]+-py3-none-any\.whl", str(a.get("name", "")))), None)
@@ -206,12 +211,24 @@ class Package:
             raise UpdateError("GitHub could not be asked.") from None
         return Ready(version, "package", staged=str(staged), needs=self._needs(staged), news=news)
 
+    @staticmethod
+    def _on_main(web, released: str) -> str:
+        """The version main has, when it is newer than the newest release and than this one: its files are being made just now."""
+        try:
+            text = web.get(MAIN).raise_for_status().text
+            version = str(_project(text).get("version", ""))
+        except Exception:
+            return ""                   # that is only for knowing it sooner
+        ahead = re.fullmatch(r"\d+(\.\d+){1,2}", version) and numbers(version) > max(numbers(__version__), numbers(released) if re.fullmatch(r"\d+(\.\d+){1,2}", released) else (0,))
+        return version if ahead else ""
+
     def _stage(self, web, url: str, digest: str, staged: Path) -> None:
         folder = staged.parent
         folder.mkdir(parents=True, exist_ok=True)
         wheel, seen, size = folder / "next.whl", hashlib.sha256(), 0
         with web.stream("GET", url) as reply, open(wheel, "wb") as out:
             reply.raise_for_status()
+            whole = int(reply.headers.get("content-length") or 0)
             for piece in reply.iter_bytes():
                 may_ask()
                 size += len(piece)
@@ -219,6 +236,9 @@ class Package:
                     raise UpdateError("The update is far larger than it should be, so I leave it.")
                 seen.update(piece)
                 out.write(piece)
+                if whole:
+                    self.on_stage("downloading", min(1.0, size / whole))
+        self.on_stage("verifying", 1.0)
         if f"sha256:{seen.hexdigest()}" != digest:
             wheel.unlink()
             raise UpdateError("The update did not arrive as GitHub published it, so I threw it away.")
@@ -253,6 +273,7 @@ class Updater(QObject):
 
     changed = Signal()
     told = Signal(str)
+    _stage = Signal(str, float)
     _done = Signal(object, str, bool)
     _downloading = Signal(str)
 
@@ -268,6 +289,10 @@ class Updater(QObject):
         self._quiet_since: Optional[float] = None
         self._said_busy: Optional[str] = None
         self._told_of = ""
+        self._through = False           # the button was pressed: find it, check it, put it in, start again
+        self.part, self.looked = 0.0, 0.0       # how much of the download is here; when GitHub last answered
+        self.source.on_stage = self._stage.emit
+        self._stage.connect(self._on_stage)
         self._done.connect(self._on_done)
         self._downloading.connect(self._on_downloading)     # a method, so that it runs on this object's thread and not the worker's
         self._timer = QTimer(self)
@@ -285,8 +310,36 @@ class Updater(QObject):
 
     def words(self) -> str:
         """What its line in the menu says."""
-        return {"checking": "Checking GitHub…", "downloading": f"Downloading {self.version}…", "ready": f"Update now: {self.version}", "blocked": f"{self.why or 'Check for an update'}",
-                "installing": "Updating…"}.get(self.state, "Check for an update")
+        return {"checking": "Checking GitHub…", "downloading": f"Downloading {self.version}…", "verifying": f"Verifying {self.version}…", "ready": f"Update now · {self.version}", "blocked": self.why or "Check for update",
+                "installing": "Updating…"}.get(self.state, "Check for update")
+
+    def more(self) -> str:
+        """The line under the button."""
+        expected = getattr(self.source, "expected", "")
+        at = time.strftime("%H:%M", time.localtime(self.looked)) if self.looked else ""
+        by_itself = "I put updates in by myself when nothing is going on." if self.automatic else "Updates wait for this button."
+        return {"checking": "Asking GitHub for a newer version.", "downloading": f"{self.part:.0%} of version {self.version}." if self.part else f"Version {self.version} is on its way.",
+                "verifying": "Comparing it with the checksum GitHub published.", "ready": f"Version {self.version} is here and checked. This puts it in and starts me again.",
+                "blocked": self.why, "installing": "I am back in a few seconds."}.get(self.state) or (
+                f"Version {expected} is being built. I look again every five minutes." if expected else f"This is the newest version. Checked at {at}. {by_itself}" if at else by_itself)
+
+    def go(self) -> None:
+        """The button in the quick menu: all of it in one press, to the restart."""
+        self._through = True
+        if self.state == "ready":
+            self._put_in()
+        elif self.state in ("idle", "blocked"):
+            self.check(asked=True)
+
+    def _put_in(self) -> None:
+        self._through = False
+        self.told.emit(f"Updating to {self.version}. Back in a moment.")
+        QTimer.singleShot(1200, self, self.install)         # so that it is seen
+
+    def _on_stage(self, state: str, part: float) -> None:
+        if self.state in ("checking", "downloading", "verifying") and (state != self.state or int(part * 50) != int(self.part * 50)):
+            self.part = part
+            self._to(state)
 
     def _to(self, state: str, version: str = "") -> None:
         self.state, self.version = state, version or self.version
@@ -324,11 +377,16 @@ class Updater(QObject):
         threading.Thread(target=work, name="aurelia-update", daemon=True).start()
 
     def _on_done(self, found: Optional[Ready], trouble: str, asked: bool) -> None:
-        self.why = trouble
+        self.why, self.part = trouble, 0.0
+        self.looked = self.looked if trouble else time.time()
+        self._timer.setInterval(int((min(EXPECTED_S, self._every) if getattr(self.source, "expected", "") else self._every) * 1000))
         if found:
             self.ready = found
             self._to("ready", found.version)
-            if found.version != self._told_of:
+            if self._through:
+                self._told_of = found.version
+                self._put_in()
+            elif found.version != self._told_of:
                 self._told_of = found.version
                 if asked or not self.automatic or found.version == self._failed():
                     self.told.emit(f"Version {found.version} is here. Say update now, or use the menu.")
@@ -337,6 +395,7 @@ class Updater(QObject):
         else:
             self.ready = None
             self._to("blocked" if trouble else "idle")
+            asked, self._through = asked or self._through, False
             if asked:
                 self.told.emit(trouble or f"This is the newest version, {self.source.version()}.")
 

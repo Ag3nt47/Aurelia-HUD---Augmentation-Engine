@@ -103,6 +103,8 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("board", r"(show|open|hide|close)( me)? the (story ?board|story|braid|board)"),
     ("visor_on", r"(show|open|turn on)( me)?( the| your)? (visor|instruments|gauges|hud)"),
     ("visor_off", r"(hide|close|turn off)( the| your)? (visor|instruments|gauges|hud)"),
+    ("menu", r"(((open|show|close|hide)( me)? )?(the |your |aurelia'?s? )?(quick ?menu|menu|quick settings)|(open|show|close|hide)( me)? (your|aurelia'?s?) settings)"),
+    ("update_now", r"(update( yourself| now| aurelia)( now)?|install (the|that) update)"),
     ("update", r"(update( yourself| now| aurelia)?|check for( an| any)? updates?|(are you|is there)( up to date| an(y)? updates?| a new(er)? version))"),
     ("details_on", r"(show|turn on|open)( me)?( the| your)? (details?|detail box(es)?|info box(es)?)"),
     ("details_off", r"(hide|turn off|close|no)( the| your)? (details?|detail box(es)?|info box(es)?)"),

@@ -1,6 +1,5 @@
 """She, as she is here, but thinking she is an old version, installed as a person does it: she finds the newest release on
-GitHub, puts it in and comes back as that release. Two things are changed in the installed copy: its version, and how long nobody must
-have been there (two minutes for ten, which a test of its own covers)."""
+GitHub, puts it in and comes back as that release. One thing is changed in the installed copy: its version."""
 
 import json
 import os
@@ -33,10 +32,6 @@ subprocess.run([str(python), "-m", "pip", "install", "-q", f"{HERE}[assistant]"]
 first = Path(subprocess.run([str(python), "-c", "import aurelia; print(aurelia.__file__)"], capture_output=True, text=True, cwd=HOME).stdout.strip())
 ours = re.search(r'__version__ = "(.*?)"', first.read_text(encoding="utf-8"))[1]
 first.write_text(first.read_text(encoding="utf-8").replace(ours, OLD), encoding="utf-8")
-idle = first.parent / "hud" / "assistant.py"
-text, changed = re.subn(r"(?m)^LEFT_S = [\d.]+", "LEFT_S = 120.0", idle.read_text(encoding="utf-8"))
-assert changed == 1
-idle.write_text(text, encoding="utf-8")
 
 
 def released() -> str:

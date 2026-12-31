@@ -197,7 +197,7 @@ def test_a_vehicle_that_is_close_goes_first_and_is_read_by_itself():
         kept.offer(noise.integers(0, 255, (360, 640, 3), np.uint8), 2.0 * n, [tram] if n == 4 else [("car", (0, 0, 600, 300), 1)])
         kept.settle()
     first = kept.next()
-    assert first.at == 8.0 and first.near and first.carriers == [tram]
+    assert first.at == 8.0 and set(first.near) == {7} and first.glimpse and first.carriers == [tram]
     given = []
     nets = SimpleNamespace(writing=lambda cut, least, **more: (given.append(cut.shape[:2]), [Written("9068", 0.99, (30, 180), (40, 14), 0.0)])[1])
     (one, written), = closer.on_vehicles(nets, first.picture(), [*first.carriers, ("bus", (0, 0, 40, 40), 8)])
