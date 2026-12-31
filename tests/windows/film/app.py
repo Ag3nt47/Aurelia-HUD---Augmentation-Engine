@@ -129,6 +129,8 @@ def started(self, *a, **k):
                             at[f"{name}/{part}#{key}"] = [spot.x(), spot.y()]
             # Which of her buttons was pressed, by its window: a press that arrived shows here.
             at["chosen"] = {f"{name}/{part}": frame.content.chosen for name, story in self.manager.stories.items() for part, frame in story.frames.items() if getattr(frame.content, "chosen", None)}
+            board = getattr(self.features.all.get("report"), "board", None)
+            at["board"] = [*board.geometry().getRect()] if board is not None and board.isVisible() else None
             look = self.research.scholar.look
             at["box"] = [list(r) for r in self.research.rows()] if look else None
             at["state"] = look.state if look else ""

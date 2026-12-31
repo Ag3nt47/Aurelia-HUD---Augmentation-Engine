@@ -1,4 +1,4 @@
-"""The sixth film: nobody speaks to her and nobody types. Videos and photos are on the screen, a hand moves the mouse
+"""The seventh film, what she gathers and how she ties it together: nobody speaks to her and nobody types. Videos and photos are on the screen, a hand moves the mouse
 over them, and what Aurelia marks, looks up, opens and takes down again is her own doing.
 
     python tests/windows/film/silent.py OUT [a|b|c|scene ...]
@@ -15,27 +15,29 @@ import time
 from ctypes import wintypes
 
 import take
-from take import AT, CREDITS, OUT, PORT, SITE, SPOTS, _reach, at, browse, click, front, hush, keys, mark, move, note, rest, shot, stroll, under, user, wheel, where
+from take import AT, CREDITS, PORT, SITE, _reach, at, browse, click, front, hush, keys, mark, move, note, rest, shot, stroll, under, user, where
 
 # name -> the file on Wikimedia Commons, where the piece that is shown begins, how long it is, and the title of the page it
 # plays on. The town is in the title, as it is in the title of a video on any site: she is given nothing else.
+LYON = "20200319 - Patrice Pierart - Confinement Lyon – De Bellecour à Hôtel de Ville en trottinette.webm"
+LUKLA = "Lukla Airport Nepal Take-off and Landing in HD.ogv"
 VIDEOS = {
-    "market": ("20251106 213507 Shengli night market walk (temp).webm", 0, 90, "Shengli night market, Taiwan - Video"),
-    "tehran": ("Tehran Morning Drive in Nowrooz, Seoul Street, Chamran & Sadr Highway.webm", 60, 130, "Morning drive in Tehran, Iran - Video"),
-    "metro": ("Walking China, Shanghai, Taking Shanghai Underground, Line 1, Shanghai Metro, Travelling in China.webm", 95, 130, "Metro line 1 in Shanghai, China - Video"),
-    "crossroads": ("Cruce peatonal de Eje Central Lázaro Cárdenas y Avenida Madero, Ciudad de México.webm", 0, 80, "Evening crossing, Mexico City - Video"),
-    "leipzig": ("Antonov An-26 Taking Off from Leipzig-Halle Airport.ogv", 0, 135, "Leipzig airport, Germany - Video"),
-    "osaka": ("Hankai 705 naar Tennōji-ekimae vertrekt te halte Higashi-Tengachaya in Osaka, -8 januari 2023.webm", 0, 43, "Tram in Osaka, Japan - Video"),
-    "istanbul": ("One Day in Istanbul 4K.webm", 60, 110, "One day in Istanbul, Turkey - Video"),
+    "berlin": ("Strassenbahn in Berlin - Villamos - trams- street car - light rail - VBB - Tramway.webm", 0, 128, "Trams in Berlin, Germany - Video"),
+    "lyon": (LYON, 20, 125, "By scooter through Lyon, France - Video"),
+    "hanoi": ("Train street 20220807 120538.webm", 0, 72, "Train street in Hanoi, Vietnam - Video"),
+    "vancouver": ("Walking in Downtown, Vancouver during coronavirus pandemic.webm", 0, 126, "Walking downtown Vancouver, Canada - Video"),
+    "lukla": (LUKLA, 20, 200, "Lukla airport, Nepal - Video"),
+    "rotor": (LUKLA, 290, 125, "Helicopter at Lukla airport, Nepal - Video"),
+    "scooter": (LYON, 150, 130, "Lyon, France - Video"),
 }
 # Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
-PHOTOS = {"crossing": "Girls in Shibuya Scramble Crossing (2014-05-31 16.29.05 by Yoshikazu TAKADA)",
-          "cheese": "2024 - free download photo Utrecht; local city people are waiting in a row in front of a mobile cheese shop on the saterday street market Vredenburg on a winter day. Street photography in high resolution, Fons Heijnsbroek"}
+PHOTOS = {"apron": "Ural Airbus A321 VQ-BKG Ben Gurion 2019 (01)", "stairs": "QantasLink Boeing 717 Port Hedland 2012 (1)"}
 NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
 GLOBE = []                                      # the globe that was started before the camera ran
-TOWNS = {"g": ("Istanbul",)}           # the globe has a take of its own
+TOWNS = {"g": ("Lukla",)}           # the globe has a take of its own
+SPOT = {"Lukla": (27.6869, 86.7298)}   # no town in her own table: in the film she asks the map for it
 #: Which translators and readers a take needs: on anybody's computer she fetches them when the first such sign comes by.
-ALSO = {"a": "translate_zh", "d": "translate_zh", "b": "reader_arabic", "c": "translate_ja translate_nl reader_latin", "e": "translate_de translate_ja reader_latin", "g": "translate_tr reader_latin"}
+ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_romance reader_latin"}
 
 
 def pictures():
@@ -44,7 +46,7 @@ def pictures():
     return {}
 
 
-IN = {"a": ("market",), "b": ("tehran",), "d": ("metro",), "e": ("leipzig", "osaka"), "g": ("istanbul",), "h": ("crossroads",)}
+IN = {"a": ("berlin",), "b": ("lyon", "hanoi"), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor",), "h": ("scooter",)}
 
 
 def videos():
@@ -96,7 +98,8 @@ def before():
         GLOBE.append(mine)
         print(f"GLOBE on port {port} after {time.time() - began:.0f} s; {mine.warm()} pieces of its page asked for", flush=True)
         for town in TOWNS:
-            place = look_up(town)
+            from aurelia.mind.places import Place
+            place = Place(town, "", lat=SPOT[town][0], lon=SPOT[town][1]) if town in SPOT else look_up(town)
             if place is None:
                 continue
             os.startfile(mine.view(place.lat, place.lon, None, place.name, 9000.0))     # the way she opens it: in the browser this computer uses
@@ -417,28 +420,6 @@ def dressed(began, most, shop):
     off()
 
 
-def street(name, then="car|van|truck|suv|taxi|bus", least=60, people=True, shop=False):
-    """Along a street with a camera that moves: where it is, its signs, one person after another, what drives by."""
-    if not play(name):
-        return
-    watched(name)
-    time.sleep(5.0)
-    shot(name)
-    sign()
-    place(name)
-    if people:
-        person(least=least, shop=shop)
-    sign(8.0)
-    along(then, 3.0, 40)
-    mark("plates", marked=where().get("plates"))
-    off()
-    if people:
-        person(least=least)
-    sign(8.0)
-    shot(f"{name}-late")
-    leave()
-
-
 def click_at(x, y):
     move(x, y)
     time.sleep(0.4)
@@ -448,11 +429,11 @@ def click_at(x, y):
 def hands_off():
     """Nobody at the mouse. A video plays in a window, the pointer is parked on the taskbar, and she takes the video up by
     herself: brackets on what moves, the signs in turn, and one car after another with its window."""
-    if not (SITE / "crossroads.mp4").is_file():
-        mark("no video", name="crossroads")
+    if not (SITE / "scooter.mp4").is_file():
+        mark("no video", name="scooter")
         return
     move(1500, 880, 0.4)
-    browse(f"http://127.0.0.1:{PORT}/crossroads.html", 4)
+    browse(f"http://127.0.0.1:{PORT}/scooter.html", 4)
     move(300, 1064)                             # on an empty stretch of the taskbar, away from the video, and left there
     mark("parked", at=[300, 1064])
     began = time.time()
@@ -484,83 +465,123 @@ def hands_off():
     mark("left", gone=bool(gone), up=[k for k in where() if "/" in k and "#" not in k][:8])
 
 
-def over_istanbul():
-    """A day in Istanbul, under the mark of whoever filmed it, which is no street: what she knows of the place, and the globe over it, by the button under her map."""
-    if not play("istanbul"):
-        return
-    watched("istanbul")
-    time.sleep(6.0)
-    shot("istanbul")
-    place("istanbul")
-    along("person|boat|ship|bird|tram|man", 2.6, 50)
+def report(name, long=7.0):
+    """The button under her map: all she gathered from this video on one board, and what ties it together."""
+    if not press("aurelia-video-place", "go", "report", 0.6):
+        return False
+    began = time.time()
+    if not until(lambda: up("aurelia-report", "known"), 10):
+        return mark("no report", name=name)
+    mark("report", name=name, after=round(time.time() - began, 1), up=up("aurelia-report"), board=where().get("board"))
+    time.sleep(3.0)
+    shot(f"report-{name}")
+    for box in (where().get("board"), next((where()[k] for k in up("aurelia-report", "known")), None)):
+        if box:
+            move(box[0] + box[2] * 0.4, box[1] + box[3] * 0.35)
+            time.sleep(long / 3)
+            move(box[0] + box[2] * 0.45, box[1] + box[3] * 0.75, 0.8)
+            time.sleep(long / 3)
+    shot(f"report-{name}-late")
     off()
-    globe("istanbul", 16.0)
+    return True
+
+
+def berlin():
+    """Trams, cars and shops at a crossing: who drives by, what the signs say in English, and the first report."""
+    if not play("berlin"):
+        return
+    watched("berlin")
+    time.sleep(4.0)
+    shot("berlin")
+    along("tram|streetcar|train|bus", 3.0, 60)
+    sign()
+    place("berlin")
+    along("car|van|truck|suv|taxi", 3.0, 40)
+    sign(8.0)
+    person(least=60)
+    along("tram|streetcar|train|bus", 3.0, 60)
+    report("berlin", 9.0)
     leave()
 
 
-def market():  # Shengli, Taiwan
-    street("market", "motorcycle|scooter|car|bicycle|truck|person", 90)
-
-
-def tehran():
-    """From a car: road signs in two scripts, and one car after another."""
-    if not play("tehran"):
+def lyon():
+    """Through the city by scooter: shop after shop, each looked up on the map while the camera is long past it."""
+    if not play("lyon"):
         return
-    watched("tehran")
+    watched("lyon")
     time.sleep(4.0)
-    shot("tehran")
+    shot("lyon")
+    place("lyon")
     for turn in range(3):
-        along("car|van|truck|suv|taxi|bus|pickup", 3.0, 45)
+        sign(9.0)
+        along("car|van|truck|suv|taxi|bus|motorcycle|bicycle", 2.6, 40, 6.0)
         mark("plates", marked=where().get("plates"))
         off()
-        sign(6.0)
-        if turn == 0:
-            place("tehran")
-    shot("tehran-late")
+    report("lyon", 9.0)
     leave()
 
 
-def metro():
-    """People close by, standing still: what one after another wears, and signs in two languages."""
-    if not play("metro"):
+def hanoi():
+    if not play("hanoi"):
         return
-    watched("metro")
+    watched("hanoi")
+    time.sleep(3.0)
+    shot("hanoi")
+    along("train|tram|bus", 3.0, 60)
+    person(least=110)
+    sign(8.0)
+    place("hanoi", 25)
+    leave()
+
+
+def vancouver():
+    """On foot past the shops: a name on a wall, and what stands behind it."""
+    if not play("vancouver"):
+        return
+    watched("vancouver")
     time.sleep(4.0)
-    shot("metro")
+    shot("vancouver")
     sign()
-    place("metro")
-    for turn in range(3):
-        person(least=120)       # the shops refuse this computer: the buttons are shown, not pressed
-        sign(5.0)
-    shot("metro-late")
+    place("vancouver")
+    along("car|van|truck|suv|taxi|bus", 3.0, 45)
+    sign(9.0)
+    person(least=60)
+    sign(9.0)
+    report("vancouver", 8.0)
     leave()
 
 
-def aircraft():
-    """Leipzig airport, from beside the runway: what aircraft it is, its number, and whose it is."""
-    if not play("leipzig"):
+FLIES = "aircraft|airliner|plane|jet|helicopter|glider"
+
+
+def lukla():
+    """The airport in the mountains: each aircraft, its number, whose it is, and where it is now."""
+    if not play("lukla"):
         return
-    watched("leipzig")
-    for turn in range(3):
-        along("aircraft|airliner|plane|jet|antonov|an-26", 5.0, 60, 14.0, 5.0)
-        shot(f"leipzig-{turn}")
+    watched("lukla")
+    for turn in range(4):
+        along(FLIES, 5.0, 70, 14.0, 5.0)
+        shot(f"lukla-{turn}")
         off(((300, 860), (1300, 900)))
         time.sleep(3.0)
         if turn == 0:
-            place("leipzig")
+            place("lukla")
+    report("lukla", 8.0)
     leave()
 
 
-def osaka():
-    if not play("osaka"):
+def over_lukla():
+    """A helicopter at the same field, and then the globe over it, by the button under her map."""
+    if not play("rotor"):
         return
-    watched("osaka")
+    watched("rotor")
     time.sleep(4.0)
-    shot("osaka")
-    sign(8.0)
-    along("tram|streetcar|train|bus", 3.0, 60)
+    shot("rotor")
+    along(FLIES, 5.0, 70, 14.0, 5.0)
     off()
-    place("osaka", 25)
+    place("rotor")
+    report("rotor", 6.0)
+    globe("lukla", 18.0)
     leave()
 
 
@@ -613,31 +634,28 @@ def rested(name, box, across, down, most=45.0, shop=False):
         dressed(began, most, shop)
 
 
-def crossing():
-    box = photo("crossing")
+def apron():
+    """An airliner at a gate, with nothing said about where: she reads what is painted and written there, and works out the place."""
+    box = photo("apron")
     if box:
-        looked("crossing", box, (("a sign", 0.12, -0.29),), long=8.0)
-        rested("crossing", box, 0.31, 0.12)
-        rested("crossing", box, -0.06, 0.05)
-        looked("crossing", box, (), long=3.0, where_taken=True)
+        looked("apron", box, (("the airline", 0.0, 0.0), ("the tail", -0.32, -0.12), ("a sign", -0.2, -0.09)), long=9.0, where_taken=True)
     take.shut()
 
 
-def cheese():
-    box = photo("cheese")
+def stairs():
+    box = photo("stairs")
     if box:
-        looked("cheese", box, (("a sign", -0.19, -0.3),), long=8.0)
-        rested("cheese", box, -0.07, 0.1)
-        looked("cheese", box, (), long=3.0, where_taken=True)
+        looked("stairs", box, (("the airline", 0.0, -0.05), ("the engine", 0.3, 0.04)), long=8.0, where_taken=True)
+        rested("stairs", box, 0.19, 0.2)
     take.shut()
 
 
 # One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
-take.PARTS = {"a": [market], "b": [tehran], "c": [crossing, cheese], "d": [metro], "e": [aircraft, osaka], "g": [over_istanbul], "h": [hands_off]}
+take.PARTS = {"a": [berlin], "b": [lyon, hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla], "h": [hands_off]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself
-take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "d", "e", "g", "h", "market", "tehran", "metro", "aircraft", "osaka", "over_istanbul", "hands_off"}, set()
+take.NEEDS_VIDEO, take.NEEDS_WRITER = {"a", "b", "d", "e", "g", "h", "berlin", "lyon", "hanoi", "vancouver", "lukla", "over_lukla", "hands_off"}, set()
 take.SHUT = set()
 take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
 
@@ -645,5 +663,3 @@ if __name__ == "__main__":
     import sys
     os.environ["FILM_ALSO"] = " ".join(also for part, also in ALSO.items() if not sys.argv[2:] or part in sys.argv[2:]) + " reader_fine"
     take.main()
-
-# Street scenes follow with the larger network since round eleven, and look on while signs are read since round twelve. Round fifteen: a market is no page.

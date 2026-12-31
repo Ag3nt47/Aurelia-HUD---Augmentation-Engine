@@ -114,6 +114,39 @@ def _read(found: dict, name: str) -> Optional[Premises]:
                     str(tags.get("website") or tags.get("contact:website") or ""), str(tags.get("phone") or tags.get("contact:phone") or ""), float(found["lat"]), float(found["lon"]), 0, more)
 
 
+#: Kinds of the open map that are somewhere, and not somebody's shop of that name.
+_SOMEWHERE = ("place", "boundary", "aeroway", "natural", "waterway")
+_KIND_WORDS = r"(?:airport|airfield|harbou?r|port|beach|island|lake|valley|village|bay|pass|station)"
+
+
+def bare_name(name: str) -> str:
+    """"Lukla airport" as the papers write it: Lukla."""
+    return re.sub(rf"\s+{_KIND_WORDS}$", "", name, flags=re.IGNORECASE)
+
+
+def titled(title: str, country: str, ask: Callable[..., Any] = get_json) -> Optional[Premises]:
+    """The place a title names that is in no table of towns: "Lukla airport, Nepal". Only within the country the title names too,
+    and only when the map knows one such place there: a first word that is just a word ("Morning drive") is none."""
+    for said in re.finditer(rf"\b([A-ZÀ-Ý][\w'’-]{{2,}}(?: [A-ZÀ-Ý][\w'’-]+)*)(?: ({_KIND_WORDS})\b)?", title):
+        name, kind = said[1], said[2] or ""
+        if not kind and (said.start() == 0 or name.lower() in ("video", "youtube")):
+            continue
+        try:
+            found = ask(SEARCH, {"q": f"{name} {kind}".strip(), "format": "jsonv2", "limit": 6, "addressdetails": 1, "countrycodes": country.lower(), "accept-language": "en"}, pause=1.1)
+        except (OSError, ValueError) as error:
+            log.info("The map was not reached: %s", error)
+            return None
+        there = [one for one in (found if isinstance(found, list) else []) if isinstance(one, dict) and one.get("category") in _SOMEWHERE and "lat" in one
+                 and re.search(rf"\b{re.escape(name)}\b", f"{one.get('name', '')} {one.get('display_name', '')}".split(",")[0], re.IGNORECASE)]
+        if not there:
+            continue
+        lat, lon = float(there[0]["lat"]), float(there[0]["lon"])
+        if any(abs(float(one["lat"]) - lat) > 0.2 or abs(float(one["lon"]) - lon) > 0.2 for one in there[1:]):
+            continue                                # several of that name in the country, and nothing says which
+        return Premises(f"{name} {kind}".strip(), kind or "place", town=name, country=country, lat=lat, lon=lon)
+    return None
+
+
 def find(name: str, near: Optional[tuple[float, float]] = None, country: str = "", town: str = "", ask: Callable[..., Any] = get_json, within_km: float = 12.0) -> Optional[Premises]:
     """The place of this name near there, or in that country when only one bears it. Nothing when it cannot be told which."""
     name = " ".join(name.split())

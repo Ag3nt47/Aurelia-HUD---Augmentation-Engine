@@ -160,6 +160,14 @@ class Ambient(QObject):
             name = country_name(land)
             if (heart := places.heart_of(name)) is not None:
                 self._placed.emit(Where(name, heart.lat, heart.lon, land, TITLE_SAYS, wide=True))
+            if self.research.scholar.online:
+                threading.Thread(target=self._ask_title, args=(title, land), name="aurelia-video-title", daemon=True).start()
+
+    def _ask_title(self, title: str, land: str) -> None:
+        """A place no table of towns has, by the open map."""
+        found = premises.titled(title, land, self.research.scholar.lookup._web)
+        if found is not None and self.title == title:
+            self._placed.emit(Where(found.name, found.lat, found.lon, land, TITLE_SAYS))
 
     @property
     def placed(self) -> bool:
@@ -573,7 +581,7 @@ class Ambient(QObject):
         self._put_place()
         self.research.proof.earth.warm()           # in case the globe is asked for: it opens at once then
         if self.research.scholar.online:
-            threading.Thread(target=self._fetch_news, args=(where.name,), name="aurelia-video-news", daemon=True).start()
+            threading.Thread(target=self._fetch_news, args=(premises.bare_name(where.name),), name="aurelia-video-news", daemon=True).start()
 
     def _fetch_news(self, town: str) -> None:
         try:
