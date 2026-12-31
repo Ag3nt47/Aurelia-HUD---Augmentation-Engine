@@ -55,6 +55,7 @@ class Sightings(QObject):
         self.translator = Translator(research.abilities, max(1, min(2, research.nets.threads)))
         self.street, self.agree = "", []        # where the shops she found all stand together, and which these are
         self.scanning = ""              # the vehicle that has the scan card: read again and again as it turns and comes nearer
+        self._scanned_at = 0.0
         self._fresh: Any = None         # how that one looks right now, until it was read
         self._again: dict[str, tuple[int, float]] = {}
         self.first = ""                 # the one she or the person is on now: it goes before all others
@@ -359,15 +360,20 @@ class Sightings(QObject):
         if track.name.lower() not in VEHICLES:
             return
         x, y, w, h = (v / scale for v in track.box)
-        again = f"v{track.number}" == self.scanning and self._fresh is None and track.name.lower() in lettering.CARRIERS
+        carries, its = track.name.lower() in lettering.CARRIERS, f"v{track.number}" == self.scanning
+        self._scanned_at = at if its else self._scanned_at
+        # The one that has the card; and when that is not in the picture, the next tram or bus: its line may be there for three seconds.
+        again = carries and self._fresh is None and (its or track.name.lower() in lettering.ON_RAILS | {"bus"} and at - self._scanned_at > 1.0)
         wanted = self.album.wants_view(track.number, w * h)
         if min(w, h) < LEAST_SIDE or not (again or wanted):
             return
         height, width = full.shape[:2]
         whole = x > 2 and y > 2 and x + w < width - 2 and y + h < height - 2
         side = 0.04 * max(w, h)
-        view = full[max(0, int(y - side)):min(height, int(y + h + side)), max(0, int(x - side)):min(width, int(x + w + side)), ::-1].copy()
+        left, top = max(0, int(x - side)), max(0, int(y - side))
+        view = full[top:min(height, int(y + h + side)), left:min(width, int(x + w + side)), ::-1].copy()
         if min(view.shape[:2]) >= 24:
+            self._without_tags(view, left, top)
             import cv2
             small = (WIDEST_ALOFT if track.name.lower() in lettering.CARRIERS else WIDEST_VIEW) / max(view.shape[:2])
             view = cv2.resize(view, None, fx=small, fy=small, interpolation=cv2.INTER_AREA) if small < 1 else view
@@ -375,6 +381,24 @@ class Sightings(QObject):
                 self._fresh = (track.number, track.name.lower(), view, at)
             if wanted:
                 self.album.vehicle(track.number, words, track.colour, view, at, w * h, whole)
+
+    def _without_tags(self, view: Any, left: int, top: int) -> None:
+        """Her own tags are taken out of a view, where they could not be kept out of the picture: "17 red tram" is no line 17. They get
+        the colour of what is around them, so that the view can still be looked at."""
+        follower = self.research.follower
+        area = getattr(follower, "area", None)
+        if area is None or follower.unseen is not None:
+            return
+        tall, wide = view.shape[:2]
+        for a, b, c, d in follower.tags_lately():
+            x0, y0 = int(a - area[0] - left), int(b - area[1] - top)
+            x1, y1 = min(wide, x0 + int(c)), min(tall, y0 + int(d))
+            x0, y0 = max(0, x0), max(0, y0)
+            if x1 - x0 < 2 or y1 - y0 < 2:
+                continue
+            around = view[max(0, y0 - 4):min(tall, y1 + 4), max(0, x0 - 4):min(wide, x1 + 4)].reshape(-1, 3)
+            edge = [view[y0 - 1, x0:x1]] * (y0 > 0) + [view[y1, x0:x1]] * (y1 < tall)
+            view[y0:y1, x0:x1] = sum(line.astype(float) for line in edge) / len(edge) if edge else around.mean(axis=0)
 
     # -- looking into them
     def _work(self, run: int, able: tuple[str, ...]) -> None:
@@ -429,6 +453,11 @@ class Sightings(QObject):
         board = closely(research.nets, one, letters, fine)
         if board is not None:
             self.album.sign(board[0], one.keys, None, one.last, board[1], 0.0, one.kind, one if fine or board[1] >= SURE else None)
+        with self.album.lock:
+            planes = [s.text for s in self.album.all if s.kind == CALLSIGN]
+        if any(tails.piece_of(one.text, plane) for plane in planes):
+            one.nothing = True                  # the same number once more, half of it or with a sign misread
+            return False
         if len(one.lines) == 1 and self._tail_read(one.text, board[1] if board is not None else 0.8, (0.0, 0.0), (10.0, 10.0), [], one.last):
             one.nothing = True                  # hazy it was a word, and closely it is the number of an aircraft
             with self.album.lock:
@@ -589,7 +618,7 @@ class Sightings(QObject):
         number, name, view, at = fresh
         key, one = f"v{number}", self.album.of(f"v{number}")
         times, last = self._again.get(key, (0, 0.0))
-        if one is None or key != self.scanning or times >= AGAIN_MOST or at - last < AGAIN_EVERY_S:
+        if one is None or times >= AGAIN_MOST or at - last < AGAIN_EVERY_S:
             return
         self._again[key] = (times + 1, at)
         self.lettering.on_vehicle(number, one.kind_now or name, self._read_view(one, view, False), at)

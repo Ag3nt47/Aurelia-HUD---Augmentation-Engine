@@ -22,6 +22,8 @@ ON_RAILS = frozenset({"tram", "train"})
 #: What bears lettering that says something of it. On a car that is the plate, and a sign mirrored in its window.
 CARRIERS = ALOFT | ON_RAILS | {"bus", "truck", "van", "boat"}
 PLATED = frozenset({"car", "truck", "bus", "van", "motorcycle"})
+PRIVATE = frozenset({"car", "van", "motorcycle"})
+_HALF_PLATE = re.compile(r"[A-Z]{1,3}|\d{4,}|[A-Z]{1,3}\d{1,2}", re.IGNORECASE)      # on an old car the plate has two lines: never kept, not even half of it
 APART_S = 0.3                   # two readings of one moment say the same, right or wrong
 PLAIN = 0.96                    # read this well, once is enough for a word or a number of three signs and more
 LEAST = 0.6
@@ -66,6 +68,8 @@ class Mark:
     def text(self) -> str:
         best = max(self.readings, key=lambda said: (self.readings[said][0] * self.readings[said][1], self.readings[said][1], len(said)))
         # A gap between two words is missed far more easily than one is seen where there is none.
+        whole = [said for said, (_, good) in self.readings.items() if good >= 0.85 and flat(said).isalpha() and len(flat(said)) > len(flat(best)) and flat(best) in flat(said)]
+        best = max(whole, key=len, default=best)            # it comes into the picture and leaves it: VIKING LI is seen as often as VIKING LINE
         apart = [said for said, (_, good) in self.readings.items() if flat(said) == flat(best) and flat(said).isalpha() and good >= 0.85]
         return max(apart, key=lambda said: said.count(" "), default=best) if best.count(" ") == 0 else best
 
@@ -97,6 +101,7 @@ _MAKERS = ("Dornier", "Fairchild", "Embraer", "Bombardier", "Bernina", "Alstom",
 
 def maker(text: str) -> str:
     """An r and an n side by side are an m to a reader: "Domier" is Dornier."""
+    text = re.sub(r"^(Dom|Dorn)ier(?=\d)", "Dornier ", text)
     words = text.split(" ")
     return " ".join(next((name for name in _MAKERS if word != name and word.replace("m", "rn") == name.replace("m", "rn")), word) for word in words)
 
@@ -174,7 +179,7 @@ class Lettering:
             self._kind[number] = kind
             marks = self._on.setdefault(number, [])
             for one in pieces:
-                if one.score < LEAST or not says_something(one.text) or kind not in ALOFT | {"boat"} and is_plate(one.text):
+                if one.score < LEAST or not says_something(one.text) or kind not in ALOFT | {"boat"} and is_plate(one.text) or kind in PRIVATE and _HALF_PLATE.fullmatch(flat(one.text)):
                     continue
                 mark = self._into(marks, one, at)
                 if kind not in ALOFT and not _NUMBER.fullmatch(one.text.strip()) and not _LINE.fullmatch(one.text.strip()):

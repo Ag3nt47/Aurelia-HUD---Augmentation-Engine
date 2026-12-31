@@ -157,3 +157,19 @@ def test_the_pieces_of_a_ships_name_are_the_name():
     for at, texts in ((0.0, ("LIN", "VIKING LINE")), (1.0, ("LINE", "VIKINGLINE")), (2.0, ("KING LINE", "VIKING LINE")), (3.0, ("LIN", "LINE")), (4.0, ("VIKINGLINE",))):
         letters.on_vehicle(1, "boat", [Written(text, 0.97, (100 * n, 50), (90, 30), 0.0) for n, text in enumerate(texts, 1)], at)
     assert letters.rows(1) == {"Written on it": "VIKING LINE"}
+
+
+def test_a_plate_in_two_lines_is_not_kept_and_a_name_stays_whole():
+    from aurelia.mind.lettering import maker
+    from aurelia.mind.tails import piece_of
+    album = Lettering()
+    word = lambda text, y: piece(text, 200, y, 0.97, 20)         # noqa: E731
+    for at in (1.0, 2.0, 3.0):
+        album.on_vehicle(1, "car", [word("BRR", 10), word("1234", 34), word("36", 80), word("The Statesman", 120)], at)
+        album.on_vehicle(2, "boat", [word("VIKING LI", 10)], at)
+    album.on_vehicle(2, "boat", [word("VIKING LINE", 10)], 4.0)
+    said = " ".join(album.rows(1).values())
+    assert "BRR" not in said and "1234" not in said and "36" in said and "The Statesman" in said
+    assert album.rows(2) == {SAYS: "VIKING LINE"}
+    assert maker("Domier228") == "Dornier 228"
+    assert piece_of("AIY-NG", "9N-AIY") and piece_of("ON-AIY", "9N-AIY") and not piece_of("Sita Air", "9N-AIY") and not piece_of("AIYANA HOTEL", "9N-AIY")

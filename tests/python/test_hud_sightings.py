@@ -264,3 +264,22 @@ def test_a_button_in_a_window_of_hers_is_not_written_on_a_tram(app, helper):  # 
     for n in range(900):
         research.windows_stand([((n, 0, 10, 10), spec)])
     assert len(research._stood) <= 400 and hers("Pictures", x=890, y=5, at=time.monotonic())
+
+
+def test_her_own_tags_are_taken_out_of_a_vehicles_picture(helper):  # noqa: F811
+    """"17 red tram" stood on the tram in the picture, and the card said line 17."""
+    sightings, follower = helper.research.sightings, helper.research.follower
+    kept = follower.area, follower.unseen
+    follower.area, follower.unseen, follower.tags_lately = (100, 50, 800, 600), None, lambda: [(140, 80, 60, 20), (5000, 80, 60, 20)]
+    try:
+        view = np.full((200, 300, 3), 200, np.uint8)
+        view[10:30, 20:80] = 0
+        sightings._without_tags(view, 20, 20)           # the tag stands at (40, 30) in the video, and at (20, 10) in this view
+        assert (view == 200).all()
+        follower.unseen = np.zeros((2, 2), bool)        # they were kept out of the picture already
+        view[10:30, 20:80] = 0
+        sightings._without_tags(view, 20, 20)
+        assert (view[10:30, 20:80] == 0).all()
+    finally:
+        follower.area, follower.unseen = kept
+        del follower.tags_lately

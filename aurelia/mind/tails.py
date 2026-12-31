@@ -130,6 +130,12 @@ def one_misread(a: str, b: str) -> bool:
     return rest == same and len(mark) == len(other) and sum(x != y for x, y in zip(mark, other)) == 1
 
 
+def piece_of(text: str, number: str) -> bool:
+    """Whether a "sign" is an aircraft's known number read badly: "AIY-NG" and "ON-AIY" for 9N-AIY."""
+    said, (mark, _, rest) = re.sub(r"[^A-Z0-9]", "", text.upper()), number.partition("-")
+    return len(rest) >= 3 and rest in said and len(said) <= len(mark) + len(rest)
+
+
 def may_be(text: str) -> bool:
     """Whether this looks like an aircraft's number, read right or not: "9N-AIY", and also "GN-AIV" and the "AIN-N6" of one that
     stands on its head under a wing. Where aircraft are about, that is no sign."""

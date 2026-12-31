@@ -128,8 +128,8 @@ class VehicleScan(Feature):
         for one in (self._locked(), self._under_pointer()):
             if one is not None and id(one) not in self._closed:
                 return one
-        if self.one is not None and now - self._since < STAYS_S:
-            return self.one
+        if self.one is not None and now - self._since < STAYS_S and not any(one.written.get(LINE) and now - one.last < 2.0 for one in self._known() if not self.one.written.get(LINE)):
+            return self.one                     # another whose line can be read does not wait: it is gone in a moment
         there = [one for one in self._known() if id(one) not in self._closed and now - one.last < 4.0
                  and max(one.best.shape[:2]) >= (LARGE_CAR if self.kind(one) == "car" and not self._sort(one) else LARGE)]
         best = max(there, key=lambda one: (*self._worth(one, now), one.last), default=None)
@@ -151,6 +151,11 @@ class VehicleScan(Feature):
         if not self.on:
             return
         now = time.monotonic()
+        story = self.hud.manager.stories.get(self.story_id()) if self.one is not None else None
+        if self.one is not None and self._shown_at and now - self._shown_at > 2 and (story is None or story.state != "open"):
+            self._closed.add(id(self.one))      # by the person, and that comes before what else there is to show
+            self.one = None
+            return self._point()
         if not self.hud.research.follower.on:
             self._gone = self._gone or now
             if self.one is not None and not self._asked and now - self._gone > GONE_S:
@@ -167,11 +172,6 @@ class VehicleScan(Feature):
             elif self.one is not None and not self._asked and now - self.one.last > UNSEEN_S:
                 return self._drop()
         if self.one is None:
-            return
-        story = self.hud.manager.stories.get(self.story_id())
-        if self._shown_at and now - self._shown_at > 2 and (story is None or story.state != "open"):
-            self._closed.add(id(self.one))
-            self.one = None
             return
         self._point()
         self._ask()
