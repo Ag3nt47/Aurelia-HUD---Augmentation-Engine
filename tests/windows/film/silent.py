@@ -37,6 +37,8 @@ VIDEOS = {
 }
 #: The computer that films has no graphics card and draws, records and plays the video on four cores besides: there a street goes by
 #: at half its speed, and the film is cut at twice that. Whoever shows the film has to say so.
+#: Where a video is halted for her to catch up: seconds into the clip, with the vehicle well in view.
+HALTS = {"prague": (29.0,), "ferry": (25.7,), "steam": (37.0, 43.5), "rally": (31.5, 58.0)}
 HALF = {"prague", "ferry", "steam", "rally", "motorway", "berlin", "crossing", "lyon", "hanoi", "vancouver"}
 # Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
 PHOTOS = {"apron": "Ural Airbus A321 VQ-BKG Ben Gurion 2019 (01)", "stairs": "QantasLink Boeing 717 Port Hedland 2012 (1)"}
@@ -79,7 +81,7 @@ def videos():
 def pages(key):
     for name, (_, _, _, title) in VIDEOS.items():
         (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>{title}</title></head><body style="{take.DARK};background:#000;overflow:hidden">
-<video src="{name}.mp4" autoplay muted loop onplaying="this.playbackRate={0.5 if name in HALF else 1}" style="width:100vw;height:100vh;object-fit:cover"></video><script>addEventListener("keydown",e=>{{if(e.key==" "){{const v=document.querySelector("video");v.paused?v.play():v.pause()}}}})</script></body></html>""", encoding="utf-8")
+<video src="{name}.mp4" autoplay muted loop onplaying="this.playbackRate={0.5 if name in HALF else 1}" style="width:100vw;height:100vh;object-fit:cover"></video><script>addEventListener("keydown",e=>{{if(e.key==" "){{if(v.paused)v.play();else if(at.length)want=true;else v.pause()}}}});const v=document.querySelector("video"),at={list(HALTS.get(name, ()))};let want=false;setInterval(()=>{{const n=at.findIndex(t=>Math.abs(v.currentTime-t)<.15);if(want&&n>=0){{want=false;at.splice(n,1);v.pause()}}}},40)</script></body></html>""", encoding="utf-8")
     take.MAIL, take.SHEETS, take.THINGS, take.ALONE = "<title>-</title>", {}, (), tuple(f"p{n}" for n in NUMBER.values())
     served(key)                                 # starts the server, and writes a page for each photo
 
@@ -614,21 +616,45 @@ def scanned(name, wanted, turns=2, long=6.0):
             shot(f"scan-{name}-{turn}-later")
         off()
         time.sleep(4.0)
-    caught_up(name, 60.0 if name == "prague" else 35.0)         # a tram's line stands small on its front: there is more to read
+    caught_up(name, wanted)
     all_she_read(name)
     leave()
 
 
-def caught_up(name, long=35.0):
-    """The video is halted with a vehicle in it, so that she can go through what she kept; then it goes on."""
-    until(lambda: up("aurelia-vehicle"), 12)
-    keys(" ")
-    mark("halted", name=name)
-    time.sleep(long)
-    mark("caught up", name=name, card=up("aurelia-vehicle"))
-    shot(f"halted-{name}")
-    keys(" ")
-    time.sleep(3.0)
+def stands():
+    """Whether the picture in the middle of the screen stands still."""
+    import mss
+    from PIL import Image, ImageChops, ImageStat
+    with mss.mss() as eye:
+        two = []
+        for _ in range(2):
+            raw = eye.grab({"left": 420, "top": 260, "width": 1050, "height": 560})
+            two.append(Image.frombytes("RGB", raw.size, raw.rgb).resize((210, 112)).convert("L"))
+            time.sleep(0.5)
+    return ImageStat.Stat(ImageChops.difference(*two)).mean[0] < 0.8
+
+
+def caught_up(name, wanted, long=32.0):
+    """The video is halted where a person would halt it, with the vehicle well in view, so that she can go through what she kept."""
+    for turn in range(max(1, len(HALTS.get(name, ())))):
+        keys(" ")
+        until(stands, 150)
+        mark("halted", name=name, turn=turn)
+        time.sleep(1.5)
+        near = max(things(wanted, 60), key=lambda t: t[3], default=None)
+        if near:
+            move(near[1], near[2], 0.9)
+        time.sleep(long * 0.6)
+        shot(f"halted-{name}-{turn}")
+        box = next((where()[k] for k in up("aurelia-vehicle", "steps")), None)
+        if box:
+            move(box[0] + box[2] * 0.45, box[1] + box[3] * 0.5, 0.7)
+        time.sleep(long * 0.4)
+        mark("caught up", name=name, turn=turn, card=up("aurelia-vehicle"))
+        shot(f"halted-{name}-{turn}-later")
+        off()
+        keys(" ")
+        time.sleep(3.0)
 
 
 def ferry():
@@ -636,15 +662,15 @@ def ferry():
 
 
 def steam():
-    scanned("steam", "train|locomotive|tram|truck", 3)
+    scanned("steam", "train|locomotive|tram|truck", 1)
 
 
 def rally():
-    scanned("rally", "car|truck|vehicle", 4)
+    scanned("rally", "car|truck|vehicle", 2)
 
 
 def prague():
-    scanned("prague", "tram|streetcar|train|bus", 3)
+    scanned("prague", "tram|streetcar|train|bus", 2)
 
 
 def motorway():

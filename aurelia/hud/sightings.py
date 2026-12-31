@@ -35,6 +35,7 @@ LOOSE = "loose"
 VEHICLES = {"car", "truck", "bus", "train", "motorcycle", "boat", "airplane", "van", "tram", "helicopter"}
 LEAST_SIDE = 44                 # a vehicle smaller than this in the video's own pixels tells nothing
 ALOFT = {"airplane", "helicopter"}
+TAG_TALL = 26                   # pixels: her tags are no taller than this, the line on a tram that is near is
 AGAIN_EVERY_S, AGAIN_MOST = 1.4, 14       # so often, and so many times, what stands on the vehicle that has the scan card is read from how it looks just then
 ROOM = 0.7                      # the kept pictures are gone through only while no more of the processor than this is in use
 TWO_FROM = 4            # cores: from here on two pictures are read side by side while nothing plays
@@ -55,6 +56,7 @@ class Sightings(QObject):
         self.translator = Translator(research.abilities, max(1, min(2, research.nets.threads)))
         self.street, self.agree = "", []        # where the shops she found all stand together, and which these are
         self.scanning = ""              # the vehicle that has the scan card: read again and again as it turns and comes nearer
+        self._numbers: set[str] = set()         # what her tags say at the moment: each thing she follows has one
         self._scanned_at = 0.0
         self._fresh: Any = None         # how that one looks right now, until it was read
         self._again: dict[str, tuple[int, float]] = {}
@@ -373,16 +375,17 @@ class Sightings(QObject):
         left, top = max(0, int(x - side)), max(0, int(y - side))
         view = full[top:min(height, int(y + h + side)), left:min(width, int(x + w + side)), ::-1].copy()
         if min(view.shape[:2]) >= 24:
-            self._without_tags(view, left, top)
+            self._without_tags(view, left, top, at)
             import cv2
             small = (WIDEST_ALOFT if track.name.lower() in lettering.CARRIERS else WIDEST_VIEW) / max(view.shape[:2])
             view = cv2.resize(view, None, fx=small, fy=small, interpolation=cv2.INTER_AREA) if small < 1 else view
             if again:
                 self._fresh = (track.number, track.name.lower(), view, at)
+            self._numbers = {str(t.number) for t in list(self.research.follower.tracker.shown)}
             if wanted:
                 self.album.vehicle(track.number, words, track.colour, view, at, w * h, whole)
 
-    def _without_tags(self, view: Any, left: int, top: int) -> None:
+    def _without_tags(self, view: Any, left: int, top: int, taken: Optional[float] = None) -> None:
         """Her own tags are taken out of a view, where they could not be kept out of the picture: "17 red tram" is no line 17. They get
         the colour of what is around them, so that the view can still be looked at."""
         follower = self.research.follower
@@ -390,7 +393,7 @@ class Sightings(QObject):
         if area is None or follower.unseen is not None:
             return
         tall, wide = view.shape[:2]
-        for a, b, c, d in follower.tags_lately():
+        for a, b, c, d in follower.tags_lately(taken):
             x0, y0 = int(a - area[0] - left), int(b - area[1] - top)
             x1, y1 = min(wide, x0 + int(c)), min(tall, y0 + int(d))
             x0, y0 = max(0, x0), max(0, y0)
@@ -628,7 +631,7 @@ class Sightings(QObject):
         research = self.research
         own = {lettering.flat(word) for word in (one.title, one.text, f"{one.colour} {one.name}")}       # her own tag over it, cut off or not
         return [w for w in research.nets.writing(view, 0.6, longest=1600, letters=self.letters(), fine=fine)
-                if not research.is_hers(w) and not (len(lettering.flat(w.text)) >= 6 and any(lettering.flat(w.text) in word for word in own))]
+                if not research.is_hers(w) and not (w.text.strip() in self._numbers and w.size[1] < TAG_TALL) and not (len(lettering.flat(w.text)) >= 6 and any(lettering.flat(w.text) in word for word in own))]
 
     def _painted(self, one: Sighting, views: list, rows: dict[str, str]) -> Any:
         """An airline's name, a flight and the aircraft's own number, read from the aircraft's views. Returns the piece the number stands on."""

@@ -1419,14 +1419,14 @@ class Follower(QObject):
         sheet = self.sheet
         return list(sheet.tags) if sheet is not None else []
 
-    def tags_lately(self) -> list[tuple[int, int, int, int]]:
+    def tags_lately(self, taken: Optional[float] = None) -> list[tuple[int, int, int, int]]:
         """Where the tags she draws over the video have stood, on the screen in pixels: over each thing she follows and under the signs.
         They go along with what they name, so the picture that is read now shows them where they stood when it was taken, not where
         they stand by now: every place they have had since then is given, and the one they had just before."""
         sheet = self.sheet
         if sheet is None:
             return []
-        drawn, since = sheet.drawn, self._read_of - 0.2
+        drawn, since = sheet.drawn, (self._read_of if taken is None else taken) - 0.2
         stood = [tags for at, tags in drawn if at < since][-1:] + [tags for at, tags in drawn if at >= since]
         return list(dict.fromkeys(tag for tags in stood for tag in tags))
 

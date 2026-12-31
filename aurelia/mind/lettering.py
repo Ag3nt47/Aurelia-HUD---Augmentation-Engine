@@ -246,7 +246,7 @@ class Lettering:
         out: dict[str, list[str]] = {}
         for mark in sorted(marks, key=lambda mark: (-self.support(mark.text) if _LINE.fullmatch(mark.text) else 0, -len(mark.moments), -mark.tall)):
             text = mark.text
-            if len(flat(text)) <= 2 and len(mark.moments) < 3:
+            if len(flat(text)) <= 2 and len(mark.moments) < (2 if mark.best >= 0.98 and flat(text).isdigit() and kind in ON_RAILS | {"bus"} else 3):
                 continue                        # an NG and a 23: the corner of something, read alike twice
             if re.fullmatch(r"\d{3}", text) and kind in ON_RAILS | {"bus"} and len(mark.moments) < 4 and not any(other.beside == text for other in marks):
                 continue                        # three figures with no destination beside them, seen briefly: a piece of the vehicle's own number, misread

@@ -270,7 +270,7 @@ def test_her_own_tags_are_taken_out_of_a_vehicles_picture(helper):  # noqa: F811
     """"17 red tram" stood on the tram in the picture, and the card said line 17."""
     sightings, follower = helper.research.sightings, helper.research.follower
     kept = follower.area, follower.unseen
-    follower.area, follower.unseen, follower.tags_lately = (100, 50, 800, 600), None, lambda: [(140, 80, 60, 20), (5000, 80, 60, 20)]
+    follower.area, follower.unseen, follower.tags_lately = (100, 50, 800, 600), None, lambda taken=None: [(140, 80, 60, 20), (5000, 80, 60, 20)]
     try:
         view = np.full((200, 300, 3), 200, np.uint8)
         view[10:30, 20:80] = 0
