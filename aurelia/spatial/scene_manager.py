@@ -41,7 +41,7 @@ RECAP = "aurelia:recap"
 NAMED_SIDE = ("aurelia-widgets-", "widget.")
 #: Where things stand, always: what she is looking into this moment to the right; every map at the top left, as in a game; and what
 #: is known by now, a task, a note and all the rest to the left under it.
-RESEARCH = ("aurelia-found", "aurelia-video-sign", "aurelia-video-person", "aurelia-video-now", "aurelia-proof", "aurelia-clearing", "aurelia-advice", "aurelia-skin", "news")
+RESEARCH = ("aurelia-report", "aurelia-found", "aurelia-video-sign", "aurelia-video-person", "aurelia-video-now", "aurelia-proof", "aurelia-clearing", "aurelia-advice", "aurelia-skin", "news")
 
 
 def side_of(storyline: str, kind: str) -> str:

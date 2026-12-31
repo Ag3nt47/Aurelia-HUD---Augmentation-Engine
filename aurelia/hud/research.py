@@ -738,6 +738,8 @@ class Research(QObject):
         if message.get("storyline_id") == PLACE_STORY:
             if message.get("type") == "USER_ACTION" and message["action_id"] == "globe":
                 self.ambient.on_globe()
+            elif message.get("type") == "USER_ACTION" and message["action_id"] == "report" and "report" in self.host.features.all:
+                self.host.features["report"].open()
             return True
         if message.get("storyline_id") == SIGN_STORY:
             if message.get("type") == "USER_ACTION" and (address := self.ambient.links.get(message["action_id"])):

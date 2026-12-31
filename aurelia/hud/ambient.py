@@ -608,7 +608,7 @@ class Ambient(QObject):
         story.map("map", "WHERE THIS IS", [{"id": f"p{n}", "lat": lat, "lon": lon, "label": label, "severity": "info" if n == 0 else "neutral",
                                                 **({"radius_km": COUNTRY_KM} if n == 0 and where.wide else {})} for n, (lat, lon, label) in enumerate(spots)],       # no street map of a town nobody named
                   region=f"{where.name}. Which town, I do not know" if where.wide else ", ".join(filter(None, (where.name, land))), slot="primary_left")
-        story.actions("go", "GO THERE", {"globe": "Stand there on the globe"}, slot="primary_left")
+        story.actions("go", "GO THERE", {"globe": "Stand there on the globe", "report": "Field report"}, slot="primary_left")
         if where.how != TITLE_SAYS:             # the name stands under the map: only what she worked out herself is explained
             story.entity("place", "HOW I KNOW", "generic", where.name[:60], {"Because": where.how}, slot="primary_left")
         if self.headlines:
