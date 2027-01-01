@@ -44,6 +44,7 @@ class Entry:
     seen: int = 1
     on: str = ""
     shown: bool = False
+    view: Any = field(default=None, repr=False)     # the lettering itself, as well as it was seen
 
     @property
     def title(self) -> str:
@@ -138,7 +139,7 @@ class Intel(Feature):
                             self._called(carrier), self._beside(board, carrier), (where.country if where is not None else "") or getattr(research.ambient, "land", ""),
                             (where.town or where.name) if where is not None and research.ambient.placed else "", (where.lat, where.lon) if where is not None and research.ambient.placed else None,
                             getattr(video, "window", "") or "")
-        entry = Entry(board.key, text, piece, time.monotonic(), on=piece.on)
+        entry = Entry(board.key, text, piece, time.monotonic(), on=piece.on, view=board.strip)
         if len(self.entries) >= MOST_KEPT:
             self.entries.pop(next(iter(self.entries)))
         self.entries[said] = self._by_key[board.key] = entry
@@ -272,7 +273,7 @@ class Intel(Feature):
             rows["Ties"] = ". ".join(tie.rstrip(".") for tie in entry.ties[:2])[:200]
         rows["Log"] = f"{list(self.entries.values()).index(entry) + 1 if entry in self.entries.values() else len(self.entries)} · {time.strftime('%H:%M:%S')}"
         story = Story(self.story_id(), f"{found.what}: {found.name}"[:110], ttl_seconds=60)
-        picture = self._jpeg(entry.piece.picture)
+        picture = self._jpeg(entry.view if entry.view is not None else entry.piece.picture)
         if picture:
             story.image("seen", found.what.upper()[:60], entry.text[:110], picture, kind="jpeg", slot="secondary_right")
         story.entity("facts", found.name[:110], "generic", found.name[:110], rows, subtitle=found.what if found.sure else f"{found.what}, not certain")

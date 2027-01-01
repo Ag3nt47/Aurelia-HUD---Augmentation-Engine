@@ -145,3 +145,12 @@ def test_a_look_that_took_longer_than_is_remembered_boxes_nothing_beside_its_sig
     assert not targets.boards()
     targets.spotted(street(20), [(NUMBER[0] + 20, *NUMBER[1:])], 7.0)
     assert len(targets.boards()) == 1
+
+
+def test_three_shops_in_a_row_are_three_signs_and_one_sign_of_two_lines_is_one():
+    targets = Targets()
+    picture = np.random.default_rng(3).integers(0, 255, (400, 900), np.uint8)
+    banner, red, board, above, below = (20, 40, 40, 160), (80, 40, 44, 170), (150, 60, 200, 50), (420, 60, 180, 40), (430, 112, 160, 38)
+    targets.spotted(picture, [banner, red, board, above, below], 1.0)
+    groups = sorted(len(one.members) for one in targets.boards())
+    assert groups == [1, 1, 1, 2]

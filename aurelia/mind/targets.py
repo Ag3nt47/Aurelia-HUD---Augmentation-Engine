@@ -18,6 +18,7 @@ from typing import Any, Iterable, Optional
 import numpy as np
 
 from .closer import joined
+from .scripts import along
 from .finds import Find, Finds, _cut, _shared
 
 TEXT = "text"
@@ -34,6 +35,7 @@ TRAIL_S = 4.0
 HISTORY_S = 4.0             # pictures are kept this long: lettering is found in one that is a moment old, and its box is carried on through the rest
 HIDDEN_S, LOST_S = 0.35, 1.0        # not followed for so long, a box is not shown; and for so long, it is gone
 CORNERS = 10
+MOST_LINES = 8
 GAP_S = 0.6                 # across more than that nothing is followed
 WINDOW, LEVELS = (17, 17), 3
 UNSEEN, UNSEEN_READ = 6, 12         # looks for lettering that did not see it any more, before its box goes: one that was read is kept for longer
@@ -297,7 +299,7 @@ class Targets(Finds):
             left = sorted((one for one in self.all.values() if now - one.seen < HIDDEN_S), key=lambda one: one.number)
             groups: list[list[Target]] = []
             for one in left:
-                mine = [group for group in groups if any(_together(one, other) for other in group)]
+                mine = [group for group in groups if len(group) < MOST_LINES and any(_together(one, other) for other in group)]
                 for group in mine[1:]:
                     mine[0].extend(group)
                     groups.remove(group)
@@ -312,7 +314,7 @@ class Targets(Finds):
         for one in sorted(group, key=lambda o: o.box[1] + o.box[3] / 2):
             row = next((row for row in rows if abs(row[0].middle[1] - one.middle[1]) < 0.5 * min(row[0].box[3], one.box[3])), None)
             row.append(one) if row is not None else rows.append([one])
-        lines = tuple(filter(None, (" ".join(o.text for o in sorted(row, key=lambda o: o.box[0]) if o.text and o.score >= FAIR) for row in rows)))
+        lines = tuple(filter(None, (" ".join(o.text for o in along(row) if o.text and o.score >= FAIR) for row in rows)))
         # As far as the best of it: a board whose small print stays a smear is read all the same.
         state = max((o.state for o in group), key=ORDER.index)
         if state == DIM and any(o.state in (SCAN, CLEAR) for o in group):
@@ -370,13 +372,26 @@ def carry(last: np.ndarray, grey: np.ndarray, them: Iterable[Target], at: float)
             one.points = fresh if len(fresh) >= len(new) else new
 
 
+def _stands(box: tuple) -> bool:
+    """Lettering from the top down, as on a banner."""
+    return box[3] > 1.6 * box[2]
+
+
 def _together(a: Target, b: Target) -> bool:
+    """Whether two lines are of one sign. Rather two boxes for one sign than one box around three shops."""
     (ax, ay, aw, ah), (bx, by, bw, bh) = a.box, b.box
+    gap_x, gap_y = max(ax, bx) - min(ax + aw, bx + bw), max(ay, by) - min(ay + ah, by + bh)
+    if _stands(a.box) != _stands(b.box):
+        return -gap_x * -gap_y > 0.7 * min(aw * ah, bw * bh) if gap_x < 0 and gap_y < 0 else False        # only what lies within the other
+    if _stands(a.box):
+        low, high = sorted((aw, bw))
+        return high < 1.5 * low and gap_x < 0.5 * low and -gap_y > 0.7 * min(ah, bh) and max(ah, bh) < 1.5 * min(ah, bh)
     low, high = sorted((ah, bh))
     if high > 1.9 * low:
         return False                            # a race number, and the small print below it
-    gap_x, gap_y = max(ax, bx) - min(ax + aw, bx + bw), max(ay, by) - min(ay + ah, by + bh)
-    return -gap_x > 0.35 * min(aw, bw) and gap_y < 0.8 * low or -gap_y > 0.5 * low and gap_x < 0.9 * low
+    if -gap_y > 0.5 * low:                      # side by side on one line
+        return gap_x < 0.8 * low and high < 1.6 * low
+    return -gap_x > 0.5 * min(aw, bw) and gap_y < 0.55 * low
 
 
 __all__ = ["Board", "Target", "Targets", "SCAN", "CLEAR", "READ", "LOGGED", "LINKED", "DIM", "TEXT"]

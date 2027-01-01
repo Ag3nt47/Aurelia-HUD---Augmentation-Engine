@@ -1115,7 +1115,7 @@ class Research(QObject):
             return "", 0.0, ""
         self.abilities.want("reader_plates", "to read number plates")       # until it is there the reader for signs does it
         letters = self.sightings.letters()
-        return registered.read(self.nets, strip, letters if letters == "arabic" else "plates")
+        return registered.read(self.nets, strip, "arabic" if "arabic" in letters.split() else "plates")
 
     def _find_closely(self, picture: Any) -> list:
         """The thorough one, for what was asked for and is not seen."""

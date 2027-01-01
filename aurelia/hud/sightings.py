@@ -18,14 +18,14 @@ from PySide6.QtCore import QObject, QPointF, Signal
 from PySide6.QtGui import QImage
 
 from .. import quiet
-from ..mind import closer, lettering, premises, registered, signs, tails, vehicles
+from ..mind import closer, lettering, premises, registered, scripts, signs, tails, vehicles
 from ..mind import eyes as sight
 from ..mind.eyes import PEOPLE
 from ..mind.lookup import COMPANY, PRIVATE, UNSHOWN
 from ..mind.nets import SURE, Written
 from ..mind.places import country_name
 from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat, garbled
-from ..mind.tongues import READER, SPOKEN, Translator
+from ..mind.tongues import Translator
 from ..spatial.storyteller import Story
 from .scan import Row, ScanPanel
 
@@ -63,6 +63,7 @@ class Sightings(QObject):
         self.research, self.host = research, research.host
         self.album = Album()
         self.lettering = lettering.Lettering()          # all that is written, and on what: also what is no sign
+        self.scripts = scripts.Letters(research.nets)
         self.translator = Translator(research.abilities, max(1, min(2, research.nets.threads)))
         self.street, self.agree = "", []        # where the shops she found all stand together, and which these are
         self._stood: dict[int, tuple[str, tuple, float]] = {}       # where each vehicle was last
@@ -91,6 +92,7 @@ class Sightings(QObject):
         if not same:
             self.album.clear()
             self.lettering.clear()
+            self.scripts.clear()
             self.moments.clear()
             self.street, self.agree = "", []
             self.host._back.emit("aurelia-signs")       # the list that was asked for told of the video before
@@ -209,10 +211,8 @@ class Sightings(QObject):
         self.panel.clear()
 
     def letters(self) -> str:
-        """The other reader for the letters of the country the video is in, fetched when it is first of use. "" for none."""
-        spoken = SPOKEN.get(self.land(), "").split()
-        reader = READER.get(spoken[0], "") if spoken else ""
-        return reader if reader and self.research.abilities.want(f"reader_{reader}") else ""
+        """The other reader for the letters of the country the video is in, or for those she sees and cannot read, fetched when it is first of use. "" for none."""
+        return self.scripts.ask(self.land(), self.research.ambient.title or "")
 
     def land(self) -> str:
         ambient = self.research.ambient

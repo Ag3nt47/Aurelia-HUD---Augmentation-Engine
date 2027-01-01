@@ -21,6 +21,7 @@ from ..spatial.widgets import paint
 
 SPOTS_EVERY = {"lite": 0.9, "balanced": 0.5, "full": 0.25}      # the least time between two looks for lettering
 AGAIN_S = 2.0
+ROOM = 2.4                  # around a piece of lettering, by how tall a line of it is
 GATHERS_S = 1.6             # so long the other lines of a sign may still be read before it is handed on with those that are
 MOST_WORDS = 26
 EACH_ROUND = 8              # so many boxes are read one after the other, the largest first
@@ -169,7 +170,10 @@ class Targeting(QObject):
             if signal is self.settled and self._plate(board, carrier):
                 self.targets.plates.update(board.members)
             self._told.update(dict.fromkeys(board.members, (board.text if signal is self.settled else "", now, told[2] + 1 if told is not None else 1)))
-            piece = cut(full[..., ::-1], tuple(v / follower._scale for v in board.box), 0.2).copy()
+            # With what is around it: an arrow beside a name, the red ring around a number.
+            x, y, w, h = (v / follower._scale for v in board.box)
+            tall = ROOM * h / max(1, len(board.lines))
+            piece = cut(full[..., ::-1], (x - tall, y - tall, w + 2 * tall, h + 2 * tall), 0.0).copy()
             signal.emit(next((one for one in self.targets.boards() if one.key == board.key), board), piece)
 
     @staticmethod
