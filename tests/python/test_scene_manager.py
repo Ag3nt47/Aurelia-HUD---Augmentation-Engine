@@ -784,7 +784,12 @@ def test_a_gap_left_for_what_was_read_is_closed_when_the_pointer_rests_and_not_w
     manager.tidy()                                          # it rests, and not at the column
     assert frame.geometry().y() < was.y()
     now = frame.geometry()
-    line[:], here[:] = [tuple(now.getRect())], [300, 300]   # in the way of what is read, it goes at once
+    for x in (560, 640):                                    # the room about the pointer comes along with the hand: it does not push the window away
+        here[:], line[:] = [x, now.center().y()], [(x - 170, now.center().y() - 60, 340, 120)]
+        manager.tidy()
+        assert frame.geometry() == now, x
+    line[:], here[:] = [tuple(now.getRect())], [300, 300]
+    manager._set_out -= 1.0                                 # but one that goes on travelling does not go on being in the way of what is read
     manager.tidy()
     assert frame.geometry() != now
     manager.shutdown()

@@ -87,6 +87,8 @@ class _Story:
 GUEST_ROOM = 232
 #: So near to a column the pointer counts as coming to it, in pixels to either side.
 HAND_NEAR = 90
+#: So long a window may be in the way of what the pointer passes while it travels: it may be on its way to that window.
+HAND_S = 0.7
 
 
 class _Away:
@@ -151,6 +153,7 @@ class SceneManager(QObject):
         self._besides: dict[tuple, str] = {}                # and where they stand: both on that side of what is looked at, "" for one at each edge
         self._room: dict[int, tuple] = {}       # the room a guest of a column keeps while windows stand under it, and on which screen
         self._room_side: dict[int, str] = {}
+        self._set_out = 0.0                     # since when the pointer travels
         self._pointer_was: Optional[tuple] = None       # where the pointer was when the windows were last put in order
         self.frozen = False                     # asked to hold all windows as they are: see ``freeze``
         self._back_later: set[str] = set()
@@ -321,6 +324,12 @@ class SceneManager(QObject):
 
         here, strips, near = self._pointer(), {}, False
         travels = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3
+        now = time.monotonic()
+        if not travels:
+            self._set_out = 0.0
+        elif not self._set_out:
+            self._set_out = now
+        setting_out = travels and now - self._set_out < HAND_S
         stands: set[tuple] = set()              # the screens where windows are left where they are in this round
 
         def hand_at(screen: tuple) -> str:
@@ -357,9 +366,11 @@ class SceneManager(QObject):
                     stands.add(screen)
                     continue
                 # It left a line free that was being read, and the pointer has just gone from there, perhaps to this very window.
-                # Where it is in nobody's way it waits until the pointer rests: only then the gap is closed.
+                # Where it is in nobody's way it waits until the pointer rests: only then the gap is closed. The room that is kept free
+                # about the pointer itself comes along with the hand, and does not push away what the hand is reaching for.
                 if (not free and travels and frame.isVisible() and frame.height() > 1 and story.sides.get(window.id) and not frame.rolled
-                        and not self.animator.busy(f"{story.scene.storyline_id}/{window.id}") and not any(frame.geometry().intersects(QRect(*box)) for box in keep)):
+                        and not self.animator.busy(f"{story.scene.storyline_id}/{window.id}") 
+                        and (setting_out or not any(frame.geometry().intersects(QRect(*box)) for box in keep))):
                     keep, near = [*keep, frame.geometry().getRect()], True
                     stands.add(screen)
                     continue
