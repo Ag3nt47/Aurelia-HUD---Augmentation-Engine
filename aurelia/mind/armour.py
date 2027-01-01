@@ -65,21 +65,24 @@ def find_spare(profile: Profile, besides: str = "", ask: Callable[[str], Any] = 
     """A model that answers on this computer: in Ollama, in LM Studio, or in the OpenAI-compatible server that
     ``AURELIA_LOCAL_URL`` names. ``besides`` is an address not to look at. Takes a moment, so never on the window's thread."""
     import httpx
-    places = [os.environ.get("AURELIA_LOCAL_URL", "").rstrip("/"), OLLAMA, LM_STUDIO]
-    for url in dict.fromkeys(place for place in places if place):
-        if url == besides.rstrip("/"):
-            continue
+    from concurrent.futures import ThreadPoolExecutor
+
+    def there(url: str) -> Optional[Spare]:
         try:
             if httpx.URL(url).host not in HERE:
                 log.warning("AURELIA_LOCAL_URL is not on this computer, so it is no model to fall back on")
-                continue
-            found = _in_ollama(url, profile, ask) if url.endswith(":11434/v1") else _in_other(url, profile, ask)
+                return None
+            return _in_ollama(url, profile, ask) if url.endswith(":11434/v1") else _in_other(url, profile, ask)
         except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             log.debug("No model at %s: %s", url, error)
-            continue
-        if found:
-            return found
-    return None
+            return None
+    places = [os.environ.get("AURELIA_LOCAL_URL", "").rstrip("/"), OLLAMA, LM_STUDIO]
+    places = [url for url in dict.fromkeys(place for place in places if place) if url != besides.rstrip("/")]
+    if not places:
+        return None
+    # All at once: Windows takes up to two seconds to say that nobody answers at an address, and that for each of them.
+    with ThreadPoolExecutor(len(places), thread_name_prefix="aurelia-spare") as pool:
+        return next((found for found in pool.map(there, places) if found), None)
 
 
 def _in_ollama(url: str, profile: Profile, ask: Callable[[str], Any]) -> Optional[Spare]:

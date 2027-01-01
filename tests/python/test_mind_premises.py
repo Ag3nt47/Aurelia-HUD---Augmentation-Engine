@@ -53,3 +53,10 @@ def test_a_word_of_it_is_enough_for_a_shop_and_not_for_a_sight():
     shop = {"name": "Cervejaria Coral", "category": "amenity", "type": "restaurant", "lat": "38.7", "lon": "-9.1"}
     assert _read(hall, "Carnegie") is None and _read(park, "Etele") is None
     assert _read(hall, "Carnegie Hall") is not None and _read(museum, "Ludwig") is not None and _read(shop, "Coral") is not None
+
+
+def test_an_everyday_word_in_an_advert_is_no_church():
+    from aurelia.mind.premises import _read
+    church = {"name": "The Message", "category": "amenity", "type": "place_of_worship", "lat": "40.68", "lon": "-73.8"}
+    assert _read(church, "Message") is None and _read(church, "The Message") is not None
+    assert _read({**church, "name": "Target", "category": "shop", "type": "department_store"}, "Target") is not None

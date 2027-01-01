@@ -116,12 +116,19 @@ def _less(name: str, theirs: str) -> bool:
     return any(scripts.folded(word) not in mine and word not in _ANYBODYS for word in re.findall(r"[^\W_]+", theirs.lower())) and re.sub(r"[\W_]+", "", name).lower() != re.sub(r"[\W_]+", "", theirs).lower()
 
 
+def _a_word(name: str) -> bool:
+    """One everyday word by itself: "Message" in an advert is not the church The Message."""
+    from . import consensus
+    mine = consensus.words(name)
+    return len(mine) == 1 and mine[0].isascii() and consensus.known(mine[0]) and name.strip()[1:].islower()
+
+
 def _read(found: dict, name: str) -> Optional[Premises]:
     theirs = str(found.get("name") or str(found.get("display_name", "")).split(",")[0])
     if not _alike(name, theirs):
         return None                                 # the map answered with something else of a like name
     sort, tags, address = str(found.get("type", "")), found.get("extratags") or {}, found.get("address") or {}
-    if (found.get("category") in _SIGHTS or sort in _SIGHTS) and sort not in _LODGINGS and _less(name, theirs):
+    if (found.get("category") in _SIGHTS or sort in _SIGHTS) and sort not in _LODGINGS and (_less(name, theirs) or _a_word(name)):
         return None                                 # a diner called "Carnegie" is not Carnegie Hall, and a street "Etele út" not the park Etele tér
     kind = "street" if found.get("category") == "highway" and sort in _STREETS or found.get("category") == "place" and sort == "square" else _CALLED.get(sort, sort.replace("_", " "))
     if kind in ("yes", "house", "building", "unclassified", ""):

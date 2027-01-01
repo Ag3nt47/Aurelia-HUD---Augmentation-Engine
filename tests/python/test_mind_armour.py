@@ -581,3 +581,15 @@ def test_working_offline_the_ears_fetch_nothing_and_are_tried_again_later(monkey
         time.sleep(0.01)
     assert told == [""] and ears.problem == "" and ears._thread is not None
     ears.stop()
+
+
+def test_all_places_are_asked_at_once_for_a_model(monkeypatch):
+    import time
+    monkeypatch.delenv("AURELIA_LOCAL_URL", raising=False)
+
+    def slow(url):
+        time.sleep(0.5)
+        raise OSError("nobody answers")
+    began = time.monotonic()
+    assert find_spare(PROFILES["lite"], ask=slow) is None
+    assert time.monotonic() - began < 0.9
