@@ -11,17 +11,21 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 from typing import Any, Iterable, Optional, Sequence
 
 #: The states' marks and what follows them: "L" a letter, "9" a figure.
 _STATES: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("G", "D", "F", "I"), ("LLLL",)),
-    "C": ("FLLL", "GLLL", "ILLL"), "B": ("9999", "999L", "99LL", "LLL"), "M": ("LLLL",), "2": ("LLLL",),
+    "C": ("FLLL", "GLLL", "ILLL"), "B": ("9999", "999L", "99LL", "LLL", "99999"), "M": ("LLLL",), "2": ("LLLL",),
     **dict.fromkeys(("EC", "EI", "EJ", "PH", "OO", "OY", "SE", "LN", "OH", "HB", "OE", "SP", "OK", "OM", "HA", "YR", "LZ", "SX", "TC", "4X", "A6", "A7", "9V", "9M", "VT", "VH", "ZK", "ZS", "ZU", "PK", "HS", "CS",
                      "CN", "TS", "ET", "5Y", "5B", "9H", "T7", "9A", "S5", "E7", "Z3", "3A", "YU", "TF", "ES", "YL", "LY", "LX", "ER", "EK", "4K", "4L", "4R", "5N", "5H", "9G", "9K", "9Y", "A4O", "AP", "OD",
+                     "A2", "A5", "A8", "C2", "C3", "C5", "C6", "C9", "D4", "D6", "DQ", "E3", "EX", "EY", "EZ", "H4", "HH", "HV", "J2", "J3", "J5", "J6", "J7", "J8", "MT", "P2", "P4", "PJ", "PZ", "S9", "TJ", "TL",
+                     "TN", "TR", "TT", "TY", "TZ", "V2", "V3", "V4", "V7", "VP", "VQ", "XT", "YA", "YI", "YJ", "YK", "YS", "ZA", "Z6", "3B", "3C", "3D", "3X", "4O", "4W", "5A", "5R", "5T", "5U", "5V", "5W", "6O", "6Y",
+                     "7O", "7P", "7Q", "8R", "9J", "9L", "9Q", "9S", "9U", "9X",
                      "JY", "SU", "ST", "D2", "V5", "V8", "XA", "XB", "XC", "PP", "PR", "PS", "PT", "PU", "LV", "CC", "CP", "TG", "TI", "HI", "8P", "8Q", "S2", "S7", "XU", "XY", "ZP"), ("LLL",)),
     "HB": ("LLL", "9999"), "OE": ("LLL", "LLLL"), "D-": ("9999",), "SP": ("LLL", "LLLL"), "VN": ("A999",), "RP": ("C9999", "C999"), "RA": ("99999",), "UP": ("LL999",), "UK": ("99999",), "UR": ("LLL", "LLLL"), "EW": ("999LL",),
-    "HZ": ("LLL", "LL99", "LLL9", "LL9"), "7T": ("LLL",), "EP": ("LLL",), "HK": ("9999", "9999L"), "HC": ("LLL",), "OB": ("9999", "9999L"), "YV": ("9999", "999L"), "A9C": ("LL", "LLL"), "9N": ("LLL",), "5X": ("LLL",), "6V": ("LLL",), "TU": ("LLL",),
+    "HZ": ("LLL", "LL99", "LLL9", "LL9"), "7T": ("LLL",), "EP": ("LLL",), "HK": ("9999", "9999L"), "HC": ("LLL",), "OB": ("9999", "9999L"), "YV": ("9999", "999L"), "A9C": ("LL", "LLL"), "9N": ("LLL",), "5X": ("LLL",), "6V": ("LLL",), "TU": ("LLL",), "CU": ("T9999",), "HP": ("9999LLL", "999LLL"), "HR": ("LLL",), "YN": ("LLL",),
 }
 #: These are painted without a dash.
 _PLAIN = {"JA": ("999L", "99LL", "9999"), "HL": ("9999",), "N": ("999", "9999", "99999", "9L", "99L", "999L", "9999L", "9LL", "99LL", "999LL")}
@@ -34,7 +38,18 @@ _LANDS = {"N": "the United States", "G": "the United Kingdom", "D": "Germany", "
           "9N": "Nepal", "4K": "Azerbaijan", "4L": "Georgia", "4R": "Sri Lanka", "5N": "Nigeria", "5H": "Tanzania", "9G": "Ghana", "9K": "Kuwait", "9Y": "Trinidad and Tobago", "A4O": "Oman", "AP": "Pakistan", "OD": "Lebanon",
           "JY": "Jordan", "ST": "Sudan", "D2": "Angola", "V5": "Namibia", "V8": "Brunei", "CP": "Bolivia", "TG": "Guatemala", "TI": "Costa Rica", "HI": "the Dominican Republic", "8P": "Barbados", "8Q": "the Maldives",
           "S2": "Bangladesh", "S7": "the Seychelles", "XU": "Cambodia", "XY": "Myanmar", "ZP": "Paraguay", "ZU": "South Africa", "ER": "Moldova", "EK": "Armenia", "E7": "Bosnia and Herzegovina", "Z3": "North Macedonia",
-          "3A": "Monaco", "UP": "Kazakhstan", "UK": "Uzbekistan", "EW": "Belarus", "7T": "Algeria", "EP": "Iran", "HC": "Ecuador", "OB": "Peru", "YV": "Venezuela", "A9C": "Bahrain", "5X": "Uganda", "6V": "Senegal", "TU": "Ivory Coast"}
+          "3A": "Monaco", "UP": "Kazakhstan", "UK": "Uzbekistan", "EW": "Belarus", "7T": "Algeria", "EP": "Iran", "HC": "Ecuador", "OB": "Peru", "YV": "Venezuela", "A9C": "Bahrain", "5X": "Uganda", "6V": "Senegal", "TU": "Ivory Coast",
+          "A2": "Botswana", "A5": "Bhutan", "A8": "Liberia", "C2": "Nauru", "C3": "Andorra", "C5": "the Gambia", "C6": "the Bahamas", "C9": "Mozambique", "CU": "Cuba", "D4": "Cape Verde", "D6": "the Comoros", "DQ": "Fiji",
+          "E3": "Eritrea", "EX": "Kyrgyzstan", "EY": "Tajikistan", "EZ": "Turkmenistan", "H4": "the Solomon Islands", "HH": "Haiti", "HP": "Panama", "HR": "Honduras", "HV": "the Vatican", "J2": "Djibouti", "J3": "Grenada",
+          "J5": "Guinea-Bissau", "J6": "Saint Lucia", "J7": "Dominica", "J8": "Saint Vincent and the Grenadines", "M": "the Isle of Man", "2": "Guernsey", "MT": "Mongolia", "P2": "Papua New Guinea", "P4": "Aruba", "PJ": "the Dutch Caribbean",
+          "PZ": "Suriname", "S9": "São Tomé and Príncipe", "TJ": "Cameroon", "TL": "the Central African Republic", "TN": "the Republic of the Congo", "TR": "Gabon", "TT": "Chad", "TY": "Benin", "TZ": "Mali", "V2": "Antigua and Barbuda",
+          "V3": "Belize", "V4": "Saint Kitts and Nevis", "V7": "the Marshall Islands", "VP": "a British overseas territory", "VQ": "a British overseas territory", "XT": "Burkina Faso", "YA": "Afghanistan", "YI": "Iraq", "YJ": "Vanuatu",
+          "YK": "Syria", "YN": "Nicaragua", "YS": "El Salvador", "ZA": "Albania", "Z6": "Kosovo", "3B": "Mauritius", "3C": "Equatorial Guinea", "3D": "Eswatini", "3X": "Guinea", "4O": "Montenegro", "4W": "Timor-Leste", "5A": "Libya",
+          "5R": "Madagascar", "5T": "Mauritania", "5U": "Niger", "5V": "Togo", "5W": "Samoa", "6O": "Somalia", "6Y": "Jamaica", "7O": "Yemen", "7P": "Lesotho", "7Q": "Malawi", "8R": "Guyana", "9J": "Zambia", "9L": "Sierra Leone",
+          "9Q": "the Democratic Republic of the Congo", "9S": "the Democratic Republic of the Congo", "9U": "Burundi", "9X": "Rwanda"}
+#: The first letter after these marks tells more than the marks do.
+_PARTS = {"VP-A": "Anguilla", "VP-B": "Bermuda", "VQ-B": "Bermuda", "VP-C": "the Cayman Islands", "VP-F": "the Falkland Islands", "VP-G": "Gibraltar", "VP-L": "the British Virgin Islands", "VP-M": "Montserrat",
+          "VQ-H": "Saint Helena", "VQ-T": "the Turks and Caicos Islands", "B-H": "Hong Kong", "B-K": "Hong Kong", "B-L": "Hong Kong", "B-M": "Macau"}
 _FIGURE = {"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "T": "7", "Z": "2", "S": "5", "G": "6", "B": "8", "A": "4"}
 _LETTER = {"0": "O", "1": "I", "5": "S", "8": "B", "2": "Z", "6": "G", "4": "A"}
 _DASH = re.compile(r"[‐-―−_~·•.:=]")
@@ -179,7 +194,12 @@ def agreed(readings: Iterable[tuple[str, int, float]]) -> str:
 
 
 def state(number_: str) -> str:
-    """The state an aircraft is registered in, by the marks its number begins with. B is China, Hong Kong or Taiwan: that is left open."""
+    """The state an aircraft is registered in, by the marks its number begins with. Needs no net. B is China or Taiwan, and where
+    no letter tells Hong Kong or Macau, that is left open."""
+    if re.fullmatch(r"B-\d{5}", number_):
+        return "Taiwan"
+    if part := _PARTS.get(number_[:4] if number_[:2] in ("VP", "VQ") else number_[:3]):
+        return part
     marks = number_.split("-")[0] if "-" in number_ else re.match(r"N(?=\d)|JA|HL|", number_)[0]
     return _LANDS.get(marks, "")
 
@@ -208,6 +228,59 @@ def airline(text: str) -> str:
     return best
 
 
+#: An airline by how such names are made: "Somewhere Airlines", "Some Air", "Air Somewhere". A firm that says "Aviation" may fly one person.
+_MADE = re.compile(r"(?<![\w'’-])((?:[A-Z][\w'’&-]*\s+){1,2}?)((?i:air ?lines?|airways|air))\b(?!\s+(?i:force|show|base|traffic|port|field|mail|race|ambulance|control|conditioning|crash|rescue|cadets|museum|india|canada|france|maroc))")
+_AIR = re.compile(r"\b(?i:air)\s+([A-Z][\w'’-]{2,})")
+_NO_AIRLINE = frozenset("""open fresh hot cold clean mid thin the on by in at of and a an nike max free night big private general military naval royal low from to into for with my our your his her this that flying landing takeoff take-off
+    off approach show force base traffic port field mail race racing ambulance control conditioning crash rescue cadets museum sea land disaster raid strike quality pressure bag fryer bnb jordan max zoom day new old best
+    airport international terminal domestic""".split())
+#: These are words or places too: in running text they are an airline only with "Airlines" after them.
+_ORDINARY = frozenset({"Aegean", "Alaska", "Allegiant", "American", "ANA", "Azul", "Condor", "Copa", "Delta", "Frontier", "Hawaiian", "LOT", "Malaysia", "Norwegian", "Pegasus", "Qatar", "S7", "SAS", "Scandinavian", "South African", "Southwest",
+                       "Spirit", "Swiss", "Thai", "TUI", "United", "UPS", "Austrian", "Ethiopian", "Iberia", "Emirates", "Saudia", "Edelweiss", "IndiGo", "LATAM"})
+
+
+def airlines_in(text: str) -> list[str]:
+    """The airlines that running text names, such as a caption or a page's title, in the order they stand there. The type of an aircraft is
+    taken out first: in "Boeing 737 Some Air" the airline is Some Air."""
+    return list(_airlines_in(text))
+
+
+@lru_cache(maxsize=2000)
+def _airlines_in(text: str) -> tuple[str, ...]:
+    from .skies import without_type
+    found: list[tuple[int, int, str]] = []             # where it stands, whether it is one of those known by name, the name
+    whole = without_type(text)
+    spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", whole)          # a reader runs them together: "SomeAir"
+    for name in AIRLINES:
+        if name not in _ORDINARY and (at := re.search(rf"(?<!\w){re.escape(name)}(?!\w)", whole, re.IGNORECASE)):
+            found.append((at.start(), 0, name))
+    for m in _MADE.finditer(spaced):
+        words = m[1].split()
+        while words and words[0].lower() in _NO_AIRLINE:
+            words.pop(0)
+        if words and not any(word.lower() in _NO_AIRLINE or any(sign.isdigit() for sign in word) for word in words):
+            name = " ".join([*words, m[2]])
+            found.append((m.start(), 1, name.title() if name.isupper() and len(words[0]) > 3 else name))
+    for m in _AIR.finditer(spaced):
+        before = re.search(r"([\w'’-]+)\s*$", spaced[:m.start()])
+        if m[1].lower() not in _NO_AIRLINE and not (before and before[1].lower() in {"open", "hot", "fresh", "on", "the", "clean"}) and not re.fullmatch(r"(?i)air|airlines?|airways", m[1]):
+            found.append((m.start(), 1, f"Air {m[1].title() if m[1].isupper() else m[1]}"))
+    out: list[str] = []
+    for _, _, name in sorted(found, key=lambda one: (one[0], one[1], -len(one[2]))):
+        if not any(same_airline(name, other) or name.lower() in other.lower() for other in out):
+            out.append(name)
+    return tuple(out)
+
+
+def same_airline(a: str, b: str) -> bool:
+    """Whether two names are of one airline: "Delta" and "Delta Air Lines", "QANTAS" and "Qantas Airways Ltd"."""
+    def core(name: str) -> str:
+        said = re.sub(r"\([^)]*\)", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).lower().replace("é", "e"))
+        words = [word for word in re.findall(r"[a-z0-9]+", said) if word not in ("the", "ltd", "limited", "inc", "plc", "pvt", "co", "sa", "ag", "gmbh", "corp", "airlines", "airline", "airways", "airway", "lines", "line", "air")]
+        return "".join(words)
+    return bool(core(a)) and core(a) == core(b)
+
+
 @dataclass
 class Painted:
     """What was read on one aircraft."""
@@ -226,7 +299,7 @@ def read(nets: Any, views: Sequence[Any], sharpener: bool = False) -> Painted:
     out, votes, best, firm = Painted(), Counter(), {}, Counter()
     for view in views:
         for piece in nets.writing(view, 0.4, longest=1600):
-            out.airline = out.airline or (airline(piece.text) if piece.score >= 0.75 else "")
+            out.airline = out.airline or (airline(piece.text) or next(iter(airlines_in(piece.text)), "") if piece.score >= 0.75 else "")
             out.flight = out.flight or (flight(piece.text) if piece.score >= 0.9 else "")
             said = re.sub(r"[^A-Z0-9-]", "", _DASH.sub("-", piece.text.upper()))
             if not (number(piece.text) or 4 <= len(said) <= 9 and re.search(r"\w-\w", said)):

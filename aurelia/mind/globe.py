@@ -35,7 +35,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from ..spatial.paths import data_dir, store_dir
 from . import fetch
@@ -363,11 +363,11 @@ class Globe:
         return str(data.get("summary") or words)[:1200], data
 
     # -- for places
-    def view(self, lat: float, lon: float, heading: Optional[float] = None, label: str = "", height: float = 450.0, street: bool = False) -> str:
-        """The address that opens the globe over a spot, looking the way a camera looked, with a pin on it."""
+    def view(self, lat: float, lon: float, heading: Optional[float] = None, label: str = "", height: float = 450.0, street: bool = False, layers: Sequence[str] = ()) -> str:
+        """The address that opens the globe over a spot, looking the way a camera looked, with a pin on it. ``layers``: what it shows there live."""
         camera = {"lat": lat, "lon": lon, "altitude_m": height, "pitch_deg": -90 if heading is None else -28, **({"heading_deg": heading % 360} if heading is not None else {})}
         marks = [{"type": "pin", "latitude": lat, "longitude": lon, "label": label[:120] or "Here", "color": "cyan"}]
-        _, data = self.call("show_in_gods_eye_view", {"camera": camera, "annotations": marks, **({"street_level": {"provider": "panoramax", "lat": lat, "lon": lon}} if street else {})})
+        _, data = self.call("show_in_gods_eye_view", {"camera": camera, "annotations": marks, **({"layers": list(layers)} if layers else {}), **({"street_level": {"provider": "panoramax", "lat": lat, "lon": lon}} if street else {})})
         return str(data.get("url", ""))
 
     def aircraft(self, code: str, at: Optional[tuple[float, float]] = None) -> tuple[str, Optional[tuple[float, float]], str]:
@@ -389,7 +389,9 @@ class Globe:
             said.append(f"{row['speed_mps'] * 3.6:,.0f} km/h")
         if spot:
             said.append(f"at {spot[0]:.2f}, {spot[1]:.2f}")
-            _, shown = self.call("show_in_gods_eye_view", {"camera": {"lat": spot[0], "lon": spot[1], "altitude_m": 40000, "pitch_deg": -60}, "layers": ["flights"], "follow": {"kind": "aircraft", "id": code.lower()}})
+            # One that only its military source hears is followed as that, and on that layer: it says itself which it is.
+            kind = str(((data.get("view") or {}).get("follow") or {}).get("kind") or "aircraft")
+            _, shown = self.call("show_in_gods_eye_view", {"camera": {"lat": spot[0], "lon": spot[1], "altitude_m": 40000, "pitch_deg": -60}, "layers": ["military" if kind == "military_aircraft" else "flights"], "follow": {"kind": kind, "id": code.lower()}})
             return ", ".join(said), spot, str(shown.get("url", ""))
         return ", ".join(said) or words[:100], None, ""
 
