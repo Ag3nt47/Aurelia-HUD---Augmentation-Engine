@@ -18,6 +18,7 @@ from PySide6.QtCore import QTimer
 from ...mind import lettering, lines, vehicles
 from ...mind.commands import Command
 from ...mind.lettering import ALOFT, LINE, NUMBER, SAYS, TO
+from ...mind.lines import BADGES
 from ...mind.sightings import VEHICLE
 from ...spatial.storyteller import Story
 from ..research import EVERYDAY
@@ -35,8 +36,6 @@ NOT_TOLD = {"Plate", "Colour", "Number plate", LINE, NUMBER, TO, SAYS}      # sa
 RUNS = {"tram", "bus", "train"}
 #: What the encyclopedia says of a company that runs ships, trains or buses.
 _CARRIES = re.compile(r"\b(?:rail\w*|ferr\w+|shipping|cruise|transport\w*|tram\w*|bus|line|locomotive\w*|operator|compan\w+)\b", re.IGNORECASE)
-BADGES = {"BVG": "Berliner Verkehrsbetriebe", "RATP": "RATP", "TfL": "Transport for London", "SBB": "Swiss Federal Railways", "ÖBB": "Austrian Federal Railways",
-          "SNCF": "SNCF", "MTA": "Metropolitan Transportation Authority", "GVB": "GVB"}
 _KIND = r"(?:car|tram|streetcar|bus|train|truck|lorry|van|motorcycle|motorbike|boat|ship|ferry|vehicle)"
 
 _ALSO = {"streetcar": "tram", "lorry": "truck", "motorbike": "motorcycle", "ship": "boat", "ferry": "boat"}
