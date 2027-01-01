@@ -164,6 +164,8 @@ class VehicleScan(Feature):
             self._closed.add(id(self.one))      # by the person (held back is not closed), and that comes before what else there is to show
             self.one = None
             return self._point()
+        if self.one is not None and self.one.nothing and not self._asked:
+            return self._drop()                 # looked at closely it was no vehicle
         if not self.hud.research.follower.on:
             self._gone = self._gone or now
             if self.one is not None and not self._asked and now - self._gone > GONE_S:

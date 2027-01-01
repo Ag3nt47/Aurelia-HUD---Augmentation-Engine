@@ -1824,6 +1824,14 @@ class Research(QObject):
             self.follower.called("")            # and its tag does not say "ANALYZING" either
         return look.story
 
+    def no_vehicle(self, numbers: set[int]) -> None:
+        """Her closer look says that it is no vehicle at all: a red awning is no red truck. Its box goes, and the window about it. What the
+        person holds stays. From any thread."""
+        self.follower.denied |= numbers - {self.follower.tracker.locked}
+        look = self.scholar.standing
+        if look is not None and look.track in numbers and look.track == self.by_herself != self.follower.tracker.locked:
+            self.host._back.emit(look.story)
+
     def lets_go(self, track: Any, looked: bool) -> None:
         """What she took up by herself is out of the picture, or her time on it is up, while its window stands on to be read. On the
         window's thread. ``looked``: the follower had handed it on to be looked at closely. If not, she does that now, from how it

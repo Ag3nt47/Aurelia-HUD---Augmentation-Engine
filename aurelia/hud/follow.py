@@ -474,6 +474,7 @@ class Follower(QObject):
         self._kept: dict[tuple, tuple[Counter, float]] = {}         # what came by in a video, for when it is seen again
         self._names: dict[int, tuple[str, int, float, int]] = {}     # number -> what it is, how sure, how large it was then, and how often it was looked at
         self.refused: dict[int, set[str]] = {}                      # number -> what it was said not to be, for the rest of the video
+        self.denied: set[int] = set()                               # looked at closely, and no vehicle at all: an awning, a market stall
         self._left_alone: Optional[int] = None                      # let go of on purpose: the pointer alone does not take it again
         self.profile = profile if profile in PACE else "balanced"
         self.flights = Flights()
@@ -556,7 +557,7 @@ class Follower(QObject):
         self._best, self.unseen, self._read_of = None, None, 0.0
         self.tracker, self.counted, self._newest, self._shots, self._told_of = Tracker(), Counter(), None, [], None
         self._rounds, self._came = Rounds(), []
-        self._met, self._trams, self._names, self.refused, self._left_alone, self._last = set(), set(), {}, {}, None, {}
+        self._met, self._trams, self._names, self.refused, self.denied, self._left_alone, self._last = set(), set(), {}, {}, set(), None, {}
         self._taken_at = None
         self.finds, self.plates, self._plate_seen, self._plate_kept, self._plate_by, self._grey = Finds(), {}, {}, {}, {}, None
         self._plate_said, self.plate_views, self.plate_lands = {}, {}, {}
@@ -1237,6 +1238,8 @@ class Follower(QObject):
         """Whether the finder's word alone is not enough to show it: scenery is taken for a boat, a truck or a bench, and a wrong word
         is worse than none. What was asked for by name or is held is shown as it is."""
         kind = track.name.lower()
+        if track.number in self.denied and kind in LONG and track.number != self.tracker.locked:
+            return True
         if self._check is None or kind not in DOUBTED or track.number == self.tracker.locked or (words := self._looked_for) and fits(words, track.name):
             return False
         if kind in LONG and "Car" in track.names:

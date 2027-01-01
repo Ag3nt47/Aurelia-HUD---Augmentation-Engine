@@ -334,3 +334,22 @@ def test_a_tag_at_the_edge_of_a_view_is_taken_out_and_ends_nothing(scan, monkeyp
         view = np.full((96, 200, 3), 90, np.uint8)
         sightings._without_tags(view, 0, 0, 1.0)
         assert view.shape == (96, 200, 3)
+
+
+def test_an_awning_taken_for_a_truck_loses_its_card_its_window_and_its_box(app, helper, scan, monkeypatch):  # noqa: F811
+    from aurelia.hud import sightings as module
+    research = helper.research
+    one, gone = seen(scan, 4, "red truck", "red"), []
+    scan._look()
+    assert scan.one is one
+    monkeypatch.setattr(module.sight, "ready", lambda: True)
+    monkeypatch.setattr(module.vehicles, "judge", lambda *a, **k: (SimpleNamespace(best=None, chance=50, sure="no"), "truck", False))
+    monkeypatch.setattr(helper, "_back", SimpleNamespace(emit=gone.append))
+    monkeypatch.setattr(research, "by_herself", 4)
+    monkeypatch.setattr(research.scholar, "standing", SimpleNamespace(track=4, story="aurelia-video-track-9"))
+    research.sightings._vehicle(one)
+    assert one.nothing and research.follower.denied == {4} and gone == ["aurelia-video-track-9"]
+    awning, real = (SimpleNamespace(number=n, name="Truck", names={}, score=0.9, box=(0, 0, 300, 300), stays=True) for n in (4, 5))
+    assert research.follower._doubts(awning) and not research.follower._doubts(real)
+    scan._look()
+    assert scan.one is None

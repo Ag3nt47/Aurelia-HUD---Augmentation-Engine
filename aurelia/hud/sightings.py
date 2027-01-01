@@ -643,6 +643,8 @@ class Sightings(QObject):
         one.nothing, one.chance = not there, seen.chance
         if one.nothing:
             one.name = one.kind_now = ""
+            if kind in vehicles.LONG and max(views[0].shape[:2]) >= vehicles.LEAST_PX:
+                research.no_vehicle({int(key[1:]) for key in one.keys})
             return False
         one.kind_now = now if now != kind else ""
         one.name = best.name if best is not None and best.name.lower() not in PEOPLE and seen.sure != "no" and _leads(seen) else ""
