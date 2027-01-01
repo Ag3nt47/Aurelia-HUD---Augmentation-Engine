@@ -78,7 +78,7 @@ def test_what_the_edge_of_a_part_cuts_is_taken_from_the_part_that_has_all_of_it(
     picture = np.full((720, 1280, 3), 120, np.uint8)
     picture[word[1]:word[1] + word[3], word[0]:word[0] + word[2]] = 255
     found = [one for part in closer.pieces(Reader(), picture) for one in part]
-    assert {one.text for one in found} == {"Restaurante"} and Reader.looks == 7
+    assert {one.text for one in found} == {"Restaurante"} and Reader.looks == 8          # the whole, once more made small, and six parts
     assert all(abs(one.middle[0] - 780) < 3 and abs(one.middle[1] - 320) < 3 for one in found)
 
 
@@ -168,7 +168,7 @@ def test_beside_a_picture_already_read_only_the_parts_with_lettering_are_looked_
         def writing(self, part, least, longest, letters, known, traces=None):
             type(self).looks += 1
             return []
-    assert len(list(closer.pieces(Reader(), street(), only={1}))) == 2 == Reader.looks       # the whole, and that part
+    assert len(list(closer.pieces(Reader(), street(), only={1}))) == 2 and Reader.looks == 3      # the whole, once more made small, and that part
 
 
 def test_when_she_is_behind_every_stretch_gets_a_glimpse_first():
@@ -201,7 +201,7 @@ def test_a_vehicle_that_is_close_goes_first_and_is_read_by_itself():
     given = []
     nets = SimpleNamespace(writing=lambda cut, least, **more: (given.append(cut.shape[:2]), [Written("9068", 0.99, (30, 180), (40, 14), 0.0)])[1])
     (one, written), = closer.on_vehicles(nets, first.picture(), [*first.carriers, ("bus", (0, 0, 40, 40), 8)])
-    assert one == tram and given == [(200, 300)] and written[0].middle == (130, 230)
+    assert one == tram and given == [(200, 300)] * 2 and len(written) == 1 and written[0].middle == (130, 230)
 
 
 def test_parts_without_a_hint_of_lettering_are_not_read_again():
@@ -217,4 +217,32 @@ def test_parts_without_a_hint_of_lettering_are_not_read_again():
                 traces.append(chart)
             return []
     list(closer.pieces(Nets(), np.zeros((1080, 1920, 3), np.uint8)))
-    assert len(looks) == 2
+    assert looks == [(1080, 1920, 3)] * 2 + [(635, 800, 3)]       # the whole twice, the second time made small, and one part
+
+
+def test_a_word_as_high_as_a_hand_is_read_whole_and_not_by_its_letters():
+    """From near the finder has "NG" and "ON" out of the middle of a ship's side. Made small, the picture shows all of it."""
+    class Reader:
+        def writing(self, part, least, longest, letters, known=None, traces=None):
+            if longest == closer.AFAR:
+                return [Written("NORDSUND LINE", 0.93, (600, 400), (600, 150), -4.0), Written("small", 0.99, (90, 90), (60, 12), 0.0)]
+            return [Written("DS", 0.98, (560, 400), (90, 90), 0.0), Written("IMO 5", 0.95, (420, 440), (60, 14), 0.0)] if part.shape[1] == 1280 else []
+    found = {one.text for part in closer.pieces(Reader(), street()) for one in part}
+    assert found == {"NORDSUND LINE", "IMO 5"}
+
+
+def test_letters_that_stand_far_apart_are_one_name():
+    line = [Written("N", 0.9, (100, 200), (50, 100), 0.0), Written("ORD", 0.95, (300, 198), (200, 100), 0.0), Written("SUND", 0.9, (600, 196), (260, 104), 0.0)]
+    one, = closer.on_one_line(line)
+    assert one.text == "NORD SUND" and one.score == 0.9 and abs(one.size[0] - 655) < 2 and abs(one.middle[0] - 402.5) < 2
+    apart = [line[0], Written("36", 0.9, (900, 200), (80, 100), 0.0), Written("BAR", 0.9, (110, 330), (120, 90), 0.0)]
+    assert len(closer.on_one_line(apart)) == 3
+
+
+def test_a_side_seen_aslant_is_pulled_wide_and_its_box_is_where_it_was():
+    class Reader:
+        def writing(self, part, least, longest, **_):
+            return [Written("NORDSUND", 0.8, (400, 300), (400, 100), 0.0)] if part.shape[1] == 2000 else []
+    hull = ("boat", (100, 50, 1000, 600), 3)
+    (_, written), = closer.on_vehicles(Reader(), np.zeros((720, 1280, 3), np.uint8), [hull])
+    assert [one.text for one in written] == ["NORDSUND"] and written[0].middle == (300, 350) and abs(written[0].size[0] - 200) < 1 and abs(written[0].size[1] - 100) < 1
