@@ -320,6 +320,7 @@ class SceneManager(QObject):
             return besides[screen]
 
         here, strips, near = self._pointer(), {}, False
+        stands: set[tuple] = set()              # the screens where windows are left where they are in this round
 
         def hand_at(screen: tuple) -> str:
             """The column of that screen the pointer is in or right beside: "left", "right", or neither."""
@@ -339,14 +340,20 @@ class SceneManager(QObject):
                 if frame.by_hand:
                     keep = [*keep, frame.geometry().getRect()]
                     continue
-                if not free and (self.frozen or window.id in story.under_pointer) and frame.isVisible() and frame.height() > 1:
+                # Where the pointer is counts, and not only whether Windows has said yet that it is on the window.
+                on_it = window.id in story.under_pointer or frame.geometry().contains(here) and not self.animator.busy(f"{story.scene.storyline_id}/{window.id}")
+                if not free and (self.frozen or on_it) and frame.isVisible() and frame.height() > 1:
                     keep, self._waits = [*keep, frame.geometry().getRect()], True
+                    stands.add(screen)
+                    if window.id not in story.under_pointer:
+                        near = True             # nobody may tell when it has left: looked at again
                     continue
                 # A hand is in this column or coming to it: what stands there stands still, whatever comes or goes
                 # meanwhile. What is new finds a place around it, and all close up once the hand is elsewhere.
                 if (not free and frame.isVisible() and frame.height() > 1 and story.sides.get(window.id) and story.sides.get(window.id) == hand_at(screen)
                         and not self.animator.busy(f"{story.scene.storyline_id}/{window.id}")):
                     keep, near = [*keep, frame.geometry().getRect()], True
+                    stands.add(screen)
                     continue
                 named = story.scene.storyline_id.startswith(NAMED_SIDE)
                 wish = {"primary_left": "left", "secondary_right": "right"}.get(window.slot, "") if named else side_of(story.scene.storyline_id, window.component)
@@ -370,7 +377,9 @@ class SceneManager(QObject):
                                 firm=hasattr(guest, "place"), shorter=guest.shorter() if hasattr(guest, "shorter") else ())
             stack.insert(len(stack) if getattr(guest, "foot", False) else 0, (piece, guest))
             if first:
-                self._room, self._room_of = {id(guest): (room, screen)}, id(guest)
+                # Also while all the windows under it are held still: a smaller room now would be a slide as soon as they are not.
+                held = max(room, GUEST_ROOM, self._room.get(id(guest), (0,))[0]) if screen in stands else room
+                self._room, self._room_of = {id(guest): (held, screen)}, id(guest)
         for guest in self.guests:
             if guest in shown:
                 continue
@@ -378,7 +387,7 @@ class SceneManager(QObject):
             room, screen = self._room.get(id(guest), (0, None))
             if room and head is None and columns.get(screen):     # it is away for a moment, as when the pointer is on one of the windows: its room is kept
                 columns[screen].insert(0, (rails.Piece(id(guest), room, self._room_side.get(id(guest), ""), getattr(guest, "place", "right"), (guest.rank,), True), _Away(id(guest), self._room_side)))
-            elif head is None:
+            elif head is None and screen not in stands:
                 self._room.pop(id(guest), None)
         if self.dock.isVisible():
             keep = [*keep, self.dock.geometry().getRect()]

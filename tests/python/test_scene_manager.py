@@ -722,3 +722,38 @@ def test_a_newer_version_of_a_window_is_there_before_the_older_goes(hud):
     hud.handle(changed, narrate=False)
     assert held.frames[window_id] is not old and held.frames[window_id].content.populate == 1.0
     assert seen and seen[0], "the newer one is on the screen when the older one goes"
+
+
+def test_a_button_does_not_slide_up_when_the_box_over_it_has_less_to_say(app):
+    """As it went on Windows: the box at the head of the column had grown, the hand came, the box shrank step by step and then went,
+    and the button slid up under the pointer three times."""
+    from aurelia.spatial.scene_manager import SceneManager
+    from aurelia.spatial.storyteller import Story
+    from PySide6.QtCore import QPointF
+
+    class Box:
+        side, rank, tall = "", float("inf"), 346
+        def wanted(self): return self.tall
+        def about(self): return QPointF(300, 300)
+        def put(self, rect): pass
+
+    here = [400, 500]
+    manager = SceneManager(motion=False, screen=QRect(0, 0, 1024, 768), pointer=lambda: QPoint(*here))
+    manager.set_muted(True)
+    box = Box()
+    manager.guests.append(box)
+    found = Story("aurelia-found-77", "A test")
+    found.actions("do", "Go further", {"enc": "Encyclopedia", "where_taken": "Where was this taken?"})
+    assert manager.handle(found.build(), narrate=False)
+    manager.open_all("aurelia-found-77")
+    manager.tidy()
+    story = manager.stories["aurelia-found-77"]
+    frame = story.frames["do"]
+    was = frame.geometry()
+    assert was.y() > 300
+    for point, tall in ((was.center(), 346), (was.center(), 180), (QPoint(400, 500), 180), (was.center(), 166), (was.center(), 0), (QPoint(400, 500), 166), (was.center(), 0)):
+        here[:], box.tall = [point.x(), point.y()], tall
+        story.under_pointer.clear()                     # Windows has not said so yet
+        manager.tidy()
+        assert frame.geometry() == was, (tall, frame.geometry())
+    manager.shutdown()
