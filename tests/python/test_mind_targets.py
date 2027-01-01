@@ -165,3 +165,22 @@ def test_a_flag_is_known_at_once_and_is_no_line_of_the_sign_beside_it():
     for n in range(20):                                                             # no finder of letters sees it again
         targets.spotted(street(), [(55, 42, 85, 55)], 1.0)
     assert key in targets.all
+
+
+def test_a_box_that_slid_off_its_sign_goes():
+    import cv2
+    wall, targets = np.random.default_rng(4).integers(60, 110, (240, 400), np.uint8), Targets()
+    sign = cv2.putText(np.full((40, 160), 20, np.uint8), "HILLS TOUR", (6, 29), cv2.FONT_HERSHEY_SIMPLEX, 0.85, 235, 2)
+    there = wall.copy()
+    there[100:140, 120:280] = sign
+    targets.next(there, 0.0)
+    key = targets.spotted(there, [(120, 100, 160, 40)], 0.0)[0]
+    for n in range(1, 9):
+        targets.next(there, n / 10)
+    assert key in targets.all                                   # as long as it stands there
+    one = targets.all[key]
+    for n in range(9, 20):                                      # the box is still carried along, and the sign is not in it any more
+        one.box, one.seen = (120, 20, 160, 40), n / 10
+        if targets._slid_off(one, there, n / 10):
+            break
+    assert one.unlike == 3

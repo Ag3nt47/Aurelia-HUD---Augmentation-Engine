@@ -94,7 +94,8 @@ class Targeting(QObject):
             done, picture, full = newest
             began = time.monotonic()
             if not follower._chasing:
-                boxes = self._spots(full[..., ::-1].copy(), done, self._carriers(follower))
+                carriers = self._carriers(follower)
+                boxes = [box for box in self._spots(full[..., ::-1].copy(), done, carriers) if not on_a_head(box, carriers)]
                 self.looks += 1
                 if run == follower._run:
                     self.targets.spotted(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), [tuple(v * follower._scale for v in box) for box in boxes], done)
@@ -255,6 +256,17 @@ class Targeting(QObject):
         with self.targets.lock:
             return any(one.settled and one.score >= 0.92 and one.box[0] <= box[0] + box[2] / 2 <= one.box[0] + one.box[2] and one.box[1] <= box[1] + box[3] / 2 <= one.box[1] + one.box[3]
                        and box[3] < 1.3 * one.box[3] for one in self.targets.all.values())
+
+
+def on_a_head(box: tuple, carriers: list[tuple]) -> bool:
+    """Eyes, hair and a mask look like lettering from afar. Nobody is to have a box on the face, and least of all for that."""
+    x, y = box[0] + box[2] / 2, box[1] + box[3] / 2
+    for _, name, (left, top, wide, high) in carriers:
+        if name.split()[-1:] == ["person"] and box[2] < wide:
+            head = top, top + (0.22 if high > 2 * wide else 0.42) * high            # of one cut off at the waist it is a larger part
+            if head[0] - 0.02 * high <= y <= head[1] and left + 0.18 * wide <= x <= left + 0.82 * wide:
+                return True
+    return False
 
 
 # -- drawn on the window's thread

@@ -197,3 +197,10 @@ def test_two_figures_are_not_believed_at_the_first_glance(app):  # noqa: F811
     assert not targets.boards()[0].settled
     targets.tell(key, "38", 0.9)
     assert targets.boards()[0].settled
+
+
+def test_no_box_on_a_face_and_one_on_what_a_person_wears():
+    from aurelia.hud.targeting import on_a_head
+    people = [(1, "person", (100.0, 50.0, 80.0, 240.0)), (2, "red car", (300.0, 50.0, 80.0, 60.0))]
+    assert on_a_head((125, 65, 30, 12), people)
+    assert not on_a_head((115, 130, 50, 20), people) and not on_a_head((320, 55, 30, 12), people) and not on_a_head((60, 60, 160, 20), people)

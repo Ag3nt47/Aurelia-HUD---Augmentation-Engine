@@ -1,0 +1,45 @@
+# Lock-on for every sign, number and word
+
+While a video plays, whatever is written in it gets a targeting box of its own: shop signs, adverts, road signs, destinations, numbers on
+trams, cars, ships and aircraft, race numbers, builder's plates. Flags are boxed as well.
+
+The box stays on its target as the picture moves, and shows how far she is:
+
+| The box | What it means |
+|---|---|
+| a line runs through it | she is reading it |
+| amber, CLEARING | it is hazy: she lays several pictures of it over each other and takes the smear out |
+| solid, with the words below | read |
+| green, LOGGED | put down in the log |
+| green, LINKED | she found its website, its place or something else in the video it belongs to |
+| faint | she could not make it out, and says so rather than guess |
+
+**At the side**, one brief window at a time: what it is, the English where it is in another language, one sentence about it, its own website,
+a button for the map, and what it has to do with other things she has seen. Each stands for a few seconds. Rest the pointer on a box, and the
+window of that one comes up and stays.
+
+**The log:** say or type **"show the intelligence log"** or "what did you log?". Another video starts another log.
+
+## What she brings up
+
+| What is written | What she looks for |
+|---|---|
+| a tail number or an airline's name | the register, who flies it, and where it is now, on a map that moves with it and in God's Eye View |
+| a shop, a restaurant, an advert, a firm | what it is, its website and its address |
+| a road sign or a street's name | what a driver has to do, where the road leads, and the street on the map |
+| a line, a destination or a vehicle's number | the route and who runs it |
+| a race number | the event, and the other numbers that were seen |
+| a ship, a locomotive, a builder's plate | the company, and where its head office is |
+| a flag | the country, where it leaves the place of the video open |
+
+## What to expect
+
+- She doesn't get all of it. Lettering that is slanted, handwritten, ornate, smaller than about 20 pixels or there for a moment only is missed
+  most often, and a window or a wheel is now and then taken for lettering.
+- A word-for-word translation may miss what a shop means by its name.
+- The public services she asks allow only so many questions. In a busy street some windows come a minute after the sign, and the most telling
+  ones come first.
+- A number plate is shown on its box and nowhere else: never looked up, kept or sent.
+
+The text of a sign and the rough position of the town go to OpenStreetMap, Wikipedia and Wikidata, and a tail number to the public aircraft
+registers and receivers. No picture is sent. "Turn off intelligence gathering", or the switch in the quick menu, ends it.

@@ -120,6 +120,7 @@ In the menu under *Abilities*, each with its own guide. The last column says how
 
 | | | |
 |---|---|---|
+| [Lock-on for every sign, number and word](docs/abilities/lock-on.md) | Each piece of lettering in a video gets a targeting box that follows it, is cleared up when hazy, translated, looked up and logged, with a brief window at the side: website, map, and what it has to do with the rest | on |
 | [Field report](docs/abilities/field-report.md) | "Field report": all she gathered from a video on one board, with a line for whatever ties two findings together, what does not fit, and what is still open | on |
 | [Plane trace](docs/abilities/plane-trace.md) | A plane in a video is scanned, its tail number read and looked up, and its position now shown on a map that moves with it. "Show that plane in God's Eye View" follows it on the globe | on |
 | [Vehicle scan](docs/abilities/vehicle-scan.md) | The same for every car, tram, bus, train, truck, motorcycle and boat: what it is, what stands on it, where its line runs and who runs it, or what is known of the model. Number plates are never looked up | on |

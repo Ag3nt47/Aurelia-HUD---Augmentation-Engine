@@ -40,6 +40,7 @@ MOST_LINES = 8
 GAP_S = 0.6                 # across more than that nothing is followed
 WINDOW, LEVELS = (17, 17), 3
 UNSEEN, UNSEEN_READ = 6, 12         # looks for lettering that did not see it any more, before its box goes: one that was read is kept for longer
+LOOKS_S, UNLIKE, TIMES_UNLIKE = 0.25, 0.25, 3       # so often a box is compared with what stood in it when it was last found; less alike than that three times running, and it has slid off
 BARE_S = 20.0               # where nothing turned out to be written, no box is put again for so long
 
 
@@ -55,6 +56,8 @@ class Target(Find):
     points: Any = field(default=None, repr=False)       # corners of its letters in the last picture, by which it is followed
     tall_read: float = 0.0              # how tall it was when it was read
     emblem: str = ""                    # "flag", "round plate": found by its looks, and known from the start
+    compared: float = 0.0               # when it was last compared with what it was put on
+    unlike: int = 0
     any_read: bool = False              # whether the reader ever made letters of it
     trail: list[tuple[float, tuple]] = field(default_factory=list, repr=False)      # where it has been
 
@@ -167,7 +170,7 @@ class Targets(Finds):
         """Found again: its box is put right, unless only a part of it was found this time."""
         if new.box[2] * new.box[3] >= 0.75 * one.box[2] * one.box[3] or _shared(one.box, new.box) < 0.7:
             one.box, one.points, one.seen = new.box, new.points, new.seen
-            one.patch = new.patch
+            one.patch, one.unlike = new.patch, 0
 
     def _was_bare(self, patch: np.ndarray) -> bool:
         """Whether this is what was looked at closely before, and nothing stood there."""
@@ -213,8 +216,29 @@ class Targets(Finds):
                 x, y = one.middle
                 if at - one.seen > LOST_S or not (2 < x < width - 2 and 2 < y < height - 2):
                     self.gone.append(self.all.pop(one.key))
+                elif one.seen == at and not one.emblem and at - one.compared >= LOOKS_S and self._slid_off(one, grey, at):
+                    self.gone.append(self.all.pop(one.key))
                 elif one.seen == at:
                     one.trail = [*(kept for kept in one.trail if at - kept[0] < TRAIL_S), (at, one.box)]
+
+    @staticmethod
+    def _slid_off(one: Target, grey: np.ndarray, at: float) -> bool:
+        """Whether something else stands in the box by now: the tram drove on, and the box stayed with the wires behind it."""
+        import cv2
+        one.compared = at
+        if one.patch is None or min(one.patch.shape[:2]) < 6:
+            return False
+        here, _, _ = _cut(grey, one.box, room=max(2, int(0.2 * one.box[3])))
+        if min(here.shape[:2]) < 6:
+            return False
+        larger = one.patch.shape[0] / max(1.0, one.box[3])
+        here = cv2.resize(here, None, fx=larger, fy=larger, interpolation=cv2.INTER_AREA)
+        height, width = one.patch.shape[:2]
+        middle = one.patch[height // 8:height - height // 8, width // 8:width - width // 8]
+        if here.shape[0] < middle.shape[0] or here.shape[1] < middle.shape[1]:
+            return False                            # half out of the picture
+        one.unlike = one.unlike + 1 if float(cv2.matchTemplate(here, middle, cv2.TM_CCOEFF_NORMED).max()) < UNLIKE else 0
+        return one.unlike >= TIMES_UNLIKE
 
     # -- from the reader
     def due(self, now: float, most: int = 2) -> list[Target]:
