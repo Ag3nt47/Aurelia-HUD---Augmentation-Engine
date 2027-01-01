@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
@@ -152,8 +153,9 @@ class Targets(Finds):
                 carry(last, picture, found, when)
                 last, done = picture, when
         lost = [one for one in found if one.seen < done]
+        began = time.monotonic()
         for n, one in enumerate(lost):
-            if n < MOST_AGAIN:
+            if n < MOST_AGAIN and time.monotonic() - began < 0.15:          # on a busy computer there is no time for all of them
                 found_again(one, last, done)
             if one.seen < done and lettering:
                 self.slipped.append((one.trail[0][1], at))

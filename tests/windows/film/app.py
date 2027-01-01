@@ -29,6 +29,12 @@ if levels := os.environ.get("FILM_LEVELS"):         # only where it is measured 
     if apart.ON:
         apart.LEVELS = {soon: int(level) for soon, level in zip((True, False), levels.split(","))}
 
+if os.environ.get("FILM_BEFORE"):       # the same build without what is being compared: see "[silent compare]" in film.yml
+    from aurelia import quiet
+    from aurelia.mind import targets
+    quiet.Turns.ahead = lambda self: __import__("contextlib").nullcontext()
+    targets.found_again = lambda one, grey, at: False
+
 from PySide6.QtCore import QTimer  # noqa: E402
 
 import aurelia.mind.natural as natural  # noqa: E402

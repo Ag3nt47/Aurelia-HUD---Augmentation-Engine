@@ -869,8 +869,24 @@ take.NEEDS_VIDEO, take.NEEDS_WRITER = {"n", "prague", "k", "m", "ferry", "steam"
 take.SHUT = set()
 take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
 
+def how_fast():
+    """How quick this computer is, as two takes may be made on very different ones."""
+    import platform
+    import time
+    import numpy as np
+    one = np.random.default_rng(1).random((1500, 1500), np.float32)
+    began, rounds = time.perf_counter(), 0
+    while time.perf_counter() - began < 5:
+        one @ one
+        rounds += 1
+    print(f"SPEED {rounds / (time.perf_counter() - began):.1f} rounds/s on {os.cpu_count()} cores of {platform.processor()}", flush=True)
+
+
 if __name__ == "__main__":
     import sys
+    if any(one.startswith("before") for one in sys.argv[2:]):
+        os.environ["FILM_BEFORE"] = "1"
+    how_fast()
     os.environ["FILM_ALSO"] = " ".join(also for part, also in ALSO.items() if not sys.argv[2:] or part in sys.argv[2:]) + " reader_fine"
     os.environ.setdefault("FILM_FPS", "24")      # its videos play at half their speed and are shown at the whole: 48 pictures a second are left of 24
     take.main()
