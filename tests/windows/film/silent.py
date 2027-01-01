@@ -348,11 +348,11 @@ def globe_drawn():
     return float(lit.mean()) > 0.3 and float(grey[lit].std()) > 22
 
 
-def globe(name, long=22.0):
-    """The button under her map: the globe, over where the video is."""
+def globe(name, long=22.0, story="aurelia-video-place", part="go"):
+    """The button under her map: the globe, over where the video is. Or the one under a plane's trace: the globe, following that plane."""
     if not GLOBE:
         return mark("no globe")
-    if not press("aurelia-video-place", "go", "globe"):
+    if not press(story, part, "globe"):
         return False
     # Each time it opens, the globe loads afresh. Drawn without a graphics card that takes a test computer over a minute:
     # the film waits until land shows where the dark start screen was, and runs the wait fast.
@@ -783,13 +783,20 @@ def cargo():
 
 
 def over_taoyuan():
-    """From the freighter to the globe over its airport."""
+    """From the freighter to the globe: on to the plane itself where it is in the air just now, else over its airport."""
     if not play("cargo"):
         return
     watched("cargo")
     time.sleep(3.0)
     place("cargo")
-    globe("taoyuan", 20.0)
+
+    def button():
+        return next((key.split("/")[0] for key in where() if key.startswith("aurelia-trace") and key.endswith("/do#globe")), None)
+    traced = until(button, 240)
+    mark("plane to globe", story=traced, live=bool(up("aurelia-trace", "spot")))
+    if not (traced and globe("plane", 20.0, traced, "do")):
+        globe("taoyuan", 20.0)
+    mark("plane on globe", up=up("aurelia-trace"))
     leave()
 
 
