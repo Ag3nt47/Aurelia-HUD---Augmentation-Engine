@@ -173,3 +173,13 @@ def test_a_plate_in_two_lines_is_not_kept_and_a_name_stays_whole():
     assert album.rows(2) == {SAYS: "VIKING LINE"}
     assert maker("Domier228") == "Dornier 228"
     assert piece_of("AIY-NG", "9N-AIY") and piece_of("ON-AIY", "9N-AIY") and not piece_of("Sita Air", "9N-AIY") and not piece_of("AIYANA HOTEL", "9N-AIY")
+
+
+def test_the_halves_of_an_old_plate_are_kept_nowhere_whatever_the_car_is_taken_for():
+    for kind in ("truck", "car"):
+        mine, old = Lettering(), (kind, (800, 300, 400, 300), 9)
+        for at in (0.0, 1.0):
+            rest, _ = mine.sort_out([piece("XYZ", 900, 500), piece("1234", 905, 535), piece("36", 1000, 400), piece("QQQ", 300, 500), piece("9876", 302, 532)], [old], at)
+        assert {one.text for one in rest} <= {"36"} and "1234" not in str(mine.rows(9)) and "XYZ" not in str(mine.rows(9))
+    rest, _ = Lettering().sort_out([piece("BUS", 300, 100), piece("145", 300, 400)], [CAR], 0.0)
+    assert len(rest) == 2                       # not one above the other: the name of a stop and a house

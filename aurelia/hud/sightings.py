@@ -258,6 +258,8 @@ class Sightings(QObject):
                 continue
             if len(lines) == 1 and self._tail_read(lines[0], score, ((left + right) / 2, (top + bottom) / 2), (right - left, tall), carriers, at):
                 continue
+            if re.fullmatch(r"\W*[A-Z0-9 ·.-]{5,11}\W*", " ".join(lines)) and lettering.is_plate(" ".join(lines)) and lettering.by_a_road(carriers):
+                continue                        # a number plate, whose car went on while it was read: nowhere is it kept
             if not any(signs.read(line) for line in [*lines, " ".join(lines)]) and not any(self.translator_knows(line) or everyday(line) for line in lines):
                 for one in pieces:              # no sign, and written there all the same: a platform's number, a line, three letters
                     self.lettering.by_itself(one, at)

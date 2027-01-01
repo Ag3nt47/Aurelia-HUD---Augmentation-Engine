@@ -49,6 +49,24 @@ def is_plate(text: str) -> bool:
     return 5 <= len(said) <= 9 and bool(re.search(r"\d", said) and re.search(r"[^\W\d_]", said)) and not re.search(r"[^\W\d_]{4,}", text) and len(re.findall(r"\d", said)) >= 2
 
 
+def two_lines(pieces: Sequence[Any]) -> list[Any]:
+    """Those that are the halves of a plate in two lines, letters over figures, as old cars and motorcycles have it."""
+    upper = [one for one in pieces if re.fullmatch(r"[A-Z]{2,3}(?: ?\d{1,2})?", one.text.strip())]
+    lower = [one for one in pieces if re.fullmatch(r"(?:[A-Z]{1,2} ?)?\d{3,4}", one.text.strip())]
+    out = []
+    for a in upper:
+        for b in lower:
+            tall = max(a.size[1], b.size[1])
+            if a is not b and 0 < b.middle[1] - a.middle[1] < 1.8 * tall and abs(a.middle[0] - b.middle[0]) < tall and min(a.size[1], b.size[1]) > 0.6 * tall:
+                out += [a, b]
+    return out
+
+
+def by_a_road(carriers: Iterable[tuple[str, tuple, int]]) -> bool:
+    """Whether a car or the like is in the picture, by whose late box its plate may seem to stand in the street by itself."""
+    return any(name.lower().split()[-1:] and name.lower().split()[-1] in PLATED for name, _, _ in carriers)
+
+
 def says_something(text: str) -> bool:
     """Not a single stroke, nor a letter of a script that stands alone where a window frame was."""
     said = flat(text)
@@ -156,7 +174,10 @@ class Lettering:
         """What stands on a vehicle is put down for it. Gives back the rest, which may be signs, and the vehicles that have something new."""
         carriers = [(name.lower().split()[-1] if name else "", box, number) for name, box, number in carriers]
         rest, touched, taken = [], set(), {}
+        halves = {id(one) for one in two_lines(written)} if any(name in PLATED for name, _, _ in carriers) else set()
         for one in written:
+            if id(one) in halves:
+                continue
             x, y = one.middle
             on = min(((name, box, number) for name, box, number in carriers if box[0] <= x <= box[0] + box[2] and box[1] <= y <= box[1] + box[3]),
                      key=lambda c: c[1][2] * c[1][3], default=None)
