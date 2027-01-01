@@ -152,7 +152,7 @@ class Sightings(QObject):
                             self.read([one for one in written if (moment.theirs is None or not moment.theirs(one)) and not self.research.is_hers(one)], {}, picture, moment.at, moment.carriers)
                 for written in () if vehicles_only else closer.pieces(self.research.nets, picture, self.letters(), lambda: video == self._video and self._room(), moment.only):
                     boxes += [one.box for one in written]
-                    written = [one for one in written if moment.theirs is None or not moment.theirs(one)]
+                    written = [one for one in written if (moment.theirs is None or not moment.theirs(one)) and not self.research.is_her_line(one.text)]
                     if written and video == self._video:
                         self.read(written, {}, picture, moment.at, moment.carriers)
                 self.moments.had(moment, boxes, picture.shape[1], picture.shape[0])

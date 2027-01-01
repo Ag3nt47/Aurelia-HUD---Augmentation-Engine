@@ -292,9 +292,9 @@ def test_a_ship_that_comes_back_under_another_number_keeps_its_card(scan):
 def test_what_the_desktop_and_her_own_windows_say_stands_on_no_train(scan):
     research = scan.hud.research
     research.ambient.title = "Steam locomotive arriving at the station"
-    for text in ("QSearch", "Q Search", "12/31/2026", "11:36 PM", "IN THIS VIDEO", "locomotive arriving a"):
+    for text in ("QSearch", "Q Search", "12/31/2026", "11:36 PM", "IN THIS VIDEO", "locomotive arriving a", "ANAL", "IALYZING", "In English, or what i", "[vio] grey crunse sr VIKING L"):
         assert research.is_hers(SimpleNamespace(text=text)), text
-    for text in ("MOGIANA", "VIKING LINE", "761", "7094", "Research Vessel", "locomotive"):
+    for text in ("MOGIANA", "VIKING LINE", "761", "7094", "Research Vessel", "locomotive", "ANALOG PHOTO", "English Tea Room"):
         assert not research.is_hers(SimpleNamespace(text=text)), text
 
 

@@ -81,6 +81,8 @@ _CAPTIONS = {"itsays", "inenglish", "onthemap", "language", "sign", "lettering",
              "standthereontheglobe", "whattheywear", "findonelikeit", "finditonamap", "howiknow", "nothingbythisnamenearhere", "lookingcloser", "lookingintoit", "asseeninthevideo", "vehicle"}
 #: What the bar at the foot of the desktop says: the search box, the date and the time.
 _TASKBAR = re.compile(r"(?:\W|[QO0]\s?)*(?:type here to )?search$|\d{1,2}[/.]\d{1,2}[/.]\d{4}$|\d{1,2}:\d{2}\s?[AP]M$", re.IGNORECASE)
+#: Her own tag or the head of her own table, however it was misread: "[vio] grey cruise sh", "In English, or what i".
+_OWN_LINE = re.compile(r"\W{0,2}\[?(?:info|img|vid|vio|ent|obj|btn|txt)\]\s|in english[.,]? or what|\W*[il1]?anal(?:y[sz]\w*)?$|\W*[il1]?alyzing$", re.IGNORECASE)
 _ROWS = {"colour", "number", "airline", "writtenonit", "vehiclenumber", "whatitis", "owner", "type", "registeredin"}         # and in the rows of a vehicle's
 STOOD, NOTED_S = 400, 3.0       # so many places of her windows are kept in mind, and a place is noted at most so long too late
 
@@ -1726,6 +1728,11 @@ class Research(QObject):
             if self.follower.tracker.locked == look.track:
                 self.follower.called("")        # no longer "ANALYZING": what she found stands at the side
 
+    @staticmethod
+    def is_her_line(text: str) -> bool:
+        """Her own tag or table, or the foot of the desktop: no street has a sign that says so."""
+        return bool(_OWN_LINE.match(text.strip()) or _TASKBAR.match(text.strip()))
+
     def is_hers(self, one: Any) -> bool:
         """Whether a piece of lettering is her own label, drawn beside the thing."""
         words = re.findall(r"[a-z]{3,}", one.text.lower())
@@ -1735,7 +1742,7 @@ class Research(QObject):
         called = {word for seen in self.sightings.album.known("vehicle") for name in (seen.name, seen.text) if name.islower() for word in re.findall(r"[a-z]{3,}", name)}
         if words and all(any(word == other or min(len(word), len(other)) >= 5 and word[:5] == other[:5] or word == other[1:] for other in called) for word in words):
             return True
-        if _TASKBAR.match(one.text.strip()):
+        if self.is_her_line(one.text):
             return True                         # the desktop, in the moment another window came over the video
         title = re.sub(r"[^a-z]", "", str(self.ambient.title or "").lower())
         if len(words) >= 2 and len(joined := re.sub(r"[^a-z]", "", one.text.lower())) >= 12 and joined in title:
