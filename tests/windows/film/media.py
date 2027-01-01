@@ -45,7 +45,9 @@ def show(name, picture):
 
 
 #: Pieces of films without anything of hers over them: how many of the signs in them are found is counted on these.
-CLIPS = ()
+CLIPS = (("cargo", "Plane Spotting China airlines Cargo 747-400 B-2425 CK262 takeoff and landing (Typhoon delayed).webm", 0, 120),
+         ("times", "Wikipedia Times Square Billboard 22.webm", 0, 23), ("taxi", "Wikipedia Times Square Billboard 17.webm", 0, 31), ("london", "Bus Street View London 3 2013-07-02.ogv", 0, 61),
+         ("gera", "Dampflok BR 52 8154-8 in Gera.webm", 0, 84), ("budapest", "Urbos 3 in Budapest (video with trip).webm", 0, 206), ("station", "Tram 2117, Bécsi út - Vörösvári út, Budapest.ogg", 0, 27))
 
 
 def clips():
@@ -62,7 +64,7 @@ def clips():
             continue
         open("whole", "wb").write(get(src, most=400_000_000))      # all of it: it is not served from the middle
         done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-y", "-ss", str(start), "-i", "whole", "-t", str(long), "-an",
-                               "-vf", "scale=1920:-2,fps=25", "-c:v", "libx264", "-crf", "24", "-preset", "medium", f"{name}.mp4"], capture_output=True, text=True, timeout=400)
+                               "-vf", "scale=1920:-2,fps=25", "-c:v", "libx264", "-crf", "28", "-preset", "medium", f"{name}.mp4"], capture_output=True, text=True, timeout=400)
         print("MEDIA clip", name, src, info.get("width"), info.get("height"), done.stderr[-300:], flush=True)
         if done.returncode == 0:
             data = base64.b64encode(open(f"{name}.mp4", "rb").read()).decode()
