@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import re
+from bisect import bisect_left
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import lru_cache
@@ -183,11 +184,32 @@ def half(text: str) -> bool:
     return bool(mine) and all(word.isalpha() and word.isascii() and len(word) <= SCRAP and not (known(word) and len(word) > 2) for word in mine)
 
 
+@lru_cache(maxsize=1)
+def _both_ways() -> tuple[list[str], list[str]]:
+    plain = [word for word in english() if word.isalpha()]
+    return sorted(plain), sorted(word[::-1] for word in plain)
+
+
+@lru_cache(maxsize=2000)
+def cut(word: str) -> bool:
+    """Whether it is the first or the last piece of an English word, and no word or town itself: CELEBRA, UGGAGE."""
+    if len(word) < LEAST or not word.isascii() or not word.isalpha() or known(word) or word in _towns():
+        return False
+    for held, piece in zip(_both_ways(), (word, word[::-1])):
+        at = bisect_left(held, piece)
+        if at < len(held) and held[at].startswith(piece):
+            return True
+    return False
+
+
 def scrap(text: str, score: float) -> bool:
-    """Letters that are no word: a few that were not read for certain, two however sure, or a row of cut-off pieces ("KOF 10N").
+    """Letters that are no word: a few that were not read for certain, two however sure, a row of cut-off pieces ("KOF 10N"), or a
+    piece of a longer word.
     Worth a window only when they are read again."""
     mine = words(text)
     odd = [word for word in mine if word.isascii() and word.isalpha() and len(word) <= SCRAP and not known(word)]
+    if any(map(cut, mine)) and all(word in odd or cut(word) for word in mine):
+        return True
     if not odd:
         return False
     if len(mine) == 1:

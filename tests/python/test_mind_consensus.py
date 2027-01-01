@@ -77,3 +77,10 @@ def test_two_odd_letters_and_rows_of_cut_off_pieces_wait_until_they_are_read_aga
         assert c.scrap(text, 0.99), text
     for text in ("US", "WC", "M10", "CAF", "2102 CAF", "9N-AIY", "B-2425", "GATE 4", "KOF Mormon", "華航", "104"):
         assert not c.scrap(text, 0.97), text
+
+
+def test_a_piece_of_a_longer_word_waits_and_a_name_does_not():
+    for text in ("CELEBRA", "UGGAGE", "EUPHOR BRATION", "encycloped"):
+        assert c.scrap(text, 0.99), text
+    for text in ("CELEBRATION", "Italiano", "KEVANI", "WIKIPEDIA", "HAKKASAN", "PIAZZA", "SNACKS", "Berlin", "CELEBRA 2102", "華航", "LUGGAGE"):
+        assert not c.scrap(text, 0.99), text
