@@ -6,6 +6,7 @@ here is ever waited for by the video. The pictures are in memory only and go wit
 
 from __future__ import annotations
 
+import math
 import re
 import threading
 from collections import Counter, deque
@@ -29,6 +30,9 @@ COLUMNS, ROWS, OVER = 3, 2, 0.3
 TIMES = 4               # so often a vehicle's pictures go before all others; by then its number was read twice, or is not to be read
 HINT = 0.1              # of 1: lettering is where the chart says 0.3. In 50 pictures of streets no part without so much as this had any
 CLOSE = 0.05            # a vehicle that fills so much of a picture is near enough for what stands on it, and such a picture goes first
+AFAR = 800              # letters a hand high are shapes to the finder, unless the picture is made small for it: then it has all of them
+LARGE = 0.06            # of the picture's height: what is taken from that look. Smaller lettering is read better from near
+ASLANT = 2              # a side that is seen nearly from behind is pulled so much wider: letters as thin as a reed are letters again
 
 
 @dataclass
@@ -187,7 +191,77 @@ def on_vehicles(nets: Any, picture: Any, carriers: list, letters: str = "", fine
             return
         x, y, w, h = (max(0, int(v)) for v in one[1])
         cut = picture[y:y + h, x:x + w]
-        yield one, [replace(piece, middle=(piece.middle[0] + x, piece.middle[1] + y)) for piece in nets.writing(cut, 0.6, longest=1600, letters=letters, fine=fine)]
+        found = nets.writing(cut, 0.6, longest=1600, letters=letters, fine=fine)
+        high = large(nets, cut, letters, fine)
+        found = [piece for piece in found if not _piece_of(piece, high)] + [piece for piece in high if not _read_better(piece, found)]
+        if not any(len(re.findall(r"\w", piece.text)) >= 4 for piece in high):
+            found += [piece for piece in large(nets, cut, letters, fine, ASLANT) if not _read_better(piece, found)]
+        yield one, [replace(piece, middle=(piece.middle[0] + x, piece.middle[1] + y)) for piece in found]
+
+
+def large(nets: Any, picture: Any, letters: str = "", fine: bool = False, wider: int = 1, known: Optional[Callable] = None) -> list:
+    """Only the largest lettering of a picture, which a look from near takes for shapes or for a word in each of its corners.
+    ``wider``: the picture is pulled apart sideways first, for what stands on a side that is seen aslant."""
+    import cv2
+    height, width = picture.shape[:2]
+    given = cv2.resize(picture[..., :3], (width * wider, height), interpolation=cv2.INTER_CUBIC) if wider > 1 else picture
+    found = nets.writing(given, 0.6, longest=AFAR if wider == 1 else round(AFAR * 1.6), letters=letters, **({"fine": True} if fine else {}), **({"known": known} if known is not None else {}))
+    out = []
+    for one in found:
+        if wider > 1:
+            along, down = one.size[0] * math.cos(math.radians(one.tilt)) / wider, one.size[0] * math.sin(math.radians(one.tilt))
+            long = max(1.0, math.hypot(along, down))
+            one = replace(one, middle=(one.middle[0] / wider, one.middle[1]), size=(long, one.size[0] * one.size[1] / wider / long), tilt=math.degrees(math.atan2(down, along)))
+        if one.size[1] >= LARGE * height:
+            out.append(one)
+    return on_one_line(out)
+
+
+def on_one_line(found: list) -> list:
+    """Pieces of one line that the finder took apart, because its letters stand far from each other, are one piece again: "V", "IKING" and "LINE"."""
+    left, out = sorted(found, key=lambda one: one.middle[0]), []
+    while left:
+        row = [left.pop(0)]
+        for one in list(left):
+            last = row[-1]
+            tall = (last.size[1] + one.size[1]) / 2
+            lean = math.radians((last.tilt + one.tilt) / 2)
+            across, down = one.middle[0] - last.middle[0], one.middle[1] - last.middle[1]
+            gap = across * math.cos(lean) + down * math.sin(lean) - (last.size[0] + one.size[0]) / 2
+            if (abs(last.tilt - one.tilt) < 12 and max(last.size[1], one.size[1]) < 1.6 * min(last.size[1], one.size[1]) and abs(down * math.cos(lean) - across * math.sin(lean)) < 0.35 * tall
+                    and -0.25 * tall < gap < (1.5 if min(len(last.text), len(one.text)) == 1 else 0.9) * tall):
+                row.append(one)
+                left.remove(one)
+        if len(row) == 1:
+            out += row
+            continue
+        text = row[0].text
+        for last, one in zip(row, row[1:]):         # single letters with gaps between them are one word
+            text += one.text if min(len(last.text), len(one.text)) == 1 else f" {one.text}"
+        first, last = row[0], row[-1]
+        a, b = ((one.middle[0] + way * one.size[0] / 2 * math.cos(math.radians(one.tilt)), one.middle[1] + way * one.size[0] / 2 * math.sin(math.radians(one.tilt))) for one, way in ((first, -1), (last, 1)))
+        out.append(replace(first, text=text, score=min(one.score for one in row), middle=((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), size=(math.hypot(b[0] - a[0], b[1] - a[1]), max(one.size[1] for one in row)),
+                           tilt=math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))))
+    return out
+
+
+def _piece_of(one: Any, large: list) -> bool:
+    """Two or three letters of a large word that was read whole: "NG" out of its middle. Small print within its box is something else."""
+    x, y, w, h = one.box
+    for other in large:
+        a, b, c, d = other.box
+        common = max(0, min(x + w, a + c) - max(x, a)) * max(0, min(y + h, b + d) - max(y, b))
+        if common < 0.7 * w * h or len(one.text) >= len(other.text) or w >= 0.8 * c:
+            continue
+        said, whole = (re.sub(r"\W", "", text).lower() for text in (one.text, other.text))
+        if one.size[1] > 0.3 * other.size[1] or said in whole:
+            return True
+    return False
+
+
+def _read_better(one: Any, there: list) -> bool:
+    from .nets import _shared
+    return any(_shared(one.box, other.box) >= 0.3 and other.score >= one.score for other in there)
 
 
 def _parts(width: int, height: int) -> list[tuple[int, int, int, int, int]]:
@@ -202,10 +276,11 @@ def _hint(chart: Any, left: float, top: float, right: float, bottom: float) -> b
 
 
 def pieces(nets: Any, picture: Any, letters: str = "", go_on: Callable[[], bool] = lambda: True, only: Optional[set[int]] = None) -> Iterator[list]:
-    """All lettering of one picture, a part at a time: the whole of it, and then overlapping parts of it, enlarged."""
+    """All lettering of one picture, a part at a time: the whole of it, once more made small for the largest letters, and then overlapping parts of it, enlarged."""
     from .nets import _shared, clearer
     height, width = picture.shape[:2]
     there: list = []
+    hands: list = []                             # the largest lettering, from a look at the picture made small
     traces: list = []                           # where the look at the whole found the faintest hint of lettering
     for n, (x, y, w, h, longest) in enumerate(_parts(width, height)):
         if n and only is not None and n not in only and not any(x <= one.middle[0] <= x + w and y <= one.middle[1] <= y + h for one in there):
@@ -225,8 +300,11 @@ def pieces(nets: Any, picture: Any, letters: str = "", go_on: Callable[[], bool]
             if one.size[1] < LEAST_TALL or x and left < 5 or y and top < 4 or x + w < width - 2 and left + across > broad - 5 or y + h < height - 2 and top + down > high - 4:
                 continue                            # cut through by the edge of this part, and whole in the next
             one = replace(one, middle=(one.middle[0] + x, one.middle[1] + y), text=mended(one.text, one.score))
-            if all(one.score > other.score for other in there if _shared(one.box, other.box) >= 0.3):
+            if not _piece_of(one, hands) and all(one.score > other.score for other in there if _shared(one.box, other.box) >= 0.3):
                 new.append(one)
+        if n == 0 and go_on():
+            hands = [replace(one, text=mended(one.text, one.score)) for one in large(nets, part, letters, known=lambda box: any(one.score >= 0.9 and _shared(box, one.box) > 0.4 for one in new))]
+            new = [one for one in new if not _piece_of(one, hands)] + [one for one in hands if not _read_better(one, new)]
         there += new
         yield new
 
