@@ -78,6 +78,7 @@ _ANYBODYS = set("""tickets ticket billets bilhetes bilhete biglietti entradas ka
     farmácia pharmacie apotheke bank atm exchange cambio câmbio shop store market supermarket museum museu museo gallery parking garage taxi bus tram metro station train rent rental bikes bike car cars
     sale sales outlet open closed entrance exit inside outside menu wifi free new best the a of and for to in de do da dos das la le les el il di du here now today toilets wc casa beer wine tapas sushi
     people peoples line exit platform street road
+    article articles page edit history search read view talk contents human knowledge encyclopedia
     hair barber salon nails tattoo laundry books toys shoes fashion police hospital church school""".split())
 
 

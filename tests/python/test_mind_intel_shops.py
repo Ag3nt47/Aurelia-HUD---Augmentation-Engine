@@ -119,3 +119,9 @@ def test_signs_for_everybody():
 
 def test_a_page_on_the_map_that_is_no_address_is_left_out():
     assert shops._web_address("javascript:alert(1)") == "" and shops._web_address("shop.example") == "https://shop.example" and shops._web_address("http://a.example; http://b.example") == "https://a.example"
+
+
+def test_a_word_from_a_web_page_on_a_screen_is_no_shop():
+    """An advert showed an encyclopedia's page, and "Article" became a clothes shop two streets away."""
+    found = shops.look(sign("Article"), Tools(web=Web(place("Article&", "clothes", category="shop", website="https://wrong.example"))))
+    assert found is None or not found.spots and "wrong" not in repr(found)

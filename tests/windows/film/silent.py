@@ -56,7 +56,7 @@ GLOBE = []                                      # the globe that was started bef
 TOWNS = {"g": ("Berlin",), "v": ("Taoyuan",)}           # the globe has a take of its own
 SPOT = {"Lukla": (27.6869, 86.7298), "Taoyuan": (25.0777, 121.2328)}   # no town in her own table: in the film she asks the map for it
 #: Which translators and readers a take needs: on anybody's computer she fetches them when the first such sign comes by.
-ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "q": "translate_ru translate_romance reader_latin", "r": "reader_latin", "u": "translate_zh reader_latin", "v": "reader_latin", "n": "reader_latin", "k": "reader_latin", "m": "reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
+ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "q": "translate_ru translate_romance reader_latin", "r": "translate_hu translate_romance reader_latin", "u": "translate_zh reader_latin", "v": "reader_latin", "n": "reader_latin", "k": "reader_latin", "m": "reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
 
 
 def pictures():
@@ -772,7 +772,7 @@ def cargo():
         return
     watched("cargo")
     time.sleep(2.0)
-    caught_up("cargo", FLIES, 55.0)
+    caught_up("cargo", FLIES, 85.0)
     shot("trace-cargo")
     along(FLIES, 5.0, 70, 14.0, 5.0)
     off(((300, 860), (1300, 900)))

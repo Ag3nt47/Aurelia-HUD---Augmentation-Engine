@@ -588,7 +588,16 @@ class Sightings(QObject):
             if plane.tail == one.text and facts.get("Type"):
                 plane.name, plane.chance = facts["Type"], 98
                 plane.rows = plane.rows | {label: facts[label] for label in ("Owner", "Registered in", "Now") if label in facts}
+                if flown := self._airline_by_register(plane):
+                    plane.airline = flown
                 self._told(plane)
+
+    @staticmethod
+    def _airline_by_register(plane: Sighting) -> str:
+        """The airline the register gives, when that is one: a name that was read beside the aircraft may stand on the one behind it. A bank
+        that owns it is no airline, and then the paint counts."""
+        owner = plane.rows.get("Owner", "")
+        return owner if owner and (tails.airline(owner) or tails.airlines_in(owner)) else ""
 
     def painted_on(self, track: int) -> dict[str, str]:
         """The number, the airline and whatever is known by them, of the aircraft the follower has under this number."""
@@ -690,7 +699,7 @@ class Sightings(QObject):
         if not research.abilities.has("reader"):
             return None
         painted = tails.read(research.nets, views, research.abilities.has("sharpener"))
-        one.airline, one.tail = painted.airline or one.airline, painted.number or one.tail
+        one.airline, one.tail = self._airline_by_register(one) or painted.airline or one.airline, painted.number or one.tail
         if painted.flight:
             rows["Flight"] = painted.flight
             if research.scholar.online:

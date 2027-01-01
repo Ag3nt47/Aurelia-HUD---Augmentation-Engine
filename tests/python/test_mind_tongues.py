@@ -64,6 +64,14 @@ def test_nothing_is_made_of_what_was_read_badly_or_is_english_already(monkeypatc
     assert t.english("Farmácia", "PT", read=0.7).english == "Pharmacy"  # the table needs no sentence
 
 
+def test_latin_letters_in_a_country_with_others_are_not_translated(monkeypatch):
+    """"NA CARG" on an aircraft in Taiwan became "Nacarg", and "CHINA CARGO" beside the Chinese spoiled that too."""
+    t, given = Translator(Abilities("translate_zh")), []
+    monkeypatch.setattr(t, "_translate", lambda key, text: given.append(text) or ("China freight air", -0.1))
+    assert t.english("NA CARG", "TW") is None and t.english("KEVANI", "JP") is None and given == []
+    assert t.english("中國貨運航空CHINA CARGO", "TW").english == "China freight air" and given == ["中國貨運航空"]
+
+
 def test_what_the_stalls_of_a_night_market_sell():
     """The translator makes nothing of most dishes, or "The octopus"."""
     for text, english in (("豆乳雞塊", "Fried chicken in fermented tofu"), ("章魚小丸子", "Octopus balls"), ("現炸排骨酥", "Fried pork ribs"), ("綠豆沙牛乳", "Mung bean milk"),

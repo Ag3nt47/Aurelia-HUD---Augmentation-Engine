@@ -132,7 +132,7 @@ def colour_of(small: np.ndarray, box: Place, scale: float) -> str:
     hue, strong, light = (part.ravel().astype(int) for part in cv2.split(cv2.cvtColor(piece, cv2.COLOR_BGR2HSV)))
     bright = light > 70
     if bright.mean() < 0.3:
-        return "black"
+        return _trimmed(small, box, scale) or "black"
     hue, strong, light = hue[bright], strong[bright], light[bright]
     vivid = strong > 90
     if vivid.mean() > 0.35:
@@ -144,7 +144,22 @@ def colour_of(small: np.ndarray, box: Place, scale: float) -> str:
         if name == "blue" and blue < 0.3 and share > 0.12:
             return painted                      # the sky in a tall windscreen
         return "brown" if name == "orange" and np.median(light) < 150 else "red" if name == "pink" and np.median(light) < 160 else name
-    return "white" if np.percentile(light, 65) > 185 else "grey"
+    return _trimmed(small, box, scale) or ("white" if np.percentile(light, 65) > 185 else "grey")
+
+
+def _trimmed(small: np.ndarray, box: Place, scale: float) -> str:
+    """A tram that is mostly glass and black, and yellow around that, is called yellow: strong paint of one warm colour, and no other paint."""
+    import cv2
+    x, y, w, h = (part * scale for part in box)
+    piece = small[max(0, int(y + h * 0.4)):max(0, int(y + h * 0.95)), max(0, int(x + w * 0.03)):max(0, int(x + w * 0.97))]
+    if piece.shape[0] < 12 or piece.shape[1] < 12:
+        return ""
+    hue, strong, light = (part.ravel().astype(int) for part in cv2.split(cv2.cvtColor(piece, cv2.COLOR_BGR2HSV)))
+    paint = (strong > 130) & (light > 100)
+    warm = paint & (hue >= 10) & (hue < 34)
+    if warm.mean() < 0.09 or warm.sum() < 0.85 * paint.sum():
+        return ""
+    return "yellow" if np.median(hue[warm]) >= 17 else "orange"
 
 
 def shared(a: Place, b: Place) -> float:

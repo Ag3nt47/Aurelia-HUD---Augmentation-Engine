@@ -283,3 +283,12 @@ def test_her_own_tags_are_taken_out_of_a_vehicles_picture(helper):  # noqa: F811
     finally:
         follower.area, follower.unseen = kept
         del follower.tags_lately
+
+
+def test_the_registers_airline_counts_more_than_a_name_read_beside_the_aircraft():
+    from types import SimpleNamespace
+
+    from aurelia.hud.sightings import Sightings
+    of = lambda owner: Sightings._airline_by_register(SimpleNamespace(rows={"Owner": owner} if owner else {}))
+    assert of("China Cargo Airlines") == "China Cargo Airlines"
+    assert of("") == "" and of("Wells Fargo Trust Company") == ""          # a bank that holds it is no airline

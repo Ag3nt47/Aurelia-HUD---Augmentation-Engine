@@ -365,10 +365,12 @@ class Targets(Finds):
         x, y = min(o.box[0] for o in group), min(o.box[1] for o in group)
         right, bottom = max(o.box[0] + o.box[2] for o in group), max(o.box[1] + o.box[3] for o in group)
         rows: list[list[Target]] = []
+        lean = _lean(group)
         # Two boxes on one and the same number say it once.
         said = [o for n, o in enumerate(group) if not any(o.text and o.text == other.text and _shared(o.box, other.box) > 0.3 for other in group[:n])]
-        for one in sorted(said, key=lambda o: o.box[1] + o.box[3] / 2):
-            row = next((row for row in rows if abs(row[0].middle[1] - one.middle[1]) < 0.5 * min(row[0].box[3], one.box[3])), None)
+        level = {o.key: o.middle[1] - lean * o.middle[0] for o in said}
+        for one in sorted(said, key=lambda o: level[o.key]):
+            row = next((row for row in rows if abs(level[row[0].key] - level[one.key]) < 0.5 * min(row[0].box[3], one.box[3])), None)
             row.append(one) if row is not None else rows.append([one])
         lines = tuple(filter(None, (" ".join(o.text for o in along(row) if o.text and o.score >= FAIR) for row in rows)))
         # As far as the best of it: a board whose small print stays a smear is read all the same.
@@ -428,6 +430,20 @@ def carry(last: np.ndarray, grey: np.ndarray, them: Iterable[Target], at: float)
             one.points = fresh if len(fresh) >= len(new) else new
 
 
+def _lean(group: list[Target]) -> float:
+    """How much the lines of a sign rise or fall, seen from the side: by the pieces that stand next to each other on one line."""
+    steps = []
+    for n, a in enumerate(group):
+        for b in group[n + 1:]:
+            one, two = sorted((a, b), key=lambda o: o.box[0])
+            low = min(one.box[3], two.box[3])
+            gap = two.box[0] - one.box[0] - one.box[2]
+            if -0.3 * low < gap < 0.8 * low and abs(two.middle[1] - one.middle[1]) < 0.9 * low:
+                steps.append((two.middle[1] - one.middle[1]) / max(1.0, two.middle[0] - one.middle[0]))
+    lean = float(np.median(steps)) if steps else 0.0
+    return lean if abs(lean) < 0.45 else 0.0
+
+
 def _stands(box: tuple) -> bool:
     """Lettering from the top down, as on a banner."""
     return box[3] > 1.6 * box[2]
@@ -448,7 +464,7 @@ def _together(a: Target, b: Target) -> bool:
     if high > 1.9 * low:
         return False                            # a race number, and the small print below it
     if -gap_y > 0.5 * low:                      # side by side on one line
-        return gap_x < 0.8 * low and high < 1.6 * low
+        return gap_x < 0.6 * low and high < 1.5 * low
     return -gap_x > 0.5 * min(aw, bw) and gap_y < 0.55 * low
 
 

@@ -172,6 +172,15 @@ def tongue(text: str, land: str = "") -> str:
     return spoken[0] if spoken else ""
 
 
+_OWN_LETTERS = {"zh", "ja", "ko", "th", "ar", "fa", "ur", "he", "ru", "uk", "bg", "el", "hi", "ka", "hy"}
+
+
+def only_by_place(text: str, tongue_: str) -> bool:
+    """Whether that language was told by the country alone, and its letters are others: "NA CARG" on an aircraft in Taiwan is no Chinese.
+    Translators make words up out of such a piece: "Nacarg"."""
+    return tongue_ in _OWN_LETTERS and not script(text)
+
+
 #: Letters a stroke or two apart, which a reading from a moving picture takes for each other: only words the table knows are looked for with them.
 _ALIKE = str.maketrans("童意平千于孑電國瑰瑚璃九陽湯奧興士入租稚難雄維雅熊插撒檀兔充克", "章章干干子子丸圈塊塊塊丸腸腸臭臭土人粗雞雞雞雞雞魚滷攤檯丸丸丸")
 
@@ -410,6 +419,10 @@ class Translator:
     def english(self, text: str, land: str = "", wait: bool = False, read: float = 1.0) -> Optional[Said]:
         """None when it is English already, a name, or not known well enough. ``read``: how well the lettering was read, up to 1. ``wait``: a translator that has to be fetched first is waited for."""
         tongue_ = tongue(text, land)
+        if tongue_ in ("zh", "ja", "ko", "th") and re.search(r"[A-Za-z]{2}", text):
+            own = " ".join(re.sub(r"[A-Za-z][A-Za-z0-9&.'’-]*", " ", text).split())     # the English beside it needs no translator, and spoils what it says
+            if own != text and len(re.sub(r"[\W\d]", "", own)) >= 2:
+                return self.english(own, land, wait, read)
         if (text, tongue_ or land) in self._known:
             return self._known[text, tongue_ or land]
         found = by_table(text, land)
@@ -420,7 +433,7 @@ class Translator:
             said: Optional[Said] = Said(found, tongue_, True)
         elif tongue_ == "zh" and (_STREET.fullmatch(text) or _half(text)):
             return None                         # the name of a street is no sentence, nor is the end of a word whose beginning somebody stands before
-        elif not tongue_ or tongue_ not in TRANSLATOR or len(re.sub(r"[\W\d]", "", text)) < 2:
+        elif not tongue_ or tongue_ not in TRANSLATOR or only_by_place(text, tongue_) or len(re.sub(r"[\W\d]", "", text)) < 2:
             return None
         elif read < READ_WELL and script(text) not in ("zh", "ja", "ko", "th", "ar", "he") or read < READ_ARABIC and script(text) == "ar":
             return None

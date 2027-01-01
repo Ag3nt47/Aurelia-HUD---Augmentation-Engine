@@ -211,3 +211,15 @@ def test_two_words_keep_their_gap_when_a_reading_had_it():
     assert targets.all[key].text == "VIKING LINE" and targets.all[key].said["VIKING LINE"][0] >= 2 and "VIKINGLINE" not in targets.all[key].said
     targets.tell(key, "9N-A IY", 0.9)                # a bit of two letters is no word
     assert "9N-A IY" in targets.all[key].said and targets.all[key].text == "VIKING LINE"
+
+
+def test_lines_that_rise_are_read_line_by_line():
+    """An advert seen from the side: "Today, / Wikipedia has" stands on one line, and "of editors" below it."""
+    targets = Targets()
+    grey = street(words=(("Today,", 60, 110, 1.0), ("Wikipedia", 180, 92, 1.0), ("of editors", 110, 142, 1.0)))
+    keys = targets.spotted(grey, [(56, 84, 112, 36), (178, 66, 160, 36), (108, 116, 170, 36)], 1.0)
+    assert len(keys) == 3
+    for key in keys:
+        x = targets.all[key].box[0]
+        targets.tell(key, "Today," if x < 80 else "of editors" if x < 150 else "Wikipedia", 0.97)
+    assert [board.lines for board in targets.boards()] == [("Today, Wikipedia", "of editors")]

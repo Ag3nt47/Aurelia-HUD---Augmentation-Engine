@@ -23,7 +23,7 @@ from .lettering import PLATED, is_plate
 from .places import _table as _towns_known, country_name, look_up, plain
 from .signs import _STREET
 from .sums import _turn
-from .tongues import ENGLISH, NAMES, bare, script, table, tongue
+from .tongues import ENGLISH, NAMES, bare, script, table, only_by_place, tongue
 
 WORDS = "https://en.wiktionary.org/api/rest_v1/page/definition/"
 READ_WELL, READ_FAIR = 0.9, 0.75        # so well must a word be read to be looked up; and so well, to stand by what it is
@@ -657,7 +657,8 @@ def _words(text: str, piece: Piece, tools: Tools) -> Finding:
     known = table().get(plain(text)) or table().get(bare(text))
     if known:
         found = Finding("A word" if one else "Words", text, english=known)
-        language = NAMES.get(tongue(text, piece.country), "")
+        spoken = tongue(text, piece.country)
+        language = "" if only_by_place(text, spoken) else NAMES.get(spoken, "")
         if language:
             found.rows["Language"] = language
         return found

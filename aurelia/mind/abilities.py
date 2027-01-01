@@ -121,6 +121,10 @@ def megabytes(size: int) -> str:
     return f"{size / 1e6:,.0f} MB" if size >= 1e7 else f"{size / 1e6:.1f} MB"
 
 
+class OnItsWay(OSError):
+    """It is being fetched at this moment, by somebody else."""
+
+
 class Abilities:
     """``tell`` gets a line for the person when something is fetched. ``allowed`` says whether the internet may be used now."""
 
@@ -150,7 +154,7 @@ class Abilities:
         ability = BY_KEY[key]
         with self._lock:
             if key in self.getting:
-                raise OSError(f"{ability.name} is being fetched already")
+                raise OnItsWay(f"{ability.name} is being fetched already")
             self.getting[key] = 0
         began, error = time.monotonic(), ""
 
@@ -187,6 +191,8 @@ class Abilities:
     def _bring(self, key: str) -> bool:
         try:
             self.fetch(key)
+        except OnItsWay:
+            return False                            # two signs asked at once: the one that came first says how it went
         except (OSError, ValueError) as error:
             log.warning("%s could not be fetched: %s", key, error)
             self._tell(f"I could not get what I need to {BY_KEY[key].does.split(':')[0]}. I will try again later.")

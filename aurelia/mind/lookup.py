@@ -566,7 +566,7 @@ class Lookup:
         plane = self._web(f"https://api.adsbdb.com/v0/aircraft/{quote(number)}")["response"]["aircraft"]
         owner = str(plane.get("registered_owner") or "")
         known = bool(re.fullmatch(r"[A-Z]{3}", str(plane.get("registered_owner_operator_flag_code") or ""))) or bool(_PUBLIC.search(owner))
-        kind = f"{plane.get('manufacturer', '')} {plane.get('type', '')}".strip()
+        kind = re.sub(r"\b(7\d7|A3\d\d) (\d)", r"\1-\2", f"{plane.get('manufacturer', '')} {plane.get('type', '')}".strip())      # the register writes "747 40BERF"
         found.title, found.line = f"{kind} {number}".strip(), kind
         held = COMPANY if _COMPANY.search(owner) else PRIVATE
         found.facts = {"Number": number, "Type": kind, "Owner": owner if known else held, "Registered in": str(plane.get("registered_owner_country_name") or "")}

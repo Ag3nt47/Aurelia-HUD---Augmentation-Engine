@@ -120,6 +120,17 @@ def test_colours_have_the_names_people_use(bgr, name):
     assert colour_of(picture, (0, 0, 120, 80), 1.0) == name
 
 
+def test_a_yellow_tram_of_glass_is_yellow_and_a_grey_car_beside_a_yellow_one_stays_grey():
+    tram = np.full((120, 160, 3), 90, np.uint8)
+    tram[30:80, 20:140] = (70, 60, 55)                          # windows
+    tram[100:112] = (20, 165, 235)
+    tram[45:112, 4:14] = (20, 165, 235)
+    assert colour_of(tram, (0, 0, 160, 120), 1.0) == "yellow"
+    car = np.full((120, 160, 3), 130, np.uint8)
+    car[110:116, 140:156] = (20, 165, 235)
+    assert colour_of(car, (0, 0, 160, 120), 1.0) == "grey"
+
+
 def test_which_one_is_meant():
     from collections import Counter
 

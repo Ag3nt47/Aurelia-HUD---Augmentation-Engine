@@ -349,6 +349,8 @@ class Intel(Feature):
     def rows(self, but: set[str], most: int) -> list[Row]:
         """For the list at the left: the latest first, without what stands there already."""
         out = []
+        if self.hud.research.follower.run != self._run:
+            return out                              # all of it was written in the video before this one
         for entry in reversed(list(self.entries.values())):
             if len(out) >= most:
                 break
