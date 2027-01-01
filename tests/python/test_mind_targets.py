@@ -142,7 +142,7 @@ def test_a_look_that_took_longer_than_is_remembered_boxes_nothing_beside_its_sig
     for n in range(80):
         targets.next(street(n % 40), 1.0 + n / 10)                                  # the first seconds are forgotten by now
     targets.spotted(street(), [NUMBER], 1.0)
-    assert not targets.boards()
+    assert [round(board.box[0]) for board in targets.boards()] == [NUMBER[0] + 39]    # where it stands now, and not where it was
     targets.spotted(street(20), [(NUMBER[0] + 20, *NUMBER[1:])], 7.0)
     assert len(targets.boards()) == 1
 
@@ -223,3 +223,33 @@ def test_lines_that_rise_are_read_line_by_line():
         x = targets.all[key].box[0]
         targets.tell(key, "Today," if x < 80 else "of editors" if x < 150 else "Wikipedia", 0.97)
     assert [board.lines for board in targets.boards()] == [("Today, Wikipedia", "of editors")]
+
+
+def test_a_sign_is_found_again_after_the_camera_swung_round():
+    targets = Targets()
+    targets.next(street(), 1.0)
+    for n in range(1, 4):
+        targets.next(street(150), 1.0 + n / 5)                                      # at once far to the side: no letter can be followed there
+    keys = targets.spotted(street(), [UPPER], 1.0)
+    assert keys and abs(targets.all[keys[0]].box[0] - UPPER[0] - 150) < 4 and not targets.slipped
+
+
+def test_a_look_that_took_longer_than_is_remembered_is_not_lost():
+    targets = Targets()
+    for n in range(4):
+        targets.next(street(150), 20.0 + n / 5)
+    assert targets.spotted(street(), [UPPER], 1.0)
+    targets.next(street(154), 21.0)
+    assert abs(targets.boards()[0].box[0] - UPPER[0] - 154) < 4
+
+
+def test_what_is_gone_is_kept_for_a_snapshot_and_twins_are_not_guessed_at():
+    targets = Targets()
+    targets.next(street(), 1.0)
+    for n in range(1, 4):
+        targets.next(street(words=(("OPEN", 60, 200, 1.5),)), 1.0 + n / 5)
+    assert not targets.spotted(street(), [UPPER], 1.0) and targets.slipped.popleft() == (tuple(map(float, UPPER)), 1.0)
+    twice = street(words=(("BIRLA", 100, 180, 0.9), ("BIRLA", 420, 180, 0.9)))
+    for n in range(1, 4):
+        targets.next(twice, 2.0 + n / 5)
+    assert not targets.spotted(street(), [UPPER], 1.0) and len(targets.slipped) == 1

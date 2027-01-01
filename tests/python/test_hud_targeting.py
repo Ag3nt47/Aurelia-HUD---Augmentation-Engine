@@ -267,3 +267,21 @@ def test_another_countrys_flag_has_to_be_found_twice(app, helper, monkeypatch): 
         assert [one[2] for one in research._find_emblems(shown, 1.0, [])] == ["BH", "US"]
     finally:
         research.follower.area = None
+
+
+def test_a_sign_that_is_gone_is_read_from_its_snapshot_and_a_plate_is_not(app):  # noqa: F811
+    from PySide6.QtCore import QObject
+    parent, done, says = QObject(), [], {"now": ("VIKING LINE", 0.98)}
+    one = Targeting(parent, spots=lambda *_: [], read=lambda strip, wide: says["now"])
+    one.settled.connect(lambda board, picture: done.append(board))
+    follower, full = SimpleNamespace(_scale=0.5, _run=1), np.full((400, 800, 3), 120, np.uint8)
+    one.targets.slipped.append(((50.0, 50.0, 80.0, 15.0), 1.0))
+    one._keep_slipped(follower, full, [])
+    one._read_slipped(1, follower)
+    assert [board.text for board in done] == ["VIKING LINE"] and done[0].settled and Targeting.carrier(SimpleNamespace(tracker=SimpleNamespace(shown=[])), done[0]) is None
+    for text, kept in (("AB 123 C", 1), ("WBB", 1), ("PLUMBER", 2)):
+        says["now"] = text, 0.99
+        one.targets.slipped.append(((50.0, 50.0, 80.0, 15.0), 1.0))
+        one._keep_slipped(follower, full, [(1, "white van", (80.0, 80.0, 300.0, 200.0))])
+        one._read_slipped(1, follower)
+        assert len(done) == kept, text

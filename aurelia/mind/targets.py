@@ -42,6 +42,7 @@ GAP_S = 0.6                 # across more than that nothing is followed
 WINDOW, LEVELS = (17, 17), 3
 UNSEEN, UNSEEN_READ = 6, 12         # looks for lettering that did not see it any more, before its box goes: one that was read is kept for longer
 LOOKS_S, UNLIKE, TIMES_UNLIKE = 0.25, 0.25, 3       # so often a box is compared with what stood in it when it was last found; less alike than that three times running, and it has slid off
+AGAIN, MOST_AGAIN = 0.8, 10           # a sign the camera swung away from is looked for in the newest picture: how alike, and how many of them
 BARE_S = 20.0               # where nothing turned out to be written, no box is put again for so long
 
 
@@ -110,6 +111,7 @@ class Targets(Finds):
         self.looks = 0
         self._past: deque[tuple[float, np.ndarray]] = deque()
         self._bare: list[tuple[float, tuple, np.ndarray]] = []      # what looked like lettering and was a wheel or a stripe: since when, where, and its picture
+        self.slipped: deque[tuple[tuple, float]] = deque(maxlen=24)         # found, and gone from view before it had a box: where, and in the picture of when
         self.plates: set[str] = set()           # keys of those that are number plates
 
     # -- from the finder
@@ -138,13 +140,25 @@ class Targets(Finds):
         with self.lock:
             since = [one for one in self._past if one[0] > at]
             if since and since[0][0] - at > GAP_S:      # the look took longer than is remembered: where these are by now, nobody knows
-                found = []
-        last, done = grey, at
+                last, done = since[-1][1], since[-1][0]
+                since = []
+            else:
+                last, done = grey, at
         for when, picture in since[1::2] + ([since[-1]] if len(since) % 2 else []):      # every other one will do
             carry(last, picture, found, when)
             last, done = picture, when
         with self.lock:
             for when, picture in [one for one in self._past if one[0] > done]:          # and what was taken while that was done
+                carry(last, picture, found, when)
+                last, done = picture, when
+        lost = [one for one in found if one.seen < done]
+        for n, one in enumerate(lost):
+            if n < MOST_AGAIN:
+                found_again(one, last, done)
+            if one.seen < done and lettering:
+                self.slipped.append((one.trail[0][1], at))
+        with self.lock:
+            for when, picture in [one for one in self._past if one[0] > done]:          # from here on no picture comes in between
                 carry(last, picture, found, when)
                 last, done = picture, when
             self.looks += lettering
@@ -428,6 +442,26 @@ def carry(last: np.ndarray, grey: np.ndarray, them: Iterable[Target], at: float)
         if len(new) < CORNERS / 2:
             fresh = corners(grey, one.box)
             one.points = fresh if len(fresh) >= len(new) else new
+
+
+def found_again(one: Target, grey: np.ndarray, at: float) -> bool:
+    """The camera swung round faster than its letters could be followed: the same lettering, looked for all over the newest picture."""
+    import cv2
+    patch = one.patch
+    if patch is None or min(patch.shape[:2]) < LEAST[1] or patch.shape[0] >= grey.shape[0] or patch.shape[1] >= grey.shape[1] or float(patch.std()) < 10:
+        return False
+    alike = cv2.matchTemplate(grey, patch, cv2.TM_CCOEFF_NORMED)
+    _, best, _, (x, y) = cv2.minMaxLoc(alike)
+    if best < AGAIN:
+        return False
+    high, wide = patch.shape[:2]
+    alike[max(0, y - high // 2):y + high // 2 + 1, max(0, x - wide // 2):x + wide // 2 + 1] = -1
+    if float(alike.max()) > best - 0.05:
+        return False                                # as good in another place: one window of a row is like the next
+    box = one.trail[0][1]
+    one.box = (x + (wide - box[2]) / 2, y + (high - box[3]) / 2, box[2], box[3])
+    one.points, one.seen, one.speed, one.carried = corners(grey, one.box), at, (0.0, 0.0), False
+    return True
 
 
 def _lean(group: list[Target]) -> float:

@@ -259,3 +259,33 @@ def test_a_paused_video_leaves_room_for_two_behind_and_a_playing_one_for_one():
     assert len(inside) == 2
     go.set()
     [t.join(5) for t in (*threads, late)]
+
+
+def test_where_lettering_stands_is_looked_for_before_the_rest_of_what_waits():
+    import threading
+    from aurelia.quiet import Turns
+    turns, order, go = Turns(4), [], threading.Event()
+    turns.beside_video(True)
+
+    def holds():
+        with turns.turn(False):
+            go.wait(5)
+
+    def names():
+        with turns.turn(False):
+            order.append("name")
+
+    def spots():
+        with turns.ahead():
+            order.append("spot")
+            with turns.turn(True):                  # a line read within it is part of the same turn
+                order.append("line")
+    threads = []
+    for one in (holds, names, spots):
+        threads.append(threading.Thread(target=one, daemon=True))
+        threads[-1].start()
+        time.sleep(0.15)
+    assert order == []
+    go.set()
+    [t.join(5) for t in threads]
+    assert order == ["spot", "line", "name"] and turns._ahead == 0 and turns._busy == {True: 0, False: 0}

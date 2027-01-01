@@ -18,7 +18,7 @@ from PySide6.QtGui import QPainter, QPen
 
 from .. import quiet
 from ..mind.clearing import cut
-from ..mind.targets import CLEAR, DIM, LINKED, LOGGED, READ, SCAN, Board, Targets
+from ..mind.targets import ONCE, CLEAR, DIM, LINKED, LOGGED, READ, SCAN, Board, Targets
 from ..spatial.widgets import paint
 
 NEARER_EVERY = {"lite": 1.2, "balanced": 0.5, "full": 0.3}       # and to look from close by at what most deserves it
@@ -32,8 +32,10 @@ EACH_ROUND = 8              # so many boxes are read one after the other, the la
 SAYS = {SCAN: "SCAN", CLEAR: "CLEARING", LOGGED: "LOGGED", LINKED: "LINKED"}
 GREEN = "#3dff9e"
 SWEEP_S = 1.1
+SNAPSHOT_TALL = 14          # pixels: smaller lettering is not read from one snapshot
+NOWHERE = (-1e6, -1e6, 1.0, 1.0)            # the box of what is no longer in the picture
 STEPS = 9                   # a scanline that moves in so many steps costs so many small repaints a second, and looks smooth enough
-log = logging.getLogger("aurelia.hud")
+log, timing = logging.getLogger("aurelia.hud"), logging.getLogger("aurelia.follow")
 
 
 class Targeting(QObject):
@@ -53,14 +55,16 @@ class Targeting(QObject):
         self._emblems, self.emblems_every = emblems, EMBLEMS_EVERY.get(profile, 3.0)
         self._nearer, self.nearer_every = nearer, NEARER_EVERY.get(profile, 0.5)
         self.targets = Targets()
+        self._slipped: deque[tuple[Any, bool]] = deque(maxlen=12)        # lettering that was gone before it had a box: the strip, and whether it may be a number plate
         self.words: dict[str, str] = {}         # by a board's key: what stands on its box instead of what it says, its English for instance
         self._told: dict[str, tuple[str, float, int]] = {}         # by box: what was told of it, when, and how often
         self._hazy: deque[str] = deque()
-        self.looks = self.reads = 0
+        self.looks = self.reads = self._count = 0
 
     def begin(self) -> None:
         self.targets, self.words, self._told = Targets(), {}, {}
         self._hazy.clear()
+        self._slipped.clear()
         self.looks = self.reads = 0
 
     def threads(self, follower: Any, run: int) -> list[threading.Thread]:
@@ -90,7 +94,7 @@ class Targeting(QObject):
     def _spot_on(self, follower: Any, run: int) -> None:
         """Where lettering is, and nothing about what it says."""
         import cv2
-        done = 0.0
+        done, waited, boxes = 0.0, 0.0, []
         while run == follower._run:
             newest = self._newest(follower, run, done)
             if newest is None:
@@ -99,13 +103,41 @@ class Targeting(QObject):
             began = time.monotonic()
             if not follower._chasing:
                 carriers = self._carriers(follower)
-                boxes = [box for box in self._spots(full[..., ::-1].copy(), done, carriers) if not on_a_head(box, carriers)]
+                with quiet.turns.ahead():
+                    waited = time.monotonic() - began
+                    boxes = [box for box in self._spots(full[..., ::-1].copy(), done, carriers) if not on_a_head(box, carriers)]
                 self.looks += 1
                 if run == follower._run:
                     self.targets.spotted(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), [tuple(v * follower._scale for v in box) for box in boxes], done)
+                    self._keep_slipped(follower, full, carriers)
             took = time.monotonic() - began
+            if self.looks % 8 == 1 and not follower._chasing:
+                timing.debug("look %d for lettering: %.1f s, %.1f of them waited, %d places", self.looks, took, waited, len(boxes))
+            took -= waited                              # waiting for its turn cost the others nothing
             # A halted picture has been looked at all over after a few times.
             self._rest(follower, run, max(0.08, self.every - took, took * (1 / follower.share - 1), 1.5 if follower.still and self.looks % 4 == 0 else 0.0))
+
+    def _keep_slipped(self, follower: Any, full: Any, carriers: list) -> None:
+        """A snapshot of each sign that was gone from view before it could be boxed: it is read all the same."""
+        while self.targets.slipped:
+            box, _ = self.targets.slipped.popleft()
+            x, y, w, h = (v / follower._scale for v in box)
+            strip = cut(full[..., ::-1], (x, y, w, h), 0.14)
+            if h >= SNAPSHOT_TALL and strip.size:
+                private = any(name.split()[-1:] not in (["tram"], ["train"], ["airplane"], ["boat"]) and left <= x + w / 2 <= left + wide and top <= y + h / 2 <= top + high
+                              for _, name, (left, top, wide, high) in carriers)
+                self._slipped.append((strip.copy(), private))
+
+    def _read_slipped(self, run: int, follower: Any) -> None:
+        """Without a box and by itself: what it stood on is no longer known."""
+        for _ in range(min(3, len(self._slipped))):
+            strip, private = self._slipped.popleft()
+            text, score = self._read(strip, False)
+            text = self._street(text)
+            if run != follower._run or score < ONCE or len(re.sub(r"\W", "", text)) < 3 or private and (any(c.isdigit() for c in text) or not re.search(r"[^\W\d]{4}", text)):
+                continue                            # what stands on a car may be its plate, and that goes no further
+            self._count += 1
+            self.settled.emit(Board(f"gone{self._count}", NOWHERE, (text,), READ, score, (0.0, 0.0), (f"gone{self._count}",), time.monotonic(), strip=strip), strip)
 
     def _emblems_on(self, follower: Any, run: int) -> None:
         """Flags and round plates: known by their looks, and not by a line of letters. Slow, and far less often."""
@@ -191,6 +223,8 @@ class Targeting(QObject):
                         self._hazy.append(one.key)
                     else:
                         self.targets.cleared(one.key, "", 0.0)
+            if not follower._chasing:
+                self._read_slipped(run, follower)
             self._tell(follower, newest)
             took = time.monotonic() - began
             self._rest(follower, run, max(0.1 if due else 0.25, took * (1 / follower.share - 1)))
