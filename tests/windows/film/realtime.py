@@ -93,7 +93,7 @@ def with_her(name, env, ffmpeg):
             time.sleep(6)
         told(name, began, time.time(), before)
         log = (OUT / "app.log").read_text(encoding="utf-8", errors="replace")
-        print("REAL", name, "read", log.count("a kept picture took"), "looks", log.count("a look took"), "stood still", log.count("STOOD STILL"), flush=True)
+        print("REAL", name, "read", log.count("a kept picture took"), "looks", log.count("a look took"), "looks for lettering", max((int(n) for n in re.findall(r"look (\d+) for lettering", log)), default=0), "stood still", log.count("STOOD STILL"), flush=True)
         if not ffmpeg:
             return
         camera = subprocess.Popen([ffmpeg, "-y", "-f", "gdigrab", "-framerate", "30", "-i", "desktop", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", str(OUT / "camera.mkv")],
