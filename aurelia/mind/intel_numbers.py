@@ -633,7 +633,7 @@ def _meaning(word: str, land: str, tools: Tools) -> tuple[str, str, str]:
 def _words(text: str, piece: Piece, tools: Tools) -> Finding:
     """A word, or several: the English for it, where it is known."""
     turned = right_way(text)
-    if turned != re.sub(r"\s", "", text):
+    if turned != text:
         found = _words(turned, piece, tools)
         found.rows["Written"] = "from the right to the left"
         return found
