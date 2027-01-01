@@ -1,4 +1,6 @@
-"""Lists free videos and photos the film could use, with a small sheet of each in the log. Shows nothing to Aurelia."""
+"""Lists free videos and photos the film could use, with a small sheet of each in the log. Shows nothing to Aurelia.
+
+Runs on GitHub for a commit that says "[scout] [where] [media]"."""
 
 import base64
 import json
