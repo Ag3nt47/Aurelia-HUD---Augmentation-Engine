@@ -82,3 +82,44 @@ def test_a_dish_or_the_way_out_is_nobodys_name():
     """Two food stalls side by side are on every night market: they do not say which town it is."""
     assert all(tongues.ordinary(said) for said in ("Donuts", "石板烤肉", "石板烤香腸", "Salida", "章魚燒"))
     assert not any(tongues.ordinary(said) for said in ("Station Road", "The Crown", "Rua Augusta", "Restaurante Velhinho"))
+
+
+def test_a_sign_without_gaps_is_taken_apart():
+    """Whose it is stands first, how it is made next, and what it is last. Either way of writing Chinese is the same word."""
+    for text, english, name in (("現烤甜甜圈", "Doughnuts", None), ("老林炸醬麵", "Noodles with bean paste", "老林"), ("炭烤魷魚", "Charcoal-grilled squid", None), ("台南小吃", "Tainan snacks", ""), ("小京都拉麵", "Noodles", "小京都"), ("陳記", "Chen's", "陳記"),
+                                ("豚骨ラーメン", "Pork-bone ramen", ""), ("麻辣鸡排", "Spicy fried chicken cutlet", "")):
+        apart = tongues.taken_apart(text)
+        assert tongues.by_table(text) == english and (name is None or apart.name == name), text
+    assert tongues.taken_apart("小京都拉麵").called == "Little Kyoto"
+    assert tongues.by_table("豆乳鸡塊") == tongues.by_table("豆乳雞块") == "Fried chicken in fermented tofu"
+    assert tongues.taken_apart("今天天氣很好") is None
+
+
+def test_a_price_says_for_what_it_is_and_in_whose_money():
+    for text, land, english in (("一盒75元", "TW", "NT$75 a box"), ("小盒6顆一盒50元·大盒9顆一盒75元", "TW", "Small box of 6: NT$50 a box, large box of 9: NT$75 a box"), ("三串100元", "HK", "HK$100 for 3"), ("500円", "JP", "¥500"), ("3000원", "KR", "₩3000"),
+                                ("每份20元", "CN", "¥20 a portion"), ("雞排75元", "TW", "Fried chicken cutlet: NT$75")):
+        assert tongues.by_table(text, land) == english, text
+    assert tongues.priced("1.2.3.4.5") == tongues.priced("2026年") == tongues.priced("36") == ""
+
+
+def test_half_a_word_and_the_name_of_a_street_are_not_given_to_the_translator(monkeypatch):
+    t = Translator(Abilities("translate_zh"))
+    monkeypatch.setattr(t, "_translate", lambda key, text: ("Fish burning", -0.1))
+    for text in ("魚燒", "小京都香酥", "青島路", "青島路二段"):
+        assert t.english(text, "TW") is None, text
+    assert t.english("热肾", "TW", read=0.7) is None and t.english("本週新書介紹", "TW", read=0.7) is not None
+
+
+def test_a_bank_of_a_countrys_name_is_a_name_and_a_dish_of_a_town_is_none():
+    assert not tongues.ordinary("日本銀行") and not tongues.ordinary("陳記牛肉麵") and tongues.ordinary("台南小吃") and tongues.ordinary("藥局")
+
+
+def test_the_list_of_stalls_is_whole():
+    words = tongues.words()
+    assert len(words) > 1200 and {one.sort for one in words.values()} == {"dish", "place", "mod", "say", "town"}
+    assert all(one.english and "=" not in one.english and "|" not in one.about for one in words.values())
+    assert "day" not in words and "push" not in words            # "đẩy" without its marks
+
+
+def test_a_sign_cut_off_in_its_last_letter_still_says_what_is_sold():
+    assert tongues.by_table("現炸排骨白") == "Freshly fried pork ribs" and tongues.by_table("咖啡機") != "Coffee"

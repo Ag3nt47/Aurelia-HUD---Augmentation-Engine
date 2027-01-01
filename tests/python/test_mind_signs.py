@@ -70,3 +70,42 @@ def test_a_street_name_spread_over_the_rows_of_its_plaque_is_one_name():
     assert read is not None and read.kind == signs.STREET
     assert read.rows["Street"] == "Avenue des Champs Elysees"
     assert signs.named("RUE DE LA PAIX") == "Rue de la Paix" and signs.named("Knoll Drive") == "Knoll Drive"
+
+
+def test_a_column_of_letters_is_laid_side_by_side():
+    column = np.zeros((120, 30, 3), np.uint8)
+    for n in range(4):
+        column[n * 30:(n + 1) * 30] = 60 * (n + 1)
+    line = signs.laid_out(column, 4)
+    assert line.shape == (30, 120, 3) and [int(line[15, 15 + 30 * n, 0]) for n in range(4)] == [60, 120, 180, 240]
+
+
+def test_a_column_is_cut_into_as_many_places_as_it_has_letters():
+    """Cut in the wrong places it gives other letters, and as a rule not as many."""
+    picture = np.zeros((300, 100, 3), np.uint8)
+    down, along = np.mgrid[20:220, 30:80]
+    spot = np.stack([along.ravel(), down.ravel()], 1).astype(float)
+    asked = []
+    def read(strip):
+        asked.append(strip)
+        places = round(strip.shape[1] / strip.shape[0])
+        return ("蒜香豆干", 0.9) if places == 4 else ("蒜香豆", 0.95) if places == 2 else ("蒜", 0.99)
+    assert signs.again(read, lambda strip: ("", 0.0), picture, spot) == ("蒜香豆干", 0.9) and len(asked) == 3
+    slow = []
+    assert signs.again(lambda strip: ("蒜香豆千", 0.4) if round(strip.shape[1] / strip.shape[0]) == 4 else ("蒜", 0.3), lambda strip: slow.append(1) or ("蒜香豆干", 0.97), picture, spot) == ("蒜香豆干", 0.97)
+    assert len(slow) == 1                       # the slow reader is asked once, and not of every way to lay it out
+    assert signs.again(lambda strip: ("", 0.0), lambda strip: 1 / 0, picture, spot) == ("", 0.0)
+    assert signs.again(lambda strip: ("ABCD", 0.99), lambda strip: ("ABCD", 0.99), picture, spot) == ("", 0.0)          # letters that lie on their side are no column
+
+
+def test_a_board_at_the_side_of_the_street_is_turned_to_the_front():
+    picture = np.zeros((200, 300, 3), np.uint8)
+    spot = []
+    for x in range(40, 240):
+        top, bottom = round(100 - 0.3 * (x - 40)), round(140 + 0.1 * (x - 40))
+        picture[top:bottom, x] = 255
+        spot += [(x, y) for y in range(top, bottom)]
+    front = signs.straightened(picture, np.array(spot, float))
+    lit = [np.flatnonzero(front[:, x, 0] > 128) for x in (int(front.shape[1] * part) for part in (0.5, 0.6, 0.7))]
+    assert max(len(one) for one in lit) - min(len(one) for one in lit) <= 3 and max(int(one[0]) for one in lit) - min(int(one[0]) for one in lit) <= 3
+    assert signs.straightened(picture, np.zeros((3, 2))) is None
