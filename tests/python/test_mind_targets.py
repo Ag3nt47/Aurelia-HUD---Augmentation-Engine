@@ -184,3 +184,20 @@ def test_a_box_that_slid_off_its_sign_goes():
         if targets._slid_off(one, there, n / 10):
             break
     assert one.unlike == 3
+
+
+def test_one_figure_alone_needs_more_than_one_good_reading_and_a_number_boxed_twice_is_said_once():
+    from aurelia.mind.targets import DIM, READ, SCAN, Target, Targets
+    targets = Targets()
+    for n, box in enumerate(((10, 10, 40, 30), (14, 12, 40, 30), (200, 10, 12, 30), (300, 10, 12, 30))):
+        targets.all[f"t{n}"] = Target(f"t{n}", "text", "", box, 0.0, 0.0, number=n)
+    assert targets.behind
+    for key in ("t0", "t1"):
+        targets.tell(key, "39", 0.99)
+    targets.tell("t2", "L", 0.99)
+    assert targets.all["t2"].state == SCAN
+    targets.tell("t2", "L", 0.99)
+    assert targets.all["t2"].state == READ
+    targets.cleared("t3", "8", 0.8)
+    assert targets.all["t3"].state == DIM
+    assert [board.text for board in targets.boards() if "t0" in board.members] == ["39"]

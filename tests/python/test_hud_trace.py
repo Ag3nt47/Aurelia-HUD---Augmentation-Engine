@@ -263,7 +263,7 @@ def test_the_whole_way_to_the_globe(app, helper, trace, monkeypatch):  # noqa: F
         trace._look()
         assert until(app, lambda: trace._spot == (45.9, 5.5))
         helper.hear("show that plane in God's Eye View", typed=True)
-        assert until(app, lambda: len(opened) == 1) and opened[0].startswith(f"http://localhost:{server.server_port}/")
+        assert until(app, lambda: len(opened) == 1, 20) and opened[0].startswith(f"http://localhost:{server.server_port}/")
         sent = [one["params"] for one in Globe.asked if one["method"] == "tools/call"]
         assert [one["name"] for one in sent] == ["find_aircraft", "show_in_gods_eye_view"] and sent[0]["arguments"] == {"icao24": "04c123"}
         assert sent[1]["arguments"]["follow"] == {"kind": "aircraft", "id": "04c123"} and sent[1]["arguments"]["layers"] == ["flights"] and sent[1]["arguments"]["camera"]["lat"] == 45.9

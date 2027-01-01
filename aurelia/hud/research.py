@@ -48,7 +48,7 @@ from ..spatial.storyteller import Story, fresh
 
 from .ambient import PLACE_STORY, SIGN_STORY, Ambient
 from .sightings import ALOFT, VEHICLES, Sightings
-from .targeting import Targeting
+from .targeting import Targeting, without_labels
 from .closeup import Closeups
 from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof, first
@@ -285,7 +285,7 @@ class Research(QObject):
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
                                  name=self._name_moving, check=self._is_one, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
                                  lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates,
-                                 targets=lambda follower: Targeting(follower, spots=self._spots, read=self._read_close, clear=self._unhaze, plate=self._is_a_plate, profile=host.profile.name, emblems=self._find_emblems, nearer=self._look_nearer))
+                                 targets=lambda follower: Targeting(follower, spots=self._spots, read=self._read_close, clear=self._unhaze, plate=self._is_a_plate, street=self._of_the_street, profile=host.profile.name, emblems=self._find_emblems, nearer=self._look_nearer))
         self.ambient = Ambient(self)            # what she does with a playing video by herself
         self._spot_turn = 0
         self._closeups, self._closeups_of = NearLooks(), -1
@@ -1233,6 +1233,11 @@ class Research(QObject):
         found = [one for one in self.nets.writing(strip, 0.5, longest=416, letters=letters, soon=True, fine=height > 1.6 * width) if abs(one.middle[1] - height / 2) < 0.3 * height]
         found.sort(key=lambda one: one.middle[0])
         return (" ".join(one.text for one in found), min(one.score for one in found)) if found else ("", 0.0)
+
+    def _of_the_street(self, text: str) -> str:
+        """A line without the labels of her boxes. Windows keeps them out of every picture; where it cannot, they are read along."""
+        sheet = self.follower.sheet
+        return text if sheet is None or getattr(sheet, "kept_out", False) else without_labels(text)
 
     def _unhaze(self, strips: list, speed: tuple) -> Any:
         """Several pictures of one hazy piece made into a clear one."""

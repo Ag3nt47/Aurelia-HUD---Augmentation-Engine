@@ -177,6 +177,7 @@ class Turns:
         self.on = False
         self.halted: Callable[[], bool] = lambda: False         # whether the video is paused just now: then there is room for one more behind
         self._busy = {True: 0, False: 0}
+        self._short = 0                 # how many wait with something that takes a hundredth of a second
         self._pressing = 0              # how many wait whose answer is about what is on the screen now
         self._free = threading.Condition()
         self._mine = threading.local()
@@ -196,17 +197,30 @@ class Turns:
             self._mine.patient = False
 
     @contextlib.contextmanager
+    def first(self) -> Iterator[None]:
+        """What this thread asks meanwhile is short and comes before all else: one line of lettering used to wait behind looks at whole
+        pictures, and of some twenty boxes in a street hardly one was read in three minutes."""
+        self._mine.first = True
+        try:
+            yield
+        finally:
+            self._mine.first = False
+
+    @contextlib.contextmanager
     def turn(self, soon: bool) -> Iterator[None]:
         if getattr(self._mine, "has", False):           # one within another: it is this thread's turn already
             yield
             return
-        patient = getattr(self._mine, "patient", False)
+        patient, short = getattr(self._mine, "patient", False), soon and getattr(self._mine, "first", False)
         with self._free:
             self._pressing += not patient
+            self._short += short
             try:
-                self._free.wait_for(lambda: not self.on or self._busy[soon] < self.each + (not soon and self.halted()) and not (patient and self._pressing), timeout=20.0)
+                self._free.wait_for(lambda: not self.on or self._busy[soon] < self.each + (not soon and self.halted()) and not (patient and self._pressing)
+                                    and not (soon and not short and self._short), timeout=20.0)
             finally:
                 self._pressing -= not patient
+                self._short -= short
             self._busy[soon] += 1
         self._mine.has = True
         try:

@@ -7,6 +7,7 @@ carried along with every picture by the follower. Drawing is done here too, and 
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -15,6 +16,7 @@ from typing import Any, Callable, Optional
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter, QPen
 
+from .. import quiet
 from ..mind.clearing import cut
 from ..mind.targets import CLEAR, DIM, LINKED, LOGGED, READ, SCAN, Board, Targets
 from ..spatial.widgets import paint
@@ -43,9 +45,11 @@ class Targeting(QObject):
 
     def __init__(self, parent: QObject, *, spots: Callable[[Any, float, list], list], read: Callable[[Any, bool], tuple[str, float]],
                  clear: Optional[Callable[[list, tuple], Any]] = None, plate: Callable[[Board, Any], bool] = lambda board, carrier: False, profile: str = "balanced",
-                 emblems: Optional[Callable[[Any, float, list], list[tuple]]] = None, nearer: Optional[Callable[[Any, float, list, list], list[tuple]]] = None) -> None:
+                 emblems: Optional[Callable[[Any, float, list], list[tuple]]] = None, nearer: Optional[Callable[[Any, float, list, list], list[tuple]]] = None,
+                 street: Callable[[str], str] = str) -> None:
         super().__init__(parent)
         self._spots, self._read, self._clear, self._plate, self.every = spots, read, clear, plate, SPOTS_EVERY.get(profile, 0.5)
+        self._street = street                   # of what was read, what is not one of her own labels
         self._emblems, self.emblems_every = emblems, EMBLEMS_EVERY.get(profile, 3.0)
         self._nearer, self.nearer_every = nearer, NEARER_EVERY.get(profile, 0.5)
         self.targets = Targets()
@@ -144,7 +148,7 @@ class Targeting(QObject):
                         return
                     grey = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY) if grey is None else grey
                     for key in self.targets.spotted(grey, [tuple(v * follower._scale for v in box)], done, lettering=False):
-                        self.targets.tell(key, text, score)
+                        self.targets.tell(key, self._street(text), score)
             took = time.monotonic() - began
             self._rest(follower, run, max(0.1, self.nearer_every - took, took * (1 / follower.share - 1)))
 
@@ -154,6 +158,10 @@ class Targeting(QObject):
 
     def _focus_on(self, follower: Any, run: int) -> None:
         """Reads what is boxed, each from close by, the largest first."""
+        with quiet.turns.first():
+            self._focus(follower, run)
+
+    def _focus(self, follower: Any, run: int) -> None:
         while run == follower._run:
             newest = self._newest(follower, run, 0.0)
             due = self.targets.due(time.monotonic(), EACH_ROUND) if newest is not None and not follower._chasing else []
@@ -168,10 +176,11 @@ class Targeting(QObject):
                 # The line as it is takes a hundredth of a second, a look at all that is around it thirty times that: one of those
                 # a round, for what the quick one could not read.
                 text, score = self._read(strip.copy(), False)
+                text = self._street(text)
                 if score < 0.82 and one.tries and wide:
                     wide, room = wide - 1, min(w, h)
                     other, good = self._read(cut(full[..., ::-1], (x - 0.5 * room, y - 0.35 * room, w + room, h + 0.7 * room), 0.0).copy(), True)
-                    text, score = (other, good) if good > score else (text, score)
+                    text, score = (self._street(other), good) if good > score else (text, score)
                 elif score < 0.82 and one.tries:
                     self.targets.tell(one.key, text, score)
                     continue                        # its turn for the thorough look comes
@@ -197,7 +206,7 @@ class Targeting(QObject):
             began, text, chance = time.monotonic(), "", 0.0
             try:
                 done = self._clear([strip for _, strip in one.strips], tuple(v / follower._scale for v in one.speed))
-                text, chance = done.text, done.chance
+                text, chance = self._street(done.text), done.chance
                 if text and done.picture is not None:
                     one.strips.insert(0, (9.0, done.picture))           # the clear one is what the person is shown
             except Exception:
@@ -256,6 +265,14 @@ class Targeting(QObject):
         with self.targets.lock:
             return any(one.settled and one.score >= 0.92 and one.box[0] <= box[0] + box[2] / 2 <= one.box[0] + one.box[2] and one.box[1] <= box[1] + box[3] / 2 <= one.box[1] + one.box[3]
                        and box[3] < 1.3 * one.box[3] for one in self.targets.all.values())
+
+
+_LABELS = re.compile(r"\b(?:E ?)?(?:SCAN|CLEARING|LOGGED|LINKED|PLATE)\b")
+
+
+def without_labels(text: str) -> str:
+    """What is left of a line where her own labels could not be kept out of the picture: "SCAN 39" is a 39 beside a label of hers."""
+    return " ".join(_LABELS.sub(" ", text).split())
 
 
 def on_a_head(box: tuple, carriers: list[tuple]) -> bool:

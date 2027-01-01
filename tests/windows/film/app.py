@@ -190,7 +190,7 @@ def started(self, *a, **k):
             at["boxes"] = [[one.state, "" if one.plate or is_plate(one.text) else one.text[:60], *(round(float(area[i % 2] * (i < 2) + v * up)) for i, v in enumerate(one.box))] for one in targeting.targets.boards()] if area and targeting else []
             if at["boxes"] and time.monotonic() - getattr(self, "_film_boxes", 0.0) > 1.0:          # for counting afterwards what had a box, and when
                 self._film_boxes = time.monotonic()
-                note(kind="boxes", boxes=at["boxes"])
+                note(kind="boxes", boxes=at["boxes"], looks=targeting.looks, reads=targeting.reads)
             if at["plates"] != getattr(self, "_film_plates", 0):
                 self._film_plates = at["plates"]
                 note(kind="plates marked", count=at["plates"], on=[t[0] for t in at["things"]][:8])

@@ -29,6 +29,7 @@ LEAST = (9, 7)              # in the picture that is followed: smaller lettering
 TRIES = 4                   # looked at from close by so often, and then it is cleared up
 GROWN = 1.35                # so much larger than when it was given up, it is tried again
 ONCE_SHORT = 0.97           # a number of two figures is easily another one: 33 and 38
+ALONE = 0.95                # one letter or figure alone, and read so twice
 WELL, ONCE = 0.82, 0.93     # read twice as well as this, or once as well as that, it is settled
 FAIR = 0.6
 STRIPS = 6
@@ -68,6 +69,8 @@ class Target(Find):
     @property
     def settled(self) -> bool:
         times = self.said.get(self.text, (0, 0.0))[0]
+        if len(re.sub(r"\W", "", self.text)) == 1:
+            return times >= 2 and self.score >= ALONE        # a post is an "l" and a wheel an "O", and once in a while the reader is sure of it
         return bool(self.text) and (self.score >= (ONCE_SHORT if re.fullmatch(r"\d{1,2}", self.text) else ONCE) or times >= 2 and self.score >= WELL)
 
 
@@ -259,6 +262,12 @@ class Targets(Finds):
         with self.lock:
             return sum(not one.settled and one.state != DIM for one in self.all.values())
 
+    @property
+    def behind(self) -> bool:
+        """Whether a box waits that nobody has looked at from close by."""
+        with self.lock:
+            return any(not one.settled and one.state == SCAN and not one.tries for one in self.all.values())
+
     def heard_at(self, box: tuple, text: str, score: float, at: float, plate: bool = False) -> Optional[str]:
         """This was read there, in a picture taken then. Gives back the key of its box."""
         with self.lock:
@@ -317,7 +326,9 @@ class Targets(Finds):
             one = self.all.get(key)
             if one is None:
                 return
-            if text and "?" not in text and chance >= FAIR:
+            if len(re.sub(r"\W", "", text or one.text)) == 1 and max(chance, one.score) < ALONE:
+                one.state, one.tall_then = DIM, one.box[3]
+            elif text and "?" not in text and chance >= FAIR:
                 one.said[text] = (2, max(chance, WELL))
                 one.text, one.score, one.state = text, max(chance, WELL), READ
             elif one.text and one.score >= 0.75:
@@ -354,7 +365,9 @@ class Targets(Finds):
         x, y = min(o.box[0] for o in group), min(o.box[1] for o in group)
         right, bottom = max(o.box[0] + o.box[2] for o in group), max(o.box[1] + o.box[3] for o in group)
         rows: list[list[Target]] = []
-        for one in sorted(group, key=lambda o: o.box[1] + o.box[3] / 2):
+        # Two boxes on one and the same number say it once.
+        said = [o for n, o in enumerate(group) if not any(o.text and o.text == other.text and _shared(o.box, other.box) > 0.3 for other in group[:n])]
+        for one in sorted(said, key=lambda o: o.box[1] + o.box[3] / 2):
             row = next((row for row in rows if abs(row[0].middle[1] - one.middle[1]) < 0.5 * min(row[0].box[3], one.box[3])), None)
             row.append(one) if row is not None else rows.append([one])
         lines = tuple(filter(None, (" ".join(o.text for o in along(row) if o.text and o.score >= FAIR) for row in rows)))

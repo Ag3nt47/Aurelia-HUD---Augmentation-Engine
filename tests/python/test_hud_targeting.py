@@ -204,3 +204,18 @@ def test_no_box_on_a_face_and_one_on_what_a_person_wears():
     people = [(1, "person", (100.0, 50.0, 80.0, 240.0)), (2, "red car", (300.0, 50.0, 80.0, 60.0))]
     assert on_a_head((125, 65, 30, 12), people)
     assert not on_a_head((115, 130, 50, 20), people) and not on_a_head((320, 55, 30, 12), people) and not on_a_head((60, 60, 160, 20), people)
+
+
+def test_her_own_labels_are_no_lettering_of_the_street():
+    assert targeting.without_labels("SCAN 39 39") == "39 39" and targeting.without_labels("E SCAN") == "" == targeting.without_labels("LOGGED")
+    assert targeting.without_labels("SCANIA R 450") == "SCANIA R 450"
+
+
+def test_what_has_gone_by_waits_for_the_boxes_but_not_for_ever(helper, monkeypatch):  # noqa: F811
+    signs, targets = helper.research.sightings, helper.research.follower.targeting.targets
+    monkeypatch.setattr(type(targets), "behind", property(lambda self: True))
+    assert signs._boxes_wait()
+    signs._waits_since -= 100
+    assert not signs._boxes_wait() and signs._boxes_wait()
+    monkeypatch.setattr(type(targets), "behind", property(lambda self: False))
+    assert not signs._boxes_wait()

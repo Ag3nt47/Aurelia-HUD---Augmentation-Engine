@@ -27,6 +27,7 @@ from ..mind.places import country_name
 from ..mind.sightings import CALLSIGN, SIGN, VEHICLE, Album, Sighting, alike, everyday, flat, garbled
 from ..mind.tongues import Translator
 from ..spatial.storyteller import Story
+from .follow import BOXES_FIRST_S
 from .scan import Row, ScanPanel
 
 log = logging.getLogger("aurelia.hud")
@@ -77,6 +78,7 @@ class Sightings(QObject):
         self.panel.place, self.panel.foot = "left", 1
         self.host.manager.guests.append(self.panel)
         self._wake = threading.Condition()
+        self._waits_since = 0.0
         self.moments = closer.Moments()         # pictures of what went by, to be gone through closely
         self.closely_now = 0                    # how many she is reading at this moment
         self._closer: Optional[threading.Thread] = None
@@ -118,10 +120,25 @@ class Sightings(QObject):
         """Whether she may go on with the kept pictures: while their video is followed, and for a while after."""
         return not self.host.ignoring and (not self._ended or time.monotonic() - self._ended < AFTER_S)
 
+    def _boxes_wait(self) -> bool:
+        """Whether lettering that is in the video right now has not been read yet: that comes before what has gone by. Not for ever."""
+        targeting, now = self.research.follower.targeting, time.monotonic()
+        if targeting is None or not targeting.targets.behind:
+            self._waits_since = 0.0
+            return False
+        self._waits_since = self._waits_since or now
+        if now - self._waits_since > 2 * BOXES_FIRST_S:
+            self._waits_since = 0.0             # one old picture, and then the boxes again
+            return False
+        return True
+
     def _room(self) -> bool:
         """Waits until the processor has room. A video that plays, or a game, never waits for this: on a computer with four cores
         and no graphics card that means she catches up when the video is paused or over."""
         while self._may():
+            if not self._ended and self._boxes_wait():
+                time.sleep(0.3)
+                continue
             if quiet.busy() < ROOM or self.research.follower.still:       # a video that is halted has nothing to stutter
                 return True
             time.sleep(0.6)
@@ -136,7 +153,7 @@ class Sightings(QObject):
         ``beside``: a second reader next to the first, while nothing plays. Two at a time took 2.3 s for each picture, one after the
         other 3.8 s, and the same was read."""
         while not self._ended or self._may() and len(self.moments):
-            moment = self.moments.next() if self._may() and (not beside or self._calm()) and self.research.abilities.has("reader") else None
+            moment = self.moments.next() if self._may() and (self._ended or not self._boxes_wait()) and (not beside or self._calm()) and self.research.abilities.has("reader") else None
             if moment is None:
                 with self._wake:
                     self._wake.wait(0.8)
