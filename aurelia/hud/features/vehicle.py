@@ -26,6 +26,7 @@ from . import Feature
 
 LARGE = 240                 # pixels: from this length on a vehicle nobody pointed at is worth the card
 LARGE_CAR = 420             # and a car, of which there are many and little is to be told
+RESTS_S = 1.5               # the pointer has come to rest on a vehicle after so long
 STAYS_S = 10.0              # one keeps the card at least so long, unless another is locked on to
 UNSEEN_S = 25.0             # and so long after it went by
 GONE_S = 6.0
@@ -56,6 +57,8 @@ class VehicleScan(Feature):
         self.one: Any = None                    # the vehicle in her album that has the card
         self._since = self._asked = self._gone = self._shown_at = 0.0
         self._last: Any = None
+        self._rests_on: Any = None              # the vehicle under the pointer, and since when
+        self._rests_from = 0.0
         self._closed: set[int] = set()          # by the person: these do not come back by themselves
         self._lines: dict[tuple, Optional[lines.Line]] = {}     # what the map said, also that it knew nothing
         self._silent: set[tuple] = set()        # asked, and no answer came: once more in a minute
@@ -126,7 +129,12 @@ class VehicleScan(Feature):
         return one.name if one.name and (vehicles.exact(one.name) or one.name.lower() not in EVERYDAY) else ""
 
     def _choose(self, now: float) -> Any:
-        for one in (self._locked(), self._under_pointer()):
+        rests = self._under_pointer()
+        if rests is not self._rests_on:
+            self._rests_on, self._rests_from = rests, now
+        # What the pointer rests on is what is meant, also when something else was locked on to before.
+        pointed = rests if rests is not None and now - self._rests_from >= RESTS_S else None
+        for one in (pointed, self._locked(), rests):
             if one is not None and id(one) not in self._closed:
                 return one
         if self.one is not None and now - self._since < STAYS_S and not any(one.written.get(LINE) and now - one.last < 2.0 for one in self._known() if not self.one.written.get(LINE)):
@@ -170,7 +178,7 @@ class VehicleScan(Feature):
             chosen = self._choose(now)
             if chosen is not self.one:
                 self._change(chosen, now)
-            elif self.one is not None and not self._asked and now - self.one.last > UNSEEN_S:
+            elif self.one is not None and not self._asked and now - self.one.last > UNSEEN_S and chosen not in (self._locked(), self._under_pointer()):
                 return self._drop()
         if self.one is None:
             return

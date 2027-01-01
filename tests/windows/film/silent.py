@@ -645,6 +645,9 @@ def caught_up(name, wanted, long=40.0):
         if near:
             move(near[1], near[2], 0.9)
         time.sleep(long * 0.6)
+        if not up("aurelia-vehicle", "steps"):          # on a busy computer its card can take a while longer
+            until(lambda: up("aurelia-vehicle", "steps"), 15)
+            time.sleep(4)
         shot(f"halted-{name}-{turn}")
         box = next((where()[k] for k in up("aurelia-vehicle", "steps")), None)
         if box:

@@ -1019,7 +1019,10 @@ class Follower(QObject):
                     with self._lock:
                         by = [(t, self.words(t, closer=False)) for t in self.tracker.shown if not t.lost and t.stays and t.name.lower() not in PEOPLE]
                     for track, words in by:
-                        self.passing(track, full, self._scale, done_at, words)
+                        try:
+                            self.passing(track, full, self._scale, done_at, words)
+                        except Exception:           # one view that goes wrong must not end the looking for all that is still to come by
+                            log.exception("A view of a vehicle could not be kept")
                 took = self._plate_one(full, run) if not self._chasing and self.looks else 0.0
                 with self._fresh:
                     self._fresh.wait_for(lambda: run != self._run, timeout=max(0.15, took * (1 / self.share - 1)))

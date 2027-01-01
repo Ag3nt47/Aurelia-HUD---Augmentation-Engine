@@ -301,3 +301,36 @@ def test_what_the_desktop_and_her_own_windows_say_stands_on_no_train(scan):
 def test_the_gap_in_a_ships_name_that_was_missed():
     from aurelia.mind.lettering import apart
     assert apart("VIKINGLINE") == "VIKING LINE" and apart("AIRLINES") == "AIRLINES" and apart("MOGIANA") == "MOGIANA"
+
+
+def test_a_locked_vehicle_the_finder_lost_keeps_its_card(scan, monkeypatch):
+    """It was dropped as gone and chosen again as locked, every second: the card began anew a hundred times."""
+    one = seen(scan, 1, "grey car", "grey")
+    scan.hud.research.follower.tracker.locked = 1
+    try:
+        scan._look()
+        turn = scan._turn
+        one.last -= 60
+        for _ in range(4):
+            scan._look()
+        assert scan.one is one and scan._turn == turn
+        other = seen(scan, 2, "red car", "red")             # the pointer comes to rest on another
+        monkeypatch.setattr(scan, "_under_pointer", lambda: other)
+        scan._look()
+        assert scan.one is one
+        scan._rests_from -= 2
+        scan._look()
+        assert scan.one is other
+    finally:
+        scan.hud.research.follower.tracker.locked = None
+
+
+def test_a_tag_at_the_edge_of_a_view_is_taken_out_and_ends_nothing(scan, monkeypatch):
+    sightings, follower = scan.hud.research.sightings, scan.hud.research.follower
+    monkeypatch.setattr(follower, "area", (0, 0, 700, 400), raising=False)
+    monkeypatch.setattr(type(follower), "unseen", None, raising=False)
+    for tag in ((10, 80, 60, 20), (10, 0, 60, 20), (0, 0, 200, 96), (10, 95, 60, 20), (10, 300, 60, 20)):
+        monkeypatch.setattr(follower, "tags_lately", lambda taken=None, tag=tag: [tag])
+        view = np.full((96, 200, 3), 90, np.uint8)
+        sightings._without_tags(view, 0, 0, 1.0)
+        assert view.shape == (96, 200, 3)

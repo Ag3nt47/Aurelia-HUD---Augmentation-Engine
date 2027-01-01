@@ -432,7 +432,7 @@ class Sightings(QObject):
             if x1 - x0 < 2 or y1 - y0 < 2:
                 continue
             around = view[max(0, y0 - 4):min(tall, y1 + 4), max(0, x0 - 4):min(wide, x1 + 4)].reshape(-1, 3)
-            edge = [view[y0 - 1, x0:x1]] * (y0 > 0) + [view[y1, x0:x1]] * (y1 < tall)
+            edge = [view[row, x0:x1] for row, there in ((y0 - 1, y0 > 0), (y1, y1 < tall)) if there]
             view[y0:y1, x0:x1] = sum(line.astype(float) for line in edge) / len(edge) if edge else around.mean(axis=0)
 
     # -- looking into them
