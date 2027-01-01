@@ -31,9 +31,10 @@ WELL, ONCE = 0.82, 0.93     # read twice as well as this, or once as well as tha
 FAIR = 0.6
 STRIPS = 6
 TRAIL_S = 4.0
-HISTORY_S = 1.8             # pictures are kept this long: lettering is found in one that is a moment old, and its box is carried on through the rest
+HISTORY_S = 4.0             # pictures are kept this long: lettering is found in one that is a moment old, and its box is carried on through the rest
 HIDDEN_S, LOST_S = 0.35, 1.0        # not followed for so long, a box is not shown; and for so long, it is gone
 CORNERS = 10
+GAP_S = 0.6                 # across more than that nothing is followed
 WINDOW, LEVELS = (17, 17), 3
 UNSEEN, UNSEEN_READ = 6, 12         # looks for lettering that did not see it any more, before its box goes: one that was read is kept for longer
 BARE_S = 20.0               # where nothing turned out to be written, no box is put again for so long
@@ -112,6 +113,8 @@ class Targets(Finds):
             found.append(Target("", TEXT, "", box, at, at, patch.copy(), trail=[(at, box)], points=corners(grey, box)))
         with self.lock:
             since = [one for one in self._past if one[0] > at]
+            if since and since[0][0] - at > GAP_S:      # the look took longer than is remembered: where these are by now, nobody knows
+                found = []
         last, done = grey, at
         for when, picture in since[1::2] + ([since[-1]] if len(since) % 2 else []):      # every other one will do
             carry(last, picture, found, when)

@@ -135,3 +135,13 @@ def test_what_was_read_from_afar_is_read_again_from_near():
     one = targets.all["t1"]
     one.box = (*one.box[:3], one.box[3] * 1.5)
     assert targets.due(3.0) == [one]
+
+
+def test_a_look_that_took_longer_than_is_remembered_boxes_nothing_beside_its_sign():
+    targets = Targets()
+    for n in range(80):
+        targets.next(street(n % 40), 1.0 + n / 10)                                  # the first seconds are forgotten by now
+    targets.spotted(street(), [NUMBER], 1.0)
+    assert not targets.boards()
+    targets.spotted(street(20), [(NUMBER[0] + 20, *NUMBER[1:])], 7.0)
+    assert len(targets.boards()) == 1
