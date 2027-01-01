@@ -19,7 +19,7 @@ from typing import Any, Callable, Iterable, Optional
 import numpy as np
 
 from .. import quiet
-from . import apart, card, scripts
+from . import apart, card, scripts, signs
 from .abilities import Abilities
 
 Box = tuple[int, int, int, int]                 # left, top, width, height
@@ -178,7 +178,7 @@ class Nets:
             chart = self._net("reader", "where.onnx", soon).run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
         if traces is not None:
             traces.append(chart)
-        out, doubtful, there = [], [], []
+        out, doubtful, there, lost = [], [], [], []
         for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
             if len(outline) < 4:
                 continue
@@ -194,11 +194,11 @@ class Nets:
             if float(chart[y:y + h, x:x + w][mask > 0].mean()) < 0.5:
                 continue
             more = 1.5 * a * b / (a + b)
-            there.append(((cx * width / wide, cy * height / tall), ((a + more) * width / wide, (b + more) * height / tall), tilt))
+            there.append(((cx * width / wide, cy * height / tall), ((a + more) * width / wide, (b + more) * height / tall), tilt, (x, y, mask)))
         there.sort(key=lambda one: -one[1][1])              # the largest first: those are looked at, and read the soonest
         if seen is not None and there:
-            seen([Written("", 0.0, *one).box for one in there])
-        for middle, size, tilt in there:
+            seen([Written("", 0.0, *one[:3]).box for one in there])
+        for middle, size, tilt, spot in there:
             if known is not None and known(Written("", 0.0, middle, size, tilt).box):
                 continue
             strip = _cut(picture, middle, size, tilt)
@@ -222,10 +222,23 @@ class Nets:
                 out.append(Written(text, score, middle, size, tilt))
                 if fine and score < SURE:
                     doubtful.append((size[1], len(out) - 1, strip))
-        for tall, n, strip in sorted(doubtful, key=lambda one: -one[0])[:FINE_LINES]:
+            if fine and (score < SURE or len(text) == 1 and size[0] > 1.8 * size[1]):          # one letter cannot be twice as long as it is wide
+                lost.append((min(size), len(out) - 1 if out and out[-1].middle == middle else None, Written(text, score, middle, size, tilt), spot))
+        for _, n, strip in sorted(doubtful, key=lambda one: -one[0])[:FINE_LINES]:
             text, score = self.finer(strip, out[n].score, soon)
             if text:
                 out[n] = replace(out[n], text=text, score=score)
+        # What stands in a column, and boards at the side of the street that are seen from their edge: the largest few are laid out level and read again.
+        slow = [one for one in lost if one[0] >= LEAST_TALL and (one[1] is None or out[one[1]].score < SURE or len(out[one[1]].text) == 1) and (5 < abs(one[2].tilt) or one[2].size[0] < 2.5 * one[2].size[1])]
+        for _, n, one, (x, y, mask) in sorted(slow, key=lambda one: -one[0])[:AGAIN] if self.abilities.has("reader_fine") else ():
+            down, along = np.nonzero(mask)
+            text, score = signs.again(lambda strip: self._line("reader", strip, False, soon), lambda strip: self._line("reader_fine", strip, False, soon), picture, np.stack([(along + x) * width / wide, (down + y) * height / tall], 1))
+            if text and (n is None or score > out[n].score + 0.05 or len(out[n].text) == 1 < len(text)):
+                one = replace(one, text=text, score=score)
+                if n is None:
+                    out.append(one)
+                else:
+                    out[n] = one
         out = [one for one in out if one.score >= least]
         return sorted(out, key=lambda w: (round(w.middle[1] / 12), w.middle[0]))
 
@@ -397,6 +410,7 @@ def _shared(a: Box, b: Box) -> float:
 #: What the quick finder knows, in its order.
 STREET = ((0.0, 0.56, 0.8), (0.44, 1.0, 0.8))         # from, to and how far down: signs do not lie on the road
 DIM = 95                        # of 255: a street in the shade or in the evening
+AGAIN, LEAST_TALL = 3, 14       # so many are straightened and read again, and no smaller ones
 FINE_LINES = 4                  # of one sign, the largest: a menu is not a name
 STUBBY = 3.4                    # a piece no longer than this for its height may be two figures that stand, and not a word that lies
 CLEAR = 0.85                    # read this well, it is not tried the other way up

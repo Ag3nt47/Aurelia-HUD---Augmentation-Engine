@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import quote_plus
+
+import numpy as np
 
 from . import scripts
 from .places import Place, country_name, look_up
@@ -238,6 +240,81 @@ def said(read: list[Sign]) -> str:
             means = one.rows.get("Means", "")
             return words.format(one.text.title() if one.text.isupper() and kind != ROAD else one.text) + (f" It means: {means[:1].lower()}{means[1:]}." if means else "")
     return ""
+
+
+def straightened(picture: np.ndarray, spot: np.ndarray, grow: float = 0.75) -> Optional[np.ndarray]:
+    """A board seen from the side, as from the front: its lettering climbs and grows towards one end, and its letters still stand upright.
+    Turned level by its middle line alone, as for a reading, such letters lean and the ends are cut off. ``spot``: the points of the chart where the lettering stands, x and y."""
+    import cv2
+    if len(spot) < 8:
+        return None
+    left, right = float(spot[:, 0].min()), float(spot[:, 0].max())
+    if right - left < 8:
+        return None
+    part = np.minimum(((spot[:, 0] - left) / (right - left) * 12).astype(int), 11)
+    ends = [(left + (n + 0.5) * (right - left) / 12, spot[part == n, 1].min(), spot[part == n, 1].max()) for n in range(12) if (part == n).any()]
+    if len(ends) < 3:
+        return None
+    x, over, under = np.array(ends).T
+    top, bottom = np.polyfit(x, over, 1), np.polyfit(x, under, 1)
+    tall = [float(np.polyval(bottom, at) - np.polyval(top, at)) for at in (left, right)]
+    middle, wide = sum(tall) / 2, right - left
+    if min(tall) < 3 or max(tall) > 4 * min(tall):
+        return None
+    room = grow * wide * middle / (wide + middle)           # the chart marks the middle of the letters: the strip is larger
+    a, b = left - min(room, 0.6 * tall[0]), right + min(room, 0.6 * tall[1])         # no further beyond the low end, which would be drawn out the most
+    near, far = (max(1.0, room * float(np.polyval(bottom, at) - np.polyval(top, at)) / middle) for at in (a, b))
+    corners = np.array([[a, np.polyval(top, a) - near], [b, np.polyval(top, b) - far], [b, np.polyval(bottom, b) + far], [a, np.polyval(bottom, a) + near]], np.float32)
+    high, long = max(8, round(max(tall) + 2 * max(near, far))), max(8, round(b - a))
+    return cv2.warpPerspective(picture, cv2.getPerspectiveTransform(corners, np.array([[0, 0], [long, 0], [long, high], [0, high]], np.float32)), (long, high), borderMode=cv2.BORDER_REPLICATE)
+
+
+def laid_out(column: np.ndarray, letters: int) -> np.ndarray:
+    """Letters that stand below each other, side by side: a reader of lines reads them then."""
+    import cv2
+    tall, wide = column.shape[:2]
+    side = max(8, round(max(wide, tall / letters)))
+    return np.hstack([cv2.resize(column[round(n * tall / letters):max(round(n * tall / letters) + 1, round((n + 1) * tall / letters))], (side, side), interpolation=cv2.INTER_CUBIC) for n in range(letters)])
+
+
+#: So sure must the second look be, and so much wider is a board drawn that is seen from the side: its letters stand close.
+AGAIN, WIDER = 0.72, (1.5, 3.0)
+
+
+def again(quick: Callable[[np.ndarray], tuple[str, float]], slow: Callable[[np.ndarray], tuple[str, float]], picture: np.ndarray, spot: np.ndarray) -> tuple[str, float]:
+    """Lettering the level reading made nothing of: a column of letters is laid out as a line, and a board at the side of the street is turned to the front.
+    ``quick`` and ``slow`` read one level strip. The quick reader says which way of laying it out is the right one, and the slow one reads that one alone:
+    it takes a hundred times as long. ("", 0) when this gives nothing that is sure enough."""
+    import cv2
+    left, top, right, bottom = *spot.min(0), *spot.max(0)
+    wide, tall = right - left, bottom - top
+    ways: list[tuple[float, str, int, np.ndarray]] = []            # how sure, what it says, how many letters it has to have, and the strip
+    if tall > 1.6 * wide:
+        room = 0.75 * wide * tall / (wide + tall)
+        column = picture[max(0, int(top - room)):int(bottom + room) + 1, max(0, int(left - room)):int(right + room) + 1]
+        about = column.shape[0] / max(1, column.shape[1])
+        for letters in sorted({max(2, round(about * much)) for much in (0.9, 1.15, 1.5)}):
+            strip = laid_out(column, letters)
+            text, score = quick(strip)
+            ways.append((score - 0.3 * (len(text) != letters), text, letters, strip))
+    elif (front := straightened(picture, spot)) is not None:
+        for much in WIDER:
+            strip = cv2.resize(front, (round(front.shape[1] * much), front.shape[0]), interpolation=cv2.INTER_CUBIC)
+            text, score = quick(strip)
+            ways.append((score, text, 0, strip))
+
+    def fits(text: str, letters: int) -> bool:
+        # As many letters as there are places, or it was cut in the wrong places. Only what is written in squares stands like that.
+        return len(text) == letters and re.fullmatch(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+", text) is not None if letters else len(re.sub(r"\W", "", text)) > 1
+    if not ways:
+        return "", 0.0
+    score, text, letters, strip = max(ways, key=lambda way: way[0])
+    if score < 0.1:
+        return "", 0.0                          # a railing, or the edge of a roof
+    if score < AGAIN + 0.15 or not fits(text, letters):
+        better, good = slow(strip)
+        text, score = (better, good) if good > score or not fits(text, letters) else (text, score)
+    return (text, score) if score >= AGAIN and fits(text, letters) else ("", 0.0)
 
 
 def _the(land: str) -> str:
