@@ -35,8 +35,12 @@ def english() -> frozenset[str]:
         return frozenset(gzip.decompress(raw.read()).decode().split("\n"))
 
 
+#: Letters that are written without a gap, also between them and the English beside them.
+_GAPLESS = "\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f"
+
+
 def words(text: str) -> list[str]:
-    return [word for word in re.findall(r"[^\W_]+(?:['’][^\W_]+)*", text.lower())]
+    return [word for word in re.findall(rf"[{_GAPLESS}]+|[^\W_{_GAPLESS}]+(?:['’][^\W_{_GAPLESS}]+)*", text.lower())]
 
 
 def _bare(word: str) -> str:
@@ -97,6 +101,10 @@ def part(new: str, old: str) -> bool:
         return True
     if any(c.isdigit() for c in new) or len(new) < 3 and new.isascii():
         return False                            # 33 is neither 38 nor a part of 133
+    if re.fullmatch(f"[{_GAPLESS}]+", new) and re.fullmatch(f"[{_GAPLESS}]+", old):
+        # Each of these is a word or half of one, and the reader takes some for others: most of the shorter one in the longer, in the same order.
+        few = min(len(new), len(old))
+        return new in old or old in new or few >= 3 and sum(one.size for one in SequenceMatcher(None, new, old, autojunk=False).get_matching_blocks()) >= 0.6 * few
     if new in old:
         return not known(new) or len(new) >= len(old) - 1               # "PARK" on a door is no scrap of "BRYANTPARK"
     return len(new) >= LEAST and abs(len(new) - len(old)) <= 2 and not (known(new) and known(old)) and SequenceMatcher(None, new, old, autojunk=False).ratio() >= 0.75

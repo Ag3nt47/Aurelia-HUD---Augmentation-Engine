@@ -56,3 +56,11 @@ def test_the_end_of_a_word_at_the_edge_is_told_from_a_short_sign():
     from aurelia.mind.consensus import half
     assert half("KOF") and half("IC") and half("MON") and half("-LO")
     assert not half("BUS") and not half("OPEN") and not half("190") and not half("WIKIPEDIA") and not half("B-2425")
+
+
+def test_chinese_and_english_on_one_sign_are_compared_each_by_itself():
+    from aurelia.mind.consensus import compare, words
+    assert words("貨運航空CHINA CARGO") == ["貨運航空", "china", "cargo"]
+    assert compare("中国货運航 CHINA CARGO", ["B-2425", "貨運航空CHINA CARGO"]).index == 1
+    assert compare("東京駅前", ["東京駅"]) is not None
+    assert compare("小上海香", ["石板烤肉"]) is None and compare("大阪駅", ["京都駅"]) is None
