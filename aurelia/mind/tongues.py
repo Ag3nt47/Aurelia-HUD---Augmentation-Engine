@@ -145,7 +145,7 @@ def _by_strokes() -> dict[str, str]:
 def ordinary(text: str) -> bool:
     """A word any street has, such as a dish or "Exit", and no name: by it nothing can be found on a map."""
     said = plain(text)
-    if said in table() or said in {plain(meaning) for meaning in table().values()} or said.rstrip("s") in ("donut", "doughnut"):
+    if said in table() or script(text) in ("ar", "fa", "ur") and bare(text) in table() or said in {plain(meaning) for meaning in table().values()} or said.rstrip("s") in ("donut", "doughnut"):
         return True
     return bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f]", text)) and bool(by_table(text))
 

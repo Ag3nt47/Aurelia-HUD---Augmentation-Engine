@@ -122,6 +122,14 @@ def test_what_sort_of_place_it_is_stands_first_in_persian_and_arabic():
     assert t.english("گلستان", "IR") is None
 
 
+def test_the_map_has_the_persian_letters_and_the_reader_gave_the_arabic_ones():
+    from aurelia.mind import premises
+    answer = [{"name": "کافه گلستان", "lat": "35.7", "lon": "51.4", "category": "amenity", "type": "cafe", "address": {"city": "Tehran", "country_code": "ir"}}]
+    found = premises.find("كافه گلستان", near=(35.7, 51.4), country="IR", ask=lambda *a, **k: answer)
+    assert found is not None and found.kind == "café"
+    assert premises.find("بيمارستان", near=(35.7, 51.4), country="IR", ask=lambda *a, **k: answer) is None          # a hospital, and not whose
+
+
 def test_no_arabic_translator_is_asked_about_persian():
     """Most of the letters are the same and hardly a word is: what came out of it was never written there."""
     shelf = Shelf()

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any, Callable, Mapping, Optional
 
+from . import scripts
 from .fetch import get_json
 from .tongues import ordinary
 
@@ -89,7 +90,7 @@ def says_whose(name: str) -> bool:
 
 
 def _alike(name: str, theirs: str) -> bool:
-    plain = lambda text: re.sub(r"[\W_]+", "", text.lower())
+    plain = lambda text: re.sub(r"[\W_]+", "", scripts.folded(text.lower()))         # the reader gives the Arabic form of a letter, and the map in Iran has the Persian one
     a, b = plain(name), plain(theirs)
     if not a or not b or a == b:
         return bool(a) and a == b
@@ -178,7 +179,7 @@ def find(name: str, near: Optional[tuple[float, float]] = None, country: str = "
         return None
     read = [one for f in (found if isinstance(found, list) else []) if isinstance(f, dict) and "lat" in f and (one := _read(f, name)) is not None]
     if whole and whole.lower() != name.lower():
-        flat = lambda text: re.sub(r"[\W_]+", "", text.lower())
+        flat = lambda text: re.sub(r"[\W_]+", "", scripts.folded(text.lower()))
         like = lambda one: SequenceMatcher(None, flat(one.name), flat(whole), autojunk=False).ratio()
         read = sorted((one for one in read if flat(one.name) == flat(name) or like(one) >= 0.75), key=like, reverse=True)
     if not read:

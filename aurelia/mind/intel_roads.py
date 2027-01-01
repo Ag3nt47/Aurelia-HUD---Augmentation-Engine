@@ -510,8 +510,9 @@ def _leads(piece: Piece, tools: Tools, lines: Sequence[str]) -> Optional[Finding
     if not said.way and not said.far and any(_STATION.fullmatch(line) for line in (*lines, *piece.beside)):
         return None
     near = _middle(piece)
-    # Two names and more, each in two scripts: so a town writes where its roads lead. One pair may be a bank.
-    twice = len(said.names) >= 2 and all(latin and own for latin, own in said.names) and any(street_in(latin)[0] or _town(latin, near, piece.country) for latin, _ in said.names)
+    # Two names and more in two scripts: so a town writes where its roads lead. One pair may be a bank. A lamp may hide one of the four.
+    twice = (len(said.names) >= 2 and all(latin for latin, _ in said.names) and any(scripts.other(line) for line in lines) and not any(tongues.by_table(line) for line in lines)
+             and any(street_in(latin)[0] or _town(latin, near, piece.country) for latin, _ in said.names))
     signed = [bool(said.way), bool(said.far and said.names), bool(said.roads and (said.names or said.towards)), bool(said.out), said.fast, twice]
     if not any(signed):
         if said.roads and not said.names and len(lines) == 1 and re.match(r"(?:I|US|BR|HWY|ROUTE)", said.roads[0]):
@@ -574,4 +575,4 @@ def _fits(near: tuple[float, float], found: There, km: float) -> bool:
     return away <= 1.3 * km + 30 and away >= 0.35 * km - 30
 
 
-__all__ = ["look", "arrow", "limit", "order", "ringed", "street_in", "take_apart"]
+__all__ = ["look", "arrow", "limit", "measured", "order", "ring", "street_in", "take_apart"]

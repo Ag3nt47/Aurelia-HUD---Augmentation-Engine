@@ -121,6 +121,14 @@ def test_names_in_two_scripts_are_one_place_each():
     assert web.asked[0][1]["bounded"] == 1 and set(web.asked[0][1]) >= {"q", "viewbox"}
 
 
+def test_two_names_in_two_scripts_lead_somewhere_also_without_an_arrow():
+    there = dict(country="IR", town="Tehran")
+    for lines in (("گلستان", "Golestan", "کرج", "Karaj"), ("گلستان", "Golestan", "Karaj")):             # one of the four is behind a lamp
+        assert roads.look(piece(*lines, **there), OFF).rows["Leads to"] == "Golestan, Karaj"
+    assert roads.look(piece("بانک گلستان", "Golestan Bank", "Karaj", **there), OFF) is None
+    assert roads.look(piece("گلستان", "Golestan", **there), OFF) is None
+
+
 def test_a_shop_with_an_arrow_or_a_distance_is_left_to_others():
     for lines in (("Pizza →",), ("Döner 200 m",), ("Toiletten →",), ("Edeka 200 m",), ("A5",), ("Parkplatz",), ("Coffee Place",), ("Musterbank",), ("Alexanderplatz", "U2"), ("Haltestelle", "Musterstraße")):
         assert roads.look(piece(*lines), OFF) is None, lines
