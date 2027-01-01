@@ -600,6 +600,8 @@ def test_a_column_stands_still_while_a_hand_is_in_it_and_closes_up_when_the_hand
     assert places() == was
     here[:] = [-500, -500]                                          # the hand has gone
     hud.tidy(); settle()
+    assert hud._settling.isActive() or places() != was              # looked at again by itself in a moment, when it rests there
+    hud.tidy(); settle()
     assert places() != was
 
 
@@ -756,4 +758,33 @@ def test_a_button_does_not_slide_up_when_the_box_over_it_has_less_to_say(app):
         story.under_pointer.clear()                     # Windows has not said so yet
         manager.tidy()
         assert frame.geometry() == was, (tall, frame.geometry())
+    manager.shutdown()
+
+
+def test_a_gap_left_for_what_was_read_is_closed_when_the_pointer_rests_and_not_while_it_travels(app):
+    from aurelia.spatial.scene_manager import SceneManager
+    from aurelia.spatial.storyteller import Story
+    here, line = [870, 60], [(700, 10, 320, 120)]            # a line at the right edge is being read
+    manager = SceneManager(motion=False, screen=QRect(0, 0, 1024, 768), pointer=lambda: QPoint(*here))
+    manager.set_muted(True)
+    manager.room = lambda: (list(line), [])
+    found = Story("aurelia-found-77", "A test")
+    found.actions("do", "Go further", {"enc": "Encyclopedia"})
+    assert manager.handle(found.build(), narrate=False)
+    manager.open_all("aurelia-found-77")
+    manager.tidy()
+    frame = manager.stories["aurelia-found-77"].frames["do"]
+    was = frame.geometry()
+    assert was.y() > 120
+    line.clear()
+    for x in (500, 560, 620):                               # the hand sets out for the button
+        here[:] = [x, 400]
+        manager.tidy()
+        assert frame.geometry() == was, x
+    manager.tidy()                                          # it rests, and not at the column
+    assert frame.geometry().y() < was.y()
+    now = frame.geometry()
+    line[:], here[:] = [tuple(now.getRect())], [300, 300]   # in the way of what is read, it goes at once
+    manager.tidy()
+    assert frame.geometry() != now
     manager.shutdown()

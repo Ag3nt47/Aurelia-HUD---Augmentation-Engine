@@ -1,4 +1,4 @@
-# Films Aurelia on a real Windows desktop. Runs only when the film itself changes.
+# Films Aurelia on a real Windows desktop. Runs only when the film itself changes, or the button rounds do.
 name: film
 on:
   push:

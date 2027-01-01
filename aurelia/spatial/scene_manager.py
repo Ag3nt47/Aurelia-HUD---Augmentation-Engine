@@ -320,6 +320,7 @@ class SceneManager(QObject):
             return besides[screen]
 
         here, strips, near = self._pointer(), {}, False
+        travels = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3
         stands: set[tuple] = set()              # the screens where windows are left where they are in this round
 
         def hand_at(screen: tuple) -> str:
@@ -355,6 +356,13 @@ class SceneManager(QObject):
                     keep, near = [*keep, frame.geometry().getRect()], True
                     stands.add(screen)
                     continue
+                # It left a line free that was being read, and the pointer has just gone from there, perhaps to this very window.
+                # Where it is in nobody's way it waits until the pointer rests: only then the gap is closed.
+                if (not free and travels and frame.isVisible() and frame.height() > 1 and story.sides.get(window.id) and not frame.rolled
+                        and not self.animator.busy(f"{story.scene.storyline_id}/{window.id}") and not any(frame.geometry().intersects(QRect(*box)) for box in keep)):
+                    keep, near = [*keep, frame.geometry().getRect()], True
+                    stands.add(screen)
+                    continue
                 named = story.scene.storyline_id.startswith(NAMED_SIDE)
                 wish = {"primary_left": "left", "secondary_right": "right"}.get(window.slot, "") if named else side_of(story.scene.storyline_id, window.component)
                 on_top = window.component == "map_pin" and not named
@@ -362,7 +370,7 @@ class SceneManager(QObject):
                                     (on_top, story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer, firm=True, top=on_top)
                 columns.setdefault(screen, []).append((piece, (story, window.id, frame)))
         shown = [guest for guest in self.guests if guest.wanted()]
-        moving, self._pointer_was = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3, (here.x(), here.y())
+        moving, self._pointer_was = travels, (here.x(), here.y())
         head = next((guest for guest in shown if not hasattr(guest, "place")), None)
         for guest in sorted(shown, key=lambda guest: getattr(guest, "foot", 0)):
             tall, screen = guest.wanted(), self._screen_for(guest.about()).getRect()
