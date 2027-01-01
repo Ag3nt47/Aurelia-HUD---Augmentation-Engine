@@ -24,6 +24,9 @@ from ..spatial.widgets import paint
 
 NEARER_EVERY = {"lite": 1.2, "balanced": 0.5, "full": 0.3}       # and to look from close by at what most deserves it
 EMBLEMS_EVERY = {"lite": 7.0, "balanced": 3.0, "full": 1.5}     # and for flags and round plates
+#: So much of the time she may look for lettering, on any computer: it stands behind the video and takes turns with the rest of her slow
+#: work, so that more of it is less of the others, and not more in all.
+OFTEN = 0.85
 SPOTS_EVERY = {"lite": 0.9, "balanced": 0.5, "full": 0.25}      # the least time between two looks for lettering
 AGAIN_S = 2.0
 ROOM = 2.4                  # around a piece of lettering, by how tall a line of it is
@@ -116,7 +119,7 @@ class Targeting(QObject):
                 timing.debug("look %d for lettering: %.1f s, %.1f of them waited, %d places", self.looks, took, waited, len(boxes))
             took -= waited                              # waiting for its turn cost the others nothing
             # A halted picture has been looked at all over after a few times.
-            self._rest(follower, run, max(0.08, self.every - took, took * (1 / follower.share - 1), 1.5 if follower.still and self.looks % 4 == 0 else 0.0))
+            self._rest(follower, run, max(0.08, self.every - took, took * (1 / max(follower.share, OFTEN) - 1), 1.5 if follower.still and self.looks % 4 == 0 else 0.0))
 
     def _keep_slipped(self, follower: Any, full: Any, carriers: list) -> None:
         """A snapshot of each sign that was gone from view before it could be boxed: it is read all the same."""

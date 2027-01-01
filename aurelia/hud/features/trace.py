@@ -61,7 +61,7 @@ class PlaneTrace(Feature):
         self._since = self._asked = self._gone = self._shown_at = 0.0
         self._first: Optional[tuple[float, float]] = None
         self._spot: Optional[tuple[float, float]] = None
-        self._now, self._code, self._busy, self._opened, self._heard_at = "", "", False, False, 0.0
+        self._now, self._code, self._busy, self._opened, self._heard_at = "", "", False, "", 0.0        # the globe was opened on the "plane", or over the "place"
         self._last: Any = None
         self._told_by = Whose()                 # who flies it, as open data on aircraft have it
         self._looked_whose = False
@@ -108,7 +108,7 @@ class PlaneTrace(Feature):
         self._turn += 1
         self.plane, self.number, self._since = plane, None, now
         self._first = self._spot = self._last = None
-        self._now, self._code, self._heard_at, self._opened, self._asked, self._shown_at = "", "", 0.0, False, 0.0, 0.0
+        self._now, self._code, self._heard_at, self._opened, self._asked, self._shown_at = "", "", 0.0, "", 0.0, 0.0
         self._told_by, self._looked_whose, self._live, self._around, self._around_at = Whose(), False, Now(), None, 0.0
 
     def _drop(self) -> None:
@@ -284,8 +284,9 @@ class PlaneTrace(Feature):
             step("live", "Live position", "failed" if now else "doing", ". ".join(filter(None, (now, self._live.last[:1].upper() + self._live.last[1:], self._around.words()[:1].upper() + self._around.words()[1:] if self._around is not None else ""))))
         there = bool(looked and self._may() and (self._spot or number.spot))
         sky = bool(looked and not there and self._around is not None and self._may())
-        step("globe", "God's Eye View", "done" if self._opened else "todo" if there or sky or not looked else "skipped",
-             ("open, and following it" if there else "open, over the place in the video") if self._opened else "ready" if there else f"ready: the flights around {self._around.place.name}" if sky else "")
+        is_open = self._opened == "plane" or self._opened == "place" and not there       # it may have taken off since
+        step("globe", "God's Eye View", "done" if is_open else "todo" if there or sky or not looked else "skipped",
+             ("open, and following it" if self._opened == "plane" else "open, over the place in the video") if is_open else "ready" if there else f"ready: the flights around {self._around.place.name}" if sky else "")
         return out
 
     def _put(self, now: float) -> None:
@@ -361,7 +362,12 @@ class PlaneTrace(Feature):
         """No position, or none that is anybody's business: the globe shows the place in the video, and follows nothing."""
         if self.number is not None and self.number.done and (place := self._filmed()) is not None:
             flying = self._may()                # what flies there now goes with it, for one that could have been followed
-            self.work(lambda: self.hud.research.proof.earth.show(place, flying=flying))
+            plane = self.plane
+
+            def then(shown: Optional[bool]) -> None:
+                if shown and self.plane is plane:
+                    self._opened = self._opened or "place"
+            self.work(lambda: self.hud.research.proof.earth.show(place, flying=flying), then)
 
     def _to_globe(self) -> None:
         if self.number is None or not self.number.done or not self._may():
@@ -385,7 +391,7 @@ class PlaneTrace(Feature):
         def then(found: Optional[tuple[str, str]]) -> None:
             address, said = found or ("", "The globe did not answer.")
             if address:
-                self._opened = True
+                self._opened = "plane"
                 self.hud.guide._open([address])
                 self.say(f"{number.text} on the globe: {said}.")
                 self.hud.research.record.add("plane trace", number=number.text, globe=True)

@@ -271,7 +271,7 @@ def test_the_whole_way_to_the_globe(app, helper, trace, monkeypatch):  # noqa: F
         helper.hear("show that plane in God's Eye View", typed=True)
         assert until(app, lambda: len(opened) == 2, 20)
         last = Globe.asked[-1]["params"]["arguments"]
-        assert "follow" not in last and last["annotations"][0]["label"] == "Last heard here" and last["layers"] == ["flights"]
+        assert "follow" not in last and "annotations" not in last and last["camera"]["altitude_m"] == 40000 and last["layers"] == ["flights"]
         from aurelia.mind.places import Place
         helper.research.proof.earth.show(Place("Somefield", lat=45.7, lon=4.9), flying=True)
         last = Globe.asked[-1]["params"]["arguments"]
@@ -311,3 +311,20 @@ def test_a_number_the_lock_on_read_is_the_aircrafts(app, helper, trace):  # noqa
     sightings.numbered(1, "9N-AIV")                 # what it has already stays
     sightings.numbered(7, "9N-AFX")                 # and nothing is known of a number 7
     assert one.tail == "9N-AIY"
+
+
+def test_the_flights_over_the_place_are_opened_and_the_checklist_says_so(app, helper, trace, monkeypatch):  # noqa: F811
+    filmed_at(monkeypatch, helper)
+    plane(trace, "5Y-XYZ", {"Owner": "Somewhere Air"}, None)
+    trace._look()
+    shown = []
+    monkeypatch.setattr(helper.research.proof, "earth", SimpleNamespace(show=lambda place, flying=False: shown.append(flying) or len(shown) > 1, close=lambda: None, warm=lambda: None))
+    trace._where_it_was_seen()
+    until(app, lambda: len(shown) == 1)
+    until(app, lambda: False, 0.1)
+    assert trace._opened == ""                                  # the globe did not come
+    trace._where_it_was_seen()
+    assert until(app, lambda: trace._opened == "place")
+    assert states(trace)["globe"] == "todo"                     # it is in the air after all: the globe can still go to the plane itself
+    trace._spot = trace.number.spot = None
+    assert states(trace)["globe"] == "done"

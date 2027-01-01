@@ -58,17 +58,30 @@ class Nets:
         self.abilities, self.threads = abilities, threads
         self._held: dict[tuple[str, str, bool], Any] = {}
         self._lock, self._used = threading.RLock(), 0.0
+        self._opening: dict[tuple[str, str, bool], threading.Lock] = {}
         self._views: dict[tuple, tuple[np.ndarray, list, int]] = {}        # each part that was looked at for lettering: how it looked, what was found, and how often that was taken again
         self.unread: deque = deque(maxlen=8)        # lettering that was there and could not be read well: it may be in letters another reader knows
 
     def _net(self, key: str, name: str, soon: bool = False) -> Any:
+        which = key, name, soon
         with self._lock:
             self._used = time.monotonic()
-            if (key, name, soon) not in self._held:
-                path = self.abilities.file(key, name)
-                here = lambda: apart.load(str(path), self.threads, False, quiet.SOON if soon else quiet.LOWEST)      # noqa: E731
-                self._held[key, name, soon] = card.session(path, lambda: apart.session(path, self.threads, soon, here))
-            return self._held[key, name, soon]
+            if which in self._held:
+                return self._held[which]
+            opening = self._opening.setdefault(which, threading.Lock())
+        # Each has a lock of its own: with one for all of them, signs were neither found nor read while the network for clothes was being
+        # opened, and on a busy computer that is half a minute.
+        with opening:
+            with self._lock:
+                if which in self._held:
+                    return self._held[which]
+            path = self.abilities.file(key, name)
+            here = lambda: apart.load(str(path), self.threads, False, quiet.SOON if soon else quiet.LOWEST)      # noqa: E731
+            made = card.session(path, lambda: apart.session(path, self.threads, soon, here))
+            with self._lock:
+                self._used = time.monotonic()
+                self._held[which] = made
+            return made
 
     def rest(self, after_s: Optional[float] = None) -> None:
         """Gives the memory back when nothing was asked for a while."""

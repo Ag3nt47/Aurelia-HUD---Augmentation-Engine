@@ -132,3 +132,29 @@ def test_a_part_in_which_nothing_moves_is_not_looked_at_again_each_time(monkeypa
     street[300:380, 500:620] = 250                              # a sign lights up
     one._spots_in(street, whole, 0.5, False)
     assert len(looks) == 3
+
+
+def test_one_network_that_is_being_opened_holds_up_no_other(monkeypatch):
+    import threading
+    opens, goes_on, made = threading.Event(), threading.Event(), []
+
+    def session(path, make):
+        made.append(path)
+        if path == "clothes":
+            opens.set()
+            assert goes_on.wait(5)
+        return path
+    monkeypatch.setattr(module.card, "session", session)
+    one = Nets(types.SimpleNamespace(file=lambda key, name: key), 1)
+    slow = [threading.Thread(target=one._net, args=("clothes", "x.onnx")) for _ in range(2)]
+    for thread in slow:
+        thread.start()
+    assert opens.wait(5)
+    asked = threading.Thread(target=one._net, args=("reader", "y.onnx"))
+    asked.start()
+    asked.join(2)
+    assert not asked.is_alive()
+    goes_on.set()
+    for thread in slow:
+        thread.join(5)
+    assert sorted(made) == ["clothes", "reader"] and one._net("clothes", "x.onnx") == "clothes"

@@ -102,14 +102,18 @@ def test_only_tools_that_read_are_offered_and_its_panel_tool_is_not(running):
             running.call(refused, {})
 
 
-def test_a_view_looks_the_way_the_camera_looked_with_a_pin_and_street_photos(running):
+def test_a_view_looks_the_way_the_camera_looked_and_a_pin_only_goes_where_neither_height_nor_direction_matters(running):
     url = running.view(36.72035, -118.99531, 275.0, "Highway 180", street=True)
     sent = StandIn.asked[-1]["params"]["arguments"]
     assert url.startswith("http://localhost:") and sent["camera"]["heading_deg"] == 275.0 and sent["camera"]["pitch_deg"] == -28
-    assert sent["annotations"] == [{"type": "pin", "latitude": 36.72035, "longitude": -118.99531, "label": "Highway 180", "color": "cyan"}]
+    assert "annotations" not in sent                    # the globe would fly to the pin, and look elsewhere
     assert sent["street_level"]["provider"] == "panoramax"
     running.view(1.0, 2.0)                           # no direction known: straight down
     assert StandIn.asked[-1]["params"]["arguments"]["camera"] == {"lat": 1.0, "lon": 2.0, "altitude_m": 450.0, "pitch_deg": -90}
+    running.view(36.72035, -118.99531, None, "Highway 180")
+    assert StandIn.asked[-1]["params"]["arguments"]["annotations"] == [{"type": "pin", "latitude": 36.72035, "longitude": -118.99531, "label": "Highway 180", "color": "cyan"}]
+    running.view(36.72035, -118.99531, None, "Highway 180", 120_000.0, layers=("flights",))
+    assert "annotations" not in StandIn.asked[-1]["params"]["arguments"]
 
 
 def test_what_its_sources_say_of_a_spot_and_what_fails_is_left_out(running):

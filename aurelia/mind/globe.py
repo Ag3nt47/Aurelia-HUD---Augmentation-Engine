@@ -364,10 +364,13 @@ class Globe:
 
     # -- for places
     def view(self, lat: float, lon: float, heading: Optional[float] = None, label: str = "", height: float = 450.0, street: bool = False, layers: Sequence[str] = ()) -> str:
-        """The address that opens the globe over a spot, looking the way a camera looked, with a pin on it. ``layers``: what it shows there live."""
+        """The address that opens the globe over a spot, looking the way a camera looked, with a pin on it. ``layers``: what it shows there live.
+
+        The globe flies to a pin by itself and stays 826 m above it, whatever height and direction were asked for (tried). So there is
+        none where either matters: from there no aircraft can be seen, and nobody looks the way the camera did."""
         camera = {"lat": lat, "lon": lon, "altitude_m": height, "pitch_deg": -90 if heading is None else -28, **({"heading_deg": heading % 360} if heading is not None else {})}
         marks = [{"type": "pin", "latitude": lat, "longitude": lon, "label": label[:120] or "Here", "color": "cyan"}]
-        _, data = self.call("show_in_gods_eye_view", {"camera": camera, "annotations": marks, **({"layers": list(layers)} if layers else {}), **({"street_level": {"provider": "panoramax", "lat": lat, "lon": lon}} if street else {})})
+        _, data = self.call("show_in_gods_eye_view", {"camera": camera, **({} if layers or heading is not None else {"annotations": marks}), **({"layers": list(layers)} if layers else {}), **({"street_level": {"provider": "panoramax", "lat": lat, "lon": lon}} if street else {})})
         return str(data.get("url", ""))
 
     def aircraft(self, code: str, at: Optional[tuple[float, float]] = None) -> tuple[str, Optional[tuple[float, float]], str]:
@@ -378,8 +381,7 @@ class Globe:
         row = next((r for r in data.get("aircraft") or data.get("rows") or data.get("results") or next((v for v in data.values() if isinstance(v, list) and v and isinstance(v[0], dict) and "lat" in v[0]), [])
                     if str(r.get("id", "")).lower() == code.lower()), None)
         if row is None and at is not None:
-            _, shown = self.call("show_in_gods_eye_view", {"camera": {"lat": at[0], "lon": at[1], "altitude_m": 40000, "pitch_deg": -60}, "layers": ["flights"],
-                                                           "annotations": [{"type": "pin", "latitude": at[0], "longitude": at[1], "label": "Last heard here", "color": "cyan"}]})
+            _, shown = self.call("show_in_gods_eye_view", {"camera": {"lat": at[0], "lon": at[1], "altitude_m": 40000, "pitch_deg": -90}, "layers": ["flights"]})
             return "not heard by its own source; shown where the other tracker hears it", at, str(shown.get("url", ""))
         if row is None:
             return "not in the air, or not heard there", None, ""

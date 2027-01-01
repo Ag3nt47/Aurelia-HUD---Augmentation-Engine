@@ -153,7 +153,7 @@ jobs:
       - run: python -m pip install -q numpy pydantic httpx PySide6-Essentials opencv-python-headless onnxruntime "tokenizers<1"
       - run: python -u tests/windows/film/intelprobe.py
   lookups:
-    if: "!contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[measure]')"
+    if: "!contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[measure]') && !contains(github.event.head_commit.message, '[silent')"
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -179,7 +179,7 @@ jobs:
       - run: python -u tests/windows/film/stalls.py
         env: {PYTHONUTF8: "1"}
   reads:
-    if: "!contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[measure]')"
+    if: "!contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[measure]') && !contains(github.event.head_commit.message, '[silent')"
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
@@ -195,7 +195,7 @@ jobs:
       - run: python -u tests/windows/film/reads.py
         env: {PYTHONUTF8: "1"}
   film:
-    if: "!contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[measure]')"
+    if: "!contains(github.event.head_commit.message, '[scout]') && !contains(github.event.head_commit.message, '[measure]') && !contains(github.event.head_commit.message, '[silent')"
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:

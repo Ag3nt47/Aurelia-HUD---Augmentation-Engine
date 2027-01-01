@@ -111,17 +111,17 @@ class Earth:
         home = self.host.guide.foresight.atlas.home
         return home, None, home.name if home else ""
 
-    def show(self, place: Optional[Place] = None, *, flying: bool = False) -> None:
+    def show(self, place: Optional[Place] = None, *, flying: bool = False) -> bool:
         """Opens the globe over the place, looking the way the camera looked. ``flying``: from high enough, with the aircraft that are in the air
-        around it now. The globe moves those by itself, from its own source."""
+        around it now. The globe moves those by itself, from its own source. Returns whether it was opened."""
         heading, label, exact = None, place.name if place else "", place is None
         if place is None:
             place, heading, label = self.spot()
         if place is None:
             self.research._say.emit("Which place? Work out where a picture was taken, or name one: show Lisbon on the globe.")
-            return
+            return False
         if not self._have(True):
-            return
+            return False
         with self._busy:
             try:
                 last = self.proof.whereabouts.last
@@ -131,10 +131,11 @@ class Earth:
             except globe.GlobeError as error:
                 log.warning("The globe could not show a place: %s", error)
                 self.research._say.emit(f"The globe did not answer: {str(error)[:120]}")
-                return
+                return False
         self.research.record.add("globe", tool="show_in_gods_eye_view", lat=round(place.lat, 5), lon=round(place.lon, 5), heading=heading)
         self.host.guide._open([url])
         self.research._say.emit(f"On the globe: {label}" + (f", looking {deduce.wind(heading)}." if heading is not None else ", with what is in the air there now." if flying else "."))
+        return True
 
     def aircraft(self, code: str, at: Optional[tuple[float, float]] = None) -> Optional[tuple[str, Optional[tuple[float, float]], str]]:
         """Where an aircraft is, by the globe's source: words, the spot and the address that follows it. Only for one that may be
