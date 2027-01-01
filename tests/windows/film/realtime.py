@@ -20,9 +20,9 @@ import silent  # noqa: E402
 import take  # noqa: E402
 from take import HOME, OUT, SITE  # noqa: E402
 
-COUNT = """<script>const v=document.querySelector('video');let shown=0,late=[],last=0;
+COUNT = """<script>{const v=document.querySelector('video');let shown=0,late=[],last=0;
 const step=(now,m)=>{shown++;if(last)late.push(now-last);last=now;v.requestVideoFrameCallback(step)};v.requestVideoFrameCallback(step);
-setInterval(()=>{const q=v.getVideoPlaybackQuality();fetch('http://127.0.0.1:PORT/',{method:'POST',mode:'no-cors',body:JSON.stringify({at:v.currentTime,total:q.totalVideoFrames,dropped:q.droppedVideoFrames,shown,gap:Math.max(0,...late)})});late=[]},1000)</script>"""
+setInterval(()=>{const q=v.getVideoPlaybackQuality();fetch('http://127.0.0.1:PORT/',{method:'POST',mode:'no-cors',body:JSON.stringify({at:v.currentTime,total:q.totalVideoFrames,dropped:q.droppedVideoFrames,shown,gap:Math.max(0,...late)})});late=[]},1000)}</script>"""
 GOT = []
 
 
