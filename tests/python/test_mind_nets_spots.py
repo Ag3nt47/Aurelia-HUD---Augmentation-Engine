@@ -12,6 +12,11 @@ from aurelia.mind.nets import LOOKS, Nets, _one_each
 WIDE, TALL = 1920, 1080
 
 
+class Forgets(dict):
+    def __setitem__(self, *_):
+        pass
+
+
 def nets(sure=0.97, sign=0.9):
     """The detector here takes for lettering what is white in the picture, and the reader has ``sign`` for whatever it is shown."""
     found = Nets(types.SimpleNamespace(), 1)
@@ -25,6 +30,7 @@ def nets(sure=0.97, sign=0.9):
     def line(reader, strip, turned, soon):
         read.append(strip.shape[:2])
         return ("A", sign) if sign else ("", 0.0)
+    found._views = Forgets()                        # the same picture over and over is looked at each time here
     found._net = lambda *a, **k: types.SimpleNamespace(run=run)
     found._line = line
     return found, asked, read
@@ -111,3 +117,18 @@ def test_a_picture_of_another_size_costs_the_same():
     asked.clear()
     found.spots(np.zeros((2160, 3840, 3), np.uint8), 0)
     assert small == asked and module.SIDE == 640
+
+
+def test_a_part_in_which_nothing_moves_is_not_looked_at_again_each_time(monkeypatch):
+    one, looks = Nets(types.SimpleNamespace(), 1), []
+    monkeypatch.setattr(one, "_chart", lambda piece, scale, soft=0.0: looks.append(1) or np.zeros((32, 32), np.float32))
+    street = np.random.default_rng(2).integers(60, 90, (720, 1280, 3), np.uint8)
+    whole = (0.0, 0.0, 1.0, 1.0)
+    for _ in range(module.KEPT + 1):
+        one._spots_in(street, whole, 0.5, False)
+    assert len(looks) == 1
+    one._spots_in(street, whole, 0.5, False)                    # now and then it is, all the same
+    assert len(looks) == 2
+    street[300:380, 500:620] = 250                              # a sign lights up
+    one._spots_in(street, whole, 0.5, False)
+    assert len(looks) == 3

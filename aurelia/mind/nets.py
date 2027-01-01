@@ -58,6 +58,7 @@ class Nets:
         self.abilities, self.threads = abilities, threads
         self._held: dict[tuple[str, str, bool], Any] = {}
         self._lock, self._used = threading.RLock(), 0.0
+        self._views: dict[tuple, tuple[np.ndarray, list, int]] = {}        # each part that was looked at for lettering: how it looked, what was found, and how often that was taken again
         self.unread: deque = deque(maxlen=8)        # lettering that was there and could not be read well: it may be in letters another reader knows
 
     def _net(self, key: str, name: str, soon: bool = False) -> Any:
@@ -327,6 +328,11 @@ class Nets:
         height, width = picture.shape[:2]
         left, top, right, bottom = round(cut[0] * width), round(cut[1] * height), round(cut[2] * width), round(cut[3] * height)
         piece = picture[top:bottom, left:right]
+        view, small = (cut, round(scale, 3), soft, height, width), _glance(piece)
+        before = self._views.get(view)
+        if before is not None and before[2] < KEPT and _unmoved(before[0], small):
+            self._views[view] = before[0], before[1], before[2] + 1
+            return list(before[1])              # nothing has moved there since: what was found stands there still
         chart = self._chart(piece, scale, soft=max(0.8, 3.0 * max(height, width) / 1920 * scale) if soft else 0.0)
         tall, wide = chart.shape
         across, down = piece.shape[1] / wide, piece.shape[0] / tall
@@ -353,6 +359,10 @@ class Nets:
                 if a > 1.8 * b and LEANS <= abs(lean) <= 45:
                     box = Spot(box, lean, ((a + 2 * grow) * across, (b + 2 * grow) * down))
                 out.append((box, sure if cv2.contourArea(outline) >= 0.6 * a * b else min(sure, CERTAIN - 0.01)))
+        self._views.pop(view, None)
+        self._views[view] = small, list(out), 0
+        while len(self._views) > 24:
+            self._views.pop(next(iter(self._views)))
         return out
 
     def _is_lettering(self, picture: np.ndarray, box: Box) -> bool:
@@ -463,6 +473,18 @@ def _as_wide(picture: np.ndarray, longest: int = 640) -> tuple[int, int]:
     return wide, tall
 
 
+def _glance(piece: np.ndarray) -> np.ndarray:
+    """A part of the picture at a glance, grey and small: enough to see whether anything in it has changed."""
+    import cv2
+    small = cv2.resize(piece[::4, ::4].copy(), (128, 72), interpolation=cv2.INTER_AREA)
+    return small.mean(axis=2).astype(np.float32) if small.ndim == 3 else small.astype(np.float32)
+
+
+def _unmoved(before: np.ndarray, now: np.ndarray) -> bool:
+    """Whether it is the same view still. One sign that lights up, or a car that drives in, is a change of a few of its points."""
+    return int((np.abs(before - now) > MOVED).sum()) < 4
+
+
 class Spot(tuple):
     """A box, left, top, width and height, that also knows how the lettering in it leans, and how long and tall it is along its own line."""
 
@@ -563,6 +585,7 @@ LOOKS = ((_AFAR, (0.0, 0.0, 0.52, 0.45, 1920, False)),
          (_AFAR, (0.48, 0.0, 1.0, 0.45, 1920, False)),
          (_FARTHER, (0.0, 0.4, 0.52, 0.85, 1920, False), (0.0, 0.44, 0.56, 1.0, 691, False), (0.44, 0.44, 1.0, 1.0, 691, False)))
 SIDE = 640                      # pixels: how long the side of a near vehicle is shown to the detector
+KEPT, MOVED = 3, 12.0            # so many looks at a part in which nothing moves go by what was found there last; a point is another one by so much of 255
 LEANS = 3.0                     # degrees: what leans less is read as it stands
 CERTAIN = 0.93                  # the detector is as sure as this of nearly everything that can be read, and of half of what is none
 DIM = 95                        # of 255: a street in the shade or in the evening
