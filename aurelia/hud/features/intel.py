@@ -17,6 +17,8 @@ from PySide6.QtCore import QTimer
 
 from ...mind import intel
 from ...mind.commands import Command
+from ...mind.correlate import Seen, ties
+from ...mind.intel_numbers import right_way
 from ...mind.sightings import flat
 from ...mind.targets import LINKED, LOGGED
 from ...spatial.storyteller import Story
@@ -108,7 +110,7 @@ class Intel(Feature):
             self._ask_next.clear()
         if board.plate:
             return                                  # its box says what it says, and nothing else ever does
-        text = board.text.strip()
+        text = right_way(board.text.strip())
         said = flat(text)
         if not said:
             return
@@ -132,7 +134,7 @@ class Intel(Feature):
         carrier = follower.targeting.carrier(follower, board)
         where = research.ambient.where
         video = getattr(research, "_video", None)
-        piece = intel.Piece(board.key, text, tuple(board.lines), board.score, picture, carrier.name.lower() if carrier is not None else "", carrier.number if carrier is not None else 0,
+        piece = intel.Piece(board.key, text, tuple(right_way(line) for line in board.lines), board.score, picture, carrier.name.lower() if carrier is not None else "", carrier.number if carrier is not None else 0,
                             self._called(carrier), self._beside(board, carrier), (where.country if where is not None else "") or getattr(research.ambient, "land", ""),
                             (where.town or where.name) if where is not None and research.ambient.placed else "", (where.lat, where.lon) if where is not None and research.ambient.placed else None,
                             getattr(video, "window", "") or "")
@@ -191,11 +193,7 @@ class Intel(Feature):
         found = intel.look(entry.piece, tools)
         if found is None:
             return None, []
-        try:
-            from ...mind.correlate import ties
-        except ImportError:
-            return found, list(found.ties)
-        return found, [*found.ties, *ties(found, [other.found for other in earlier])]
+        return found, [*found.ties, *ties(found, [Seen(other.found, on=other.piece.carrier_is or other.on) for other in earlier])]
 
     def _known(self, entry: Entry, answer: Any, run: int) -> None:
         self._busy -= 1

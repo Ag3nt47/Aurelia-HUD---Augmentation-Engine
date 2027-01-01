@@ -139,3 +139,8 @@ def test_a_square_code_is_told_and_never_opened():
     picture = cv2.cvtColor(cv2.copyMakeBorder(cv2.resize(code, None, fx=6, fy=6, interpolation=cv2.INTER_NEAREST), 30, 30, 30, 30, cv2.BORDER_CONSTANT, value=255), cv2.COLOR_GRAY2BGR)
     assert look(Piece("t1", "", picture=picture), Tools()).what == "Square code"
     assert read("SALE", picture=np.zeros((60, 200, 3), np.uint8)).what != "Square code"
+
+
+def test_what_need_not_be_turned_round_keeps_its_spaces():
+    from aurelia.mind.intel_numbers import right_way
+    assert right_way("DOBRE PNEUMATIKY") == "DOBRE PNEUMATIKY" and right_way("\u53f8 \u516c \u7f85 \u60e0") == "\u60e0\u7f85\u516c\u53f8"

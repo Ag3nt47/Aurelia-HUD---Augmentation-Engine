@@ -1161,7 +1161,19 @@ class Research(QObject):
         if hasattr(self.nets, "spots"):
             boxes = self.nets.spots(picture, self._spot_turn, carriers)
         else:
-            boxes = self.nets.lettering(picture, 960)
+            # By turns: the left and the right of the street from nearer, for what is small; all of it at a glance, for what is very
+            # large; and the side of a vehicle that is close, whose lettering is not found in the whole picture.
+            turn = self._spot_turn % 4
+            close = sorted((box for _, name, box in carriers if name != "person" and box[2] > 0.25 * width), key=lambda box: -box[2] * box[3])
+            if turn < 2:
+                boxes = self.nets.lettering(picture, 1280, part=turn)
+            elif turn == 2 or not close:
+                boxes = self.nets.lettering(picture, 640 if turn == 2 else 1280)
+            else:
+                x, y, w, h = close[self._spot_turn // 4 % len(close)]
+                left, top = max(0, int(x)), max(0, int(y))
+                side = picture[top:int(y + h) + 1, left:int(x + w) + 1]
+                boxes = [(bx + left, by + top, bw, bh) for bx, by, bw, bh in self.nets.lettering(side, 960)] if min(side.shape[:2]) > 30 else []
         its_own = self.follower.place_check()
         out = []
         for box in boxes:

@@ -15,7 +15,7 @@ import unicodedata
 from functools import lru_cache
 from html import unescape
 from typing import Any, Callable, Iterable, NamedTuple, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 from .deduce import _CALLS, _ENDS
 from .intel import Finding, Piece, Tools
@@ -555,9 +555,9 @@ _ENDS_ZH = ("公司", "酒店", "飯店", "饭店", "商店", "大廈", "大厦"
 
 def right_way(text: str) -> str:
     """A Chinese sign that is written from the right to the left, the way it is read: what would be its last word stands first, and backwards."""
-    text = re.sub(r"\s", "", text)
-    if re.fullmatch(r"[\u4e00-\u9fff]{3,10}", text) and text[:2][::-1] in _ENDS_ZH and text[-2:] not in _ENDS_ZH:
-        return text[::-1]
+    bare = re.sub(r"\s", "", text)
+    if re.fullmatch(r"[\u4e00-\u9fff]{3,10}", bare) and bare[:2][::-1] in _ENDS_ZH and bare[-2:] not in _ENDS_ZH:
+        return bare[::-1]
     return text
 
 
