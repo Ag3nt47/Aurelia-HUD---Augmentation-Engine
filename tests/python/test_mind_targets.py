@@ -201,3 +201,13 @@ def test_one_figure_alone_needs_more_than_one_good_reading_and_a_number_boxed_tw
     targets.cleared("t3", "8", 0.8)
     assert targets.all["t3"].state == DIM
     assert [board.text for board in targets.boards() if "t0" in board.members] == ["39"]
+
+
+def test_two_words_keep_their_gap_when_a_reading_had_it():
+    targets = Targets()
+    key = targets.spotted(street(), [NUMBER], 1.0)[0]
+    for text in ("VIKINGLINE", "VIKING LINE", "VIKINGLINE"):
+        targets.tell(key, text, 0.9)
+    assert targets.all[key].text == "VIKING LINE" and targets.all[key].said["VIKING LINE"][0] >= 2 and "VIKINGLINE" not in targets.all[key].said
+    targets.tell(key, "9N-A IY", 0.9)                # a bit of two letters is no word
+    assert "9N-A IY" in targets.all[key].said and targets.all[key].text == "VIKING LINE"

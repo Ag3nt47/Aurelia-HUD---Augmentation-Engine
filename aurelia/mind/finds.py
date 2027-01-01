@@ -54,6 +54,11 @@ class Find:
         """One more reading. It is called what it was read as most often, and of those as what was read best."""
         times, best = self.said.get(text, (0, 0.0))
         self.said[text] = (times + 1, max(best, score))
+        # The reader often drops the gap between two words, and never puts one between two whole words where there is none.
+        for apart in [one for one in self.said if re.fullmatch(r"[^\W\d_]{3,}( [^\W\d_]{3,})+", one)]:
+            if (together := self.said.pop(apart.replace(" ", ""), None)) is not None:
+                some, well = self.said[apart]
+                self.said[apart] = (some + together[0], max(well, together[1]))
         self.text, (_, self.score) = max(self.said.items(), key=lambda item: item[1])
 
     @property
