@@ -27,6 +27,7 @@ from ..mind.eyes import DOUBTED, LONG
 from ..mind.finds import PLATE, Finds, describe, is_vehicle, plate_again, plate_among, plate_on, plate_view, same_plate
 from ..mind.flight import FLIES, Flights, flies
 from ..mind.nets import Seen
+from . import targeting
 from ..mind.tracks import fits, meant, Rounds, Track, Tracker
 from ..reticle import space
 from ..reticle.window import glass, keep_out_of_captures
@@ -123,6 +124,8 @@ class _Sheet(QWidget):
         self.tokens = tokens
         self.things: list[tuple[int, str, QRectF]] = []
         self.marks: list[tuple[str, str, str, QRectF, bool]] = []         # signs and number plates: key, kind, what stands beside it, where, whether she is on it
+        self.boards: list[tuple[str, str, str, QRectF, bool]] = []       # every piece of lettering: key, how far she is with it, what it says, where, whether it is a plate
+        self.motion = True
         self.locked: Optional[int] = None
         self.held: Optional[int] = None                     # the reticle itself is on this one, and draws it
         self.note = ""
@@ -130,6 +133,7 @@ class _Sheet(QWidget):
         self.mark: Optional[_Mark] = None
         self._shown: tuple = ()
         self._places: dict[Any, tuple] = {}                 # of each that is drawn: how it looks and the room it takes, to paint only what changed
+        self._placed: list[tuple] = []
         self._way = QRectF()
         self.tags: list[tuple[int, int, int, int]] = []       # where her own words stand under the signs, on the screen in pixels: they are not read as signs
         self.drawn: tuple[tuple[float, list], ...] = ()       # where all her words stood, over what she follows too, each time they were drawn lately. Replaced whole and never changed: the reader's thread looks at it
@@ -148,7 +152,8 @@ class _Sheet(QWidget):
     def renew(self) -> None:
         """Paints again what changed. A sheet over the whole screen is dear to paint, and a video goes on under it."""
         shown = ([(number, text, rect.toRect().getRect()) for number, text, rect in self.things], self.locked, self.held, self.note,
-                 [(key, text, rect.toRect().getRect(), held) for key, _, text, rect, held in self.marks])
+                 [(key, text, rect.toRect().getRect(), held) for key, _, text, rect, held in self.marks],
+                 [(key, state, text, rect.toRect().getRect(), targeting.step(state, time.monotonic(), self.motion)) for key, state, text, rect, _ in self.boards])
         before, self._way = self._way, QRectF()
         if self.ball:
             points = QPolygonF([QPointF(*point) for point in [*self.ball["came"][-24:], *self.ball["goes"]]])
@@ -184,6 +189,13 @@ class _Sheet(QWidget):
             wide, high = small.horizontalAdvance(words) + 10, small.height() + 2
             tag = QRectF(max(0.0, min(rect.left() - 3, self.width() - wide)), min(rect.bottom() + 4, self.height() - high), wide, high)
             out[key] = ((words, held, rect.toRect().getRect()), rect.adjusted(-7, -7, 7, 7).united(tag.adjusted(-2, -2, 2, 2)).toAlignedRect())
+        # Words that would stand on another's are left out, and the box is there all the same.
+        self._placed = targeting.places(self.tokens, (self.width(), self.height()), self.boards, [])
+        now = time.monotonic()
+        for key, state, said, rect, tag, plate in self._placed:
+            room = rect.adjusted(-8, -8, 8, 8)
+            out[key] = ((state, said, rect.toRect().getRect(), tag.toRect().getRect() if tag is not None else None, targeting.step(state, now, self.motion)),
+                        (room.united(tag.adjusted(-2, -2, 2, 2)) if tag is not None else room).toAlignedRect())
         return out
 
     def _words(self, number: int, text: str) -> str:
@@ -254,6 +266,8 @@ class _Sheet(QWidget):
             painter.setPen(paint.color(amber if held or kind == PLATE else accent, 1.0))
             painter.drawText(tag, int(Qt.AlignmentFlag.AlignCenter), words)
             tags.append(tag.translated(corner).adjusted(-2, -2, 2, 2))
+        targeting.draw(painter, self.tokens, self._placed, time.monotonic(), self.motion)
+        tags.extend(tag.translated(corner).adjusted(-2, -2, 2, 2) for _, _, _, _, tag, _ in self._placed if tag is not None)
         now, places, drawn = time.monotonic(), space.rects_to_pixels(tags + over), self.drawn       # in the screen's own pixels, as the picture that is read has them
         self.tags = places[:len(tags)]
         if not drawn or drawn[-1][1] != places:
@@ -430,7 +444,8 @@ class Follower(QObject):
                  own: Callable[[], list] = list, valid: Callable[[], bool] = lambda: True, screen: Optional[Callable[[], Any]] = None,
                  name: Optional[Callable[[Any, str, frozenset], tuple[str, int]]] = None, pointer: Optional[Callable[[], tuple[float, float, float]]] = None,
                  read: Optional[Callable[[Any], None]] = None, close: Optional[Callable[[Any], list]] = None,
-                 check: Optional[Callable[[Any, str], Optional[bool]]] = None, lettering: Optional[Callable[[Any], list]] = None, plates: Optional[Callable[[Any], Optional[list]]] = None) -> None:
+                 check: Optional[Callable[[Any, str], Optional[bool]]] = None, lettering: Optional[Callable[[Any], list]] = None, plates: Optional[Callable[[Any], Optional[list]]] = None,
+                 targets: Optional[Callable[["Follower"], "targeting.Targeting"]] = None) -> None:
         super().__init__(parent)
         self.tokens, self._find, self._study, self._own, self._valid, self._screen = tokens, find, study, own, valid, screen
         self._name, self._pointer, self._read = name, pointer, read
@@ -439,6 +454,8 @@ class Follower(QObject):
         self._close = close                     # the thorough finder, for a piece of the picture at a time
         self._lettering = lettering             # where something is written on a piece of the picture, and not what
         self._plates = plates                   # where number plates are on a piece of the picture, and how sure. None from it: she has no plate finder
+        self.targeting = targets(self) if targets is not None else None         # a box on every piece of lettering, from the moment it is seen
+        self.motion = True
         self.finds = Finds()                    # the signs it goes by, carried from picture to picture
         self.plates: dict[int, tuple] = {}      # number of the car it was found on -> where a number plate is in the picture, carried along from each to the next. Never what it says
         # For each car: how many looks it has had since two last agreed on its plate, when the last one was, the one find that waits for a second look to agree (carried along too), and how wide the car was then.
@@ -493,6 +510,7 @@ class Follower(QObject):
         self._taken_at: Optional[tuple[int, float, float]] = None       # what the pointer took last, and where it was when it was last on that
         self._moved = 0.0
         self.looks, self.frames, self.began = 0, 0, 0.0
+        self._boards_as: list[tuple] = []
         self._as_of, self._shown_as, self._marked_as = 0.0, [], []       # what the last picture showed, when, and which way each one goes
         self._glide = QTimer(self)
         self._glide.setTimerType(Qt.TimerType.PreciseTimer)
@@ -548,6 +566,7 @@ class Follower(QObject):
         self.flights, self.ball, self._ball_at, self._chasing = Flights(), None, 0.0, False
         self._scale = min(1.0, WIDEST / max(area[2], area[3], 1))
         self.sheet = _Sheet(self.tokens, space.from_pixels(area))
+        self.sheet.motion = self.motion
         no_full_screen_app(self.sheet)
         self.sheet.show()
         keep_out_of_captures(self.sheet)
@@ -563,6 +582,9 @@ class Follower(QObject):
             self._threads.append(threading.Thread(target=self._keep_on, args=(self._run,), name="aurelia-keeper", daemon=True))
         if self._plates is not None or self._lettering is not None:
             self._threads.append(threading.Thread(target=self._plates_on, args=(self._run,), name="aurelia-plates", daemon=True))
+        if self.targeting is not None:
+            self.targeting.begin()
+            self._threads.extend(self.targeting.threads(self, self._run))
         for thread in self._threads:
             quiet.start(thread)
 
@@ -782,6 +804,14 @@ class Follower(QObject):
                     marks = [(one.key, one.kind, describe(one), one.box, one.held, one.speed) for one in self.finds.shown]
                     marks += [(f"plate{number}", PLATE, self.plate_text(number) or "PLATE", box, False, next((t.speed for t in self.tracker.tracks if t.number == number), (0.0, 0.0))) for number, box in self.plates.items()]
                     locked = self.tracker.locked
+                boards: list = []
+                if self.targeting is not None:
+                    self.targeting.targets.next(self._grey, began)
+                    boards = self.targeting.shown()
+                    # One box for one thing: the plate's own, and the one of the sign she has taken hold of, stand for what is written there.
+                    firm = [box for _, kind, _, box, held, _ in marks if kind == PLATE or held]
+                    boards = [one for one in boards if not any(_inside(one[3], box) for box in firm)]
+                    marks = [one for one in marks if one[1] == PLATE or one[4]]
                 hidden = getattr(screen, "unseen", None) if self._beneath is not None else None
                 view = (hidden is not None, sharpness(self._grey), began, full, hidden)
                 with self._fresh:
@@ -797,7 +827,7 @@ class Follower(QObject):
                         if began - since >= EVERY_S:
                             self._keeps, self._moment = self._moment, None
                     self._fresh.notify_all()
-                self._drawn.emit((run, shown, locked, ball, marks, began))
+                self._drawn.emit((run, shown, locked, ball, marks, began, boards))
                 if began - told > 3.0:
                     told = began
                     log.debug("a picture took %.0f ms to take and %.0f ms to follow; %.1f a second so far", 1000 * (taken - began), 1000 * (time.monotonic() - taken), self.frames / max(0.1, began - self.began))
@@ -1396,6 +1426,11 @@ class Follower(QObject):
             one = self.finds.add(grey, kind, text, tuple(v * self._scale for v in box), at, score=score)
         return one.key if one is not None else None
 
+    def heard(self, box: tuple, text: str, score: float) -> None:
+        """What was read in the picture that is read for signs now, and where: its lock-on box says so."""
+        if self.targeting is not None:
+            self.targeting.heard(tuple(v * self._scale for v in box), text, score, self._read_of)
+
     def laid_over(self, box: tuple) -> bool:
         """Whether what was read there, in the video's own picture, is laid over the video: its channel's mark, a clock, a caption."""
         from ..mind.finds import _shared
@@ -1427,8 +1462,8 @@ class Follower(QObject):
         They go along with what they name, so the picture that is read now shows them where they stood when it was taken, not where
         they stand by now: every place they have had since then is given, and the one they had just before."""
         sheet = self.sheet
-        if sheet is None:
-            return []
+        if sheet is None or getattr(sheet, "kept_out", False):
+            return []                           # the desktop leaves them out of every picture: nothing of the street is lost under them
         drawn, since = sheet.drawn, (self._read_of if taken is None else taken) - 0.2
         stood = [tags for at, tags in drawn if at < since][-1:] + [tags for at, tags in drawn if at >= since]
         return list(dict.fromkeys(tag for tags in stood for tag in tags))
@@ -1460,12 +1495,13 @@ class Follower(QObject):
         return None
 
     def _draw(self, work: tuple) -> None:
-        run, shown, locked, ball, marks, self._as_of = work
+        run, shown, locked, ball, marks, self._as_of, boards = work
         if run != self._run or self.sheet is None or not self.area:
             return
         ratio = self.sheet.width() / max(1.0, self.area[2] * self._scale)
         self._shown_as = [(number, text, QRectF(x * ratio, y * ratio, w * ratio, h * ratio), (across * ratio, down * ratio)) for number, text, (x, y, w, h), (across, down) in shown]
         self._marked_as = [(key, kind, text, QRectF(x * ratio, y * ratio, w * ratio, h * ratio), held, (across * ratio, down * ratio)) for key, kind, text, (x, y, w, h), held, (across, down) in marks]
+        self._boards_as = [(key, state, text, QRectF(x * ratio, y * ratio, w * ratio, h * ratio), (across * ratio, down * ratio), plate) for key, state, text, (x, y, w, h), (across, down), plate in boards]
         self.sheet.locked = locked
         self._place()
         if ball:
@@ -1483,6 +1519,7 @@ class Follower(QObject):
         since = time.monotonic() - self._as_of
         self.sheet.things = [(number, text, moved_on(rect, speed, since)) for number, text, rect, speed in self._shown_as]
         self.sheet.marks = [(key, kind, text, moved_on(rect, speed, since), held) for key, kind, text, rect, held, speed in self._marked_as]
+        self.sheet.boards = [(key, state, text, moved_on(rect, speed, since), plate) for key, state, text, rect, speed, plate in self._boards_as]
         self._hold()
 
     def _go_along(self) -> None:
@@ -1514,6 +1551,12 @@ class Follower(QObject):
 def _apart(a: tuple, b: tuple) -> float:
     """How far the middles of two boxes are from each other, in sizes of the larger one."""
     return max(abs(a[0] + a[2] / 2 - b[0] - b[2] / 2), abs(a[1] + a[3] / 2 - b[1] - b[3] / 2)) / max(*a[2:], *b[2:], 1.0)
+
+
+def _inside(small: tuple, large: tuple) -> bool:
+    """Whether most of one box lies in the other."""
+    wide, tall = min(small[0] + small[2], large[0] + large[2]) - max(small[0], large[0]), min(small[1] + small[3], large[1] + large[3]) - max(small[1], large[1])
+    return wide > 0 and tall > 0 and wide * tall > 0.5 * small[2] * small[3]
 
 
 def _in_common(a: tuple, b: tuple) -> float:

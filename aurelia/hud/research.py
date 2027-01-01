@@ -47,6 +47,7 @@ from ..spatial.storyteller import Story, fresh
 
 from .ambient import PLACE_STORY, SIGN_STORY, Ambient
 from .sightings import ALOFT, VEHICLES, Sightings
+from .targeting import Targeting
 from .closeup import Closeups
 from .follow import Follower
 from .proof import ORDERS, STORY as PROOFS, Proof, first
@@ -77,7 +78,7 @@ _OWN_TAG = re.compile(rf"\[(?:info|[a-z]{{3}})\]|\[(?:info|img|vid|ent|obj|btn)\
 _OWN_WORDS = {*COLOURS, *KNOWN_KINDS, "car", "truck", "analyzing", "locked"}       # what her own labels say, where they are in the picture
 _OWN_NOTES = ("analyzing", "analysing")         # what she writes beside a thing while she looks into it
 #: What stands in her own windows, for one that opened just as the picture was taken.
-_CAPTIONS = {"itsays", "inenglish", "onthemap", "language", "sign", "lettering", "aurelia", "inthisvideo", "thisvideo", "inthis", "ontheway", "seenonthe", "vehiclescan", "thevehicle", "seenontheway", "whereitis", "whereisthis", "wherethisis", "gothere", "gofurther", "asseen",
+_CAPTIONS = {"scan", "clearing", "logged", "linked", "knownofit", "standson", "gofurther", "itswebsite", "itsays", "inenglish", "onthemap", "language", "sign", "lettering", "aurelia", "inthisvideo", "thisvideo", "inthis", "ontheway", "seenonthe", "vehiclescan", "thevehicle", "seenontheway", "whereitis", "whereisthis", "wherethisis", "gothere", "gofurther", "asseen",
              "standthereontheglobe", "whattheywear", "findonelikeit", "finditonamap", "howiknow", "nothingbythisnamenearhere", "lookingcloser", "lookingintoit", "asseeninthevideo", "vehicle"}
 #: What the bar at the foot of the desktop says: the search box, the date and the time.
 _TASKBAR = re.compile(r"(?:\W|[QO0]\s?)*(?:type here to )?search$|\d{1,2}[/.]\d{1,2}[/.]\d{4}$|\d{1,2}:\d{2}\s?[AP]M$", re.IGNORECASE)
@@ -278,8 +279,10 @@ class Research(QObject):
         self._listing.timeout.connect(self._list_video)
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
                                  name=self._name_moving, check=self._is_one, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
-                                 lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates)
+                                 lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates,
+                                 targets=lambda follower: Targeting(follower, spots=self._spots, read=self._read_close, clear=self._unhaze, plate=self._is_a_plate, profile=host.profile.name))
         self.ambient = Ambient(self)            # what she does with a playing video by herself
+        self._spot_turn = 0
         self._look_turn = 0             # which part of a street is looked at closely next
         self.sightings = Sightings(self)        # a snapshot of all that comes by in it, and what each turned out to be
         self.sightings.settled.connect(self.ambient._settled)
@@ -1142,6 +1145,57 @@ class Research(QObject):
         seen = fitting(self.eyes.judge(numbers / max(float(np.linalg.norm(numbers)), 1e-6), 24), kind)
         return _as_found(replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but)), kind), kind.lower()
 
+    # -- the lock-on boxes: on the threads of ``targeting``
+    def _spots(self, picture: Any, taken: float, carriers: list) -> list[tuple]:
+        """Where lettering stands in this picture of the video, and nothing of what it says. What is hers, and what lies over the video, is left out."""
+        area = self.follower.area
+        if area is None or self._gone_since or not self.abilities.has("reader"):
+            return []
+        height, width = picture.shape[:2]
+        at_reticle = getattr(getattr(self.host, "reticle", None), "tag_box", None)
+        hers = [tuple(box) for box in list(self.host._boxes) if box[2] * box[3] < 0.9 * area[2] * area[3]] + [*self.follower.tags_lately(taken), *([tuple(at_reticle)] if at_reticle else [])]
+        for x, y, w, h in hers:
+            left, top = int(x - area[0]), int(y - area[1])
+            picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
+        self._spot_turn += 1
+        if hasattr(self.nets, "spots"):
+            boxes = self.nets.spots(picture, self._spot_turn, carriers)
+        else:
+            boxes = self.nets.lettering(picture, 960)
+        its_own = self.follower.place_check()
+        out = []
+        for box in boxes:
+            x, y, w, h = box
+            middle = x + w / 2, y + h / 2
+            if h < 7 or middle[1] > 0.965 * height or its_own is not None and not its_own(*middle):
+                continue                        # the lowest strip is the taskbar's, and what lies over the video is no part of it
+            out.append((max(0, x), max(0, y), min(w, width), min(h, height)))
+        return out
+
+    def _read_close(self, strip: Any, wide: bool) -> tuple[str, float]:
+        """What one piece says: read as the line it is, or, with ``wide``, looked at with what is around it, at whatever angle it stands."""
+        letters = self.sightings.letters()
+        if not wide:
+            return self.nets.line(strip, letters=letters, soon=True)
+        height, width = strip.shape[:2]
+        found = [one for one in self.nets.writing(strip, 0.5, letters=letters, soon=True) if abs(one.middle[1] - height / 2) < 0.3 * height]
+        found.sort(key=lambda one: one.middle[0])
+        return (" ".join(one.text for one in found), min(one.score for one in found)) if found else ("", 0.0)
+
+    def _unhaze(self, strips: list, speed: tuple) -> Any:
+        """Several pictures of one hazy piece made into a clear one."""
+        from ..mind import clearing
+        sharpener = self.abilities.has("sharpener")
+        if hasattr(clearing, "unhaze"):
+            return clearing.unhaze(self.nets, strips, speed, sharpener)
+        return clearing.clear(self.nets, strips[0], sharpener, more=strips[1:])
+
+    @staticmethod
+    def _is_a_plate(board: Any, carrier: Any) -> bool:
+        """Whether it is a car's number plate: that is shown on its box and goes no further."""
+        from ..mind.lettering import PLATED, is_plate
+        return carrier is not None and carrier.name.lower().split()[-1] in PLATED and is_plate(board.text)
+
     def _read_signs(self, picture: Any) -> None:
         """Now and then, while a video plays: the signs it goes by. Number plates of what passes are left alone."""
         if not self.abilities.has("reader"):
@@ -1214,8 +1268,10 @@ class Research(QObject):
                 if one.score >= 0.9 and one.text.strip() not in {str(number) for number, _, _ in list(getattr(self.follower.sheet, "things", ()))}:     # her own small numbers
                     self._figures[round(one.middle[0] / 60), round(one.middle[1] / 40)] = figure, now
                     street.append(one)          # on a tram, or a platform's: it is kept with what it stands on
+                    self.follower.heard(one.box, one.text, one.score)
                 continue
             street.append(one)
+            self.follower.heard(one.box, one.text, one.score)
             if sign := signs.read(one.text):
                 key = self.follower.found(SIGN, sign.text, one.box, picture, shot, one.score)       # carried along from now on, and taken hold of when its turn comes
                 if key is None and self.follower.laid_over(one.box):
