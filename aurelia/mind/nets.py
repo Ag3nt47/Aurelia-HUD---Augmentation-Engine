@@ -6,6 +6,7 @@ first wanted and let go after a while without it.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import threading
@@ -21,6 +22,8 @@ import numpy as np
 from .. import quiet
 from . import apart, card, scripts, signs
 from .abilities import Abilities
+
+log = logging.getLogger(__name__)
 
 Box = tuple[int, int, int, int]                 # left, top, width, height
 
@@ -76,12 +79,23 @@ class Nets:
                 if which in self._held:
                     return self._held[which]
             path = self.abilities.file(key, name)
-            here = lambda: apart.load(str(path), self.threads, False, quiet.SOON if soon else quiet.LOWEST)      # noqa: E731
-            made = card.session(path, lambda: apart.session(path, self.threads, soon, here))
+            made = card.session(path, lambda: self._on_processor(path, soon))
             with self._lock:
                 self._used = time.monotonic()
                 self._held[which] = made
             return made
+
+    def _on_processor(self, path: Path, soon: bool) -> Any:
+        """Opened for the processor. The finder of lettering has a lighter build for that, which takes half the time there and finds the
+        same; a graphics card is quicker with the whole one. Where the light one cannot be opened, the whole one does."""
+        def opened(file: Path) -> Any:
+            return apart.session(file, self.threads, soon, lambda: apart.load(str(file), self.threads, False, quiet.SOON if soon else quiet.LOWEST))
+        if path.name == WHERE and LIGHT.is_file():
+            try:
+                return opened(LIGHT)
+            except Exception as error:          # the library's own kinds of error, and it has many
+                log.warning("The light finder of lettering could not be opened: %s", error)
+        return opened(path)
 
     def rest(self, after_s: Optional[float] = None) -> None:
         """Gives the memory back when nothing was asked for a while."""
@@ -589,6 +603,7 @@ def _shared(a: Box, b: Box) -> float:
 
 #: What the finder was taught to look for, in its order.
 #: What the quick finder knows, in its order.
+WHERE, LIGHT = "where.onnx", Path(__file__).resolve().parents[1] / "data" / "where8.onnx"      # see tools/build_where8.py
 STREET = ((0.0, 0.56, 0.8), (0.44, 1.0, 0.8))         # from, to and how far down: signs do not lie on the road
 #: The looks of ``spots``, by turns: left, top, right and bottom of a cut, how long the whole picture would be at its scale, and whether it is
 #: sharpened, which helps from afar only. Corners across from each other come one after the other, and the road is left to the look from afar.

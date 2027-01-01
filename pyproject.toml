@@ -74,7 +74,7 @@ aurelia-noca = "aurelia.providers.noca:main"
 include = ["aurelia*"]
 
 [tool.setuptools.package-data]
-"*" = ["*.license", "*.toml", "*.manifest", "*.gz", "*.npz", "*.tsv", "signwords.txt", "stallwords.txt"]
+"*" = ["*.license", "*.toml", "*.manifest", "*.gz", "*.npz", "*.tsv", "where8.onnx", "signwords.txt", "stallwords.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

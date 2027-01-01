@@ -399,3 +399,33 @@ def test_what_her_eyes_hold_and_give_back(tmp_path):
             # She really lets go of it. How much Windows takes back at once differs from one computer to the next:
             # 54, 57 and 151 MB were left of 485 to 582 MB in three runs. Two thirds at least, on any of them.
             assert left < max(150, held // 3), line
+
+
+def test_the_light_finder_of_lettering_is_the_quicker_one_on_this_processor(tmp_path):
+    """It is chosen for the processor because it took half the time on one with instructions for 8 bits. Many computers have none."""
+    import platform
+
+    import cv2
+    import numpy as np
+
+    from aurelia.mind import apart, fetch, nets
+    from aurelia.mind.abilities import CATALOGUE
+    files = next(one for one in CATALOGUE if one.key == "reader").files
+    try:
+        fetch.fetch(tmp_path, {nets.WHERE: files[nets.WHERE]}, "")
+    except Exception as error:                  # noqa: BLE001 - no network says nothing about the finder
+        pytest.skip(f"the whole finder could not be fetched: {error}")
+    picture = np.full((540, 960, 3), 200, np.uint8)
+    for n in range(12):
+        cv2.putText(picture, "BAKERY 24", (40 + 300 * (n % 3), 90 + 120 * (n // 3)), cv2.FONT_HERSHEY_DUPLEX, 1.2, (30, 30, 30), 2, cv2.LINE_AA)
+    given = {"x": cv2.resize(picture, (960, 544)).astype(np.float32).transpose(2, 0, 1)[None] / 127.5 - 1}
+    both = {"whole": apart.load(str(tmp_path / nets.WHERE), 2, False), "light": apart.load(str(nets.LIGHT), 2, False)}
+    took = {name: [] for name in both}
+    for turn in range(21):                      # by turns, so that a busy moment meets both
+        for name, network in both.items():
+            began = time.perf_counter()
+            network.run(None, given)
+            took[name].append(1000 * (time.perf_counter() - began))
+    half = {name: sorted(all_[1:])[10] for name, all_ in took.items()}
+    print(f"finder of lettering on {platform.processor()}: whole {half['whole']:.0f} ms, light {half['light']:.0f} ms")
+    assert half["light"] < half["whole"]
