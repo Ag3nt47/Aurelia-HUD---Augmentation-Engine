@@ -1236,11 +1236,8 @@ class Research(QObject):
 
     def _unhaze(self, strips: list, speed: tuple) -> Any:
         """Several pictures of one hazy piece made into a clear one."""
-        from ..mind import clearing
-        sharpener = self.abilities.has("sharpener")
-        if hasattr(clearing, "unhaze"):
-            return clearing.unhaze(self.nets, strips, speed, sharpener, letters=self.sightings.letters())
-        return clearing.clear(self.nets, strips[0], sharpener, more=strips[1:])
+        from ..mind.unhaze import unhaze
+        return unhaze(self.nets, strips, speed, self.abilities.has("sharpener"), letters=self.sightings.letters())
 
     @staticmethod
     def _is_a_plate(board: Any, carrier: Any) -> bool:
