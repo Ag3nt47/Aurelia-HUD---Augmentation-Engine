@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
@@ -43,7 +44,8 @@ class Cleared:
 
 
 def plain(text: str) -> str:
-    return re.sub(r"[^A-Z0-9]", "", text.upper())
+    """Letters and figures alone. An accent is left off, and its letter stays: "Öl" is OL, and was L once."""
+    return re.sub(r"[^A-Z0-9]", "", unicodedata.normalize("NFKD", text).upper())
 
 
 def haze(picture: np.ndarray) -> float:
