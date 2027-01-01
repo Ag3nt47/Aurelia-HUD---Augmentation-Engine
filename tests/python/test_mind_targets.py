@@ -29,6 +29,7 @@ def test_lettering_has_a_box_before_it_is_read():
 
 def test_a_box_goes_along_and_knows_where_it_was():
     targets = Targets()
+    targets.next(street(), 1.0)
     targets.spotted(street(), [NUMBER], 1.0)
     for n in range(1, 7):
         targets.next(street(6 * n), 1.0 + n / 10)
@@ -42,7 +43,8 @@ def test_it_is_looked_at_closely_and_then_cleared_up():
     targets = Targets()
     targets.spotted(street(), [NUMBER], 1.0)
     key, strip = targets.due(2.0)[0].key, np.zeros((20, 30, 3), np.uint8)
-    assert [targets.looked(key, 2.0 + n, strip, n) for n in range(3)] == [False, False, True]
+    targets.tell(key, "3G", 0.5)                                                    # something is written there, but what?
+    assert [targets.looked(key, 2.0 + n, strip, n) for n in range(4)] == [False, False, False, True]
     assert targets.boards()[0].state == CLEAR and not targets.due(9.0)
     targets.cleared(key, "3?", 0.9)
     assert targets.boards()[0].state == DIM and targets.boards()[0].strip is not None
@@ -69,3 +71,67 @@ def test_the_large_ones_have_room_first():
     targets.spotted(rng, [(20 + 60 * (n % 18), 20 + 40 * (n // 18), 30, 12) for n in range(40)], 1.0)
     targets.spotted(rng, [(100, 400, 200, 80)], 1.1)
     assert len(targets.all) == 32 and any(one.box[2] == 200 for one in targets.all.values())
+
+
+def test_where_nothing_is_written_no_box_stays():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER, UPPER], 1.0)
+    bare = next(one.key for one in targets.all.values() if one.box[0] == NUMBER[0])
+    targets.looked(bare, 2.0)
+    targets.looked(bare, 3.0)                                                       # twice from close by, and not one letter
+    assert len(targets.all) == 1
+    targets.spotted(street(), [NUMBER, UPPER], 4.0)
+    assert len(targets.all) == 1 and not targets.gone                               # it is not boxed again either
+
+
+def test_a_box_goes_when_its_lettering_is_not_seen_any_more():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER, UPPER], 1.0)
+    targets.tell(next(one.key for one in targets.all.values() if one.box[0] == NUMBER[0]), "36", 0.99)
+    for n in range(7):
+        targets.spotted(street(), [], 2.0 + n)
+    assert [one.text for one in targets.all.values()] == ["36"]                     # what was read is kept for longer
+    for n in range(7):
+        targets.spotted(street(), [], 10.0 + n)
+    assert not targets.all
+
+
+def test_what_was_found_a_second_ago_is_boxed_where_it_is_by_now_and_as_large():
+    first = cv2.GaussianBlur(street(words=(("HOTEL", 100, 120, 1.6),)), (3, 3), 0)
+    views = [cv2.warpAffine(first, np.float32([[1 + 0.02 * n, 0, 5 * n], [0, 1 + 0.02 * n, 0]]), (640, 240), borderMode=cv2.BORDER_REPLICATE) for n in range(11)]     # the camera comes closer and turns
+    targets = Targets()
+    for n, view in enumerate(views):
+        targets.next(view, 1.0 + n / 10)
+    targets.spotted(views[0], [(96, 78, 150, 48)], 1.0)                             # the look for lettering took a whole second
+    x, y, w, h = targets.boards()[0].box
+    assert abs(x - (96 * 1.2 + 50)) < 6 and abs(y - 78 * 1.2) < 6 and abs(w - 150 * 1.2) < 12
+
+
+def test_a_box_is_not_shown_where_its_lettering_is_gone():
+    targets = Targets()
+    targets.next(street(), 1.0)
+    targets.spotted(street(), [NUMBER], 1.0)
+    for n in range(1, 6):
+        targets.next(np.full((240, 640), 90, np.uint8), 1.0 + n / 10)               # another scene
+    assert not targets.boards()
+
+
+def test_several_smeared_readings_have_the_whole_of_it_between_them():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER], 1.0)
+    for text in ("HILLS TRAMO TOUR", "HILLS TIIMCAR TOUR", "HILLS TRAMCAR TOUH"):
+        targets.tell("t1", text, 0.62)
+    assert not targets.boards()[0].settled
+    targets.tell("t1", "HILLS TRAMCAE TOUN", 0.6)
+    assert targets.boards()[0].settled and targets.boards()[0].text == "HILLS TRAMCAR TOUR"
+
+
+def test_what_was_read_from_afar_is_read_again_from_near():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER], 1.0)
+    targets.tell("t1", "70", 0.95)
+    targets.looked("t1", 1.0)
+    assert not targets.due(3.0)
+    one = targets.all["t1"]
+    one.box = (*one.box[:3], one.box[3] * 1.5)
+    assert targets.due(3.0) == [one]

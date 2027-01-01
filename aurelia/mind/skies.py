@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Callable, Optional
 from urllib.parse import quote
 
@@ -42,6 +43,9 @@ _TYPES = tuple((re.compile(pattern, re.IGNORECASE), codes.split()) for pattern, 
     (r"black ?hawk|\buh-60|seahawk", "H60 S70"), (r"apache|ah-64", "H64"), (r"chinook|ch-47", "H47"), (r"\bh145|ec ?145|bk ?117", "EC45 B145"), (r"\bh135|ec ?135", "EC35"), (r"\bh125|as ?350|ecureuil|écureuil", "AS50"), (r"\bh160", "H160"), (r"aw ?139", "A139"), (r"aw ?109|a109", "A109"),
     (r"bell 407", "B407"), (r"bell 412", "B412"), (r"bell 429", "B429"), (r"bell 206|jetranger", "B06"), (r"robinson r44|\br44", "R44"), (r"robinson r22|\br22", "R22"), (r"robinson r66|\br66", "R66"), (r"sikorsky s-?76", "S76"), (r"sikorsky s-?92", "S92"), (r"super puma", "AS32"),
     (r"cessna.{0,10}(172|skyhawk)", "C172"), (r"cessna.{0,10}(182|skylane)", "C182"), (r"cessna.{0,10}152", "C152"), (r"cessna.{0,10}150", "C150"), (r"cessna.{0,10}208|caravan", "C208"), (r"cirrus.{0,6}sr2", "SR22 SR20"), (r"piper.{0,14}(cherokee|pa-28|archer|warrior)", "P28A"), (r"king ?air", "BE20 B350"), (r"pilatus.{0,6}pc-?12", "PC12"), (r"pilatus.{0,6}pc-?24", "PC24"), (r"diamond da40", "DA40"),
+    (r"twin ?otter|dhc-?6", "DHC6"), (r"(?:do(?:rn|m)ier(?: ?do)?|\bdo)[ -]?228", "D228"), (r"(?:do(?:rn|m)ier(?: ?do)?|\bdo)[ -]?328", "D328 J328"), (r"(?:let|\bl)[ -]?410|turbolet", "L410"), (r"pc-?6\b|turbo[ -]?porter", "PC6T"), (r"beech(?:craft)? 1900", "B190"),
+    (r"jetstream (?:31|32)", "JS31 JS32"), (r"jetstream 41", "JS41"), (r"saab[ -]?340", "SF34"), (r"saab[ -]?2000", "SB20"), (r"(?:britten.norman )?islander|\bbn-?2", "BN2P"), (r"trislander", "TRIS"), (r"dhc-?2|\bbeaver", "DHC2"), (r"dhc-?3\b", "DHC3"),
+    (r"dhc-?7|dash.?7", "DHC7"), (r"antonov.{0,6}2[46]\b|\ban-?2[46]\b", "AN24 AN26"), (r"ilyushin.{0,6}76|\bil-?76", "IL76"), (r"casa.{0,4}212|\bc-?212", "C212"), (r"c-?295", "C295"), (r"embraer.{0,8}1[34][05]|\berj.?1[34][05]", "E135 E145"), (r"embraer.{0,8}120|brasilia", "E120"),
     (r"gulfstream.{0,6}(g?650|vi)", "GLF6"), (r"gulfstream.{0,6}(g?550|v\b)", "GLF5"), (r"citation", "C56X C680 C525"), (r"learjet", "LJ45 LJ60"), (r"antonov.{0,6}124", "A124"), (r"antonov.{0,6}(2|an-2)\b", "AN2"),
 ))
 
@@ -78,7 +82,9 @@ class Aloft:
 #: What the most common ones are called. The trackers give a type by its code.
 CALLED = {"A20N": "Airbus A320neo", "A21N": "Airbus A321neo", "BCS1": "Airbus A220", "BCS3": "Airbus A220", "A332": "Airbus A330", "A333": "Airbus A330", "A339": "Airbus A330neo", "A359": "Airbus A350",
           "A35K": "Airbus A350", "A388": "Airbus A380", "B38M": "Boeing 737 MAX 8", "B39M": "Boeing 737 MAX 9", "B77W": "Boeing 777", "B77L": "Boeing 777", "B772": "Boeing 777", "B744": "Boeing 747", "B748": "Boeing 747",
-          "B752": "Boeing 757", "B763": "Boeing 767", "B788": "Boeing 787", "B789": "Boeing 787", "B78X": "Boeing 787", "AT76": "ATR 72", "DH8D": "Dash 8", "EC45": "Airbus helicopter", "C172": "Cessna 172"}
+          "B752": "Boeing 757", "B763": "Boeing 767", "B788": "Boeing 787", "B789": "Boeing 787", "B78X": "Boeing 787", "AT76": "ATR 72", "DH8D": "Dash 8", "EC45": "Airbus helicopter", "C172": "Cessna 172", "DHC6": "Twin Otter", "D228": "Dornier 228",
+          "D328": "Dornier 328", "L410": "Let L-410", "PC6T": "Pilatus Porter", "B190": "Beechcraft 1900", "JS41": "Jetstream 41", "SF34": "Saab 340", "AT75": "ATR 72", "AT72": "ATR 72", "AT43": "ATR 42", "AT45": "ATR 42", "AT46": "ATR 42",
+          "AS50": "Airbus AS350", "C208": "Cessna Caravan"}
 
 
 def called(code: str) -> str:
@@ -93,7 +99,40 @@ def called(code: str) -> str:
 
 
 def designators(name: str) -> list[str]:
-    return next((codes for pattern, codes in _TYPES if pattern.search(name)), [])
+    return list(_designators(name))
+
+
+@lru_cache(maxsize=4000)
+def _designators(name: str) -> tuple[str, ...]:
+    return next((tuple(codes) for pattern, codes in _TYPES if pattern.search(name)), ())
+
+
+def without_type(text: str) -> str:
+    """Running text with the names of aircraft types taken out: "Boeing 737-800 Some Air" leaves " | Some Air"."""
+    for pattern, _ in _TYPES:
+        text = pattern.sub(" | ", text)
+    return re.sub(r"\b(?:Airbus|Boeing|Embraer|Bombardier|Do(?:rn|m)ier|ATR|Cessna|Antonov|Pilatus|Britten.Norman|De Havilland|Beechcraft|Learjet|Gulfstream|McDonnell Douglas)\b", " | ", text, flags=re.IGNORECASE)
+
+
+@dataclass
+class Last:
+    """Where an aircraft was heard last, of one that is not heard now."""
+
+    at: float                           # seconds since 1970
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    ground: bool = False
+    port: str = ""                      # the airport it is thought to have landed at
+    who: str = ""
+
+    def words(self, now: Optional[float] = None) -> str:
+        where_ = self.port
+        if not where_ and self.lat is not None and self.lon is not None:
+            here, town = Place("here", lat=self.lat, lon=self.lon), nearest(self.lat, self.lon)
+            port = port_at(self.lat, self.lon) if self.ground else None
+            km = distance_km(here, town) if town is not None else 0.0
+            where_ = port.name if port is not None else "" if town is None else town.name if km < 12 else f"{km:,.0f} km {heading(town, here)} of {town.name}"
+        return f"last heard {ago((time.time() if now is None else now) - self.at)}" + (f", at {where_}" if where_ and (self.ground or self.port) else f", over {where_}" if where_ and "km" not in where_ else f", {where_}" if where_ else "")
 
 
 def _number(value: Any) -> Optional[float]:
@@ -151,6 +190,8 @@ class Skies:
 
     def __init__(self, web: Callable[..., Any]) -> None:
         self._web = web
+        self._last: dict[str, tuple[float, Optional[Last]]] = {}        # what was said of where it was heard last, and when that was asked
+        self._names: dict[str, str] = {}                                # airlines by what their flights call themselves: "DLH" -> "Lufthansa"
 
     def _ask(self, how: str, *what: Any) -> tuple[list[Aloft], bool]:
         """Everyone who may know, until one does. And whether anybody answered at all."""
@@ -207,3 +248,56 @@ class Skies:
         here = Place("here", lat=lat, lon=lon)
         found = [one for one in self._ask("near", f"{lat:.4f}", f"{lon:.4f}", max(5, min(250, round(km / 1.852))))[0] if one.shown and one.lat is not None and not one.ground]
         return sorted(found, key=lambda one: distance_km(here, Place("it", lat=one.lat, lon=one.lon)))
+
+    def last(self, hex: str) -> Optional[Last]:
+        """Where an aircraft that is not heard now was heard last, in the last two days. Asked once in ten minutes at most."""
+        hex = hex.lower()
+        if not re.fullmatch(r"[0-9a-f]{6}", hex):
+            return None
+        held = self._last.get(hex)
+        if held is not None and time.monotonic() - held[0] < 600:
+            return held[1]
+        found = None
+        for ask in (self._track, self._landed):
+            try:
+                found = ask(hex)
+            except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+                continue
+            if found is not None:
+                break
+        self._last[hex] = time.monotonic(), found
+        return found
+
+    def _track(self, hex: str) -> Optional[Last]:
+        """The end of its track of today, from the network's own map."""
+        said = self._web(f"https://globe.adsb.lol/data/traces/{hex[-2:]}/trace_full_{hex}.json")
+        if int(_number(said.get("dbFlags")) or 0) & LEFT_OUT:
+            return None
+        row = next((row for row in reversed(said["trace"]) if _number(row[1]) is not None and _number(row[2]) is not None), None)
+        return Last(float(said["timestamp"]) + float(row[0]), float(row[1]), float(row[2]), row[3] == "ground", "", "adsb.lol") if row is not None else None
+
+    def _landed(self, hex: str) -> Optional[Last]:
+        now = int(time.time())
+        rows = self._web("https://opensky-network.org/api/flights/aircraft", {"icao24": hex, "begin": now - 2 * 86400 + 60, "end": now})
+        row = max(rows, key=lambda one: one["lastSeen"], default=None)
+        if row is None:
+            return None
+        code = str(row.get("estArrivalAirport") or "")
+        return Last(float(row["lastSeen"]), ground=bool(code), port=f"the airport {code}" if code else "", who="OpenSky")
+
+    def company(self, call: str) -> str:
+        """The airline that flies under this call sign, or under these two letters: "DLH400" and "LH" are Lufthansa. "" when it is not known."""
+        code = call[:3] if AIRLINE.fullmatch(call) else call
+        if not re.fullmatch(r"[A-Z]{3}|[A-Z0-9]{2}", code):
+            return ""
+        if code not in self._names:
+            try:
+                rows = self._web(f"https://api.adsbdb.com/v0/airline/{quote(code)}")["response"]
+                self._names[code] = next((str(row["name"]) for row in rows if row.get("name")), "") if isinstance(rows, list) else ""
+            except (KeyError, TypeError, AttributeError, ValueError):
+                self._names[code] = ""
+            except OSError as error:
+                if getattr(error, "code", 0) != 404:        # out of reach: it may be told the next time
+                    return ""
+                self._names[code] = ""
+        return self._names[code]

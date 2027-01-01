@@ -1,0 +1,137 @@
+"""The lock-on boxes: seen, boxed, read, made clear, put down and tied, one box for each piece."""
+
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+pytest.importorskip("cv2")
+import cv2  # noqa: E402
+from PySide6.QtCore import QRectF  # noqa: E402
+from PySide6.QtGui import QImage, QPainter  # noqa: E402
+
+from aurelia.hud import targeting  # noqa: E402
+from aurelia.hud.follow import Follower  # noqa: E402
+from aurelia.hud.targeting import Targeting  # noqa: E402
+from aurelia.mind import intel  # noqa: E402
+from aurelia.mind.nets import Seen  # noqa: E402
+from aurelia.mind.targets import CLEAR, DIM, LINKED, READ, SCAN, Board  # noqa: E402
+from aurelia.spatial import themes  # noqa: E402
+from test_hud_assistant import app, helper, until  # noqa: F401, E402 - fixtures
+
+WORDS = (("36", 90, 190, 1.4), ("BIRLA", 330, 90, 0.9), ("XQ", 470, 300, 0.8))
+
+
+class Street:
+    """A car with a number on it, a board, and something nobody can read at first."""
+
+    def __init__(self):
+        back = np.random.default_rng(4).integers(60, 110, (90, 160), np.uint8)
+        self.picture = cv2.cvtColor(cv2.resize(back, (640, 360), interpolation=cv2.INTER_CUBIC), cv2.COLOR_GRAY2RGB)
+        self.n = 0
+        for text, x, y, size in WORDS:
+            cv2.putText(self.picture, text, (x, y), cv2.FONT_HERSHEY_SIMPLEX, size, (250, 250, 250), 3)
+
+    def grab(self, box):
+        self.n += 1
+        picture = self.picture.copy()
+        picture[340:, :40] = self.n % 2 * 200               # something always moves in a video
+        return picture, (box[0], box[1])
+
+    @staticmethod
+    def find(picture):
+        return [Seen("Car", 0.9, (40, 130, 160, 110))]
+
+    @staticmethod
+    def spots(picture, taken, carriers):
+        return [(86, 152, 62, 44), (326, 66, 84, 30), (466, 280, 44, 26)]
+
+
+def reads(strip, wide):
+    """Tells them by their shape: the last one is never read."""
+    time.sleep(0.01)
+    return ("36", 0.99) if strip.shape[1] < 90 and strip.shape[0] > 48 and not wide else ("BIRLA", 0.99) if strip.shape[1] > 90 and not wide else ("X?", 0.5)
+
+
+def follow(app, made, clear=None):  # noqa: F811
+    return Follower(themes.resolve(None), app, find=made.find, study=lambda track, pictures: None, profile="full", screen=lambda: made,
+                    targets=lambda parent: Targeting(parent, spots=made.spots, read=reads, clear=clear, profile="full"))
+
+
+def test_every_piece_has_a_box_and_each_is_read_or_given_up(app):  # noqa: F811
+    made, done, left = Street(), [], []
+    follower = follow(app, made, clear=lambda strips, speed: SimpleNamespace(text="", chance=0.0, picture=None))
+    follower.targeting.settled.connect(lambda board, picture: done.append((board, picture)))
+    follower.targeting.given_up.connect(lambda board, picture: left.append(board))
+    follower.start((0, 0, 640, 360))
+    try:
+        assert until(app, lambda: follower.sheet is not None and len(follower.sheet.boards) == 3, 8)
+        assert until(app, lambda: len(done) == 2 and len(left) == 1, 15)
+        assert {board.text for board, _ in done} == {"36", "BIRLA"} and all(picture.size for _, picture in done)
+        number = next(board for board, _ in done if board.text == "36")
+        assert follower.targeting.carrier(follower, number).name == "Car"
+        assert until(app, lambda: {state for _, state, *_ in follower.sheet.boards} == {READ, DIM}, 5)
+    finally:
+        follower.close()
+
+
+def test_what_is_hazy_is_made_clear_and_then_read(app):  # noqa: F811
+    made, asked = Street(), []
+    follower = follow(app, made, clear=lambda strips, speed: asked.append(len(strips)) or SimpleNamespace(text="XQ", chance=0.9, picture=strips[0]))
+    follower.start((0, 0, 640, 360))
+    try:
+        assert until(app, lambda: any(text == "XQ" and state == READ for _, state, text, _, _ in (follower.sheet.boards if follower.sheet else [])), 15)
+        assert asked and asked[0] >= 2                  # all its pictures together, not one of them
+    finally:
+        follower.close()
+
+
+def test_the_box_is_drawn_also_where_there_is_no_room_for_its_words(app):  # noqa: F811
+    tokens = themes.resolve(None)
+    boards = [(f"t{n}", state, text, QRectF(40, 40 + 12 * n, 90, 10), False) for n, (state, text) in enumerate(((LINKED, "ONE"), (READ, "TWO"), (SCAN, ""), (CLEAR, ""), (DIM, "")))]
+    placed = targeting.places(tokens, (400, 300), boards, [])
+    tags = [tag for _, _, _, _, tag, _ in placed if tag is not None]
+    assert len(placed) == 5 and not any(a.intersects(b) for n, a in enumerate(tags) for b in tags[n + 1:])
+    image = QImage(400, 300, QImage.Format.Format_ARGB32)
+    image.fill(0)
+    painter = QPainter(image)
+    targeting.draw(painter, tokens, placed, 1.0, True)
+    painter.end()
+    assert all(image.pixelColor(36, int(rect.top() - 4)).alpha() > 0 for _, _, _, rect, _, _ in placed)
+
+
+@pytest.fixture
+def room(app, helper, monkeypatch):  # noqa: F811
+    research, one = helper.research, helper.features["intel"]
+    research.follower.area = (0, 0, 640, 360)
+    research.follower.tracker._number = 0
+    one.on = True
+    yield one
+    research.follower.area = None
+
+
+def piece(key, text, plate=False):
+    return Board(key, (10.0, 10.0, 60.0, 20.0), (text,), READ, 0.95, (0.0, 0.0), (key,), 0.0, plate=plate)
+
+
+def test_a_piece_gets_its_window_its_line_and_its_ties(app, helper, room, monkeypatch):  # noqa: F811
+    finding = intel.Finding("Advertisement", "Example Tyres", english="Good tyres", line="It makes tyres.", site="https://example.org", rows={"Home": "Example Town"}, ties=["Also on car 3"])
+    monkeypatch.setattr(intel, "look", lambda asked, tools: finding if asked.text == "DOBRE PNEUMATIKY" else None)
+    room._settled(piece("t1", "DOBRE PNEUMATIKY"), np.full((20, 60, 3), 90, np.uint8))
+    room._settled(piece("t2", "ZZ9"), np.full((20, 60, 3), 90, np.uint8))
+    assert until(app, lambda: room._busy == 0, 5)
+    room._look()
+    assert until(app, lambda: room.story_id() in helper.manager.stories, 5)
+    lines = {row.name: row.line for row in room.rows(set(), 8)}
+    assert "Good tyres" in lines["Example Tyres"] and "Also on car 3" in lines["Example Tyres"] and "ZZ9" in lines
+    opened = []
+    monkeypatch.setattr(helper.guide, "_open", lambda pages, *more: opened.extend(pages))
+    assert room.pressed({"type": "USER_ACTION", "action_id": "site"}) and opened == ["https://example.org"]
+    room._settled(piece("t3", "DOBRE PNEUMATIKY"), None)
+    assert len(room.entries) == 2 and room.entries["dobrepneumatiky"].seen == 2         # the same again is the same line
+
+
+def test_a_number_plate_stands_in_no_log(app, helper, room):  # noqa: F811
+    room._settled(piece("t1", "AB 123", plate=True), np.full((20, 60, 3), 90, np.uint8))
+    assert not room.entries and not room._ask_next

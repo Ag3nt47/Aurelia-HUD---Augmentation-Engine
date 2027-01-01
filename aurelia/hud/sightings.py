@@ -698,6 +698,12 @@ class Sightings(QObject):
         if loose:                               # one line for all of them, below what has a name
             chosen = [*chosen[:room - 1], Sighting(LOOSE, 0, text=" · ".join(loose[:8]))]
         rows = [self._row(one) for one in chosen]
+        # What was locked on to and logged besides: half of the list is its, where there is enough of it.
+        intel = self.host.features.all.get("intel") if getattr(self.host, "features", None) is not None else None
+        if intel is not None and intel.on:
+            here = {flat(one.text) for one in chosen} | {flat(row.name) for row in rows}
+            if more := intel.rows(here, max(room // 2, room - len(rows))):
+                rows = [*rows[:max(0, room - len(more))], *more]
         sheet = self.research.follower.sheet
         # She knows what she may have missed so far, and says so.
         title = f"{TITLE} · {left} picture{'s' if left != 1 else ''} to read" if (left := self.to_read) else TITLE
