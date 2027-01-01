@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Optional
 from urllib.parse import urlsplit
 
+from . import places, premises, tongues
 from .intel import Finding, Piece, Tools
 
 log = logging.getLogger("aurelia.mind")
