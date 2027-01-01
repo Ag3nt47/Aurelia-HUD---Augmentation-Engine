@@ -1237,7 +1237,13 @@ class Research(QObject):
     def _of_the_street(self, text: str) -> str:
         """A line without the labels of her boxes. Windows keeps them out of every picture; where it cannot, they are read along."""
         sheet = self.follower.sheet
-        return text if sheet is None or getattr(sheet, "kept_out", False) else without_labels(text)
+        if sheet is None or getattr(sheet, "kept_out", False):
+            return text
+        text = without_labels(text)
+        said = text.strip()
+        if len(said) >= 3 and said.isdigit() and any(track.number == int(said) for track in list(self.follower.tracker.tracks)):
+            return ""                           # the small number on one of her boxes
+        return "" if self._own_label(said) or _own_note(said) else text
 
     def _unhaze(self, strips: list, speed: tuple) -> Any:
         """Several pictures of one hazy piece made into a clear one."""

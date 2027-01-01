@@ -62,6 +62,7 @@ CHECK_S, MOST_CHECKS = 2.0, 5   # what a second look did not agree with gets ano
 #: So often the signs in it are read, and so long a count is kept once the video is out of sight.
 READ_S, AGAIN_S = 4.0, 180.0
 BEST_S = {False: 0.7, True: 1.4}         # so old the sharpest picture may be that is read; one seen beneath her windows is taken more seldom
+LABELS_LATE_S = 0.5         # so late a picture may still show a label where it was: a busy computer puts on the screen what was drawn a while ago
 BOXES_FIRST_S = 12.0        # so long the whole picture waits at most while there are boxes nobody has read
 READ_EVERY = {"lite": 2.0, "balanced": 1.0, "full": 0.6}       # a street is read this often: a sign is gone in a few seconds
 #: A number plate is carried along with the piece of the car around it, so many times its width and height: by itself it is too small to follow.
@@ -1035,8 +1036,10 @@ class Follower(QObject):
                 while self.targeting is not None and run == self._run and self.targeting.targets.behind and time.monotonic() - began < BOXES_FIRST_S:
                     with self._fresh:
                         self._fresh.wait_for(lambda: run != self._run, timeout=0.3)
+                # Where one such look takes many seconds, the boxes say the same sooner: it comes seldom then, and leaves them the processor.
+                rare = 3 * took if self.targeting is not None and took > 3.0 and not self.still else 0.0
                 with self._fresh:
-                    self._fresh.wait_for(lambda: run != self._run, timeout=max(0.12, READ_EVERY.get(self.profile, READ_S) - took, 0.5 * took * (1 / self.share - 1)))
+                    self._fresh.wait_for(lambda: run != self._run, timeout=max(0.12, rare, READ_EVERY.get(self.profile, READ_S) - took, 0.5 * took * (1 / self.share - 1)))
         except Exception:
             log.exception("What reads the signs in a video stopped")
 
@@ -1469,7 +1472,7 @@ class Follower(QObject):
         sheet = self.sheet
         if sheet is None or getattr(sheet, "kept_out", False):
             return []                           # the desktop leaves them out of every picture: nothing of the street is lost under them
-        drawn, since = sheet.drawn, (self._read_of if taken is None else taken) - 0.2
+        drawn, since = sheet.drawn, (self._read_of if taken is None else taken) - LABELS_LATE_S
         stood = [tags for at, tags in drawn if at < since][-1:] + [tags for at, tags in drawn if at >= since]
         return list(dict.fromkeys(tag for tags in stood for tag in tags))
 
