@@ -13,9 +13,15 @@ class Shelf:
         return Path("/shelf") / key / name
 
 
+@pytest.fixture(autouse=True)
+def not_asked_yet(monkeypatch):
+    monkeypatch.setattr(nets.Nets, "_light", None)
+
+
 @pytest.fixture
 def opened(monkeypatch):
     got = []
+    monkeypatch.setattr(nets, "_quickest", lambda light, whole: [0.06, 0.12])
     monkeypatch.setattr(nets.card, "session", lambda path, on_processor: on_processor())
     monkeypatch.setattr(nets.apart, "session", lambda path, threads, soon, make: got.append(Path(path).name) or "a network")
     return got
@@ -25,7 +31,32 @@ def test_lettering_is_found_with_the_light_network_and_everything_else_is_as_it_
     of = nets.Nets(Shelf(), 2)
     assert of._net("reader", "where.onnx") == "a network"
     of._net("reader", "what.onnx")
-    assert opened == ["where8.onnx", "what.onnx"]
+    assert opened == ["where8.onnx", "where.onnx", "what.onnx"]
+    of._held.clear()
+    of._net("reader", "where.onnx")
+    assert opened[3:] == ["where8.onnx"]                # which one is quicker is asked once
+
+
+def test_a_processor_that_is_slower_with_the_light_network_keeps_the_whole_one(monkeypatch, opened):
+    monkeypatch.setattr(nets.apart, "session", lambda path, threads, soon, make: opened.append(Path(path).name) or Path(path).name)
+    monkeypatch.setattr(nets, "_quickest", lambda light, whole: [0.2, 0.1])
+    of = nets.Nets(Shelf(), 2)
+    assert of._net("reader", "where.onnx") == "where.onnx"
+    of._held.clear()
+    del opened[:]
+    assert of._net("reader", "where.onnx") == "where.onnx" and opened == ["where.onnx"]
+
+
+def test_the_time_of_each_network_is_its_shortest_after_the_first():
+    class Network:
+        def __init__(self, *waits):
+            self.waits = list(waits)
+
+        def run(self, wanted, given):
+            import time
+            time.sleep(self.waits.pop(0))
+    quick, slow = nets._quickest(Network(0.05, 0.03, 0.001, 0.02), Network(0.0, 0.03, 0.02, 0.03))
+    assert 0.001 <= quick < 0.015 < slow < 0.03
 
 
 def test_the_whole_network_steps_in_when_the_light_one_does_not_open(monkeypatch, opened):

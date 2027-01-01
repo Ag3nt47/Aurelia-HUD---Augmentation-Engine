@@ -85,16 +85,28 @@ class Nets:
                 self._held[which] = made
             return made
 
+    _light: Optional[bool] = None               # whether the light finder is the quicker one here; not known yet
+
     def _on_processor(self, path: Path, soon: bool) -> Any:
         """Opened for the processor. The finder of lettering has a lighter build for that, which takes half the time there and finds the
         same; a graphics card is quicker with the whole one. Where the light one cannot be opened, the whole one does."""
         def opened(file: Path) -> Any:
             return apart.session(file, self.threads, soon, lambda: apart.load(str(file), self.threads, False, quiet.SOON if soon else quiet.LOWEST))
-        if path.name == WHERE and LIGHT.is_file():
-            try:
-                return opened(LIGHT)
-            except Exception as error:          # the library's own kinds of error, and it has many
-                log.warning("The light finder of lettering could not be opened: %s", error)
+        if path.name != WHERE or not LIGHT.is_file() or Nets._light is False:
+            return opened(path)
+        try:
+            light = opened(LIGHT)
+            if Nets._light is None:
+                # Processors differ: one without instructions for 8 bits may be slower with it. Each computer is asked once a start.
+                whole = opened(path)
+                took = _quickest(light, whole)
+                Nets._light = took[0] <= took[1]
+                log.info("Finding lettering: %.0f ms with the light network, %.0f ms with the whole one", 1000 * took[0], 1000 * took[1])
+                return light if Nets._light else whole
+            return light
+        except Exception as error:              # the library's own kinds of error, and it has many
+            log.warning("The light finder of lettering could not be used: %s", error)
+            Nets._light = False
         return opened(path)
 
     def rest(self, after_s: Optional[float] = None) -> None:
@@ -481,6 +493,18 @@ def _signs(path: Path) -> list[str]:
             sign = sign[1:-1].replace("''", "'") if sign[0] == "'" else sign[1:-1].replace('\\"', '"').replace("\\\\", "\\")
         out.append(sign)
     return [*out, " "]
+
+
+def _quickest(*networks: Any) -> list[float]:
+    """The shortest time each takes for the same small picture, in seconds. By turns, so that a busy moment meets all of them."""
+    given, took = {"x": np.zeros((1, 3, 384, 640), np.float32)}, [math.inf] * len(networks)
+    for turn in range(4):
+        for n, network in enumerate(networks):
+            began = time.perf_counter()
+            network.run(None, given)
+            if turn:                            # the first one still sets things up
+                took[n] = min(took[n], time.perf_counter() - began)
+    return took
 
 
 def clearer(picture: np.ndarray) -> np.ndarray:

@@ -42,6 +42,6 @@ Union, each as a chart of 48 by 32 fields in nine colours, and how its name read
 
 `where8.onnx` (`tools/build_where8.py`): the network that finds lettering, PP-OCRv5 mobile detector by PaddlePaddle
 (https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx, Apache License 2.0), changed: fifteen of its heaviest layers are in
-8 bits. It is used on the processor only, and the whole one on a graphics card. In 48 looks at six videos that were not used to make it,
+8 bits. It is used on the processor only, where a short trial at the start shows it is the quicker one, and the whole one on a graphics card. In 48 looks at six videos that were not used to make it,
 it took half the time and lost 4 of 451 boxes, none of them one the whole network was sure of. It also finds about a hundred more: some are
 small lettering, others windows and number-less fronts of cars, which the reader then finds empty.
