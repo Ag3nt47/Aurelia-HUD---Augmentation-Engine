@@ -95,7 +95,11 @@ class Board:
 
     @property
     def text(self) -> str:
-        return " ".join(self.lines)
+        said: list[str] = []
+        for line in self.lines:                     # "PIAZZA" above the door and on the awning below it is one name
+            if line.casefold() not in (one.casefold() for one in said) or len(re.sub(r"[\W\d]", "", line)) < 3:
+                said.append(line)
+        return " ".join(said)
 
     @property
     def settled(self) -> bool:

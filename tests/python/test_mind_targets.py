@@ -253,3 +253,9 @@ def test_what_is_gone_is_kept_for_a_snapshot_and_twins_are_not_guessed_at():
     for n in range(1, 4):
         targets.next(twice, 2.0 + n / 5)
     assert not targets.spotted(street(), [UPPER], 1.0) and len(targets.slipped) == 1
+
+
+def test_a_name_that_stands_there_twice_is_said_once():
+    from aurelia.mind.targets import Board
+    text = lambda *lines: Board("a", (0, 0, 9, 9), lines, READ, 1.0, (0, 0), ("a",), 0.0).text
+    assert text("PIAZZA", "Piazza", "PIAZZA") == "PIAZZA" and text("25", "25", "GIFTS", "LUGGAGE") == "25 25 GIFTS LUGGAGE"
