@@ -367,6 +367,7 @@ class _Case:
     spot: Optional[tuple[float, float]]
     town: str
     country: str
+    poster: bool = False                                    # on a tram or the like, or it says so itself: no owner's name on a van
     branches: dict[str, Optional[premises.Premises]] = field(default_factory=dict)
 
 
@@ -408,6 +409,9 @@ def _settled(name: str, those: list[Known], case: _Case, web: Any) -> Optional[K
     if bears or len(those) != 1:
         return None                             # several, and nothing says which
     known = those[0]
+    if known.kind == "performer" and case.poster and " " in known.name and known.fame >= FAMED and not known.other:
+        known.sure = False                      # the whole name of somebody the world knows, on a poster whose small print is a smear
+        return known
     if known.misread or known.other or not plain_name or known.kind in ("performer", "event"):
         return None                             # a short name, a word, a surname, a slip of the reader: each needs a second witness
     near = known.home is not None and case.spot is not None and _km(known.home, case.spot) < HERE_KM
@@ -420,7 +424,7 @@ def _settled(name: str, those: list[Known], case: _Case, web: Any) -> Optional[K
 def identify(names: Iterable[str], case: _Case, web: Any, tongue_: str = "") -> Optional[Known]:
     """Whom an advertisement is for, by the names on it. Raises what the net raises."""
     for name in list(names)[:MOST_ASKED]:
-        key = (plain(name), case.country, case.town, case.stage, case.vote, tuple(case.printed.sites))
+        key = (plain(name), case.country, case.town, case.stage, case.vote, case.poster, tuple(case.printed.sites))
         with _lock:
             held = _kept.get(key)
         if held is not None and time.monotonic() - held[0] < KEEP_S:
@@ -503,7 +507,7 @@ def look(piece: Piece, tools: Tools) -> Optional[Finding]:
     carried = piece.on in CARRIES
     web = tools.web if tools.online else None
     case = _Case(says, says.day is not None or bool(_STAGE.search(text)), bool(re.search(r"\b(?:vote|election|volte|volby|volb[aáu]ch|wahl|wählen|votez|vota|wybory)\b", text, re.IGNORECASE)),
-                 piece.spot, piece.town, piece.country)
+                 piece.spot, piece.town, piece.country, clue or piece.on in RIDES and piece.on != "taxi")
     known: Optional[Known] = None
     if web is not None and piece.score >= READ_FAIRLY:
         names = names_in(lines, piece.country)

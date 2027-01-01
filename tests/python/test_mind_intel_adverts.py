@@ -138,7 +138,7 @@ def test_a_slip_of_the_reader_needs_the_only_near_name_and_a_second_witness():
 
 def test_short_names_are_never_mended():
     assert adverts.allowed("Lidel") == 0 and adverts.allowed("Trelavo") == 1 and adverts.allowed("Zumbrauer Bier") == 2
-    assert adverts._off("joecocket", "joecocker", 2) == 1 and adverts._off("nesuainese", "zumbrauer", 2) == 3
+    assert adverts._off("mirlatonnet", "mirlatonner", 2) == 1 and adverts._off("trelavonia", "zumbrauer", 2) == 3
 
 
 def test_accents_that_the_reader_missed_are_no_slip():
@@ -233,3 +233,12 @@ def test_an_address_that_is_no_plain_website_is_not_opened():
                                         ("family name", ""), ("railway station in Oberdorf", ""), ("former Austrian bank", ""), ("English singer (1950-2020)", "performer"), ("political party in Austria", "party"), ("texture", "")])
 def test_what_something_is_goes_by_its_description(line, kind):
     assert adverts._sort(line) == kind
+
+
+def test_a_known_performer_on_a_tram_is_told_of_as_likely_and_a_name_on_a_van_is_not():
+    things = {"Q1": item("Mirla Tonner", "Austrian singer", kind="Q5", fame=40)}
+    found = adverts.look(piece("MIRLA TONNEX", score=0.82), Tools(web=Web(things)))
+    assert found.name == "Mirla Tonner" and not found.sure and not found.spots
+    for on in ("van", "car", "taxi", ""):
+        adverts._kept.clear()
+        assert adverts.look(piece("MIRLA TONNER", on=on), Tools(web=Web(things))) is None
