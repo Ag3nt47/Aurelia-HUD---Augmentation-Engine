@@ -31,3 +31,7 @@ here was worked out from them and holds no picture. Tested on 140 pictures of an
 98 times in 100. At 80 percent and more it found 86 in 100 of the made ones and was wrong about 1 in 70 of the real ones,
 and about none of 82 more photos. A second collection was left out: ordinary photos and charts were filed under "AI" in it.
 Programs that are newer than these pictures may get past it.
+
+`flags.npz` (`tools/build_flags.py`): the flags of 232 countries and territories, of England, Scotland and Wales, and of the European
+Union, each as a chart of 48 by 32 fields in nine colours, and how its name reads to the same recogniser. The charts were worked out from the drawings of
+[flag-icons](https://github.com/lipis/flag-icons) 7.10, Copyright (c) 2013 Panayiotis Lipiridis, MIT licence; none of the drawings is in the file.
