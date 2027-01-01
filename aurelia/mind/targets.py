@@ -29,6 +29,8 @@ WELL, ONCE = 0.82, 0.93     # read twice as well as this, or once as well as tha
 FAIR = 0.6
 STRIPS = 6
 TRAIL_S = 4.0
+UNSEEN, UNSEEN_READ = 6, 12         # looks for lettering that did not see it any more, before its box goes: one that was read is kept for longer
+BARE_S = 20.0               # where nothing turned out to be written, no box is put again for so long
 
 
 @dataclass
@@ -39,6 +41,8 @@ class Target(Find):
     strips: list[tuple[float, Any]] = field(default_factory=list, repr=False)       # how good, and the lettering cut out, blue-green-red
     tall_then: float = 0.0              # how tall it was when it was last given up
     asked_at: float = 0.0
+    look: int = 0                       # the look for lettering that saw it last
+    any_read: bool = False              # whether the reader ever made letters of it
     trail: list[tuple[float, tuple]] = field(default_factory=list, repr=False)      # where it has been
 
     def was(self, at: float) -> tuple[float, float, float, float]:
@@ -83,28 +87,48 @@ class Targets(Finds):
         super().__init__()
         self.lock = threading.RLock()
         self._count = 0
+        self.looks = 0
+        self._bare: list[tuple[float, tuple, np.ndarray]] = []      # what looked like lettering and was a wheel or a stripe: since when, where, and its picture
         self.plates: set[str] = set()           # keys of those that are number plates
 
     # -- from the finder
     def spotted(self, grey: np.ndarray, boxes: Iterable[tuple], at: float) -> None:
         """Lettering stands at ``boxes`` in this picture, taken ``at``. What is new is followed from now on."""
         with self.lock:
+            self.looks += 1
+            self._bare = [one for one in self._bare if at - one[0] < BARE_S][-24:]
             for box in sorted(boxes, key=lambda b: -b[2] * b[3]):
                 box = tuple(float(v) for v in box)
                 if box[2] < LEAST[0] or box[3] < LEAST[1]:
                     continue
                 same = self._same_one(box, at)
                 if same is not None:
+                    same.look = self.looks
                     self._grows(same, grey, box, at)
                     continue
                 patch, _, _ = _cut(grey, box)
                 if patch.size == 0 or float(patch.std()) < 4.0:
                     continue
+                if self._was_bare(patch):
+                    continue
                 if len(self.all) >= MOST and not self._make_room(box):
                     continue
                 self._count += 1
                 key = f"t{self._count}"
-                self.all[key] = Target(key, TEXT, "", box, at, at, patch.copy(), number=self._count, trail=[(at, box)])
+                self.all[key] = Target(key, TEXT, "", box, at, at, patch.copy(), number=self._count, trail=[(at, box)], look=self.looks)
+            for one in list(self.all.values()):
+                if self.looks - one.look > (UNSEEN_READ if one.settled else UNSEEN) and not one.held:
+                    self.gone.append(self.all.pop(one.key))
+
+    def _was_bare(self, patch: np.ndarray) -> bool:
+        """Whether this is what was looked at closely before, and nothing stood there."""
+        import cv2
+        for _, size, seen in self._bare:
+            if 0.7 < patch.shape[0] / size[0] < 1.4 and 0.7 < patch.shape[1] / size[1] < 1.4:
+                small = cv2.resize(patch, (seen.shape[1], seen.shape[0]), interpolation=cv2.INTER_AREA)
+                if float(cv2.matchTemplate(small, seen, cv2.TM_CCOEFF_NORMED)[0, 0]) > 0.6:
+                    return True
+        return False
 
     def _same_one(self, box: tuple, at: float) -> Optional[Target]:
         """The one that is followed already, where it was then: the same box, or most of the smaller one within the larger."""
@@ -172,6 +196,7 @@ class Targets(Finds):
             text = " ".join(text.split())
             if one is None or not re.search(r"\w", text) or score < 0.45:
                 return
+            one.any_read = True
             one.reads += 1
             one.heard(text, score)
             if plate:
@@ -188,6 +213,13 @@ class Targets(Finds):
             one.tries, one.asked_at = one.tries + 1, now
             if strip is not None and strip.size:
                 one.strips = sorted([*one.strips, (good, strip)], key=lambda kept: -kept[0])[:STRIPS]
+            if one.tries >= 2 and not one.any_read and not one.held:
+                # Twice from close by, and not one letter: a wheel, a stripe, a fence. No box belongs there.
+                import cv2
+                self.all.pop(key)
+                if one.patch is not None:
+                    self._bare.append((now, one.patch.shape[:2], cv2.resize(one.patch, (24, 16), interpolation=cv2.INTER_AREA)))
+                return False
             if not one.settled and one.tries >= TRIES:
                 one.state = CLEAR
                 return True

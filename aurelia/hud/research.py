@@ -1178,7 +1178,7 @@ class Research(QObject):
         if not wide:
             return self.nets.line(strip, letters=letters, soon=True)
         height, width = strip.shape[:2]
-        found = [one for one in self.nets.writing(strip, 0.5, letters=letters, soon=True) if abs(one.middle[1] - height / 2) < 0.3 * height]
+        found = [one for one in self.nets.writing(strip, 0.5, longest=416, letters=letters, soon=True) if abs(one.middle[1] - height / 2) < 0.3 * height]
         found.sort(key=lambda one: one.middle[0])
         return (" ".join(one.text for one in found), min(one.score for one in found)) if found else ("", 0.0)
 

@@ -51,7 +51,7 @@ class Street:
 def reads(strip, wide):
     """Tells them by their shape: the last one is never read."""
     time.sleep(0.01)
-    return ("36", 0.99) if strip.shape[1] < 90 and strip.shape[0] > 48 and not wide else ("BIRLA", 0.99) if strip.shape[1] > 90 and not wide else ("", 0.0)
+    return ("36", 0.99) if strip.shape[1] < 90 and strip.shape[0] > 48 and not wide else ("BIRLA", 0.99) if strip.shape[1] > 90 and not wide else ("X?", 0.5)
 
 
 def follow(app, made, clear=None):  # noqa: F811

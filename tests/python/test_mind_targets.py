@@ -42,6 +42,7 @@ def test_it_is_looked_at_closely_and_then_cleared_up():
     targets = Targets()
     targets.spotted(street(), [NUMBER], 1.0)
     key, strip = targets.due(2.0)[0].key, np.zeros((20, 30, 3), np.uint8)
+    targets.tell(key, "3G", 0.5)                                                    # something is written there, but what?
     assert [targets.looked(key, 2.0 + n, strip, n) for n in range(3)] == [False, False, True]
     assert targets.boards()[0].state == CLEAR and not targets.due(9.0)
     targets.cleared(key, "3?", 0.9)
@@ -69,3 +70,26 @@ def test_the_large_ones_have_room_first():
     targets.spotted(rng, [(20 + 60 * (n % 18), 20 + 40 * (n // 18), 30, 12) for n in range(40)], 1.0)
     targets.spotted(rng, [(100, 400, 200, 80)], 1.1)
     assert len(targets.all) == 32 and any(one.box[2] == 200 for one in targets.all.values())
+
+
+def test_where_nothing_is_written_no_box_stays():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER, UPPER], 1.0)
+    bare = next(one.key for one in targets.all.values() if one.box[0] == NUMBER[0])
+    targets.looked(bare, 2.0)
+    targets.looked(bare, 3.0)                                                       # twice from close by, and not one letter
+    assert len(targets.all) == 1
+    targets.spotted(street(), [NUMBER, UPPER], 4.0)
+    assert len(targets.all) == 1 and not targets.gone                               # it is not boxed again either
+
+
+def test_a_box_goes_when_its_lettering_is_not_seen_any_more():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER, UPPER], 1.0)
+    targets.tell(next(one.key for one in targets.all.values() if one.box[0] == NUMBER[0]), "36", 0.99)
+    for n in range(7):
+        targets.spotted(street(), [], 2.0 + n)
+    assert [one.text for one in targets.all.values()] == ["36"]                     # what was read is kept for longer
+    for n in range(7):
+        targets.spotted(street(), [], 10.0 + n)
+    assert not targets.all

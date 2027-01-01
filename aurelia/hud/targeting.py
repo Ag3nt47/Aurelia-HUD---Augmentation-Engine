@@ -22,6 +22,7 @@ from ..spatial.widgets import paint
 SPOTS_EVERY = {"lite": 0.9, "balanced": 0.5, "full": 0.25}      # the least time between two looks for lettering
 GATHERS_S = 1.6             # so long the other lines of a sign may still be read before it is handed on with those that are
 MOST_WORDS = 26
+EACH_ROUND = 8              # so many boxes are read one after the other, the largest first
 SAYS = {SCAN: "SCAN", CLEAR: "CLEARING", LOGGED: "LOGGED", LINKED: "LINKED"}
 GREEN = "#3dff9e"
 SWEEP_S = 1.1
@@ -87,7 +88,7 @@ class Targeting(QObject):
                 carriers = [(one.number, one.name.lower(), tuple(v / follower._scale for v in one.box)) for one in list(follower.tracker.shown) if not one.lost]
                 boxes = self._spots(full[..., ::-1].copy(), done, carriers)
                 self.looks += 1
-                if boxes and run == follower._run:
+                if run == follower._run:
                     self.targets.spotted(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), [tuple(v * follower._scale for v in box) for box in boxes], done)
             took = time.monotonic() - began
             # A halted picture has been looked at all over after a few times.
@@ -97,20 +98,25 @@ class Targeting(QObject):
         """Reads what is boxed, each from close by, the largest first."""
         while run == follower._run:
             newest = self._newest(follower, run, 0.0)
-            due = self.targets.due(time.monotonic()) if newest is not None and not follower._chasing else []
-            began = time.monotonic()
+            due = self.targets.due(time.monotonic(), EACH_ROUND) if newest is not None and not follower._chasing else []
+            began, wide = time.monotonic(), 1
             for one in due:
                 at, _, full = newest
-                box = tuple(v / follower._scale for v in one.was(at))
-                strip = cut(full[..., ::-1], box, 0.14)
+                x, y, w, h = (v / follower._scale for v in one.was(at))
+                strip = cut(full[..., ::-1], (x, y, w, h), 0.14)
                 if strip.size == 0 or min(strip.shape[:2]) < 5:
                     self.targets.looked(one.key, time.monotonic())
                     continue
+                # The line as it is takes a hundredth of a second, a look at all that is around it thirty times that: one of those
+                # a round, for what the quick one could not read.
                 text, score = self._read(strip.copy(), False)
-                if score < 0.82:
-                    wide = cut(full[..., ::-1], (box[0] - 0.5 * box[3], box[1] - 0.35 * box[3], box[2] + box[3], 1.7 * box[3]), 0.0)
-                    other, good = self._read(wide.copy(), True)
+                if score < 0.82 and one.tries and wide:
+                    wide, room = wide - 1, min(w, h)
+                    other, good = self._read(cut(full[..., ::-1], (x - 0.5 * room, y - 0.35 * room, w + room, h + 0.7 * room), 0.0).copy(), True)
                     text, score = (other, good) if good > score else (text, score)
+                elif score < 0.82 and one.tries:
+                    self.targets.tell(one.key, text, score)
+                    continue                        # its turn for the thorough look comes
                 self.reads += 1
                 self.targets.tell(one.key, text, score)
                 if self.targets.looked(one.key, time.monotonic(), strip.copy(), score + strip.shape[0] / 400):
