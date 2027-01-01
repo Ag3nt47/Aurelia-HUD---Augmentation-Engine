@@ -3,7 +3,7 @@
     python tests/windows/pressing.py [whole]
 
 Puts up a row of buttons as she would, moves the real pointer onto one and clicks. With ``whole`` the whole assistant
-runs, reticle and all. Prints what is under the pointer, and ``PRESSED True`` when the press came back out of her."""
+runs, reticle and all. Prints what is under the pointer, each time the button slid away from it and why, and ``PRESSED True`` when the press came back out of her."""
 
 import ctypes
 import os

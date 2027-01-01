@@ -564,6 +564,7 @@ def test_windows_under_the_box_about_the_pointer_stay_put_while_the_pointer_trav
         hud.tidy(); settle()
         assert places() == was, tall
     box.tall = 330                                      # it rests on something there is a great deal to say about
+    hud._moved -= 1.0
     hud.tidy(); settle()
     assert places() != was and min(y for _, y, _, _ in places()) > min(y for _, y, _, _ in was)
 
@@ -601,6 +602,7 @@ def test_a_column_stands_still_while_a_hand_is_in_it_and_closes_up_when_the_hand
     here[:] = [-500, -500]                                          # the hand has gone
     hud.tidy(); settle()
     assert hud._settling.isActive() or places() != was              # looked at again by itself in a moment, when it rests there
+    hud._moved -= 1.0
     hud.tidy(); settle()
     assert places() != was
 
@@ -781,6 +783,9 @@ def test_a_gap_left_for_what_was_read_is_closed_when_the_pointer_rests_and_not_w
         here[:] = [x, 400]
         manager.tidy()
         assert frame.geometry() == was, x
+        manager.tidy()                                      # asked twice in one instant: it does not rest for that
+        assert frame.geometry() == was, x
+    manager._moved -= 1.0
     manager.tidy()                                          # it rests, and not at the column
     assert frame.geometry().y() < was.y()
     now = frame.geometry()

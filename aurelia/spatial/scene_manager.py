@@ -89,6 +89,7 @@ GUEST_ROOM = 232
 HAND_NEAR = 90
 #: So long a window may be in the way of what the pointer passes while it travels: it may be on its way to that window.
 HAND_S = 0.7
+RESTS_S = 0.15          # it rests when it has not moved for so long: two looks in one instant do not make it rest
 
 
 class _Away:
@@ -153,7 +154,7 @@ class SceneManager(QObject):
         self._besides: dict[tuple, str] = {}                # and where they stand: both on that side of what is looked at, "" for one at each edge
         self._room: dict[int, tuple] = {}       # the room a guest of a column keeps while windows stand under it, and on which screen
         self._room_side: dict[int, str] = {}
-        self._set_out = 0.0                     # since when the pointer travels
+        self._set_out = self._moved = 0.0       # since when the pointer travels, and when it last moved
         self._pointer_was: Optional[tuple] = None       # where the pointer was when the windows were last put in order
         self.frozen = False                     # asked to hold all windows as they are: see ``freeze``
         self._back_later: set[str] = set()
@@ -323,8 +324,11 @@ class SceneManager(QObject):
             return besides[screen]
 
         here, strips, near = self._pointer(), {}, False
-        travels = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3
+        moved = self._pointer_was is not None and abs(here.x() - self._pointer_was[0]) + abs(here.y() - self._pointer_was[1]) > 3
         now = time.monotonic()
+        if moved:
+            self._moved = now
+        travels = moved or now - self._moved < RESTS_S
         if not travels:
             self._set_out = 0.0
         elif not self._set_out:
@@ -381,7 +385,7 @@ class SceneManager(QObject):
                                     (on_top, story.opened, -n), window.id in story.unrolled or window.id in story.under_pointer, firm=True, top=on_top)
                 columns.setdefault(screen, []).append((piece, (story, window.id, frame)))
         shown = [guest for guest in self.guests if guest.wanted()]
-        moving, self._pointer_was = travels, (here.x(), here.y())
+        moving, self._pointer_was = moved, (here.x(), here.y())
         head = next((guest for guest in shown if not hasattr(guest, "place")), None)
         for guest in sorted(shown, key=lambda guest: getattr(guest, "foot", 0)):
             tall, screen = guest.wanted(), self._screen_for(guest.about()).getRect()
