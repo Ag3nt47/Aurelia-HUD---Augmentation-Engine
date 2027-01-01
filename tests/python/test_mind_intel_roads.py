@@ -162,3 +162,14 @@ def test_the_map_out_of_reach_leaves_what_the_sign_says():
         raise OSError("no line")
     found = roads.look(piece("Kurze Gasse"), Tools(web=down))
     assert found.name == "Kurze Gasse" and not found.spots and not found.sure
+
+
+def test_a_street_is_known_by_its_own_letters_though_the_map_answers_in_english():
+    asked = []
+
+    def web(address, params=None, **more):
+        asked.append(params)
+        return [{"lat": "31.2352", "lon": "121.4835", "name": "Sichuan Middle Road", "display_name": "Sichuan Middle Road, Huangpu District, Shanghai", "category": "highway", "type": "secondary",
+                 "namedetails": {"name": "\u56db\u5ddd\u4e2d\u8def", "name:en": "Sichuan Middle Road"} if params.get("namedetails") else {}, "address": {"city": "Shanghai"}, "boundingbox": ["31.230", "31.240", "121.483", "121.485"]}]
+    found = roads.look(Piece("t1", "\u56db\u5ddd\u4e2d\u8def", country="CN", town="Shanghai", spot=(31.23, 121.47), score=0.95), Tools(web, None))
+    assert found.english == "Sichuan Middle Road" and found.spots and found.rows["In"] == "Shanghai" and asked[0]["accept-language"] == "en"

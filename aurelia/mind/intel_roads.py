@@ -317,7 +317,7 @@ class There:
 
 
 def _ask(tools: Tools, what: str, near: Optional[tuple[float, float]], country: str, within_km: float) -> list[dict]:
-    asked = {"q": what, "format": "jsonv2", "limit": 12, "addressdetails": 1, "extratags": 1, "dedupe": 1, "accept-language": "en"}
+    asked = {"q": what, "format": "jsonv2", "limit": 12, "addressdetails": 1, "extratags": 1, "namedetails": 1, "dedupe": 1, "accept-language": "en"}       # all its names: the answer itself is in English, and the sign is not
     if near is not None:
         up = within_km / 111.0
         side = up / max(0.2, abs(math.cos(math.radians(near[0]))))
@@ -469,6 +469,8 @@ def _street(piece: Piece, tools: Tools, lines: Sequence[str]) -> Optional[Findin
         finding.spots = [{"lat": lat, "lon": lon, "label": f"{'Here' if exact else 'On this street'}: {finding.name}"[:60]}]
         finding.line = f"The video is {'at the corner of' if corner else 'in'} {' and '.join(signs.named(n) for n in shown) if two else finding.name}{f', {town}' if town else ''}."
         finding.sources, finding.sure = ["OpenStreetMap"], exact and piece.score >= 0.8 and bool(piece.town or piece.spot)
+        if not two and pairs[0][1] and not pairs[0][0] and here.name and not scripts.other(here.name):
+            finding.english = here.name         # "Sichuan Middle Road": as the map calls it in English
     else:
         finding.sure = False
     finding.links = [("On the map", signs.on_map(", ".join(filter(None, (shown[0], piece.town)))))]

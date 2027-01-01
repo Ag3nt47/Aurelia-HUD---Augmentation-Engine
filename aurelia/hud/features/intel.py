@@ -26,6 +26,7 @@ from ..sightings import Row
 from . import Feature
 
 CARD_S, LONG_S, POINTED_S = 4.5, 7.0, 1.0       # a window stands so long; one with more to read; and the pointer rests so long on a box first
+SHORT_S = 8.0                   # a pause no longer than this is waited out
 MOST_WAITING, MOST_KEPT, AT_ONCE = 8, 300, 2
 MARKS = {"Number": "#", "Race number": "#", "Flag": "⚑", "Tail number": "✈", "Airline": "✈", "Advertisement": "◈", "Road sign": "➤"}
 SMALL_WORD = 2
@@ -207,7 +208,13 @@ class Intel(Feature):
 
         def asks(*what: Any, **more: Any) -> Any:
             try:
-                return web(*what, **more)           # type: ignore[misc]
+                try:
+                    return web(*what, **more)       # type: ignore[misc]
+                except Quiet as short:
+                    if short.seconds > SHORT_S:
+                        raise
+                    time.sleep(short.seconds + 0.2)         # a breath, and not worth a second round
+                    return web(*what, **more)       # type: ignore[misc]
             except Quiet as wait:
                 shut[0] = max(shut[0], wait.seconds)
                 raise
