@@ -3,7 +3,7 @@ name: film
 on:
   push:
     branches: ["claude/**"]
-    paths: ["tests/windows/film/**", .github/workflows/film.yml]
+    paths: ["tests/windows/film/**", .github/workflows/film.yml, "tests/windows/pressing.py"]
 
 permissions:
   contents: read
