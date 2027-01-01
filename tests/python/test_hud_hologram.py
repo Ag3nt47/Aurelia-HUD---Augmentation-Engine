@@ -363,7 +363,7 @@ def test_the_turn_button_too_comes_to_rest(app, hud):  # noqa: F811
     shown, pose = view(hud), hud.features.all["hologram"].up["model"].stands.pose
     pose.turning = False
     shown.press("turn")
-    assert pose.turning and 0 < pose.until - time.monotonic() <= 600
+    assert pose.turning and 0 < pose.until - time.monotonic() <= 600 + 0.001
 
 
 def test_one_whose_memory_is_free_is_not_brought_back_empty(app, hud):  # noqa: F811

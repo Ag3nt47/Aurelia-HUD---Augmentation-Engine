@@ -13,9 +13,9 @@ import numpy as np
 
 AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
 API = "https://commons.wikimedia.org/w/api.php"
-VIDEOS = ("Straßenbahn Dresden", "Straßenbahn Wien", "Strassenbahn Zürich", "tranvía ciudad", "tramway ville rue", "tram Praha", "tram Warszawa", "trolleybus", "autobus miasto", "double decker bus London",
-          "Jeep parade military vehicles", "Oldtimer Treffen", "Formula racing cars pit", "Dampflokomotive Ausfahrt", "Shinkansen passing station", "freight train passing", "harbour boats Hamburg",
-          "Istanbul ferry Bosphorus", "aircraft taxiing airport", "airport spotting landing", "fire engine", "tractor", "Venice canal vaporetto", "Hong Kong Star Ferry")
+VIDEOS = ("plane spotting landing airport", "airliner taxiing registration", "Boeing 737 taxi runway", "Airbus A320 takeoff", "Cessna taxi airfield", "bus number street city", "London bus street",
+          "tram Lisbon", "tram Budapest", "Straßenbahn Wien", "tram Melbourne", "train station arriving locomotive number", "Dampflok", "Japan street walking signs", "Osaka Dotonbori", "Hong Kong street tram",
+          "Seoul street walk", "Times Square", "marathon runners bib", "motorcycle race track", "rally car stage", "container ship harbour", "fishing boats harbour", "cargo train freight wagons")
 PHOTOS = ()
 
 
