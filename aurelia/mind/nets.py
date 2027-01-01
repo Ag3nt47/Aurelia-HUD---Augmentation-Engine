@@ -163,8 +163,9 @@ class Nets:
 
     # -- what is written on things
     def writing(self, picture: np.ndarray, least: float = 0.6, longest: int = 1280, letters: str = "", known: Optional[Callable[[Box], bool]] = None, soon: bool = False,
-                fine: bool = False, traces: Optional[list] = None) -> list[Written]:
-        """``traces``: gets the chart of where lettering may be, over the whole of the picture. ``letters``: another reader that is asked as well, for the letters of the country this is in. ``known``: tells of a place
+                fine: bool = False, traces: Optional[list] = None,
+                seen: Optional[Callable[[list[Box]], None]] = None) -> list[Written]:
+        """``seen``: told where lettering stands before any of it is read. ``traces``: gets the chart of where lettering may be, over the whole of the picture. ``letters``: another reader that is asked as well, for the letters of the country this is in. ``known``: tells of a place
         that what stands there was read well already, and need not be read again. ``soon``: it goes by and will be gone. ``fine``: what is not read well is given to the large, slow reader."""
         import cv2
         height, width = picture.shape[:2]
@@ -175,7 +176,7 @@ class Nets:
             chart = self._net("reader", "where.onnx", soon).run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
         if traces is not None:
             traces.append(chart)
-        out, doubtful = [], []
+        out, doubtful, there = [], [], []
         for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
             if len(outline) < 4:
                 continue
@@ -191,11 +192,28 @@ class Nets:
             if float(chart[y:y + h, x:x + w][mask > 0].mean()) < 0.5:
                 continue
             more = 1.5 * a * b / (a + b)
-            middle, size = (cx * width / wide, cy * height / tall), ((a + more) * width / wide, (b + more) * height / tall)
+            there.append(((cx * width / wide, cy * height / tall), ((a + more) * width / wide, (b + more) * height / tall), tilt))
+        there.sort(key=lambda one: -one[1][1])              # the largest first: those are looked at, and read the soonest
+        if seen is not None and there:
+            seen([Written("", 0.0, *one).box for one in there])
+        for middle, size, tilt in there:
             if known is not None and known(Written("", 0.0, middle, size, tilt).box):
                 continue
             strip = _cut(picture, middle, size, tilt)
-            text, score = self.line(strip, letters=letters, soon=soon)
+            # "36" on a car is taller than it is wide. Read along its longer side it lay on its side, and was no number at all.
+            stands = abs(tilt) > 45 and size[0] < STUBBY * size[1]
+            if stands:
+                upright = tilt - 90 if tilt > 0 else tilt + 90
+                standing = _cut(picture, middle, (size[1], size[0]), upright)
+                text, score = self.line(standing, turned=False, letters=letters, soon=soon)
+                if score < SURE:
+                    other, good = self.line(strip, letters=letters, soon=soon)
+                    stands = not good > score + 0.1
+                    text, score = (text, score) if stands else (other, good)
+                if stands:
+                    strip, size, tilt = standing, (size[1], size[0]), upright
+            else:
+                text, score = self.line(strip, letters=letters, soon=soon)
             if text and (score >= least or fine and score >= least - 0.25):
                 out.append(Written(text, score, middle, size, tilt))
                 if fine and score < SURE:
@@ -272,6 +290,8 @@ class Nets:
         import cv2
         best = ("", 0.0)
         for piece in (strip, cv2.rotate(strip, cv2.ROTATE_180)) if turned else (strip,):
+            if best[1] >= CLEAR:
+                break                           # it reads well as it is: nobody hangs a sign upside down
             wide = max(48, min(1200, round(48 * piece.shape[1] / piece.shape[0])))
             given = (cv2.resize(piece[..., :3], (wide, 48), interpolation=cv2.INTER_AREA if piece.shape[0] > 48 else cv2.INTER_CUBIC).astype(np.float32) / 255 - 0.5) / 0.5
             with quiet.counting(quiet.SOON if soon else quiet.LOWEST):
@@ -360,6 +380,8 @@ def _shared(a: Box, b: Box) -> float:
 STREET = ((0.0, 0.56, 0.8), (0.44, 1.0, 0.8))         # from, to and how far down: signs do not lie on the road
 DIM = 95                        # of 255: a street in the shade or in the evening
 FINE_LINES = 4                  # of one sign, the largest: a menu is not a name
+STUBBY = 3.4                    # a piece no longer than this for its height may be two figures that stand, and not a word that lies
+CLEAR = 0.85                    # read this well, it is not tried the other way up
 SURE = 0.93                     # lettering read this well is right; below it the large reader is asked
 _COMMON = tuple(" ".join(name.split()).capitalize() for name in """person|bicycle|car|motorcycle|airplane|bus|train|truck|boat|traffic light|fire hydrant|stop sign|
 parking meter|bench|bird|cat|dog|horse|sheep|cow|elephant|bear|zebra|giraffe|backpack|umbrella|handbag|
