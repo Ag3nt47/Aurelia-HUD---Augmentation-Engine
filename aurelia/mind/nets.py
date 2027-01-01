@@ -280,6 +280,78 @@ class Nets:
             out.append((round((x - grow) * width / wide), round((y - grow) * height / tall), round((w + 2 * grow) * width / wide), round((h + 2 * grow) * height / tall)))
         return out
 
+    def spots(self, picture: np.ndarray, turn: int, carriers: Iterable[tuple] = ()) -> list[Box]:
+        """Where lettering stands, in one of four looks that take turns, each in about a third of a second. ``carriers``: the vehicles in it,
+        each (number, name, box). Every turn has a look at the whole street from afar, and one at a fourth of it from nearer: see ``LOOKS``.
+
+        The detector weighs a place by all that is around it, so a small cut shows lettering that the whole picture at the same size does not:
+        letters a hand high on the side of a near tram were in no look at the whole street, however fine. Four cuts of a fourth showed more
+        than two of a half at a larger scale, and fewer windows."""
+        height, width = picture.shape[:2]
+        long = max(height, width)
+        views = [((left, top, right, bottom), size / long, soft) for left, top, right, bottom, size, soft in LOOKS[turn % len(LOOKS)]]
+        sides = sorted((one[2] for one in carriers if max(one[2][2:]) >= 0.25 * width), key=lambda box: -box[2] * box[3])[:2]
+        if sides and turn % 2 == 0:
+            # The nearest vehicle, and after it the second, or else the lower half of the first, where the advertisements are.
+            x, y, w, h = sides[0] if turn % 4 == 0 else sides[-1]
+            top = y + 0.45 * h if turn % 4 == 2 and len(sides) == 1 else y
+            cut = tuple(min(1.0, max(0.0, v)) for v in ((x - 0.03 * w) / width, (top - 0.03 * h) / height, (x + 1.03 * w) / width, (y + 1.03 * h) / height))
+            side = max((cut[2] - cut[0]) * width, (cut[3] - cut[1]) * height)
+            if (cut[2] - cut[0]) * width >= 48 and (cut[3] - cut[1]) * height >= 48:
+                views.append((cut, min(2.0, SIDE / side), False))
+        found: list[tuple[Box, float]] = []
+        for cut, scale, soft in views:
+            found += self._spots_in(picture, cut, scale, soft)
+        return [box for box, sure in _one_each(found) if sure >= CERTAIN or self._is_lettering(picture, box)]
+
+    def _spots_in(self, picture: np.ndarray, cut: tuple[float, float, float, float], scale: float, soft: bool) -> list[tuple[Box, float]]:
+        """Boxes in the whole picture's pixels, with how sure the detector is of each."""
+        import cv2
+        height, width = picture.shape[:2]
+        left, top, right, bottom = round(cut[0] * width), round(cut[1] * height), round(cut[2] * width), round(cut[3] * height)
+        piece = picture[top:bottom, left:right]
+        chart = self._chart(piece, scale, soft=max(0.8, 3.0 * max(height, width) / 1920 * scale) if soft else 0.0)
+        tall, wide = chart.shape
+        across, down = piece.shape[1] / wide, piece.shape[0] / tall
+        out: list[tuple[Box, float]] = []
+        for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
+            a, b = sorted(cv2.minAreaRect(outline)[1], reverse=True)
+            x, y, w, h = cv2.boundingRect(outline)
+            if len(outline) < 4 or b < 3:
+                continue
+            # What a cut goes through is half a word, and whole in another look.
+            if x <= 1 and left > 0 or y <= 1 and top > 0 or x + w >= wide - 1 and right < width or y + h >= tall - 1 and bottom < height:
+                continue
+            mask = np.zeros((h, w), np.uint8)
+            cv2.fillPoly(mask, [outline - (x, y)], 1)
+            sure = float(chart[y:y + h, x:x + w][mask > 0].mean())
+            if sure < 0.5:
+                continue
+            grow = 0.75 * a * b / (a + b)
+            box = _inside((x - grow) * across + left, (y - grow) * down + top, (w + 2 * grow) * across, (h + 2 * grow) * down, width, height)
+            if box and max(box[2:]) >= 12:
+                out.append((box, sure if cv2.contourArea(outline) >= 0.6 * a * b else min(sure, CERTAIN - 0.01)))
+        return out
+
+    def _is_lettering(self, picture: np.ndarray, box: Box) -> bool:
+        """A quick look of the reader, a hundredth of a second, at what the detector was not sure of: in a window, a wheel or a lamp it sees
+        no sign at all. Those are about as wide as high; a long box it is blind to is mostly blurred lettering, and what stands on end it
+        cannot judge, so both stay."""
+        x, y, w, h = box
+        return not 0.6 * h < w < 2.2 * h or self._line("reader", picture[y:y + h, x:x + w], False, False)[1] > 0.0
+
+    def _chart(self, picture: np.ndarray, scale: float, soft: float = 0.0) -> np.ndarray:
+        """How likely there is lettering, for each point of the picture at that scale. ``soft``: sharpened first, by what is blurred that wide."""
+        import cv2
+        tall, wide = (max(32, round(v * scale / 32) * 32) for v in picture.shape[:2])
+        given = cv2.resize(picture[..., :3], (wide, tall), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+        if soft:
+            given = clearer(given)
+            given = cv2.addWeighted(given, 2.0, cv2.GaussianBlur(given, (0, 0), soft), -1.0, 0)
+        given = (given.astype(np.float32) / 255 - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
+        with quiet.counting():
+            return self._net("reader", "where.onnx").run(None, {"x": given.transpose(2, 0, 1)[None]})[0][0, 0]
+
     def line(self, strip: np.ndarray, turned: bool = True, letters: str = "", soon: bool = False) -> tuple[str, float]:
         """One line of lettering, already cut out and level. Either way up. With ``letters`` the reader of a country reads it too, and is
         believed where it is about as sure: it knows the accents, or a script the other has never seen."""
@@ -381,6 +453,52 @@ def _inside(x: float, y: float, w: float, h: float, width: int, height: int) -> 
     return (left, top, right - left, bottom - top) if right - left > 3 and bottom - top > 3 else None
 
 
+def _one_each(found: list[tuple[Box, float]]) -> list[tuple[Box, float]]:
+    """Several looks at one piece of lettering make one box, and the letters of one word, found each by itself, as well. Lines and words
+    that a look from afar took for one stay apart where another look told them apart."""
+    left = sorted(found, key=lambda one: one[0][2] * one[0][3])
+    out: list[tuple[Box, float]] = []
+    while left:
+        box, sure = left.pop()                  # the largest that is left
+        x, y, w, h = box
+        within = [one for one in left if _common(one[0], box) > 0.6]
+        rows = sorted((one for one in within if one[0][2] > 0.35 * w and one[0][3] < 0.6 * h), key=lambda one: one[0][1])
+        if any(b[0][1] > a[0][1] + 0.7 * a[0][3] for a, b in zip(rows, rows[1:])):
+            continue
+        left = [one for one in left if one not in within]
+        sure = max([sure, *(one[1] for one in within)])
+        words: list[tuple[Box, float]] = []
+        for one in sorted((one for one in within if one[1] >= 0.95 and one[0][2] < 0.8 * w and one[0][3] > 0.6 * h), key=lambda one: -one[0][2]):
+            if all(_common(one[0], word[0]) < 0.25 for word in words):
+                words.append(one)
+        if words:
+            # What is left and right of them was seen too, if only together with them.
+            words.sort(key=lambda one: one[0][0])
+            ends = [x, *(edge for (a, _, c, _), _ in words for edge in (a, a + c)), x + w]
+            out += words + [((a, y, b - a, h), sure) for a, b in zip(ends[::2], ends[1::2]) if b - a > 0.5 * h]
+        else:
+            out.append((box, sure))
+    out.sort(key=lambda one: one[0][0])
+    joined: list[tuple[Box, float]] = []
+    for box, sure in out:
+        x, y, w, h = box
+        for n, ((ox, oy, ow, oh), other) in enumerate(joined):
+            level = min(y + h, oy + oh) - max(y, oy) > 0.65 * min(h, oh) and max(h, oh) < 1.5 * min(h, oh)
+            if level and x - (ox + ow) < 0.3 * min(h, oh) and min(w, ow) < 1.2 * max(h, oh):
+                top = min(y, oy)
+                joined[n] = (min(x, ox), top, max(x + w, ox + ow) - min(x, ox), max(y + h, oy + oh) - top), max(sure, other)
+                break
+        else:
+            joined.append((box, sure))
+    return sorted(joined, key=lambda one: -one[0][2] * one[0][3])
+
+
+def _common(a: Box, b: Box) -> float:
+    """How much of the smaller one lies within the larger."""
+    wide, tall = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]), min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return max(0, wide) * max(0, tall) / max(1, min(a[2] * a[3], b[2] * b[3]))
+
+
 def _shared(a: Box, b: Box) -> float:
     wide, tall = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]), min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
     both = max(0, wide) * max(0, tall)
@@ -390,6 +508,15 @@ def _shared(a: Box, b: Box) -> float:
 #: What the finder was taught to look for, in its order.
 #: What the quick finder knows, in its order.
 STREET = ((0.0, 0.56, 0.8), (0.44, 1.0, 0.8))         # from, to and how far down: signs do not lie on the road
+#: The looks of ``spots``, by turns: left, top, right and bottom of a cut, how long the whole picture would be at its scale, and whether it is
+#: sharpened, which helps from afar only. Corners across from each other come one after the other, and the road is left to the look from afar.
+_AFAR, _FARTHER = (0.0, 0.0, 1.0, 1.0, 640, True), (0.0, 0.0, 1.0, 1.0, 480, False)
+LOOKS = ((_AFAR, (0.0, 0.0, 0.52, 0.45, 1920, False)),
+         (_FARTHER, (0.48, 0.4, 1.0, 0.85, 1920, False), (0.0, 0.0, 0.56, 0.56, 691, False), (0.44, 0.0, 1.0, 0.56, 691, False)),
+         (_AFAR, (0.48, 0.0, 1.0, 0.45, 1920, False)),
+         (_FARTHER, (0.0, 0.4, 0.52, 0.85, 1920, False), (0.0, 0.44, 0.56, 1.0, 691, False), (0.44, 0.44, 1.0, 1.0, 691, False)))
+SIDE = 640                      # pixels: how long the side of a near vehicle is shown to the detector
+CERTAIN = 0.93                  # the detector is as sure as this of nearly everything that can be read, and of half of what is none
 DIM = 95                        # of 255: a street in the shade or in the evening
 FINE_LINES = 4                  # of one sign, the largest: a menu is not a name
 STUBBY = 3.4                    # a piece no longer than this for its height may be two figures that stand, and not a word that lies
