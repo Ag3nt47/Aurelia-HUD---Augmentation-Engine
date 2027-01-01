@@ -1187,7 +1187,7 @@ class Research(QObject):
         from ..mind import clearing
         sharpener = self.abilities.has("sharpener")
         if hasattr(clearing, "unhaze"):
-            return clearing.unhaze(self.nets, strips, speed, sharpener)
+            return clearing.unhaze(self.nets, strips, speed, sharpener, letters=self.sightings.letters())
         return clearing.clear(self.nets, strips[0], sharpener, more=strips[1:])
 
     @staticmethod
