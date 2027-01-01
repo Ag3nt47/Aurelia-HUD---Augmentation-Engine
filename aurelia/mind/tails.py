@@ -210,6 +210,7 @@ def flight(text: str) -> str:
     return f"{found[1]}{found[2]}" if found else ""
 
 
+@lru_cache(maxsize=4000)
 def airline(text: str) -> str:
     """The airline whose name this is, also where a letter of it was read wrong or it runs on: "QANTA5", "Lufthansa Cargo"."""
     plain = lambda name: re.sub(r"[^a-z0-9]", "", name.lower().replace("é", "e"))      # noqa: E731
@@ -245,7 +246,7 @@ def airlines_in(text: str) -> list[str]:
     return list(_airlines_in(text))
 
 
-@lru_cache(maxsize=2000)
+@lru_cache(maxsize=4000)
 def _airlines_in(text: str) -> tuple[str, ...]:
     from .skies import without_type
     found: list[tuple[int, int, str]] = []             # where it stands, whether it is one of those known by name, the name

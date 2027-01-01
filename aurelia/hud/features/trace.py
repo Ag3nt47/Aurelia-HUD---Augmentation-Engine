@@ -66,6 +66,7 @@ class PlaneTrace(Feature):
         self._told_by = Whose()                 # who flies it, as open data on aircraft have it
         self._looked_whose = False
         self._captions: list[Any] = []
+        self._said: tuple[float, Any, Whose] = (-9.0, None, Whose())
         self._live, self._around, self._around_at = Now(), None, 0.0
         self._closed: set[int] = set()          # by the person: these do not come back by themselves
         self._timer = QTimer(self)
@@ -168,6 +169,9 @@ class PlaneTrace(Feature):
         if known or known.private:
             return known
         album = research.sightings.album
+        now = time.monotonic()
+        if now - self._said[0] < 0.9 and self._said[1] == (id(number), number.name, len(self._captions), self._told_by):
+            return self._said[2]                # asked several times for one look, and every sign of the video is gone through for it
         with album.lock:
             others = [one for one in album.known(VEHICLE) if one.tail and one.tail != plane.tail and one.views and not one.nothing]
             signs: list[Any] = [one for one in album.known(SIGN) if not one.nothing and one.sure]
@@ -176,7 +180,9 @@ class PlaneTrace(Feature):
             signs += [SimpleNamespace(lines=tuple(plane.written.values()), first=plane.first, last=plane.last)] if plane.written else []
             signs += self._captions
             caption = caption_for(number.text, number.name, (plane.first, plane.last, plane.views[0][0]), signs, [(one.first, one.last, one.views[0][0]) for one in others])
-        return whose(number.rows, "", caption, titled(number.text, number.name, research.ambient.title or "", not others)) or self._told_by
+        found = whose(number.rows, "", caption, titled(number.text, number.name, research.ambient.title or "", not others)) or self._told_by
+        self._said = now, (id(number), number.name, len(self._captions), self._told_by), found
+        return found
 
     def read(self, lines: Sequence[str], at: float) -> None:
         """Lettering of the video that whoever follows it has read, all lines of one board together: a caption may say whose the aircraft is.

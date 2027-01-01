@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Callable, Optional
 from urllib.parse import quote
 
@@ -98,7 +99,12 @@ def called(code: str) -> str:
 
 
 def designators(name: str) -> list[str]:
-    return next((codes for pattern, codes in _TYPES if pattern.search(name)), [])
+    return list(_designators(name))
+
+
+@lru_cache(maxsize=4000)
+def _designators(name: str) -> tuple[str, ...]:
+    return next((tuple(codes) for pattern, codes in _TYPES if pattern.search(name)), ())
 
 
 def without_type(text: str) -> str:
