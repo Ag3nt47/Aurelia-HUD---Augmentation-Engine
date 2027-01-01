@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import threading
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
@@ -29,6 +30,10 @@ WELL, ONCE = 0.82, 0.93     # read twice as well as this, or once as well as tha
 FAIR = 0.6
 STRIPS = 6
 TRAIL_S = 4.0
+HISTORY_S = 1.8             # pictures are kept this long: lettering is found in one that is a moment old, and its box is carried on through the rest
+HIDDEN_S, LOST_S = 0.35, 1.0        # not followed for so long, a box is not shown; and for so long, it is gone
+CORNERS = 10
+WINDOW, LEVELS = (17, 17), 3
 UNSEEN, UNSEEN_READ = 6, 12         # looks for lettering that did not see it any more, before its box goes: one that was read is kept for longer
 BARE_S = 20.0               # where nothing turned out to be written, no box is put again for so long
 
@@ -42,6 +47,7 @@ class Target(Find):
     tall_then: float = 0.0              # how tall it was when it was last given up
     asked_at: float = 0.0
     look: int = 0                       # the look for lettering that saw it last
+    points: Any = field(default=None, repr=False)       # corners of its letters in the last picture, by which it is followed
     any_read: bool = False              # whether the reader ever made letters of it
     trail: list[tuple[float, tuple]] = field(default_factory=list, repr=False)      # where it has been
 
@@ -88,37 +94,54 @@ class Targets(Finds):
         self.lock = threading.RLock()
         self._count = 0
         self.looks = 0
+        self._past: deque[tuple[float, np.ndarray]] = deque()
         self._bare: list[tuple[float, tuple, np.ndarray]] = []      # what looked like lettering and was a wheel or a stripe: since when, where, and its picture
         self.plates: set[str] = set()           # keys of those that are number plates
 
     # -- from the finder
     def spotted(self, grey: np.ndarray, boxes: Iterable[tuple], at: float) -> None:
         """Lettering stands at ``boxes`` in this picture, taken ``at``. What is new is followed from now on."""
+        found = []
+        for box in sorted(boxes, key=lambda b: -b[2] * b[3]):
+            box = tuple(float(v) for v in box)
+            patch, _, _ = _cut(grey, box)
+            if box[2] < LEAST[0] or box[3] < LEAST[1] or patch.size == 0 or float(patch.std()) < 4.0:
+                continue
+            found.append(Target("", TEXT, "", box, at, at, patch.copy(), trail=[(at, box)], points=corners(grey, box)))
         with self.lock:
+            since = [one for one in self._past if one[0] > at]
+        last, done = grey, at
+        for when, picture in since[1::2] + ([since[-1]] if len(since) % 2 else []):      # every other one will do
+            carry(last, picture, found, when)
+            last, done = picture, when
+        with self.lock:
+            for when, picture in [one for one in self._past if one[0] > done]:          # and what was taken while that was done
+                carry(last, picture, found, when)
+                last, done = picture, when
             self.looks += 1
             self._bare = [one for one in self._bare if at - one[0] < BARE_S][-24:]
-            for box in sorted(boxes, key=lambda b: -b[2] * b[3]):
-                box = tuple(float(v) for v in box)
-                if box[2] < LEAST[0] or box[3] < LEAST[1]:
-                    continue
-                same = self._same_one(box, at)
+            for new in found:
+                if new.seen < done:
+                    continue                    # gone, or out of the picture by now
+                same = self._same_one(new.box, done)
                 if same is not None:
                     same.look = self.looks
-                    self._grows(same, grey, box, at)
+                    self._renewed(same, new)
                     continue
-                patch, _, _ = _cut(grey, box)
-                if patch.size == 0 or float(patch.std()) < 4.0:
-                    continue
-                if self._was_bare(patch):
-                    continue
-                if len(self.all) >= MOST and not self._make_room(box):
+                if self._was_bare(new.patch) or len(self.all) >= MOST and not self._make_room(new.box):
                     continue
                 self._count += 1
-                key = f"t{self._count}"
-                self.all[key] = Target(key, TEXT, "", box, at, at, patch.copy(), number=self._count, trail=[(at, box)], look=self.looks)
+                new.key, new.number, new.look = f"t{self._count}", self._count, self.looks
+                self.all[new.key] = new
             for one in list(self.all.values()):
                 if self.looks - one.look > (UNSEEN_READ if one.settled else UNSEEN) and not one.held:
                     self.gone.append(self.all.pop(one.key))
+
+    def _renewed(self, one: Target, new: Target) -> None:
+        """Found again: its box is put right, unless only a part of it was found this time."""
+        if new.box[2] * new.box[3] >= 0.75 * one.box[2] * one.box[3] or _shared(one.box, new.box) < 0.7:
+            one.box, one.points, one.seen = new.box, new.points, new.seen
+            one.patch = new.patch
 
     def _was_bare(self, patch: np.ndarray) -> bool:
         """Whether this is what was looked at closely before, and nothing stood there."""
@@ -141,14 +164,6 @@ class Targets(Finds):
                 best, much = one, common
         return best
 
-    def _grows(self, one: Target, grey: np.ndarray, box: tuple, at: float) -> None:
-        """It comes nearer, or more of it is to be seen: its box becomes the new one, where that fits better."""
-        was = one.was(at)
-        if _shared(was, box) < 0.72 and (box[2] * box[3] > 1.15 * was[2] * was[3] or at - one.since > 1.5 and _shared(was, box) < 0.45):
-            patch, _, _ = _cut(grey, box)
-            if patch.size and float(patch.std()) >= 4.0:
-                one.box, one.patch, one.seen, one.carried, one.trail = box, patch.copy(), at, False, [(at, box)]
-
     def _make_room(self, box: tuple) -> bool:
         small = min((one for one in self.all.values() if not one.held and not one.settled), key=lambda one: one.box[2] * one.box[3], default=None)
         if small is None or small.box[2] * small.box[3] >= box[2] * box[3]:
@@ -159,13 +174,21 @@ class Targets(Finds):
     # -- with every picture
     def next(self, grey: np.ndarray, at: float) -> None:
         with self.lock:
-            super().next(grey, at)
-            for one in self.all.values():
-                if one.seen == at:
+            last = self._past[-1] if self._past else None
+            self._past.append((at, grey))
+            while self._past and at - self._past[0][0] > HISTORY_S:
+                self._past.popleft()
+            if last is None or last[1].shape != grey.shape:
+                return
+            if self.all:
+                carry(last[1], grey, list(self.all.values()), at)
+            height, width = grey.shape[:2]
+            for one in list(self.all.values()):
+                x, y = one.middle
+                if at - one.seen > LOST_S or not (2 < x < width - 2 and 2 < y < height - 2):
+                    self.gone.append(self.all.pop(one.key))
+                elif one.seen == at:
                     one.trail = [*(kept for kept in one.trail if at - kept[0] < TRAIL_S), (at, one.box)]
-
-    def _laid_over(self, grey: np.ndarray, at: float) -> None:
-        return                                  # a caption is lettering too, and keeps its box
 
     # -- from the reader
     def due(self, now: float, most: int = 2) -> list[Target]:
@@ -252,7 +275,8 @@ class Targets(Finds):
     def boards(self) -> list[Board]:
         """Lines of one sign together: as tall as each other, close above each other, and side by side on one line."""
         with self.lock:
-            left = sorted(self.all.values(), key=lambda one: one.number)
+            now = self._past[-1][0] if self._past else 0.0
+            left = sorted((one for one in self.all.values() if now - one.seen < HIDDEN_S), key=lambda one: one.number)
             groups: list[list[Target]] = []
             for one in left:
                 mine = [group for group in groups if any(_together(one, other) for other in group)]
@@ -278,6 +302,54 @@ class Targets(Finds):
         best = max((kept for o in group for kept in o.strips), key=lambda kept: kept[0], default=(0.0, None))[1]
         return Board(first.key, (x, y, right - x, bottom - y), lines, state, max(o.score for o in group), first.speed, tuple(o.key for o in group),
                      min(o.since for o in group), any(o.held for o in group), any(o.key in self.plates for o in group), best)
+
+
+def corners(grey: np.ndarray, box: tuple) -> np.ndarray:
+    """The corners of the letters in this box: what a piece of lettering is followed by."""
+    import cv2
+    piece, left, top = _cut(grey, box)
+    none = np.zeros((0, 2), np.float32)
+    if min(piece.shape[:2], default=0) < 5:
+        return none
+    found = cv2.goodFeaturesToTrack(piece, CORNERS, 0.03, max(2, int(min(piece.shape) / 6)), blockSize=3)
+    return none if found is None else found.reshape(-1, 2) + np.float32([left, top])
+
+
+def carry(last: np.ndarray, grey: np.ndarray, them: Iterable[Target], at: float) -> None:
+    """Takes each on to where its letters are in the next picture, and makes its box as much larger or smaller as they have become."""
+    import cv2
+    them = [one for one in them if one.points is not None and len(one.points) >= 3]
+    if not them:
+        return
+    points = np.concatenate([one.points for one in them]).astype(np.float32).reshape(-1, 1, 2)
+    how = {"winSize": WINDOW, "maxLevel": LEVELS, "criteria": (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 12, 0.05)}
+    now, found, _ = cv2.calcOpticalFlowPyrLK(last, grey, points, None, **how)
+    back, again, _ = cv2.calcOpticalFlowPyrLK(grey, last, now, None, **how)
+    sure = (found.ravel() == 1) & (again.ravel() == 1) & (np.hypot(*(back - points).reshape(-1, 2).T) < 1.5)
+    n = 0
+    for one in them:
+        part = slice(n, n + len(one.points))
+        n += len(one.points)
+        old, new = points[part].reshape(-1, 2)[sure[part]], now[part].reshape(-1, 2)[sure[part]]
+        if len(old) < max(3, 0.35 * len(one.points)):
+            continue
+        went = np.median(new - old, axis=0)
+        same = np.hypot(*(new - old - went).T) < max(2.0, 0.25 * one.box[3])            # letters go together: a hand that passes over them does not
+        if same.sum() < 3:
+            continue
+        old, new = old[same], new[same]
+        a, b = old.mean(axis=0), new.mean(axis=0)
+        far = float(np.hypot(*(old - a).T).mean())
+        larger = min(1.15, max(0.87, float(np.hypot(*(new - b).T).mean()) / far)) if far > 3 and len(old) >= 4 else 1.0
+        x, y, w, h = one.box
+        gap = max(0.02, at - one.seen)
+        left, top = float(b[0] + larger * (x - a[0])), float(b[1] + larger * (y - a[1]))
+        speed = (left + larger * w / 2 - x - w / 2) / gap, (top + larger * h / 2 - y - h / 2) / gap
+        one.speed = (0.5 * one.speed[0] + 0.5 * speed[0], 0.5 * one.speed[1] + 0.5 * speed[1]) if one.carried else speed
+        one.box, one.seen, one.carried, one.points = (left, top, larger * w, larger * h), at, True, new
+        if len(new) < CORNERS / 2:
+            fresh = corners(grey, one.box)
+            one.points = fresh if len(fresh) >= len(new) else new
 
 
 def _together(a: Target, b: Target) -> bool:

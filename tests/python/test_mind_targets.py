@@ -29,6 +29,7 @@ def test_lettering_has_a_box_before_it_is_read():
 
 def test_a_box_goes_along_and_knows_where_it_was():
     targets = Targets()
+    targets.next(street(), 1.0)
     targets.spotted(street(), [NUMBER], 1.0)
     for n in range(1, 7):
         targets.next(street(6 * n), 1.0 + n / 10)
@@ -93,3 +94,23 @@ def test_a_box_goes_when_its_lettering_is_not_seen_any_more():
     for n in range(7):
         targets.spotted(street(), [], 10.0 + n)
     assert not targets.all
+
+
+def test_what_was_found_a_second_ago_is_boxed_where_it_is_by_now_and_as_large():
+    first = cv2.GaussianBlur(street(words=(("HOTEL", 100, 120, 1.6),)), (3, 3), 0)
+    views = [cv2.warpAffine(first, np.float32([[1 + 0.02 * n, 0, 5 * n], [0, 1 + 0.02 * n, 0]]), (640, 240), borderMode=cv2.BORDER_REPLICATE) for n in range(11)]     # the camera comes closer and turns
+    targets = Targets()
+    for n, view in enumerate(views):
+        targets.next(view, 1.0 + n / 10)
+    targets.spotted(views[0], [(96, 78, 150, 48)], 1.0)                             # the look for lettering took a whole second
+    x, y, w, h = targets.boards()[0].box
+    assert abs(x - (96 * 1.2 + 50)) < 6 and abs(y - 78 * 1.2) < 6 and abs(w - 150 * 1.2) < 12
+
+
+def test_a_box_is_not_shown_where_its_lettering_is_gone():
+    targets = Targets()
+    targets.next(street(), 1.0)
+    targets.spotted(street(), [NUMBER], 1.0)
+    for n in range(1, 6):
+        targets.next(np.full((240, 640), 90, np.uint8), 1.0 + n / 10)               # another scene
+    assert not targets.boards()
