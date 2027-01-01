@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import quote_plus
 
+from . import scripts
 from .places import Place, country_name, look_up
 
 PLATE, ROAD, STREET, BUILDING = "Number plate", "Road sign", "Street sign", "Sign"
@@ -182,7 +183,7 @@ def whole(written: list[Any]) -> list[list[list[Any]]]:
                 break
         else:
             boards.append([row])
-    return boards
+    return [[scripts.along(row, lambda one: one.middle[0]) for row in board] for board in boards]        # a line in Arabic or Hebrew begins at the right
 
 
 def read_whole(board: list[list[Any]], *, on_road_sign: bool = False) -> Optional[Sign]:

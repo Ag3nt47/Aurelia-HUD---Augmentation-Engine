@@ -20,12 +20,13 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from .. import quiet
+from . import scripts
 
 log = logging.getLogger("aurelia.mind")
 
 NAMES = {"pt": "Portuguese", "es": "Spanish", "ca": "Catalan", "fr": "French", "it": "Italian", "ro": "Romanian", "de": "German", "nl": "Dutch", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
          "ru": "Russian", "uk": "Ukrainian", "pl": "Polish", "cs": "Czech", "hu": "Hungarian", "tr": "Turkish", "ar": "Arabic", "vi": "Vietnamese", "th": "Thai", "sv": "Swedish", "fi": "Finnish",
-         "el": "Greek", "sl": "Slovenian", "hr": "Croatian", "sr": "Serbian", "sk": "Slovak", "bg": "Bulgarian", "da": "Danish", "no": "Norwegian", "he": "Hebrew"}
+         "el": "Greek", "fa": "Persian", "ur": "Urdu", "sl": "Slovenian", "hr": "Croatian", "sr": "Serbian", "sk": "Slovak", "bg": "Bulgarian", "da": "Danish", "no": "Norwegian", "he": "Hebrew"}
 #: Which translator knows it. For the others there is the table alone.
 TRANSLATOR = {**dict.fromkeys(("pt", "es", "ca", "fr", "it", "ro"), "ROMANCE"), **{one: one for one in ("de", "nl", "zh", "ja", "ko", "ru", "uk", "pl", "cs", "hu", "tr", "ar", "vi", "th", "sv", "fi")}}
 #: What is spoken where, the first the likeliest on a sign.
@@ -33,12 +34,13 @@ SPOKEN = {"PT": "pt", "BR": "pt", "AO": "pt", "MZ": "pt", "ES": "es ca", "MX": "
           "PA": "es", "GT": "es", "DO": "es", "FR": "fr", "MC": "fr", "SN": "fr", "CI": "fr", "BE": "nl fr", "LU": "fr de", "CH": "de fr it", "IT": "it", "SM": "it", "VA": "it", "RO": "ro", "MD": "ro ru", "DE": "de",
           "AT": "de", "LI": "de", "NL": "nl", "CN": "zh", "TW": "zh", "HK": "zh", "MO": "zh pt", "JP": "ja", "KR": "ko", "RU": "ru", "BY": "ru", "KZ": "ru", "KG": "ru", "UA": "uk ru", "PL": "pl", "CZ": "cs", "SK": "sk cs",
           "HU": "hu", "TR": "tr", "MA": "ar fr", "TN": "ar fr", "DZ": "ar fr", "EG": "ar", "SA": "ar", "AE": "ar", "JO": "ar", "LB": "ar fr", "QA": "ar", "KW": "ar", "OM": "ar", "IQ": "ar", "VN": "vi", "TH": "th",
-          "SE": "sv", "FI": "fi sv", "GR": "el", "CY": "el tr", "SI": "sl", "HR": "hr", "BA": "hr", "RS": "sr", "ME": "sr", "MK": "sr", "BG": "bg", "DK": "da", "NO": "no", "IL": "he ar", "AD": "ca es"}
+          "SE": "sv", "FI": "fi sv", "GR": "el", "CY": "el tr", "SI": "sl", "HR": "hr", "BA": "hr", "RS": "sr", "ME": "sr", "MK": "sr", "BG": "bg", "DK": "da", "NO": "no", "IL": "he ar", "AD": "ca es",
+          "IR": "fa", "AF": "fa", "PK": "ur", "SY": "ar", "YE": "ar", "LY": "ar fr", "SD": "ar", "PS": "ar he", "BH": "ar", "MR": "ar fr"}
 #: The reader for the letters of a country, where the one she has knows them badly or not at all.
 READER = {**dict.fromkeys(("pt", "es", "ca", "fr", "it", "ro", "de", "nl", "pl", "cs", "sk", "hu", "tr", "vi", "sv", "fi", "da", "no", "sl", "hr"), "latin"), **dict.fromkeys(("ru", "uk"), "eslav"),
-          **dict.fromkeys(("bg", "sr"), "cyrillic"), "el": "greek", "ko": "korean", "th": "thai", "ar": "arabic"}
+          **dict.fromkeys(("bg", "sr"), "cyrillic"), "el": "greek", "ko": "korean", "th": "thai", **dict.fromkeys(("ar", "fa", "ur"), "arabic")}
 #: Letters that only one language of a table has, or that tell it well enough.
-_LETTERS = (("ja", r"[\u3040-\u30ff]"), ("ko", r"[\uac00-\ud7af]"), ("zh", r"[\u4e00-\u9fff]"), ("th", r"[\u0e00-\u0e7f]"), ("he", r"[\u0590-\u05ff]"), ("ar", r"[\u0600-\u06ff]"), ("el", r"[\u0370-\u03ff]"),
+_LETTERS = (("ja", r"[\u3040-\u30ff]"), ("ko", r"[\uac00-\ud7af]"), ("zh", r"[\u4e00-\u9fff]"), ("th", r"[\u0e00-\u0e7f]"), ("he", r"[\u0590-\u05ff]"), ("ur", r"[ٹڈڑںے]"), ("fa", r"[پچژگ]"), ("ar", r"[\u0600-\u06ff]"), ("el", r"[\u0370-\u03ff]"),
             ("uk", r"[іїєґІЇЄҐ]"), ("ru", r"[\u0400-\u04ff]"), ("vi", r"[ạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹđĐơưƠƯ]"), ("de", r"ß"), ("pt", r"[ãõÃÕ]|ção\b|ções\b"), ("tr", r"[ğĞıİ]"), ("pl", r"[łŁąęśźż]"), ("cs", r"[řŘěĚů]"), ("hu", r"[őűŐŰ]"), ("ro", r"[țșȚȘ]"), ("es", r"[ñÑ¿¡]"))
 #: Small words that hardly stand in another language's signs.
 _WORDS = (("pt", "do da dos das em ao à aos uma não com para os"), ("es", "el los las del al una con para y sin"), ("fr", "le les des du au aux une et sur chez pour avec sans"), ("it", "il gli dei della delle degli di per con e al"),
@@ -49,6 +51,8 @@ ENGLISH = frozenset("""the and of for to in on at with is are no not open closed
                        house room rooms history historical premium since hills old town city center centre beach gifts gift souvenirs fashion life day""".split())
 #: So well must a sign be read before a whole sentence is made of it: of half a word a translator makes something that was never written.
 READ_WELL = 0.93
+#: Arabic is read less surely, and one dot more or less is another word.
+READ_ARABIC = 0.8
 #: So sure must a translator be of each piece of what it says, on average, as a logarithm. Of 50 signs those below were wrong more often than right.
 LEAST = -0.95
 
@@ -70,7 +74,7 @@ def plain(text: str) -> str:
 
 def bare(text: str) -> str:
     """The same without accents: the reader often misses them, and capitals often go without. Other scripts keep theirs: they are letters of their own."""
-    return "".join(c for c in unicodedata.normalize("NFD", plain(text)) if not ("\u0300" <= c <= "\u036f")).replace("ß", "ss").replace("ł", "l").replace("ø", "o").replace("ı", "i").replace("đ", "d")
+    return "".join(c for c in unicodedata.normalize("NFD", scripts.folded(plain(text))) if not ("\u0300" <= c <= "\u036f")).replace("ß", "ss").replace("ł", "l").replace("ø", "o").replace("ı", "i").replace("đ", "d")
 
 
 @lru_cache(1)
@@ -98,6 +102,8 @@ def tongue(text: str, land: str = "") -> str:
     if found := script(text):
         if found in ("ru", "uk") and spoken and spoken[0] in ("bg", "sr", "uk"):
             return spoken[0]
+        if found in ("ar", "fa", "ur") and (here := next((one for one in spoken if one in ("ar", "fa", "ur")), "")):
+            return here                         # they share their letters, and a reader takes one form for the other
         if found == "zh" and "ja" in spoken:
             return "ja"
         return found
@@ -124,10 +130,22 @@ def _by_looks() -> dict[str, str]:
     return {key.translate(_ALIKE): english for key, english in table().items() if len(key) >= 3 and re.search(r"[\u4e00-\u9fff]", key)}
 
 
+@lru_cache(maxsize=1)
+def _by_strokes() -> dict[str, str]:
+    """The table's Arabic and Persian words of five letters and more by their strokes alone: in a moving picture the dots go first. Those that
+    become one that way, and do not mean the same, are left out."""
+    out: dict[str, str] = {}
+    for key, english in table().items():
+        if len(re.findall(r"[\u0620-\u06d3]", key)) >= 5:
+            strokes = scripts.without_dots(key)
+            out[strokes] = english if out.get(strokes, english) == english else ""
+    return {strokes: english for strokes, english in out.items() if english}
+
+
 def ordinary(text: str) -> bool:
     """A word any street has, such as a dish or "Exit", and no name: by it nothing can be found on a map."""
     said = plain(text)
-    if said in table() or said in {plain(meaning) for meaning in table().values()} or said.rstrip("s") in ("donut", "doughnut"):
+    if said in table() or script(text) in ("ar", "fa", "ur") and bare(text) in table() or said in {plain(meaning) for meaning in table().values()} or said.rstrip("s") in ("donut", "doughnut"):
         return True
     return bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0e00-\u0e7f]", text)) and bool(by_table(text))
 
@@ -147,6 +165,16 @@ def by_table(text: str) -> str:
         near = max((key for key in _by_looks() if looks.endswith(key)), key=len, default="")
         return f"{_by_looks()[near]} {price}".strip() if near else ""
     words = bare(text).split()
+    arabic = script(text) in ("ar", "fa", "ur")
+    if arabic:                                      # what sort of place it is stands first, in short words: the vowels are not written
+        flat = scripts.without_dots(" ".join(words))
+        if flat in _by_strokes():
+            return _by_strokes()[flat]
+        part = next((many for many in range(min(4, len(words) - 1), 0, -1) if len(" ".join(words[:many])) >= 3 and (" ".join(words[:many]) in known or scripts.without_dots(" ".join(words[:many])) in _by_strokes())), 0)
+        if not part or len(words) - part > 4:
+            return ""
+        first = " ".join(words[:part])
+        return f"{known.get(first) or _by_strokes()[scripts.without_dots(first)]}: {' '.join(plain(text).split()[part:])}" if len(plain(text).split()) == len(words) else ""
     for many in range(min(4, len(words) - 1), 0, -1):
         for part, rest in ((words[:many], words[many:]), (words[-many:], words[:-many])):
             found = known.get(" ".join(part))
@@ -182,7 +210,7 @@ class Translator:
             said: Optional[Said] = Said(found, tongue_, True)
         elif not tongue_ or tongue_ not in TRANSLATOR or len(re.sub(r"[\W\d]", "", text)) < 2:
             return None
-        elif read < READ_WELL and script(text) not in ("zh", "ja", "ko", "th", "ar", "he"):
+        elif read < READ_WELL and script(text) not in ("zh", "ja", "ko", "th", "ar", "he") or read < READ_ARABIC and script(text) == "ar":
             return None
         else:
             key = f"translate_{TRANSLATOR[tongue_].lower()}"

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any, Iterable, Sequence
 
-from . import tails
+from . import scripts, tails
 
 ALOFT = frozenset({"airplane", "helicopter"})
 ON_RAILS = frozenset({"tram", "train"})
@@ -42,7 +42,9 @@ def flat(text: str) -> str:
 
 
 def is_plate(text: str) -> bool:
-    """Whether this may be a number plate: letters and figures mixed, and no word in it."""
+    """Whether this may be a number plate: letters and figures mixed, and no word in it. On one with Arabic letters the country may stand as a word."""
+    if scripts.plate(text):
+        return True
     said = flat(text)
     return 5 <= len(said) <= 9 and bool(re.search(r"\d", said) and re.search(r"[^\W\d_]", said)) and not re.search(r"[^\W\d_]{4,}", text) and len(re.findall(r"\d", said)) >= 2
 
