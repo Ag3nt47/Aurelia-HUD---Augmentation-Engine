@@ -20,9 +20,9 @@ import silent  # noqa: E402
 import take  # noqa: E402
 from take import HOME, OUT, SITE  # noqa: E402
 
-COUNT = """<script>{const v=document.querySelector('video');let shown=0,late=[],last=0;
+COUNT = """<script>{const v=document.querySelector('video');const page=Math.random();let shown=0,late=[],last=0;
 const step=(now,m)=>{shown++;if(last)late.push(now-last);last=now;v.requestVideoFrameCallback(step)};v.requestVideoFrameCallback(step);
-setInterval(()=>{const q=v.getVideoPlaybackQuality();fetch('http://127.0.0.1:PORT/',{method:'POST',mode:'no-cors',body:JSON.stringify({at:v.currentTime,total:q.totalVideoFrames,dropped:q.droppedVideoFrames,shown,gap:Math.max(0,...late)})});late=[]},1000)}</script>"""
+setInterval(()=>{const q=v.getVideoPlaybackQuality();fetch('http://127.0.0.1:PORT/',{method:'POST',mode:'no-cors',body:JSON.stringify({page,at:v.currentTime,total:q.totalVideoFrames,dropped:q.droppedVideoFrames,shown,gap:Math.max(0,...late)})});late=[]},1000)}</script>"""
 GOT = []
 
 
@@ -47,6 +47,10 @@ def busy():
 def told(name, since, until, before):
     idle, whole = (b - a for a, b in zip(before, busy()))
     rows = [(at, row) for at, row in GOT if since <= at <= until]
+    pages = [row.get("page") for _, row in rows]
+    if len(set(pages)) > 1:                 # opened twice: each counts for itself
+        print("REAL", name, "pages that told:", {page: pages.count(page) for page in set(pages)}, flush=True)
+        rows = [(at, row) for at, row in rows if row.get("page") == pages[-1]]
     if len(rows) < 5:
         print("REAL", name, "too little was told:", len(rows), flush=True)
         return

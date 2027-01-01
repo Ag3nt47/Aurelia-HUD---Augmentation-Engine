@@ -95,16 +95,27 @@ def hand():
             return spot[0]
         # Her windows settle into their column, and move up when one above them goes: the button is pressed where it stands
         # once it stands still, as a person would. With the pointer over it, it does not move any more.
+        def others():
+            """What else of hers stands there, and where Windows has the button's own window."""
+            real = wintypes.RECT()
+            user.GetWindowRect(window, ctypes.byref(real))
+            rows = [f"{name}/{one} {frame.geometry().getRect()}" for name, held in list(manager.stories.items()) for one, frame in list(held.frames.items()) if frame.isVisible()]
+            rows += [f"{type(guest).__name__} {guest.wanted()}" for guest in manager.guests if guest.wanted()]
+            return f"Windows has it at {(real.left, real.top)}; " + "; ".join(rows)
+
+        began = time.monotonic()
         for attempt in range(6):
             x, y, rect, window, rolled, visible = now()
-            if now()[:3] != (x, y, rect):
+            if (then := now()[:3]) != (x, y, rect):
+                print(f"TITLE {time.monotonic() - began:.1f} s, try {attempt + 1}: it moves by itself, {rect[1]} to {then[2][1]};", others(), flush=True)
                 continue
             for step in range(1, 13):                   # the way a hand goes there: not in one jump
                 user.SetCursorPos(round(400 + (x - 400) * step / 12), round(500 + (y - 500) * step / 12))
                 time.sleep(0.04)
             time.sleep(0.8)
-            if now()[:3] == (x, y, rect):
+            if (then := now()[:3]) == (x, y, rect):
                 break
+            print(f"TITLE {time.monotonic() - began:.1f} s, try {attempt + 1}: it went with the pointer on it, {rect[1]} to {then[2][1]};", others(), flush=True)
         print("BUTTON at", (x, y), "in", rect, "window", window, "rolled", rolled, "visible", visible, "tries", attempt + 1, flush=True)
         place = wintypes.POINT()
         user.GetCursorPos(ctypes.byref(place))

@@ -28,6 +28,21 @@ jobs:
       - run: python -m pip install -q -e ".[assistant,test]" imageio-ffmpeg
       - run: python -u tests/windows/film/scout.py ${{ runner.temp }}/scout
         env: {PYTHONUTF8: "1"}
+  # "[scout] [press]" presses one of her buttons eight times over, each time from a fresh start
+  press:
+    if: contains(github.event.head_commit.message, '[press]')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -q -e ".[assistant,test]"
+      - run: 1..8 | ForEach-Object { echo "ROUND $_"; python -u tests/windows/pressing.py whole 2>$null }
+        env: {PYTHONUTF8: "1"}
   # "[scout] [realtime]" only counts whether a playing video stays smooth while she looks at it
   realtime:
     if: contains(github.event.head_commit.message, '[realtime]')
