@@ -53,6 +53,7 @@ class Target(Find):
     look: int = 0                       # the look for lettering that saw it last
     points: Any = field(default=None, repr=False)       # corners of its letters in the last picture, by which it is followed
     tall_read: float = 0.0              # how tall it was when it was read
+    emblem: str = ""                    # "flag", "round plate": found by its looks, and known from the start
     any_read: bool = False              # whether the reader ever made letters of it
     trail: list[tuple[float, tuple]] = field(default_factory=list, repr=False)      # where it has been
 
@@ -81,6 +82,7 @@ class Board:
     held: bool = False
     plate: bool = False
     strip: Any = field(default=None, repr=False)        # its best view, blue-green-red
+    kind: str = ""                      # "flag", or what else was known by its looks
 
     @property
     def text(self) -> str:
@@ -104,8 +106,21 @@ class Targets(Finds):
         self.plates: set[str] = set()           # keys of those that are number plates
 
     # -- from the finder
-    def spotted(self, grey: np.ndarray, boxes: Iterable[tuple], at: float) -> None:
-        """Lettering stands at ``boxes`` in this picture, taken ``at``. What is new is followed from now on."""
+    def emblem(self, grey: np.ndarray, box: tuple, kind: str, text: str, at: float) -> str:
+        """No line of lettering, and told for what it is at once: a flag, a round plate. Gives back the key of its box, or ""."""
+        with self.lock:
+            keys = self.spotted(grey, [box], at, lettering=False)
+            one = self.all.get(keys[0]) if keys else None
+            if one is None:
+                return ""
+            one.emblem, one.text, one.score, one.said, one.any_read = kind, text, 0.97, {text: (2, 0.97)}, True
+            if ORDER.index(one.state) < ORDER.index(READ):
+                one.state = READ
+            return one.key
+
+    def spotted(self, grey: np.ndarray, boxes: Iterable[tuple], at: float, lettering: bool = True) -> list[str]:
+        """Lettering stands at ``boxes`` in this picture, taken ``at``. What is new is followed from now on. Gives back the keys of what stands there."""
+        keys: list[str] = []
         found = []
         for box in sorted(boxes, key=lambda b: -b[2] * b[3]):
             box = tuple(float(v) for v in box)
@@ -125,7 +140,7 @@ class Targets(Finds):
             for when, picture in [one for one in self._past if one[0] > done]:          # and what was taken while that was done
                 carry(last, picture, found, when)
                 last, done = picture, when
-            self.looks += 1
+            self.looks += lettering
             self._bare = [one for one in self._bare if at - one[0] < BARE_S][-24:]
             for new in found:
                 if new.seen < done:
@@ -134,15 +149,18 @@ class Targets(Finds):
                 if same is not None:
                     same.look = self.looks
                     self._renewed(same, new)
+                    keys.append(same.key)
                     continue
                 if self._was_bare(new.patch) or len(self.all) >= MOST and not self._make_room(new.box):
                     continue
                 self._count += 1
                 new.key, new.number, new.look = f"t{self._count}", self._count, self.looks
                 self.all[new.key] = new
+                keys.append(new.key)
             for one in list(self.all.values()):
-                if self.looks - one.look > (UNSEEN_READ if one.settled else UNSEEN) and not one.held:
+                if self.looks - one.look > (UNSEEN_READ if one.settled else UNSEEN) and not one.held and not one.emblem:
                     self.gone.append(self.all.pop(one.key))
+            return keys
 
     def _renewed(self, one: Target, new: Target) -> None:
         """Found again: its box is put right, unless only a part of it was found this time."""
@@ -321,7 +339,7 @@ class Targets(Finds):
             state = SCAN
         best = max((kept for o in group for kept in o.strips), key=lambda kept: kept[0], default=(0.0, None))[1]
         return Board(first.key, (x, y, right - x, bottom - y), lines, state, max(o.score for o in group), first.speed, tuple(o.key for o in group),
-                     min(o.since for o in group), any(o.held for o in group), any(o.key in self.plates for o in group), best)
+                     min(o.since for o in group), any(o.held for o in group), any(o.key in self.plates for o in group), best, first.emblem)
 
 
 def corners(grey: np.ndarray, box: tuple) -> np.ndarray:
@@ -379,6 +397,8 @@ def _stands(box: tuple) -> bool:
 
 def _together(a: Target, b: Target) -> bool:
     """Whether two lines are of one sign. Rather two boxes for one sign than one box around three shops."""
+    if a.emblem or b.emblem:
+        return False
     (ax, ay, aw, ah), (bx, by, bw, bh) = a.box, b.box
     gap_x, gap_y = max(ax, bx) - min(ax + aw, bx + bw), max(ay, by) - min(ay + ah, by + bh)
     if _stands(a.box) != _stands(b.box):

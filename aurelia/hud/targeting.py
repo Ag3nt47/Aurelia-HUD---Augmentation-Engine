@@ -19,6 +19,7 @@ from ..mind.clearing import cut
 from ..mind.targets import CLEAR, DIM, LINKED, LOGGED, READ, SCAN, Board, Targets
 from ..spatial.widgets import paint
 
+EMBLEMS_EVERY = {"lite": 7.0, "balanced": 3.0, "full": 1.5}     # and for flags and round plates
 SPOTS_EVERY = {"lite": 0.9, "balanced": 0.5, "full": 0.25}      # the least time between two looks for lettering
 AGAIN_S = 2.0
 ROOM = 2.4                  # around a piece of lettering, by how tall a line of it is
@@ -40,9 +41,11 @@ class Targeting(QObject):
     given_up = Signal(object, object)       # one that cannot be read from here
 
     def __init__(self, parent: QObject, *, spots: Callable[[Any, float, list], list], read: Callable[[Any, bool], tuple[str, float]],
-                 clear: Optional[Callable[[list, tuple], Any]] = None, plate: Callable[[Board, Any], bool] = lambda board, carrier: False, profile: str = "balanced") -> None:
+                 clear: Optional[Callable[[list, tuple], Any]] = None, plate: Callable[[Board, Any], bool] = lambda board, carrier: False, profile: str = "balanced",
+                 emblems: Optional[Callable[[Any, float, list], list[tuple]]] = None) -> None:
         super().__init__(parent)
         self._spots, self._read, self._clear, self._plate, self.every = spots, read, clear, plate, SPOTS_EVERY.get(profile, 0.5)
+        self._emblems, self.emblems_every = emblems, EMBLEMS_EVERY.get(profile, 3.0)
         self.targets = Targets()
         self.words: dict[str, str] = {}         # by a board's key: what stands on its box instead of what it says, its English for instance
         self._told: dict[str, tuple[str, float, int]] = {}         # by box: what was told of it, when, and how often
@@ -56,6 +59,7 @@ class Targeting(QObject):
 
     def threads(self, follower: Any, run: int) -> list[threading.Thread]:
         work = [(self._spot_on, "aurelia-spots"), (self._focus_on, "aurelia-focus")] + ([(self._clear_on, "aurelia-clear")] if self._clear is not None else [])
+        work += [(self._emblems_on, "aurelia-emblems")] if self._emblems is not None else []
         return [threading.Thread(target=self._safely, args=(one, follower, run), name=name, daemon=True) for one, name in work]
 
     def _safely(self, work: Callable[[Any, int], None], follower: Any, run: int) -> None:
@@ -87,14 +91,38 @@ class Targeting(QObject):
             done, picture, full = newest
             began = time.monotonic()
             if not follower._chasing:
-                carriers = [(one.number, one.name.lower(), tuple(v / follower._scale for v in one.box)) for one in list(follower.tracker.shown) if not one.lost]
-                boxes = self._spots(full[..., ::-1].copy(), done, carriers)
+                boxes = self._spots(full[..., ::-1].copy(), done, self._carriers(follower))
                 self.looks += 1
                 if run == follower._run:
                     self.targets.spotted(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), [tuple(v * follower._scale for v in box) for box in boxes], done)
             took = time.monotonic() - began
             # A halted picture has been looked at all over after a few times.
             self._rest(follower, run, max(0.08, self.every - took, took * (1 / follower.share - 1), 1.5 if follower.still and self.looks % 4 == 0 else 0.0))
+
+    def _emblems_on(self, follower: Any, run: int) -> None:
+        """Flags and round plates: known by their looks, and not by a line of letters. Slow, and far less often."""
+        import cv2
+        done, still = 0.0, 0
+        while run == follower._run:
+            newest = self._newest(follower, run, done)
+            if newest is None or follower._chasing:
+                self._rest(follower, run, 0.5)
+                continue
+            done, picture, full = newest
+            began, still = time.monotonic(), still + 1 if follower.still else 0
+            if still <= 2:                          # a halted picture shows nothing new
+                for box, kind, text, said in self._emblems(full[..., ::-1].copy(), done, self._carriers(follower)):
+                    if run != follower._run:
+                        return
+                    key = self.targets.emblem(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), tuple(v * follower._scale for v in box), kind, text, done)
+                    if key:
+                        self.words.setdefault(key, said)
+            took = time.monotonic() - began
+            self._rest(follower, run, max(0.3, self.emblems_every - took, took * (1 / follower.share - 1)))
+
+    @staticmethod
+    def _carriers(follower: Any) -> list[tuple]:
+        return [(one.number, one.name.lower(), tuple(v / follower._scale for v in one.box)) for one in list(follower.tracker.shown) if not one.lost]
 
     def _focus_on(self, follower: Any, run: int) -> None:
         """Reads what is boxed, each from close by, the largest first."""

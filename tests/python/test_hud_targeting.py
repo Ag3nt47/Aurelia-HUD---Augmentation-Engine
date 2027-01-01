@@ -54,9 +54,9 @@ def reads(strip, wide):
     return ("36", 0.99) if strip.shape[1] < 90 and strip.shape[0] > 48 and not wide else ("BIRLA", 0.99) if strip.shape[1] > 90 and not wide else ("X?", 0.5)
 
 
-def follow(app, made, clear=None):  # noqa: F811
+def follow(app, made, clear=None, emblems=None):  # noqa: F811
     return Follower(themes.resolve(None), app, find=made.find, study=lambda track, pictures: None, profile="full", screen=lambda: made,
-                    targets=lambda parent: Targeting(parent, spots=made.spots, read=reads, clear=clear, profile="full"))
+                    targets=lambda parent: Targeting(parent, spots=made.spots, read=reads, clear=clear, profile="full", emblems=emblems))
 
 
 def test_every_piece_has_a_box_and_each_is_read_or_given_up(app):  # noqa: F811
@@ -135,3 +135,16 @@ def test_a_piece_gets_its_window_its_line_and_its_ties(app, helper, room, monkey
 def test_a_number_plate_stands_in_no_log(app, helper, room):  # noqa: F811
     room._settled(piece("t1", "AB 123", plate=True), np.full((20, 60, 3), 90, np.uint8))
     assert not room.entries and not room._ask_next
+
+
+def test_a_flag_gets_its_box_and_the_country_on_it(app):  # noqa: F811
+    made, done = Street(), []
+    follower = follow(app, made, emblems=lambda picture, taken, carriers: [((84, 150, 66, 48), "flag", "BR", "Flag of Brazil")])
+    made.spots = lambda picture, taken, carriers: []
+    follower.targeting.settled.connect(lambda board, picture: done.append(board))
+    follower.start((0, 0, 640, 360))
+    try:
+        assert until(app, lambda: bool(done) and follower.sheet is not None and any("Flag of Brazil" in board[2] for board in follower.sheet.boards), 15)
+        assert done[0].kind == "flag" and done[0].text == "BR"
+    finally:
+        follower.close()

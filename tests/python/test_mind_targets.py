@@ -154,3 +154,14 @@ def test_three_shops_in_a_row_are_three_signs_and_one_sign_of_two_lines_is_one()
     targets.spotted(picture, [banner, red, board, above, below], 1.0)
     groups = sorted(len(one.members) for one in targets.boards())
     assert groups == [1, 1, 1, 2]
+
+
+def test_a_flag_is_known_at_once_and_is_no_line_of_the_sign_beside_it():
+    targets = Targets()
+    targets.spotted(street(), [(55, 42, 85, 55)], 1.0)
+    key = targets.emblem(street(words=(("70", 60, 90, 1.6), ("X", 200, 90, 1.6))), (195, 42, 60, 55), "flag", "BR", 1.0)
+    flag = next(one for one in targets.boards() if one.key == key)
+    assert flag.kind == "flag" and flag.text == "BR" and flag.settled and len(targets.boards()) == 2
+    for n in range(20):                                                             # no finder of letters sees it again
+        targets.spotted(street(), [(55, 42, 85, 55)], 1.0)
+    assert key in targets.all

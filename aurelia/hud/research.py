@@ -246,6 +246,10 @@ def _from(at: float) -> str:
     return f" from {when.tm_mday} {time.strftime('%B' if when.tm_year == now.tm_year else '%B %Y', when)}" if at else ""
 
 
+#: What carries flags and the round plates of its maker.
+LARGE = frozenset({"train", "tram", "boat", "ship", "airplane", "locomotive"})
+
+
 class Research(QObject):
     _told = Signal(str, object)
     _say = Signal(str)
@@ -280,7 +284,7 @@ class Research(QObject):
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
                                  name=self._name_moving, check=self._is_one, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
                                  lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates,
-                                 targets=lambda follower: Targeting(follower, spots=self._spots, read=self._read_close, clear=self._unhaze, plate=self._is_a_plate, profile=host.profile.name))
+                                 targets=lambda follower: Targeting(follower, spots=self._spots, read=self._read_close, clear=self._unhaze, plate=self._is_a_plate, profile=host.profile.name, emblems=self._find_emblems))
         self.ambient = Ambient(self)            # what she does with a playing video by herself
         self._spot_turn = 0
         self._look_turn = 0             # which part of a street is looked at closely next
@@ -1146,17 +1150,40 @@ class Research(QObject):
         return _as_found(replace(seen, guesses=tuple(g for g in seen.guesses if g.name.lower() not in but)), kind), kind.lower()
 
     # -- the lock-on boxes: on the threads of ``targeting``
+    def _without_hers(self, picture: Any, taken: float) -> None:
+        """Her own windows and labels are blacked out: she reads the video, and not herself."""
+        area = self.follower.area
+        at_reticle = getattr(getattr(self.host, "reticle", None), "tag_box", None)
+        hers = [tuple(box) for box in list(self.host._boxes) if box[2] * box[3] < 0.9 * area[2] * area[3]] + [*self.follower.tags_lately(taken), *([tuple(at_reticle)] if at_reticle else [])]
+        for x, y, w, h in hers:
+            left, top = int(x - area[0]), int(y - area[1])
+            picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
+
+    def _find_emblems(self, picture: Any, taken: float, carriers: list) -> list[tuple]:
+        """Flags in the picture, and round plates on trains and ships: each its box, what it is, its text, and what its box says."""
+        if self.follower.area is None or self._gone_since or not self.abilities.has("finder"):
+            return []
+        from ..mind import flags, plates_round
+        self._without_hers(picture, taken)
+        near = sorted((box for _, name, box in carriers if name in LARGE), key=lambda box: -box[2] * box[3])[:2]
+        out = [(one.box, "flag", one.code, one.said[:1].upper() + one.said[1:]) for one in flags.look(self.nets, picture, near, self.sightings.land(), self.eyes) if one.code]
+        for x, y, w, h in near if self.abilities.has("reader") else []:
+            left, top = max(0, int(x)), max(0, int(y))
+            side = picture[top:int(y + h) + 1, left:int(x + w) + 1]
+            for ring in plates_round.rings(side):
+                said = plates_round.read(side, self.nets, ring) if ring.inner > 0 and ring.letters >= 7 else None
+                if said is not None and said.text:
+                    a, b, c, d = ring.box
+                    out.append(((a + left, b + top, c, d), "round plate", said.text, said.text))
+        return out
+
     def _spots(self, picture: Any, taken: float, carriers: list) -> list[tuple]:
         """Where lettering stands in this picture of the video, and nothing of what it says. What is hers, and what lies over the video, is left out."""
         area = self.follower.area
         if area is None or self._gone_since or not self.abilities.has("reader"):
             return []
         height, width = picture.shape[:2]
-        at_reticle = getattr(getattr(self.host, "reticle", None), "tag_box", None)
-        hers = [tuple(box) for box in list(self.host._boxes) if box[2] * box[3] < 0.9 * area[2] * area[3]] + [*self.follower.tags_lately(taken), *([tuple(at_reticle)] if at_reticle else [])]
-        for x, y, w, h in hers:
-            left, top = int(x - area[0]), int(y - area[1])
-            picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
+        self._without_hers(picture, taken)
         self._spot_turn += 1
         if hasattr(self.nets, "spots"):
             boxes = self.nets.spots(picture, self._spot_turn, carriers)

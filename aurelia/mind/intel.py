@@ -47,6 +47,7 @@ class Tools:
     translator: Any = None                      # mind.tongues.Translator: english(text, land, read=score)
     nets: Any = None                            # mind.nets.Nets
     online: bool = True
+    eyes: Any = None                            # mind.eyes.Eyes: tells a flag from another by its looks
 
 
 @dataclass

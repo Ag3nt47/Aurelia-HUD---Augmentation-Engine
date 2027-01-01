@@ -112,7 +112,7 @@ class Intel(Feature):
         if board.plate:
             return                                  # its box says what it says, and nothing else ever does
         text = right_way(board.text.strip())
-        said = flat(text)
+        said = flat(f"{board.kind} {text}") if board.kind else flat(text)
         if not said:
             return
         # A caption may say whose the aircraft is.
@@ -135,11 +135,11 @@ class Intel(Feature):
         carrier = follower.targeting.carrier(follower, board)
         where = research.ambient.where
         video = getattr(research, "_video", None)
-        piece = intel.Piece(board.key, text, tuple(right_way(line) for line in board.lines), board.score, picture, carrier.name.lower() if carrier is not None else "", carrier.number if carrier is not None else 0,
+        piece = intel.Piece(board.key, text, tuple(right_way(line) for line in board.lines), board.score, picture, board.kind if board.kind == "flag" else carrier.name.lower() if carrier is not None else "", carrier.number if carrier is not None else 0,
                             self._called(carrier), self._beside(board, carrier), (where.country if where is not None else "") or getattr(research.ambient, "land", ""),
                             (where.town or where.name) if where is not None and research.ambient.placed else "", (where.lat, where.lon) if where is not None and research.ambient.placed else None,
                             getattr(video, "window", "") or "")
-        entry = Entry(board.key, text, piece, time.monotonic(), on=piece.on, view=board.strip)
+        entry = Entry(board.key, follower.targeting.words.get(board.key, text) if board.kind else text, piece, time.monotonic(), on=piece.on, view=board.strip)
         if len(self.entries) >= MOST_KEPT:
             self.entries.pop(next(iter(self.entries)))
         self.entries[said] = self._by_key[board.key] = entry
@@ -180,7 +180,7 @@ class Intel(Feature):
     def _tools(self) -> intel.Tools:
         research = self.hud.research
         lookup, online = research.scholar.lookup, research.scholar.online
-        return intel.Tools(lookup._web if online else None, lookup if online else None, research.sightings.translator, research.nets, online)
+        return intel.Tools(lookup._web if online else None, lookup if online else None, research.sightings.translator, research.nets, online, research.eyes)
 
     def _ask(self) -> None:
         while self._busy < AT_ONCE and self._ask_next:
