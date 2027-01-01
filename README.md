@@ -11,16 +11,17 @@
 
 ## See it work
 
-[![Aurelia over playing videos: she reads the numbers on aircraft at Lukla, notes the trams and cars of Berlin, opens the city on a 3D globe, and works out which street of Vancouver a walk is on, with a board of what ties together](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+[![Aurelia over playing videos: she scans a tram in Prague, a cruise ship in Helsinki, steam locomotives in Brazil, old cars in Kolkata, motorway traffic and an aircraft at Lukla](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
 
-**[Watch the short video](media/aurelia-demo.mp4)** (73 seconds). Nobody speaks and nobody types. She reads the numbers on aircraft, notes the
-vehicles and signs that pass, works out which street a walk is on from the shops that stand together there, and puts it all on one board: the
-field report. The map is at the top left, what she looks into on the right, what she knows on the left.
+**[Watch the short video](media/aurelia-demo.mp4)** (83 seconds). Nobody speaks and nobody types. Every vehicle gets the scan that aircraft had:
+what it is, what stands on it, and for a tram its line, where that line runs and who operates it, from the open map. The map is at the top left,
+what she looks into on the right, what she knows on the left.
 
 *The real program on a real Windows desktop, a test computer at GitHub without a graphics card, with no AI model connected. A script moves
-the pointer. Because of that computer the Berlin and Vancouver videos were played at half speed while recording and are shown at normal speed. The
-scenes come from several recordings, and waits are cut out or run fast. She named the street in two of three recordings of that walk. She still
-misses and misreads signs: here the street sign "Thurlow" is listed as a restaurant, which 0.6.3 no longer does. Photos and videos: [credits](media/CREDITS.md).*
+the pointer. Because of that computer all videos but Lukla were played at half speed while recording and are shown at normal speed; where a video
+is paused, it was paused so that she could catch up. The scenes come from several recordings, and waits are cut out. She names the kind of
+vehicle, but not the make or model of any car or truck here, and she still misses and misreads lettering: the tram's smeared number is given as
+7034 and may be 7094, and the red rally car 39 is given the 29 of the car behind it. Videos: [credits](media/CREDITS.md).*
 
 ```
 python -m pip install -e ".[assistant,natural-voice]"
@@ -175,6 +176,8 @@ Measured, not promised. How each was counted is in [the guide](aurelia/hud/READM
 **What she still gets wrong:** ornate, handwritten and smeared signs, clumsy translations, small jewellery, and the model of a car, which is mostly only colour and type.
 
 ### Pictures
+
+![A tram in Prague: line 22 read off its front, where the line runs, who operates it, and the ends of the line on a map](media/assistant-vehicles.jpg)
 
 ![The field report on a walk through Vancouver: the street she worked out, how she knows, what came by when, and a board of which shops stand together](media/assistant-report.jpg)
 

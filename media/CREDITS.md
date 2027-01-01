@@ -28,6 +28,11 @@ These were shown to Aurelia in the films, cropped by the screen they are on.
 | Berlin video | Strassenbahn in Berlin - Villamos - trams- street car - light rail - VBB - Tramway | jazzcool | CC BY 3.0 |
 | Lukla video | Lukla Airport Nepal Take-off and Landing in HD | Kanaal van ArtellChill | CC BY 3.0 |
 | Vancouver video | Walking in Downtown, Vancouver during coronavirus pandemic | GoToVan | CC BY 2.0 |
+| Prague tram video | Praha, Zvonařka, tram č. 22 couvá | Juan de Vojníkov | CC BY-SA 3.0 |
+| Helsinki ferry video | Viking XPRS Helsinki Harbor 5 May 2016 | Drefer | CC BY-SA 4.0 |
+| Steam locomotive video | Locomotiva chegando na Estação ferroviária-Locomotive arriving at Station train in Brazil | Trains, Railways & Souvenirs | CC BY 3.0 |
+| Rally video | The Statesman Vintage & Classic Car Rally - Eastern Command Sports Stadium - Fort William - Kolkata 2013-01-13 3157 | Biswarup Ganguly | CC BY 3.0 |
+| Motorway video | Motorway A40 - on bridge above the traffic | Kathinka Engels | CC BY 3.0 |
 
 The photos come from [Open Images](https://storage.googleapis.com/openimages/web/index.html) and
 [Wikimedia Commons](https://commons.wikimedia.org). Licences: [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/),
