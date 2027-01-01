@@ -1416,6 +1416,15 @@ PARTS = {"a": [desktop, start_menu, mail, notes, trip, maps, earth, reading], "b
 SCENES = [scene for part in PARTS.values() for scene in part]
 
 
+def version():
+    """Which build was filmed."""
+    from importlib import metadata
+    try:
+        return metadata.version("aurelia-hud")
+    except metadata.PackageNotFoundError:
+        return ""
+
+
 def send(path, name):
     text = base64.b64encode(Path(path).read_bytes()).decode()
     print(f"SEND {name} {len(text)}")
@@ -1532,7 +1541,7 @@ def main():
     with zipfile.ZipFile(OUT / "voice.zip", "w", zipfile.ZIP_DEFLATED) as box:
         for path in [*OUT.glob("*.pcm"), *OUT.glob("*.jsonl"), *OUT.glob("shot-*.jpg"), OUT / "ffmpeg.log", OUT / "app.log", *OUT.glob("flight.*"), *SITE.glob("*.jpg"), *(HOME.rglob("record*/**/*.jsonl"))]:
             box.write(path, path.relative_to(OUT))
-    (OUT / "credits.json").write_text(json.dumps({"credits": CREDITS, "key": key}, ensure_ascii=False), encoding="utf-8")
+    (OUT / "credits.json").write_text(json.dumps({"credits": CREDITS, "key": key, "version": version()}, ensure_ascii=False), encoding="utf-8")
     SENDING.set()
     time.sleep(6)
     send(OUT / "credits.json", "credits.json")

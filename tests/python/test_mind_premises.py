@@ -43,3 +43,13 @@ def test_a_dish_is_not_searched_on_the_map():
     from aurelia.mind.premises import find, says_whose
     assert not says_whose("魚小丸子") and not says_whose("石板烤肉") and says_whose("Restaurante Velhinho") and says_whose("小上海香")
     assert find("魚小丸子", country="TW", ask=lambda *_a, **_k: 1 / 0) is None        # not even asked
+
+
+def test_a_word_of_it_is_enough_for_a_shop_and_not_for_a_sight():
+    from aurelia.mind.premises import _read
+    hall = {"name": "Carnegie Hall", "category": "amenity", "type": "arts_centre", "lat": "40.76", "lon": "-73.98"}
+    park = {"name": "Etele tér", "category": "leisure", "type": "park", "lat": "47.46", "lon": "19.02"}
+    museum = {"name": "Museum Ludwig", "category": "tourism", "type": "museum", "lat": "50.9", "lon": "6.9"}
+    shop = {"name": "Cervejaria Coral", "category": "amenity", "type": "restaurant", "lat": "38.7", "lon": "-9.1"}
+    assert _read(hall, "Carnegie") is None and _read(park, "Etele") is None
+    assert _read(hall, "Carnegie Hall") is not None and _read(museum, "Ludwig") is not None and _read(shop, "Coral") is not None

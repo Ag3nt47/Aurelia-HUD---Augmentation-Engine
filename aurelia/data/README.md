@@ -11,6 +11,10 @@
 | `aspects.npz` | What there is to say about a picture as a whole, such as setting, weather, light and plants, and how each reads to the same recogniser. The words were written for Aurelia |
 | `atlas.npz` | What the near side of the Moon and Mars look like, and the names of what is on them. Names from the [Gazetteer of Planetary Nomenclature](https://planetarynames.wr.usgs.gov) (USGS and IAU); the Moon from the camera of LRO (NASA/GSFC/Arizona State University), Mars from Viking (NASA/USGS). Public domain |
 
+`english.txt.gz` (`tools/build_english.py`): 63,596 usual English words, to tell a word from a scrap of one. From
+[SCOWL](http://wordlist.aspell.net) by Kevin Atkinson and others, by way of the npm package *wordlist-english*;
+[its terms](../../third_party/scowl/COPYRIGHT).
+
 `clothes.npz` (`tools/build_clothes.py`): how some 150 sorts of clothing, from a leather jacket to hoop earrings, read to the same
 recogniser. The names were written for Aurelia.
 

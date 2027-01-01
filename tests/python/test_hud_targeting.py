@@ -227,3 +227,43 @@ def test_her_own_window_headings_go_into_no_log(app, helper, room):  # noqa: F81
     assert not room.entries
     room._settled(piece("h9", "AURELIA HOTEL"), None)
     assert len(room.entries) == 1
+
+
+def test_scraps_of_a_sign_are_the_sign_and_odd_letters_wait(app, helper, room, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(intel, "look", lambda asked, tools: None)
+    monkeypatch.setattr(helper.research.ambient, "land", "US")
+    shown = np.full((20, 60, 3), 90, np.uint8)
+    room._settled(piece("s1", "EUPHORIG CELEBRATON"), shown)
+    room._settled(piece("s2", "CELEBR"), shown)
+    room._settled(piece("s3", "BROADWAY'S EUPHORIC CELEBRA"), shown)
+    assert [one.text for one in room.entries.values()] == ["BROADWAY'S EUPHORIC CELEBRATION"]
+    assert next(iter(room.entries.values())).seen == 3
+    words = helper.research.follower.targeting.words
+    assert words["s3"] == "BROADWAY'S EUPHORIC CELEBRATION"
+    odd = piece("s4", "KEI")
+    odd.score = 0.8
+    room._settled(odd, shown)
+    assert len(room.entries) == 1 and "s4" in room._scraps
+    monkeypatch.setattr(helper.research.follower.targeting.targets, "boards", lambda: [odd])
+    room._stood(helper.research.follower, time.monotonic())
+    assert len(room.entries) == 1                          # not yet
+    room._stood(helper.research.follower, time.monotonic() + 10)
+    assert len(room.entries) == 2 and not room._scraps     # it still stands there, and says the same
+
+
+def test_another_countrys_flag_has_to_be_found_twice(app, helper, monkeypatch):  # noqa: F811
+    from aurelia.mind import flags
+    research = helper.research
+    monkeypatch.setattr(research.abilities, "has", lambda name: name == "finder")
+    monkeypatch.setattr(research.sightings, "land", lambda: "US")
+    monkeypatch.setattr(research, "_without_hers", lambda *_: None)
+    found = [SimpleNamespace(box=(1, 1, 30, 20), code="BH", said="flag of Bahrain"), SimpleNamespace(box=(90, 1, 30, 20), code="US", said="flag of the United States")]
+    monkeypatch.setattr(flags, "look", lambda *_a, **_k: found)
+    monkeypatch.setattr(research, "nets", object())
+    research.follower.area = (0, 0, 640, 360)
+    try:
+        shown = np.zeros((90, 160, 3), np.uint8)
+        assert [one[2] for one in research._find_emblems(shown, 0.0, [])] == ["US"]
+        assert [one[2] for one in research._find_emblems(shown, 1.0, [])] == ["BH", "US"]
+    finally:
+        research.follower.area = None

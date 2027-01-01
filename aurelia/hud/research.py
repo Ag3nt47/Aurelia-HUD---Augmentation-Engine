@@ -65,6 +65,7 @@ PEOPLE = {"person"}            # what the finder calls them
 #: So common that a word for it somewhere else means nothing.
 EVERYWHERE = {"chair", "bottle", "cup", "book", "television", "laptop", "cell phone", "clock", "keyboard", "mouse", "handbag", "backpack", "tie", "traffic light", "bowl", "potted plant"}
 TIDY_EVERY_S = 1800.0
+LINE_TRIES = 16                 # so many looks for the number beside a destination, and the vehicle shows none
 LEAVE_S = 3.0                   # after the pointer has left a thing, the windows about it go
 THERE_MS = 1100                 # how often she makes sure that what her windows are about is still on the screen
 CHANGING = {"map", "game"}      # these change while they stay what they are
@@ -289,6 +290,8 @@ class Research(QObject):
         self.ambient = Ambient(self)            # what she does with a playing video by herself
         self._spot_turn = 0
         self._closeups, self._closeups_of = NearLooks(), -1
+        self._flags_of, self._flags = -1, set[str]()       # countries whose flag one look at this video has found
+        self._numbered: dict[int, int] = {}     # by vehicle: how often its line number was looked for
         self._look_turn = 0             # which part of a street is looked at closely next
         self.sightings = Sightings(self)        # a snapshot of all that comes by in it, and what each turned out to be
         self.sightings.settled.connect(self.ambient._settled)
@@ -1168,9 +1171,26 @@ class Research(QObject):
         if self._closeups_of != self.follower.run:
             self._closeups_of = self.follower.run
             self._closeups.clear()
+            self._numbered.clear()
         self._without_hers(picture, taken)
         looks = self._closeups.next(picture, [(name, box, number) for number, name, box in carriers], found, time.monotonic())
-        return [(one.box, one.text, one.score) for look in looks for one in self._closeups.read(self.nets, picture, look, letters=self.sightings.letters())]
+        out = [(one.box, one.text, one.score) for look in looks for one in self._closeups.read(self.nets, picture, look, letters=self.sightings.letters())]
+        return out + self._line_numbers(picture, carriers, found)
+
+    def _line_numbers(self, picture: Any, carriers: list, found: list) -> list[tuple]:
+        """The one figure beside a destination, which no finder takes for lettering. Each vehicle a few times, until it is read."""
+        from ..mind import line_number
+        for number, name, box in sorted(carriers, key=lambda one: -one[2][2] * one[2][3]):
+            if name.split()[-1:] not in [[kind] for kind in line_number.ON] or self._numbered.get(number, 0) >= LINE_TRIES:
+                continue
+            for board in line_number.boards(found, box):
+                self._numbered[number] = self._numbered.get(number, 0) + 1
+                got = line_number.beside(lambda cut: self.nets.line(cut, soon=True), picture, board)
+                if got is not None:
+                    self._numbered[number] = LINE_TRIES
+                    return [got]
+            return []                               # one vehicle each time
+        return []
 
     def _find_emblems(self, picture: Any, taken: float, carriers: list) -> list[tuple]:
         """Flags in the picture, and round plates on trains and ships: each its box, what it is, its text, and what its box says."""
@@ -1179,7 +1199,13 @@ class Research(QObject):
         from ..mind import flags, plates_round
         self._without_hers(picture, taken)
         near = sorted((box for _, name, box in carriers if name in LARGE), key=lambda box: -box[2] * box[3])[:2]
-        out = [(one.box, "flag", one.code, one.said[:1].upper() + one.said[1:]) for one in flags.look(self.nets, picture, near, self.sightings.land(), self.eyes) if one.code]
+        if self._flags_of != self.follower.run:
+            self._flags_of, self._flags = self.follower.run, set()
+        land, before = self.sightings.land(), self._flags
+        seen = [one for one in flags.look(self.nets, picture, near, land, self.eyes) if one.code]
+        self._flags = before | {one.code for one in seen}
+        # The flag of another country has to be found in two looks: a red and white poster in New York was once Bahrain's.
+        out = [(one.box, "flag", one.code, one.said[:1].upper() + one.said[1:]) for one in seen if one.code == land or one.code in before]
         for x, y, w, h in near if self.abilities.has("reader") else []:
             left, top = max(0, int(x)), max(0, int(y))
             side = picture[top:int(y + h) + 1, left:int(x + w) + 1]

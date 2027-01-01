@@ -20,6 +20,10 @@ window of that one comes up and stays.
 
 **The log:** say or type **"show the intelligence log"** or "what did you log?". Another video starts another log.
 
+**One sign, one line.** A sign is read many times, from afar, half hidden or at an angle. Scraps of it count for the sign they belong to, a fuller
+reading takes a scrap's place, and a letter that looks like another is set right where that makes an English word: "EUPHORIG" is EUPHORIC.
+Names, numbers and other languages are left as they were read. A few odd letters stand in the log only once they have stood there for a moment.
+
 ## What she brings up
 
 | What is written | What she looks for |
@@ -27,7 +31,7 @@ window of that one comes up and stays.
 | a tail number or an airline's name | the register, who flies it, and where it is now, on a map that moves with it and in God's Eye View |
 | a shop, a restaurant, an advert, a firm | what it is, its website and its address |
 | a road sign or a street's name | what a driver has to do, where the road leads, and the street on the map |
-| a line, a destination or a vehicle's number | the route and who runs it |
+| a line, a destination or a vehicle's number | the route and who runs it; the single figure beside a destination is looked for by itself |
 | a race number | the event, and the other numbers that were seen |
 | a ship, a locomotive, a builder's plate | the company, and where its head office is |
 | a flag | the country, where it leaves the place of the video open |
@@ -36,6 +40,7 @@ window of that one comes up and stays.
 
 - She doesn't get all of it. Lettering that is slanted, handwritten, ornate, smaller than about 20 pixels or there for a moment only is missed
   most often, and a window or a wheel is now and then taken for lettering.
+- Logos with a drawn shadow, such as the slanted "kika" on a furniture shop, are boxed and mostly not read. The [AI sign reader](sign-reader.md) is for those.
 - A word-for-word translation may miss what a shop means by its name.
 - The public services she asks allow only so many questions. In a busy street some windows come a minute after the sign, and the most telling
   ones come first.

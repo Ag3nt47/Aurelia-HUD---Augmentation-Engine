@@ -104,11 +104,25 @@ def _alike(name: str, theirs: str) -> bool:
     return len(more) <= 1
 
 
+#: What is known by all of its name. A shop's sign may well leave out what it is, and these do not.
+_SIGHTS = {"tourism", "leisure", "historic", "natural", "railway", "boundary", "place", "arts_centre", "theatre", "concert_hall", "events_venue", "conference_centre", "university", "college",
+           "school", "hospital", "townhall", "library", "community_centre", "place_of_worship", "courthouse", "park"}
+_LODGINGS = {"hotel", "hostel", "guest_house", "motel", "apartment"}
+
+
+def _less(name: str, theirs: str) -> bool:
+    """Whether the sign leaves out a word that tells: not "museum", which is what it is, but "Hall"."""
+    mine = {scripts.folded(word) for word in re.findall(r"[^\W_]+", name.lower())}
+    return any(scripts.folded(word) not in mine and word not in _ANYBODYS for word in re.findall(r"[^\W_]+", theirs.lower())) and re.sub(r"[\W_]+", "", name).lower() != re.sub(r"[\W_]+", "", theirs).lower()
+
+
 def _read(found: dict, name: str) -> Optional[Premises]:
     theirs = str(found.get("name") or str(found.get("display_name", "")).split(",")[0])
     if not _alike(name, theirs):
         return None                                 # the map answered with something else of a like name
     sort, tags, address = str(found.get("type", "")), found.get("extratags") or {}, found.get("address") or {}
+    if (found.get("category") in _SIGHTS or sort in _SIGHTS) and sort not in _LODGINGS and _less(name, theirs):
+        return None                                 # a diner called "Carnegie" is not Carnegie Hall, and a street "Etele út" not the park Etele tér
     kind = "street" if found.get("category") == "highway" and sort in _STREETS or found.get("category") == "place" and sort == "square" else _CALLED.get(sort, sort.replace("_", " "))
     if kind in ("yes", "house", "building", "unclassified", ""):
         kind = _CALLED.get(str(tags.get("building", "")), "")

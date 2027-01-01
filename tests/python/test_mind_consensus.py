@@ -1,0 +1,44 @@
+"""Many readings of one sign are one sign, and the best of them is what it says."""
+
+import pytest
+
+from aurelia.mind import consensus as c
+
+
+@pytest.mark.parametrize("read, meant", [("EUPHORIG CELEBRATON", "EUPHORIC CELEBRATION"), ("BROADWAY'S \"EUPHORIG", "BROADWAY'S \"EUPHORIC"), ("UGGAGE", "LUGGAGE")])
+def test_a_letter_that_looks_like_another_is_set_right(read, meant):
+    assert c.set_right(read, "US") == meant
+
+
+@pytest.mark.parametrize("name", ["VERSACE", "KIKA", "LinkNYC", "VIKING LINE", "B-2425", "9N-AIY", "2102", "Nádraží Hostivař", "中國貨運航空 CHINA CARGO", "CAF", "Lufthansa", "TESCO", "OIF1S"])
+def test_names_and_numbers_are_left_alone(name):
+    assert c.set_right(name, "GB") == name
+
+
+def test_another_language_is_not_made_english():
+    assert c.set_right("CELEBRATON", "HU") == "CELEBRATON" and c.set_right("ETELE", "HU") == "ETELE"
+
+
+def test_a_scrap_is_the_sign_it_was_cut_from():
+    log = ["BROADWAY'S EUPHORIC CELEBRATION", "LUGGAGE", "CHINA CARGO"]
+    for scrap, whose in (("CELEBR", 0), ("EUP CELEB BROA", 0), ("GGAG", 1), ("HINA CARGO", 2)):
+        found = c.compare(scrap, log)
+        assert found is not None and (found.index, found.how) == (whose, c.SAME), scrap
+
+
+def test_a_fuller_reading_takes_the_place_of_a_scrap():
+    found = c.compare("PIAZZA", ["PAZZA PALZL"])
+    assert found is not None and found.how == c.BETTER
+    found = c.compare("BROADWAY'S EUPHORIC CELEBRA", ["EUPHORIC CELEBRATION"])
+    assert found is not None and found.how == c.BETTER
+    assert c.joined("BROADWAY'S EUPHORIC CELEBRA", "EUPHORIC CELEBRATION") == "BROADWAY'S EUPHORIC CELEBRATION"
+
+
+@pytest.mark.parametrize("new, old", [("38", "33"), ("Gate 5", "Gate 4"), ("PARK", "BRYANTPARK"), ("Coffee House", "Coffee Shop"), ("WIKIPEDIA", "dia the free encyclopedia"), ("7095", "7094"), ("VIKING LINE", "LINE 22")])
+def test_two_signs_stay_two(new, old):
+    assert c.compare(new, [old]) is None
+
+
+def test_odd_letters_wait_to_be_read_again():
+    assert c.scrap("KEI", 0.8) and c.scrap("ORL", 0.7) and not c.scrap("CAF", 0.97)
+    assert not c.scrap("BUS", 0.7) and not c.scrap("33", 0.6) and not c.scrap("KEVANI", 0.8) and not c.scrap("華航", 0.6)

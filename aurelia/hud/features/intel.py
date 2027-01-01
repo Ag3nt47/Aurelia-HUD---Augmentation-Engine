@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from PySide6.QtCore import QTimer
 
-from ...mind import intel
+from ...mind import consensus, intel
 from ...mind.commands import Command
 from ...mind.correlate import Seen, ties
 from ...mind.intel_numbers import right_way
@@ -31,6 +31,7 @@ SHORT_S = 8.0                   # a pause no longer than this is waited out
 MOST_WAITING, MOST_KEPT, AT_ONCE = 8, 300, 2
 MARKS = {"Number": "#", "Race number": "#", "Flag": "⚑", "Tail number": "✈", "Airline": "✈", "Advertisement": "◈", "Road sign": "➤"}
 SMALL_WORD = 2
+SCRAP_S = 3.0                   # so long a few odd letters must stand there unchanged to be worth the log
 TAIL_READ = 0.85                # an aircraft's number has to be read this well to be the aircraft's
 #: "[INFO] GREY BICYCLE", and "AURELIA" with the tick and the cross behind it.
 _HEADING = re.compile(r"\[(?:INFO|ENT|IMG|VID|BTN)\]|^AURELIA ?[VY√✓/]? ?[X×]?$")
@@ -52,6 +53,7 @@ class Entry:
     again: float = 0.0              # when to look it up once more: a place asked for quiet
     tries: int = 0
     track: Optional[int] = None     # the followed thing it stands on
+    drawn: bool = False             # a flag or a round plate, known by its looks
     view: Any = field(default=None, repr=False)     # the lettering itself, as well as it was seen
 
     @property
@@ -84,6 +86,7 @@ class Intel(Feature):
         self._card_until = self._rests_from = 0.0
         self._rests_on = ""
         self._run = -1
+        self._scraps: dict[str, tuple[str, Any, float]] = {}        # by box: what it seemed to say, the picture, and since when
         self._links: dict[str, tuple[str, str]] = {}
         self.hud.manager.always.add(self.story_id())
         self._timer = QTimer(self)
@@ -107,9 +110,10 @@ class Intel(Feature):
         self.entries.clear()
         self._by_key.clear()
         self._waiting.clear()
+        self._scraps.clear()
 
     # -- from the boxes
-    def _settled(self, board: Any, picture: Any) -> None:
+    def _settled(self, board: Any, picture: Any, stood: bool = False) -> None:
         research, follower = self.hud.research, self.hud.research.follower
         if not self.on or follower.area is None or self.hud.ignoring:
             return
@@ -122,12 +126,31 @@ class Intel(Feature):
         if _HEADING.search(board.text):
             return                                  # one of her own windows was over it in the picture
         text = right_way(board.text.strip())
+        if not board.kind:
+            where = research.ambient.where
+            text = consensus.set_right(text, (where.country if where is not None else "") or getattr(research.ambient, "land", ""))
         said = flat(f"{board.kind} {text}") if board.kind else flat(text)
         if not said:
             return
         # A caption may say whose the aircraft is.
         self.hud.features["trace"].read(board.lines, time.monotonic())
         known, before = self._same(said), next((self._by_key[key] for key in (board.key, *board.members) if key in self._by_key), None)
+        if known is None and not board.kind:
+            # The same sign from another side, or half hidden: what was read of it before says more, or less.
+            others = [one for one in self.entries.values() if not one.drawn]
+            match = consensus.compare(text, [one.text for one in others])
+            if match is not None and match.how == consensus.SAME:
+                known = others[match.index]
+                follower.targeting.words[board.key] = (known.found.english if known.found is not None else "") or known.text
+            elif match is not None:
+                before = others[match.index]
+                text = consensus.joined(text, before.text)
+                said = flat(text)
+                known = self._same(said)
+                known = None if known is before else known
+            elif before is None and not stood and consensus.scrap(text, board.score):
+                self._scraps[board.key] = (board.text, picture, time.monotonic())
+                return
         if known is None and before is not None:    # the same box, and more of it was read now: that takes the place of the worse reading
             self.entries = {words: one for words, one in self.entries.items() if one is not before}
             if before in self._waiting:
@@ -149,13 +172,26 @@ class Intel(Feature):
                             self._called(carrier), self._beside(board, carrier), (where.country if where is not None else "") or getattr(research.ambient, "land", ""),
                             (where.town or where.name) if where is not None and research.ambient.placed else "", (where.lat, where.lon) if where is not None and research.ambient.placed else None,
                             getattr(video, "window", "") or "")
-        entry = Entry(board.key, follower.targeting.words.get(board.key, text) if board.kind else text, piece, time.monotonic(), on=piece.on, view=board.strip,
+        if text != board.text and not board.kind:
+            follower.targeting.words[board.key] = text
+        entry = Entry(board.key, follower.targeting.words.get(board.key, text) if board.kind else text, piece, time.monotonic(), on=piece.on, drawn=bool(board.kind), view=board.strip,
+                      seen=before.seen + 1 if before is not None and known is None else 1,
                       track=carrier.number if carrier is not None and carrier.name.lower() in ("airplane", "helicopter") else None)
         if len(self.entries) >= MOST_KEPT:
             self.entries.pop(next(iter(self.entries)))
         self.entries[said] = self._by_key[board.key] = entry
         self._ask_next.append(entry)
         self._ask()
+
+    def _stood(self, follower: Any, now: float) -> None:
+        """Odd letters that still stand there, and still say the same, are no slip of the reader."""
+        for key, (text, picture, since) in list(self._scraps.items()):
+            if now - since < SCRAP_S:
+                continue
+            del self._scraps[key]
+            board = next((one for one in follower.targeting.targets.boards() if key in one.members or one.key == key), None)
+            if board is not None and board.settled and flat(board.text) == flat(text):
+                self._settled(board, picture, stood=True)
 
     def _same(self, said: str) -> Optional[Entry]:
         if said in self.entries:
@@ -277,6 +313,7 @@ class Intel(Feature):
             self._drop()
             return
         self._ask_again(now)
+        self._stood(follower, now)
         under = self._under_pointer(follower)
         if under != self._rests_on:
             self._rests_on, self._rests_from = under, now
