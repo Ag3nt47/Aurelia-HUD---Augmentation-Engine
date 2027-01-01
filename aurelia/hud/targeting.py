@@ -19,6 +19,7 @@ from ..mind.clearing import cut
 from ..mind.targets import CLEAR, DIM, LINKED, LOGGED, READ, SCAN, Board, Targets
 from ..spatial.widgets import paint
 
+NEARER_EVERY = {"lite": 1.2, "balanced": 0.5, "full": 0.3}       # and to look from close by at what most deserves it
 EMBLEMS_EVERY = {"lite": 7.0, "balanced": 3.0, "full": 1.5}     # and for flags and round plates
 SPOTS_EVERY = {"lite": 0.9, "balanced": 0.5, "full": 0.25}      # the least time between two looks for lettering
 AGAIN_S = 2.0
@@ -42,10 +43,11 @@ class Targeting(QObject):
 
     def __init__(self, parent: QObject, *, spots: Callable[[Any, float, list], list], read: Callable[[Any, bool], tuple[str, float]],
                  clear: Optional[Callable[[list, tuple], Any]] = None, plate: Callable[[Board, Any], bool] = lambda board, carrier: False, profile: str = "balanced",
-                 emblems: Optional[Callable[[Any, float, list], list[tuple]]] = None) -> None:
+                 emblems: Optional[Callable[[Any, float, list], list[tuple]]] = None, nearer: Optional[Callable[[Any, float, list, list], list[tuple]]] = None) -> None:
         super().__init__(parent)
         self._spots, self._read, self._clear, self._plate, self.every = spots, read, clear, plate, SPOTS_EVERY.get(profile, 0.5)
         self._emblems, self.emblems_every = emblems, EMBLEMS_EVERY.get(profile, 3.0)
+        self._nearer, self.nearer_every = nearer, NEARER_EVERY.get(profile, 0.5)
         self.targets = Targets()
         self.words: dict[str, str] = {}         # by a board's key: what stands on its box instead of what it says, its English for instance
         self._told: dict[str, tuple[str, float, int]] = {}         # by box: what was told of it, when, and how often
@@ -60,6 +62,7 @@ class Targeting(QObject):
     def threads(self, follower: Any, run: int) -> list[threading.Thread]:
         work = [(self._spot_on, "aurelia-spots"), (self._focus_on, "aurelia-focus")] + ([(self._clear_on, "aurelia-clear")] if self._clear is not None else [])
         work += [(self._emblems_on, "aurelia-emblems")] if self._emblems is not None else []
+        work += [(self._nearer_on, "aurelia-nearer")] if self._nearer is not None else []
         return [threading.Thread(target=self._safely, args=(one, follower, run), name=name, daemon=True) for one, name in work]
 
     def _safely(self, work: Callable[[Any, int], None], follower: Any, run: int) -> None:
@@ -119,6 +122,30 @@ class Targeting(QObject):
                         self.words.setdefault(key, said)
             took = time.monotonic() - began
             self._rest(follower, run, max(0.3, self.emblems_every - took, took * (1 / follower.share - 1)))
+
+    def _nearer_on(self, follower: Any, run: int) -> None:
+        """One or two looks from close by, at cars, people, and boxes nobody could read: a number on a door is lost in a whole street."""
+        import cv2
+        done, still = 0.0, 0
+        while run == follower._run:
+            newest = self._newest(follower, run, done)
+            if newest is None or follower._chasing:
+                self._rest(follower, run, 0.3)
+                continue
+            done, picture, full = newest
+            began, still = time.monotonic(), still + 1 if follower.still else 0
+            if still < 12:
+                with self.targets.lock:
+                    found = [(tuple(v / follower._scale for v in one.box), one.settled) for one in self.targets.all.values()]
+                grey = None
+                for box, text, score in self._nearer(full[..., ::-1].copy(), done, self._carriers(follower), found):
+                    if run != follower._run:
+                        return
+                    grey = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY) if grey is None else grey
+                    for key in self.targets.spotted(grey, [tuple(v * follower._scale for v in box)], done, lettering=False):
+                        self.targets.tell(key, text, score)
+            took = time.monotonic() - began
+            self._rest(follower, run, max(0.1, self.nearer_every - took, took * (1 / follower.share - 1)))
 
     @staticmethod
     def _carriers(follower: Any) -> list[tuple]:

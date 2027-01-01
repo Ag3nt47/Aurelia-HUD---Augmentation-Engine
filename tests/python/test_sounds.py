@@ -26,8 +26,9 @@ def sounds(tmp_path):
 
 
 def middle_pitch(part):
-    spectrum = np.abs(np.fft.rfft(part * np.hanning(len(part)), 1 << 15))
-    return np.fft.rfftfreq(1 << 15, 1 / RATE)[spectrum[:3000].argmax()]
+    """Where the weight of it lies: a growl has many tones, and the loudest of them alone says little."""
+    power = np.square(np.abs(np.fft.rfft(part * np.hanning(len(part)))))
+    return (np.fft.rfftfreq(len(part), 1 / RATE) * power).sum() / power.sum()
 
 
 def test_every_name_has_a_sound_of_its_own_and_none_lasts(made):
@@ -41,6 +42,17 @@ def test_every_name_has_a_sound_of_its_own_and_none_lasts(made):
 def test_going_offline_falls_and_coming_back_rises(made):
     pitches = {name: (middle_pitch(made[name][:int(0.085 * RATE)]), middle_pitch(made[name][int(0.2 * RATE):])) for name in ("fallback", "online")}
     assert pitches["fallback"][0] > pitches["fallback"][1] * 1.3 and pitches["online"][1] > pitches["online"][0] * 1.3
+
+
+def test_they_are_deep_and_none_is_much_louder_than_another(made):
+    loudest = {}
+    for name, sound in made.items():
+        power = np.square(np.abs(np.fft.rfft(sound)))
+        pitch = np.fft.rfftfreq(len(sound), 1 / RATE)
+        assert power[pitch > 3000].sum() < 0.2 * power.sum(), name              # no glass, no bells
+        assert np.abs(sound).max() <= 0.81 and abs(sound[-1]) < 0.01, name
+        loudest[name] = max(np.sqrt(np.square(sound[at:at + 2205]).mean()) for at in range(0, max(1, len(sound) - 2204), 1100))
+    assert max(loudest.values()) <= 0.27
 
 
 def test_a_side_is_louder_there_and_the_whole_as_loud_as_ever():
@@ -98,7 +110,7 @@ def test_few_are_kept_ready_and_the_lighter_one_is_ended(sounds, monkeypatch):
     sounds.play("finished")
     lighter = sounds._now
     sounds.play("warning")
-    assert lighter.stopped == 1 and sounds._now.loud == pytest.approx(0.24)
+    assert lighter.stopped == 1 and sounds._now.loud == pytest.approx(0.34)
 
 
 def test_a_window_is_heard_from_its_side(app, helper):

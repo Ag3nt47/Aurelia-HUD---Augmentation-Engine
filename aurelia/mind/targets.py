@@ -28,6 +28,7 @@ MOST = 32                   # boxes at a time: the largest, and those that are r
 LEAST = (9, 7)              # in the picture that is followed: smaller lettering cannot be read by anybody
 TRIES = 4                   # looked at from close by so often, and then it is cleared up
 GROWN = 1.35                # so much larger than when it was given up, it is tried again
+ONCE_SHORT = 0.97           # a number of two figures is easily another one: 33 and 38
 WELL, ONCE = 0.82, 0.93     # read twice as well as this, or once as well as that, it is settled
 FAIR = 0.6
 STRIPS = 6
@@ -64,7 +65,7 @@ class Target(Find):
     @property
     def settled(self) -> bool:
         times = self.said.get(self.text, (0, 0.0))[0]
-        return bool(self.text) and (self.score >= ONCE or times >= 2 and self.score >= WELL)
+        return bool(self.text) and (self.score >= (ONCE_SHORT if re.fullmatch(r"\d{1,2}", self.text) else ONCE) or times >= 2 and self.score >= WELL)
 
 
 @dataclass

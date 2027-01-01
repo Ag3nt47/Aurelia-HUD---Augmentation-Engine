@@ -129,7 +129,7 @@ def test_several_smeared_readings_have_the_whole_of_it_between_them():
 def test_what_was_read_from_afar_is_read_again_from_near():
     targets = Targets()
     targets.spotted(street(), [NUMBER], 1.0)
-    targets.tell("t1", "70", 0.95)
+    targets.tell("t1", "7095", 0.95)
     targets.looked("t1", 1.0)
     assert not targets.due(3.0)
     one = targets.all["t1"]

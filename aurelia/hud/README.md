@@ -568,8 +568,8 @@ by Kyutai (program MIT, model CC BY 4.0; 240 MB, fetched when one is chosen): *J
 [VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0), and three others; *How fast she speaks* four speeds, and "speak faster", "speak slower" and "use another voice" do the same. It runs on two processor cores, so the graphics card stays free for
 the model that thinks.
 
-**Sounds.** Each kind of action has its own: a lock snaps shut, something found rings like fine glass, a window ticks open, a warning
-falls. They are soft but sharp, and over at once. She makes them herself, they are quieter while she speaks, and *Sound effects* in the tray menu, *sounds off* or `--no-sounds` ends them.
+**Sounds.** Each kind of action has its own, and all come from one large machine with a voice: it growls while it scans, mutters when it has
+found something, clamps down on a lock and barks twice for a warning. Deep and rough, and over at once. She makes them herself, they are quieter while she speaks, and *Sound effects* in the tray menu, *sounds off* or `--no-sounds` ends them.
 
 ## The reticle
 

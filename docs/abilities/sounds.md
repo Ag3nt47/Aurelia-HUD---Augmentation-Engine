@@ -1,16 +1,18 @@
 # Sounds with a place
 
-Each kind of event has a short sound of its own, and you hear it from the side of the screens where it happens.
+Each kind of event has a short sound of its own, and you hear it from the side of the screens where it happens. They all come from one
+large machine with a voice: it growls while it scans, mutters when it has found something, comes down hard on what it locks on to, and
+barks twice for a warning. Deep, rough, with a short steel hall around it, and no tune in any of them.
 
 | Sound | When | From |
 |---|---|---|
-| a snap | she locks on to something | the pointer |
-| a tick with a breath | a window opens or closes | the window |
-| a small click into place | a window finds its place in a column after you moved it by hand | the window |
-| low, unhurried, rising | work done out of sight is there (an answer from Consilium) | the middle |
-| three even notes | a timer is up | the middle |
-| two falling notes, hard | a warning | the middle |
-| soft and falling | the network is gone | the middle |
+| three quick syllables and a heavy clamp | she locks on to something | the pointer |
+| a short growl, up or down, and a knock | a window opens or closes | the window |
+| a knock with weight | a window finds its place in a column after you moved it by hand | the window |
+| two syllables and a long low note | work done out of sight is there (an answer from Consilium) | the middle |
+| three even strokes | a timer is up | the middle |
+| two hard barks, the second lower | a warning | the middle |
+| the voice runs down | the network is gone | the middle |
 | the same turned round | the network is back | the middle |
 
 They are quiet, quieter while she speaks, and there is one at a time: a warning ends a lesser sound, and what comes in the same

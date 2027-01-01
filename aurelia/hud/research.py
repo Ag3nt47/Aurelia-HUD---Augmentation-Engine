@@ -24,6 +24,7 @@ from PySide6.QtGui import QCursor
 from .. import quiet
 from ..mind import card, eyes as sight, closer, fetch, games, mood, natural, registered, signs, vehicles
 from ..mind.abilities import BY_KEY, Abilities, megabytes
+from ..mind.closeup import Closeups as NearLooks
 from ..mind.dive import Diver, View
 from ..mind.nets import Nets
 from ..mind.advisers import Advisers
@@ -284,9 +285,10 @@ class Research(QObject):
         self.follower = Follower(host.manager.tokens, self, find=self._find_moving, study=self._study_one, profile=host.profile.name, own=lambda: host._boxes, valid=self._still_there,
                                  name=self._name_moving, check=self._is_one, read=self._read_signs, close=self._find_closely, pointer=lambda: self.scholar.point,
                                  lettering=lambda piece: self.nets.lettering(piece) if self.abilities.has("reader") else None, plates=self._find_plates,
-                                 targets=lambda follower: Targeting(follower, spots=self._spots, read=self._read_close, clear=self._unhaze, plate=self._is_a_plate, profile=host.profile.name, emblems=self._find_emblems))
+                                 targets=lambda follower: Targeting(follower, spots=self._spots, read=self._read_close, clear=self._unhaze, plate=self._is_a_plate, profile=host.profile.name, emblems=self._find_emblems, nearer=self._look_nearer))
         self.ambient = Ambient(self)            # what she does with a playing video by herself
         self._spot_turn = 0
+        self._closeups, self._closeups_of = NearLooks(), -1
         self._look_turn = 0             # which part of a street is looked at closely next
         self.sightings = Sightings(self)        # a snapshot of all that comes by in it, and what each turned out to be
         self.sightings.settled.connect(self.ambient._settled)
@@ -1159,6 +1161,17 @@ class Research(QObject):
             left, top = int(x - area[0]), int(y - area[1])
             picture[max(0, top):max(0, int(top + h)), max(0, left):max(0, int(left + w))] = 0
 
+    def _look_nearer(self, picture: Any, taken: float, carriers: list, found: list) -> list[tuple]:
+        """What can be read from close by now, on what most deserves the look: each its box, text and how well it was read."""
+        if self.follower.area is None or self._gone_since or not self.abilities.has("reader"):
+            return []
+        if self._closeups_of != self.follower.run:
+            self._closeups_of = self.follower.run
+            self._closeups.clear()
+        self._without_hers(picture, taken)
+        looks = self._closeups.next(picture, [(name, box, number) for number, name, box in carriers], found, time.monotonic())
+        return [(one.box, one.text, one.score) for look in looks for one in self._closeups.read(self.nets, picture, look, letters=self.sightings.letters())]
+
     def _find_emblems(self, picture: Any, taken: float, carriers: list) -> list[tuple]:
         """Flags in the picture, and round plates on trains and ships: each its box, what it is, its text, and what its box says."""
         if self.follower.area is None or self._gone_since or not self.abilities.has("finder"):
@@ -1232,8 +1245,11 @@ class Research(QObject):
     @staticmethod
     def _is_a_plate(board: Any, carrier: Any) -> bool:
         """Whether it is a car's number plate: that is shown on its box and goes no further."""
-        from ..mind.lettering import PLATED, is_plate
-        return carrier is not None and carrier.name.lower().split()[-1] in PLATED and is_plate(board.text)
+        from ..mind.lettering import _HALF_PLATE, PLATED, PRIVATE, is_plate
+        if carrier is None:
+            return False
+        sort = carrier.name.lower().split()[-1]
+        return sort in PLATED and is_plate(board.text) or sort in PRIVATE and any(_HALF_PLATE.fullmatch(line.strip()) for line in board.lines)
 
     def _read_signs(self, picture: Any) -> None:
         """Now and then, while a video plays: the signs it goes by. Number plates of what passes are left alone."""

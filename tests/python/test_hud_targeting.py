@@ -174,3 +174,26 @@ def test_what_a_refusal_left_open_is_looked_up_again_after_the_pause(app, helper
     assert entry.again and not room._waiting                    # no window for half an answer
     room._ask_again(entry.again + 1)
     assert until(app, lambda: room._busy == 0 and entry.found.site, 5) and len(asked) == 2 and not entry.again
+
+
+def test_what_is_read_from_near_gets_a_box_where_none_was(app):  # noqa: F811
+    made, done = Street(), []
+    made.spots = lambda picture, taken, carriers: []
+    follower = Follower(themes.resolve(None), app, find=made.find, study=lambda track, pictures: None, profile="full", screen=lambda: made,
+                        targets=lambda parent: Targeting(parent, spots=made.spots, read=reads, profile="full", nearer=lambda picture, taken, carriers, found: [((86, 152, 62, 44), "36", 0.98)]))
+    follower.targeting.settled.connect(lambda board, picture: done.append(board))
+    follower.start((0, 0, 640, 360))
+    try:
+        assert until(app, lambda: bool(done), 15) and done[0].text == "36"
+    finally:
+        follower.close()
+
+
+def test_two_figures_are_not_believed_at_the_first_glance(app):  # noqa: F811
+    from aurelia.mind.targets import Targets
+    targets, picture = Targets(), np.random.default_rng(1).integers(0, 255, (200, 300), np.uint8)
+    key = targets.spotted(picture, [(40, 40, 60, 40)], 1.0)[0]
+    targets.tell(key, "38", 0.95)
+    assert not targets.boards()[0].settled
+    targets.tell(key, "38", 0.9)
+    assert targets.boards()[0].settled
