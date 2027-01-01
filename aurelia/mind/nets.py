@@ -10,6 +10,7 @@ import math
 import re
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
@@ -18,7 +19,7 @@ from typing import Any, Callable, Iterable, Optional
 import numpy as np
 
 from .. import quiet
-from . import apart, card
+from . import apart, card, scripts
 from .abilities import Abilities
 
 Box = tuple[int, int, int, int]                 # left, top, width, height
@@ -57,6 +58,7 @@ class Nets:
         self.abilities, self.threads = abilities, threads
         self._held: dict[tuple[str, str, bool], Any] = {}
         self._lock, self._used = threading.RLock(), 0.0
+        self.unread: deque = deque(maxlen=8)        # lettering that was there and could not be read well: it may be in letters another reader knows
 
     def _net(self, key: str, name: str, soon: bool = False) -> Any:
         with self._lock:
@@ -214,6 +216,8 @@ class Nets:
                     strip, size, tilt = standing, (size[1], size[0]), upright
             else:
                 text, score = self.line(strip, letters=letters, soon=soon)
+            if score < scripts.UNREAD and strip.shape[0] >= 12 and strip.shape[1] >= 1.5 * strip.shape[0]:
+                self.unread.append((strip, score))
             if text and (score >= least or fine and score >= least - 0.25):
                 out.append(Written(text, score, middle, size, tilt))
                 if fine and score < SURE:
@@ -270,12 +274,14 @@ class Nets:
 
     def line(self, strip: np.ndarray, turned: bool = True, letters: str = "", soon: bool = False) -> tuple[str, float]:
         """One line of lettering, already cut out and level. Either way up. With ``letters`` the reader of a country reads it too, and is
-        believed where it is about as sure: it knows the accents, or a script the other has never seen."""
+        believed where it is about as sure: it knows the accents, or a script the other has never seen. ``letters`` may name several, with
+        gaps between them: each further one is asked only where the line is not read well yet."""
         best = self._line("reader", strip, turned, soon)
-        if letters and self.abilities.has(f"reader_{letters}"):
-            other = self._line(f"reader_{letters}", strip, turned, soon)
-            if other[0] and other[1] >= best[1] - 0.06:
-                best = other
+        for n, one in enumerate(letters.split()):
+            if self.abilities.has(f"reader_{one}") and (n == 0 or best[1] < SURE):
+                other = self._line(f"reader_{one}", strip, turned, soon)
+                if other[0] and other[1] >= best[1] - 0.06:
+                    best = other
         return best
 
     def finer(self, strip: np.ndarray, before: float, soon: bool = False) -> tuple[str, float]:
@@ -303,7 +309,7 @@ class Nets:
             text = "".join(letters[signs[n]] if signs[n] < len(letters) else "" for n in at)
             score = float(np.mean([sure[n] for n in at])) if at else 0.0
             if score > best[1]:
-                best = (" ".join(text.split()), score)
+                best = (scripts.in_order(" ".join(text.split())), score)
         return best
 
     # -- clearer
