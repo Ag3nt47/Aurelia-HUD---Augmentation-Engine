@@ -33,6 +33,9 @@ These were shown to Aurelia in the films, cropped by the screen they are on.
 | Steam locomotive video | Locomotiva chegando na Estação ferroviária-Locomotive arriving at Station train in Brazil | Trains, Railways & Souvenirs | CC BY 3.0 |
 | Rally video | The Statesman Vintage & Classic Car Rally - Eastern Command Sports Stadium - Fort William - Kolkata 2013-01-13 3157 | Biswarup Ganguly | CC BY 3.0 |
 | Motorway video | Motorway A40 - on bridge above the traffic | Kathinka Engels | CC BY 3.0 |
+| Cargo aircraft video | Plane Spotting China airlines Cargo 747-400 B-2425 CK262 takeoff and landing (Typhoon delayed) | small Jia | CC BY 3.0 |
+| Times Square video | Wikipedia Times Square Billboard 17 | Wikimedia Foundation | CC BY-SA 4.0 |
+| Budapest tram video | Urbos 3 in Budapest (video with trip) | jazzcool | CC BY 3.0 |
 
 The photos come from [Open Images](https://storage.googleapis.com/openimages/web/index.html) and
 [Wikimedia Commons](https://commons.wikimedia.org). Licences: [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/),

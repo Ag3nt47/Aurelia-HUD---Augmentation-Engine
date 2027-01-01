@@ -11,17 +11,18 @@
 
 ## See it work
 
-[![Aurelia over playing videos: she scans a tram in Prague, a cruise ship in Helsinki, steam locomotives in Brazil, old cars in Kolkata, motorway traffic and an aircraft at Lukla](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+[![Aurelia over playing videos: boxes on the lettering of a cargo aircraft at Taoyuan, adverts in Times Square, a tram in Budapest, a cruise ship, a steam locomotive, a rally car and an aircraft at Lukla](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
 
-**[Watch the short video](media/aurelia-demo.mp4)** (83 seconds). Nobody speaks and nobody types. Every vehicle gets the scan that aircraft had:
-what it is, what stands on it, and for a tram its line, where that line runs and who operates it, from the open map. The map is at the top left,
-what she looks into on the right, what she knows on the left.
+**[Watch the short video](media/aurelia-demo.mp4)** (93 seconds). Nobody speaks and nobody types. The lettering she finds in a playing video
+gets a lock-on box that says where she is with it: scan, clearing when it is hazy, logged, or linked to something. What she makes of it opens at
+the side. Off a freighter she reads B-2425, finds the aircraft and its airline, and asks live flight data where it is at that moment.
 
 *The real program on a real Windows desktop, a test computer at GitHub without a graphics card, with no AI model connected. A script moves
-the pointer. Because of that computer all videos but Lukla were played at half speed while recording and are shown at normal speed; where a video
-is paused, it was paused so that she could catch up. The scenes come from several recordings, and waits are cut out. She names the kind of
-vehicle, but not the make or model of any car or truck here, and she still misses and misreads lettering: the tram's smeared number is given as
-7034 and may be 7094, and the red rally car 39 is given the 29 of the car behind it. Videos: [credits](media/CREDITS.md).*
+the pointer. Because of that computer all videos but Lukla were played at half speed while recording. Moving parts are shown at normal speed, except
+the globe scene; where a video is paused, it was paused so that she could catch up. Her boxes keep out of screen recordings, so they were recorded
+separately at the same moment and laid over the picture. The scenes come from several recordings, and waits are cut out. She doesn't catch everything: on adverts she often
+reads only pieces, in Budapest she misses the line number and a big shop sign, and she once calls the red rally car a truck. The freighter was not
+in the air when she looked. Videos: [credits](media/CREDITS.md).*
 
 ```
 python -m pip install -e ".[assistant,natural-voice]"
@@ -37,6 +38,8 @@ repository also holds the blueprint, the public contracts and the migration tool
 
 ## New in 0.6
 
+- **[Lock-on](docs/abilities/lock-on.md).** A box on the lettering she finds in a playing video, with its state, a side window and a log.
+- **[Plane trace](docs/abilities/plane-trace.md) and [vehicle scan](docs/abilities/vehicle-scan.md).** Scanned, read, looked up, and for aircraft found live, step by step.
 - **[Field report](docs/abilities/field-report.md).** Say *field report*, or press the button under a video's map: all she gathered from the video on one
   board, with a numbered line for whatever ties two findings together, what does not fit, and what is still open. It can be saved as a file.
 - **Which street this is.** When shops she read on the way stand close together in one street of that town and nowhere else, she names the street and says why.
@@ -177,6 +180,8 @@ Measured, not promised. How each was counted is in [the guide](aurelia/hud/READM
 **What she still gets wrong:** ornate, handwritten and smeared signs, clumsy translations, small jewellery, and the model of a car, which is mostly only colour and type.
 
 ### Pictures
+
+![A cargo aircraft at Taoyuan: boxes on its name, its tail number and the signs behind it, with the whole plane trace at the right and the flights in the air on a map](media/assistant-lockon.jpg)
 
 ![A tram in Prague: line 22 read off its front, where the line runs, who operates it, and the ends of the line on a map](media/assistant-vehicles.jpg)
 
