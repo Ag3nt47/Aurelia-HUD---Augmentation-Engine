@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from ctypes import wintypes
 from pathlib import Path
 
@@ -25,6 +26,20 @@ from aurelia.spatial.journal import Journal  # noqa: E402
 from aurelia.spatial.scene_manager import SceneManager  # noqa: E402
 from aurelia.spatial.storyteller import Story  # noqa: E402
 
+STARTED, NOTES, PLAIN_TIDY = time.monotonic(), [], SceneManager.tidy
+
+
+def tidy(self, *args, **more):
+    """Each time she puts her windows in order: who asked, where the pointer was, and what it changed. Told when the button slid."""
+    place = lambda: {f"{name}/{one}": frame.geometry().getRect()[1::2] for name, held in self.stories.items() for one, frame in held.frames.items() if frame.isVisible()}
+    asked = [frame.name for frame in traceback.extract_stack(limit=5)[:-1]]
+    here, room, was = self._pointer(), [value[0] for value in self._room.values()], place()
+    PLAIN_TIDY(self, *args, **more)
+    NOTES.append(f"TITLE    {time.monotonic() - STARTED:.2f} by {'>'.join(asked)} {args or ''}{more or ''} pointer {(here.x(), here.y())} under {[w for held in self.stories.values() for w in held.under_pointer]} "
+                 f"room {room} to {[value[0] for value in self._room.values()]} guests {[(type(guest).__name__, guest.wanted()) for guest in self.guests if guest.wanted()]} {was} to {place()}")
+
+
+SceneManager.tidy = tidy
 user = ctypes.windll.user32
 user.WindowFromPoint.restype = wintypes.HWND
 user.WindowFromPoint.argtypes = [wintypes.POINT]
@@ -115,6 +130,7 @@ def hand():
             time.sleep(0.8)
             if (then := now()[:3]) == (x, y, rect):
                 break
+            print(*NOTES[-14:], sep="\n", flush=True)
             print(f"TITLE {time.monotonic() - began:.1f} s, try {attempt + 1}: it went with the pointer on it, {rect[1]} to {then[2][1]};", others(), flush=True)
         print("BUTTON at", (x, y), "in", rect, "window", window, "rolled", rolled, "visible", visible, "tries", attempt + 1, flush=True)
         place = wintypes.POINT()
