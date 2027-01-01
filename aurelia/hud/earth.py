@@ -111,8 +111,9 @@ class Earth:
         home = self.host.guide.foresight.atlas.home
         return home, None, home.name if home else ""
 
-    def show(self, place: Optional[Place] = None) -> None:
-        """Opens the globe over the place, looking the way the camera looked."""
+    def show(self, place: Optional[Place] = None, *, flying: bool = False) -> None:
+        """Opens the globe over the place, looking the way the camera looked. ``flying``: from high enough, with the aircraft that are in the air
+        around it now. The globe moves those by itself, from its own source."""
         heading, label, exact = None, place.name if place else "", place is None
         if place is None:
             place, heading, label = self.spot()
@@ -125,14 +126,15 @@ class Earth:
             try:
                 last = self.proof.whereabouts.last
                 close = exact and last is not None and last[1].step(SPOT) is not None
-                url = self.globe.view(place.lat, place.lon, heading, label, 320.0 if close else 2600.0 if place.exact else 9000.0, street=close)
+                url = (self.globe.view(place.lat, place.lon, heading, label, 120_000.0, layers=("flights",)) if flying else
+                       self.globe.view(place.lat, place.lon, heading, label, 320.0 if close else 2600.0 if place.exact else 9000.0, street=close))
             except globe.GlobeError as error:
                 log.warning("The globe could not show a place: %s", error)
                 self.research._say.emit(f"The globe did not answer: {str(error)[:120]}")
                 return
         self.research.record.add("globe", tool="show_in_gods_eye_view", lat=round(place.lat, 5), lon=round(place.lon, 5), heading=heading)
         self.host.guide._open([url])
-        self.research._say.emit(f"On the globe: {label}" + (f", looking {deduce.wind(heading)}." if heading is not None else "."))
+        self.research._say.emit(f"On the globe: {label}" + (f", looking {deduce.wind(heading)}." if heading is not None else ", with what is in the air there now." if flying else "."))
 
     def aircraft(self, code: str, at: Optional[tuple[float, float]] = None) -> Optional[tuple[str, Optional[tuple[float, float]], str]]:
         """Where an aircraft is, by the globe's source: words, the spot and the address that follows it. Only for one that may be
