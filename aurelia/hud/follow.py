@@ -1460,7 +1460,7 @@ class Follower(QObject):
     def labels(self) -> list[tuple[int, int, int, int]]:
         """Where her own words stand over the video, on the screen."""
         sheet = self.sheet
-        return list(sheet.tags) if sheet is not None else []
+        return list(sheet.tags) if sheet is not None and not getattr(sheet, "kept_out", False) else []         # kept out, nothing is lost under them
 
     def tags_lately(self, taken: Optional[float] = None) -> list[tuple[int, int, int, int]]:
         """Where the tags she draws over the video have stood, on the screen in pixels: over each thing she follows and under the signs.

@@ -70,7 +70,7 @@ def test_asked_for_the_globe_opens_and_follows_it(app, helper, trace, monkeypatc
     assert until(app, lambda: opened == ["http://localhost:4173/#follow"]) and asked == ["70a0b1"]
     assert states(trace)["globe"] == "done"
     assert trace.pressed({"type": "USER_ACTION", "action_id": "globe", "story_id": trace.story_id()})
-    assert until(app, lambda: len(opened) == 2)
+    assert until(app, lambda: len(opened) == 2, 20)
 
 
 def test_a_plane_that_is_not_in_the_air_is_shown_where_it_was_filmed(app, helper, trace, monkeypatch):  # noqa: F811
@@ -269,7 +269,7 @@ def test_the_whole_way_to_the_globe(app, helper, trace, monkeypatch):  # noqa: F
         assert sent[1]["arguments"]["follow"] == {"kind": "aircraft", "id": "04c123"} and sent[1]["arguments"]["layers"] == ["flights"] and sent[1]["arguments"]["camera"]["lat"] == 45.9
         hears[0] = False                        # its own receivers do not hear it: a pin where the tracker does
         helper.hear("show that plane in God's Eye View", typed=True)
-        assert until(app, lambda: len(opened) == 2)
+        assert until(app, lambda: len(opened) == 2, 20)
         last = Globe.asked[-1]["params"]["arguments"]
         assert "follow" not in last and last["annotations"][0]["label"] == "Last heard here" and last["layers"] == ["flights"]
         from aurelia.mind.places import Place

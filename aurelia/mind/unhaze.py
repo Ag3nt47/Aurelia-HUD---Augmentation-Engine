@@ -232,7 +232,7 @@ def unhaze(nets: Any, strips: Sequence[np.ndarray], speed: tuple[float, float] =
     def settled(enough: float = SURE) -> bool:
         done.text, chance = agreed(readings)
         done.chance = chance if len(strips) > 1 else ONE_LOOK * chance
-        return done.chance >= enough or time.monotonic() - began > within_s
+        return done.chance >= enough or time.monotonic() - began >= within_s
 
     def frames(those: range) -> None:
         for n in those:

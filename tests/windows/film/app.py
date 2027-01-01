@@ -9,15 +9,53 @@ from pathlib import Path
 
 OUT = Path(os.environ["FILM_OUT"])
 
+import numpy as np  # noqa: E402
+
 import aurelia.reticle.window as window  # noqa: E402
 
-window.keep_out_of_captures = lambda widget: None
+
+def let_in(widget):
+    """Into the recording. What she reads the video from is taken without her, as it is on a person's computer: see ``without_her``."""
+    widget.kept_out = type(widget).__module__ == "aurelia.hud.follow"
+    return False
+
+
+window.keep_out_of_captures = let_in
 import aurelia.hud.sweep  # noqa: E402
 import aurelia.hud.visor  # noqa: E402
 import aurelia.reticle.annotate  # noqa: E402
 
 for module in (aurelia.reticle.annotate, aurelia.hud.visor, aurelia.hud.sweep):
     module.keep_out_of_captures = window.keep_out_of_captures
+
+from aurelia.sense.screen import Eyes  # noqa: E402
+
+_with_her = Eyes.quick
+
+
+def without_her(self, box, careful_s=0.5):
+    """The video as the browser draws it. Windows leaves her boxes and labels out of every picture she takes; for the film they are let
+    in, and then she read "SCAN" and "grey car" off the street."""
+    left, top = max(self.origin[0], int(box[0])), max(self.origin[1], int(box[1]))
+    right, bottom = min(self.origin[0] + self.size[0], int(box[0] + box[2])), min(self.origin[1] + self.size[1], int(box[1] + box[3]))
+    if self._beneath is None or right <= left or bottom <= top:
+        return _with_her(self, box, careful_s)
+    fresh = np.zeros((bottom - top, right - left, 3), np.uint8)
+    left_over = self._beneath.fill(fresh, left, top, np.ones(fresh.shape[:2], bool), sure=True)
+    if left_over.mean() > 0.02:
+        without_her.missed += 1
+        if without_her.missed in (1, 10, 100):
+            note(kind="not without her", times=without_her.missed, missing=round(float(left_over.mean()), 2))
+        return _with_her(self, box, careful_s)
+    without_her.worked += 1
+    if without_her.worked in (1, 10, 100, 1000):
+        note(kind="without her", times=without_her.worked)
+    self.unseen = left_over
+    return fresh, (left, top)
+
+
+without_her.missed = without_her.worked = 0
+Eyes.quick = without_her
 
 from aurelia.mind import apart  # noqa: E402
 from aurelia.mind.lettering import is_plate  # noqa: E402
