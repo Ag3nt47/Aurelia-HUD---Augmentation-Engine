@@ -11,7 +11,9 @@ OUT = Path(os.environ["FILM_OUT"])
 
 import aurelia.reticle.window as window  # noqa: E402
 
-window.keep_out_of_captures = lambda widget: None
+_out = window.keep_out_of_captures
+#: Her boxes over a video stay out of every picture, as on a person's computer, and are laid over the film afterwards (overlay.py).
+window.keep_out_of_captures = lambda widget: _out(widget) if type(widget).__name__ == "_Sheet" and type(widget).__module__ == "aurelia.hud.follow" else None
 import aurelia.hud.sweep  # noqa: E402
 import aurelia.hud.visor  # noqa: E402
 import aurelia.reticle.annotate  # noqa: E402
@@ -155,6 +157,8 @@ begin = assistant.Assistant.start
 def started(self, *a, **k):
     out = begin(self, *a, **k)
     watch_for_freezes(self)
+    import overlay
+    self._film_overlay = overlay.Recorder(self, OUT / "overlay.bin", lambda: self.research.follower.sheet)
     self._heard.connect(lambda text, addressed: note(kind="heard", text=text, addressed=addressed))    # beside her own listener, never in its place
 
     def tell():

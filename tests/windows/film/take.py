@@ -1516,7 +1516,18 @@ def main():
     log = (OUT / "app.log").read_text(encoding="utf-8", errors="replace")
     print("APPLOG", log[-9000:])
     print("FFMPEG", re.findall(r"start: [\d.]+", (OUT / "ffmpeg.log").read_text(errors="replace")), (OUT / "ffmpeg.log").read_text(errors="replace")[-300:])
-    subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-i", str(OUT / "take.mkv"), "-c:v", "libx264", "-preset", "veryfast", "-crf", os.environ.get("FILM_CRF", "23"), "-g", "60", "-pix_fmt", "yuv420p", str(OUT / "take.mp4")])
+    laid = None
+    try:
+        import overlay
+        from PySide6.QtWidgets import QApplication
+        clock, drawing = time.time(), QApplication.instance() or QApplication([])
+        laid = overlay.lay_over(ffmpeg, OUT / "take.mkv", overlay.began_at((OUT / "ffmpeg.log").read_text(errors="replace")), OUT / "overlay.bin", OUT / "take.mp4", os.environ.get("FILM_FPS", "30"),
+                                crf=os.environ.get("FILM_CRF", "23"))
+        print(f"OVERLAY on {laid} pictures, in {time.time() - clock:.0f} s", flush=True)
+        del drawing
+    except Exception:
+        traceback.print_exc()
+    laid is None and subprocess.run([ffmpeg, "-loglevel", "error", "-y", "-i", str(OUT / "take.mkv"), "-c:v", "libx264", "-preset", "veryfast", "-crf", os.environ.get("FILM_CRF", "23"), "-g", "60", "-pix_fmt", "yuv420p", str(OUT / "take.mp4")])
     import zipfile
     with zipfile.ZipFile(OUT / "voice.zip", "w", zipfile.ZIP_DEFLATED) as box:
         for path in [*OUT.glob("*.pcm"), *OUT.glob("*.jsonl"), *OUT.glob("shot-*.jpg"), OUT / "ffmpeg.log", OUT / "app.log", *OUT.glob("flight.*"), *SITE.glob("*.jpg"), *(HOME.rglob("record*/**/*.jsonl"))]:
