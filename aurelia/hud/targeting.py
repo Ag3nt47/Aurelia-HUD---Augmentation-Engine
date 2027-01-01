@@ -18,6 +18,7 @@ from PySide6.QtGui import QPainter, QPen
 
 from .. import quiet
 from ..mind.clearing import cut
+from ..mind.nets import Spot, level
 from ..mind.targets import ONCE, CLEAR, DIM, LINKED, LOGGED, READ, SCAN, Board, Targets
 from ..spatial.widgets import paint
 
@@ -108,7 +109,7 @@ class Targeting(QObject):
                     boxes = [box for box in self._spots(full[..., ::-1].copy(), done, carriers) if not on_a_head(box, carriers)]
                 self.looks += 1
                 if run == follower._run:
-                    self.targets.spotted(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), [tuple(v * follower._scale for v in box) for box in boxes], done)
+                    self.targets.spotted(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), [box.scaled(follower._scale) if isinstance(box, Spot) else tuple(v * follower._scale for v in box) for box in boxes], done)
                     self._keep_slipped(follower, full, carriers)
             took = time.monotonic() - began
             if self.looks % 8 == 1 and not follower._chasing:
@@ -201,7 +202,8 @@ class Targeting(QObject):
             for one in due:
                 at, _, full = newest
                 x, y, w, h = (v / follower._scale for v in one.was(at))
-                strip = cut(full[..., ::-1], (x, y, w, h), 0.14)
+                leans = one.size is not None
+                strip = level(full[..., ::-1], (x + w / 2, y + h / 2), (one.size[0] * w, one.size[1] * h), one.lean) if leans else cut(full[..., ::-1], (x, y, w, h), 0.14)
                 if strip.size == 0 or min(strip.shape[:2]) < 5:
                     self.targets.looked(one.key, time.monotonic())
                     continue

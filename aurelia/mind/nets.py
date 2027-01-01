@@ -332,7 +332,10 @@ class Nets:
         across, down = piece.shape[1] / wide, piece.shape[0] / tall
         out: list[tuple[Box, float]] = []
         for outline in cv2.findContours((chart > 0.3).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0][:200]:
-            a, b = sorted(cv2.minAreaRect(outline)[1], reverse=True)
+            (_, _), (a, b), lean = cv2.minAreaRect(outline)
+            if a < b:
+                a, b, lean = b, a, lean + 90
+            lean = lean - 180 if lean > 90 else lean
             x, y, w, h = cv2.boundingRect(outline)
             if len(outline) < 4 or b < 3:
                 continue
@@ -347,6 +350,8 @@ class Nets:
             grow = 0.75 * a * b / (a + b)
             box = _inside((x - grow) * across + left, (y - grow) * down + top, (w + 2 * grow) * across, (h + 2 * grow) * down, width, height)
             if box and max(box[2:]) >= 12:
+                if a > 1.8 * b and LEANS <= abs(lean) <= 45:
+                    box = Spot(box, lean, ((a + 2 * grow) * across, (b + 2 * grow) * down))
                 out.append((box, sure if cv2.contourArea(outline) >= 0.6 * a * b else min(sure, CERTAIN - 0.01)))
         return out
 
@@ -458,6 +463,29 @@ def _as_wide(picture: np.ndarray, longest: int = 640) -> tuple[int, int]:
     return wide, tall
 
 
+class Spot(tuple):
+    """A box, left, top, width and height, that also knows how the lettering in it leans, and how long and tall it is along its own line."""
+
+    lean: float
+    size: tuple[float, float]
+
+    def __new__(cls, box: Iterable[float], lean: float = 0.0, size: tuple[float, float] = (0.0, 0.0)) -> "Spot":
+        made = super().__new__(cls, box)
+        made.lean, made.size = lean, size
+        return made
+
+    def scaled(self, by: float) -> "Spot":
+        return Spot((v * by for v in self), self.lean, (self.size[0] * by, self.size[1] * by))
+
+
+def level(picture: np.ndarray, middle: tuple[float, float], size: tuple[float, float], lean: float) -> np.ndarray:
+    """A line that leans, laid level: an upright piece around it has the line above it and the one below in it as well."""
+    reach = int(np.hypot(*size) / 2) + 4                # only what is around it is turned, and not the whole picture
+    left, top = max(0, int(middle[0]) - reach), max(0, int(middle[1]) - reach)
+    piece = picture[top:int(middle[1]) + reach, left:int(middle[0]) + reach]
+    return _cut(piece, (middle[0] - left, middle[1] - top), size, lean) if min(piece.shape[:2], default=0) > 3 else piece
+
+
 def _cut(picture: np.ndarray, middle: tuple[float, float], size: tuple[float, float], tilt: float) -> np.ndarray:
     import cv2
     wide, tall = max(4, round(size[0])), max(4, round(size[1]))
@@ -535,6 +563,7 @@ LOOKS = ((_AFAR, (0.0, 0.0, 0.52, 0.45, 1920, False)),
          (_AFAR, (0.48, 0.0, 1.0, 0.45, 1920, False)),
          (_FARTHER, (0.0, 0.4, 0.52, 0.85, 1920, False), (0.0, 0.44, 0.56, 1.0, 691, False), (0.44, 0.44, 1.0, 1.0, 691, False)))
 SIDE = 640                      # pixels: how long the side of a near vehicle is shown to the detector
+LEANS = 3.0                     # degrees: what leans less is read as it stands
 CERTAIN = 0.93                  # the detector is as sure as this of nearly everything that can be read, and of half of what is none
 DIM = 95                        # of 255: a street in the shade or in the evening
 AGAIN, LEAST_TALL = 3, 14       # so many are straightened and read again, and no smaller ones

@@ -24,6 +24,8 @@ _THIN = "il"                    # a thin letter between two others is soon lost
 LEAST = 5                       # of fewer letters too many words can be made
 SCRAP = 4                       # as long as this, a word nobody knows is not yet a word
 SURE = 0.93
+#: Words that run together with the next one where the reader lost the gap between them: "ofeditors", "fromall".
+_GLUE = ("from", "with", "your", "that", "this", "the", "and", "for", "are", "all", "you", "our", "has", "of", "to", "in", "is", "at", "by", "on", "we", "a")
 ENGLISH = {"US", "GB", "IE", "AU", "NZ", "CA"}
 
 
@@ -61,12 +63,31 @@ def righted(word: str) -> str:
     return one.upper() if word.isupper() or not word.isalpha() and word.upper() == word else one.capitalize() if word[0].isupper() else one
 
 
+@lru_cache(maxsize=2000)
+def parted(word: str) -> str:
+    """"25yearsof" is "25 years of". Only small letters, and only where one of the small words of English is at either end: STARBUCKS is a name."""
+    figures = re.fullmatch(r"(\d{1,4})([a-z]{4,})", word)
+    if figures:
+        rest = parted(figures[2])
+        return f"{figures[1]} {rest}" if rest != figures[2] or known(rest) else word
+    if len(word) < 5 or not word.isascii() or not word.islower() or not word.isalpha() or known(word):
+        return word
+    for small in _GLUE:
+        for rest, before in ((word[len(small):], True), (word[:-len(small)], False)):
+            if not (word.startswith(small) if before else word.endswith(small)) or len(rest) < (5 if small == "a" else 4):
+                continue
+            whole = rest if known(rest) else parted(rest) if len(rest) >= 7 else rest
+            if whole != rest or known(rest):
+                return f"{small} {whole}" if before else f"{whole} {small}"
+    return word
+
+
 def set_right(text: str, country: str = "") -> str:
     """All of a sign. Only where English is to be expected: in such a country, or beside another English word."""
     all_of = words(text)
     if country.upper() not in ENGLISH and not any(len(word) >= LEAST and known(word) for word in all_of):
         return text
-    return re.sub(r"[^\W_]+", lambda found: righted(found[0]), text)
+    return re.sub(r"[^\W_]+", lambda found: righted(found[0]) if (apart := parted(found[0])) == found[0] else apart, text)
 
 
 def part(new: str, old: str) -> bool:
@@ -138,6 +159,12 @@ def joined(new: str, old: str) -> str:
         word = found[0]
         return next((other for other in theirs if len(other) > len(word) > 2 and known(other) and not known(word) and part(word.lower(), other.lower())), word)
     return re.sub(r"[^\W_]+(?:['’][^\W_]+)*", whole, new)
+
+
+def half(text: str) -> bool:
+    """Whether what stands at the very edge of the picture is most likely the end of a word: "KOF" of BOOK OF."""
+    mine = words(text)
+    return bool(mine) and all(word.isalpha() and word.isascii() and len(word) <= SCRAP and not (known(word) and len(word) > 2) for word in mine)
 
 
 def scrap(text: str, score: float) -> bool:

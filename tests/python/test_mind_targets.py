@@ -259,3 +259,36 @@ def test_a_name_that_stands_there_twice_is_said_once():
     from aurelia.mind.targets import Board
     text = lambda *lines: Board("a", (0, 0, 9, 9), lines, READ, 1.0, (0, 0), ("a",), 0.0).text
     assert text("PIAZZA", "Piazza", "PIAZZA") == "PIAZZA" and text("25", "25", "GIFTS", "LUGGAGE") == "25 25 GIFTS LUGGAGE"
+
+
+def test_the_edge_is_the_edge_of_the_video_and_not_of_the_black_beside_it():
+    targets = Targets()
+    upright = np.zeros((240, 640), np.uint8)
+    upright[:, 200:440] = 120
+    targets.next(upright, 1.0)
+    assert targets.at_edge((201, 50, 30, 20)) and targets.at_edge((400, 50, 38, 20)) and not targets.at_edge((260, 50, 60, 20))
+
+
+def test_lines_of_a_slanted_advert_are_put_in_order_by_how_each_leans():
+    from aurelia.mind.nets import Spot
+    targets, picture = Targets(), np.random.default_rng(5).integers(0, 255, (400, 600), np.uint8)
+    lean, turn = -12.0, np.radians(-12.0)
+
+    def line(u, v, long, tall):                         # along the slanted sign, and down it
+        x, y = 100 + u * np.cos(turn) - v * np.sin(turn), 150 + u * np.sin(turn) + v * np.cos(turn)
+        wide, high = long * np.cos(turn) + tall * abs(np.sin(turn)), long * abs(np.sin(turn)) + tall * np.cos(turn)
+        return Spot((x - wide / 2, y - high / 2, wide, high), lean, (long, tall))
+    said = {"Today,": line(50, 0, 90, 30), "Wikipedia has": line(210, 0, 200, 30), "billions of readers": line(170, 45, 320, 30)}
+    for text, box in said.items():
+        key = targets.spotted(picture, [box], 1.0)[0]
+        targets.tell(key, text, 0.99)
+    assert [board.text for board in targets.boards()] == ["Today, Wikipedia has billions of readers"]
+
+
+def test_a_line_that_leans_is_laid_level():
+    from aurelia.mind.nets import level
+    flat = np.full((200, 400, 3), 30, np.uint8)
+    flat[90:110, 100:300] = 240
+    leaning = cv2.warpAffine(flat, cv2.getRotationMatrix2D((200, 100), 12, 1.0), (400, 200))           # rises to the right
+    strip = level(leaning, (200, 100), (200, 20), -12.0)
+    assert strip.shape[:2] == (20, 200) and strip[3:-3, 5:-5].mean() > 225

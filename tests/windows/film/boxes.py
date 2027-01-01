@@ -8,6 +8,7 @@ Each folder is called after its part ("..._r") and holds what ``voice.zip`` of t
 import json
 import re
 import sys
+from pathlib import Path
 
 WANT={'r':['PIAZZA','SNACKS','ETELE','FEH','2102','CAF','KIKA','^1$'],'q':['WIKIPEDIA','BROADWAY','EUPHOR','CELEBRAT','GIFTS','LUGGAGE','CARNEGIE','KNOWLEDGE','CANNABIS','PARK'],'u':['CHINA CARGO|CHINACARGO','B-2425','EVA ?AIR','華航']}
 for folder in sys.argv[1:]:
@@ -27,3 +28,7 @@ for folder in sys.argv[1:]:
                     if re.search(w,text,re.I): read.setdefault(w,round(t(r)-a))
         n=[len(r['boxes']) for r in mine]
         print(folder.split('/')[-2][:7],name,f'first box +{first-a:.0f}s, {span:.0f}s long, looks/s {(mine[-1]["looks"]-mine[0]["looks"])/max(1,span):.2f}, reads/s {(mine[-1]["reads"]-mine[0]["reads"])/max(1,span):.2f}, boxes {sum(n)/len(n):.1f}',read)
+    got = [e["text"] for e in map(json.loads, open(x + "marks.jsonl")) if e.get("kind") == "logged"]
+    for record in sorted(Path(x).glob("home/record/*/record.jsonl")):
+        got += [e["text"] for e in map(json.loads, open(record, encoding="utf-8")) if e.get("kind") == "logged"]
+    print(len(got), "logged:", " | ".join(got))

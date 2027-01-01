@@ -129,6 +129,9 @@ class Intel(Feature):
         if not board.kind:
             where = research.ambient.where
             text = consensus.set_right(text, (where.country if where is not None else "") or getattr(research.ambient, "land", ""))
+            if consensus.half(text) and follower.targeting.targets.at_edge(board.box):
+                self._scraps[board.key] = (board.text, picture, time.monotonic())
+                return                              # the rest of it is out of the picture: asked again once it has come in
         said = flat(f"{board.kind} {text}") if board.kind else flat(text)
         if not said:
             return
@@ -190,6 +193,9 @@ class Intel(Feature):
                 continue
             del self._scraps[key]
             board = next((one for one in follower.targeting.targets.boards() if key in one.members or one.key == key), None)
+            if board is not None and consensus.half(board.text) and follower.targeting.targets.at_edge(board.box):
+                self._scraps[key] = (text, picture, now)
+                continue
             if board is not None and board.settled and flat(board.text) == flat(text):
                 self._settled(board, picture, stood=True)
 

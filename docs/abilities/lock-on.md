@@ -22,7 +22,11 @@ window of that one comes up and stays.
 
 **One sign, one line.** A sign is read many times, from afar, half hidden or at an angle. Scraps of it count for the sign they belong to, a fuller
 reading takes a scrap's place, and a letter that looks like another is set right where that makes an English word: "EUPHORIG" is EUPHORIC.
-Names, numbers and other languages are left as they were read. A few odd letters stand in the log only once they have stood there for a moment.
+Words that ran together are parted: "25yearsof" is 25 years of. Names, numbers and other languages are left as they were read. A few odd letters stand in the log only once they have stood there for a moment.
+
+**Slanted lettering.** Each line is laid level before it is read, and the lines of a slanted advert are put in order along their own direction. Of 47
+slanted lines in recorded streets 26 are read well this way, and 15 were without it. What stands cut off at the edge of the video waits until the rest
+of it comes in.
 
 ## What she brings up
 
@@ -38,7 +42,7 @@ Names, numbers and other languages are left as they were read. A few odd letters
 
 ## What to expect
 
-- She doesn't get all of it. Lettering that is slanted, handwritten, ornate, smaller than about 20 pixels or there for a moment only is missed
+- She doesn't get all of it. Lettering that is steeply slanted, handwritten, ornate, smaller than about 20 pixels or there for a moment only is missed
   most often, and a window or a wheel is now and then taken for lettering.
 - Logos with a drawn shadow, such as the slanted "kika" on a furniture shop, are boxed and mostly not read. The [AI sign reader](sign-reader.md) is for those.
 - A word-for-word translation may miss what a shop means by its name.

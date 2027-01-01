@@ -26,7 +26,7 @@ from ..mind import card, eyes as sight, closer, fetch, games, mood, natural, reg
 from ..mind.abilities import BY_KEY, Abilities, megabytes
 from ..mind.closeup import Closeups as NearLooks
 from ..mind.dive import Diver, View
-from ..mind.nets import Nets
+from ..mind.nets import Nets, Spot
 from ..mind.advisers import Advisers
 from ..mind.brain import BrainError
 from ..mind.commands import Command
@@ -1249,7 +1249,8 @@ class Research(QObject):
             middle = x + w / 2, y + h / 2
             if h < 7 or middle[1] > 0.965 * height or its_own is not None and not its_own(*middle):
                 continue                        # the lowest strip is the taskbar's, and what lies over the video is no part of it
-            out.append((max(0, x), max(0, y), min(w, width), min(h, height)))
+            inside = max(0, x), max(0, y), min(w, width), min(h, height)
+            out.append(Spot(inside, box.lean, box.size) if isinstance(box, Spot) else inside)
         return out
 
     def _read_close(self, strip: Any, wide: bool) -> tuple[str, float]:

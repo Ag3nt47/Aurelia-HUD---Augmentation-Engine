@@ -42,3 +42,17 @@ def test_two_signs_stay_two(new, old):
 def test_odd_letters_wait_to_be_read_again():
     assert c.scrap("KEI", 0.8) and c.scrap("ORL", 0.7) and not c.scrap("CAF", 0.97)
     assert not c.scrap("BUS", 0.7) and not c.scrap("33", 0.6) and not c.scrap("KEVANI", 0.8) and not c.scrap("華航", 0.6)
+
+
+def test_words_that_ran_together_are_parted_and_names_are_not():
+    from aurelia.mind.consensus import parted, set_right
+    assert set_right("billions ofeditors", "US") == "billions of editors" and set_right("25yearsof Identity", "US") == "25 years of Identity"
+    assert parted("fromall") == "from all" and parted("isabout") == "is about"
+    for name in ("Starbucks", "STARBUCKS", "Tobias", "Youtube", "atelier", "fromagerie", "toyota", "andaz", "theatre", "island", "b2425"):
+        assert parted(name) == name, name
+
+
+def test_the_end_of_a_word_at_the_edge_is_told_from_a_short_sign():
+    from aurelia.mind.consensus import half
+    assert half("KOF") and half("IC") and half("MON") and half("-LO")
+    assert not half("BUS") and not half("OPEN") and not half("190") and not half("WIKIPEDIA") and not half("B-2425")

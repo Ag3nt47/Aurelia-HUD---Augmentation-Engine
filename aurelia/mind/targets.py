@@ -53,6 +53,8 @@ class Target(Find):
     state: str = SCAN
     tries: int = 0
     strips: list[tuple[float, Any]] = field(default_factory=list, repr=False)       # how good, and the lettering cut out, blue-green-red
+    lean: float = 0.0                   # degrees: how its line rises (less than nothing) or falls
+    size: Any = None                    # and how long and tall it is along that line, as shares of its box; None for one that stands level
     tall_then: float = 0.0              # how tall it was when it was last given up
     asked_at: float = 0.0
     look: int = 0                       # the look for lettering that saw it last
@@ -137,11 +139,12 @@ class Targets(Finds):
         keys: list[str] = []
         found = []
         for box in sorted(boxes, key=lambda b: -b[2] * b[3]):
+            lean, size = getattr(box, "lean", 0.0), getattr(box, "size", (0.0, 0.0))
             box = tuple(float(v) for v in box)
             patch, _, _ = _cut(grey, box)
             if box[2] < LEAST[0] or box[3] < LEAST[1] or patch.size == 0 or float(patch.std()) < 4.0:
                 continue
-            found.append(Target("", TEXT, "", box, at, at, patch.copy(), trail=[(at, box)], points=corners(grey, box)))
+            found.append(Target("", TEXT, "", box, at, at, patch.copy(), trail=[(at, box)], points=corners(grey, box), lean=lean, size=(size[0] / box[2], size[1] / box[3]) if size[1] else None))
         with self.lock:
             since = [one for one in self._past if one[0] > at]
             if since and since[0][0] - at > GAP_S:      # the look took longer than is remembered: where these are by now, nobody knows
@@ -172,7 +175,7 @@ class Targets(Finds):
             for new in found:
                 if new.seen < done:
                     continue                    # gone, or out of the picture by now
-                same = self._same_one(new.box, done)
+                same = self._same_one(new.box, done, new)
                 if same is not None:
                     same.look = self.looks
                     self._renewed(same, new)
@@ -193,7 +196,7 @@ class Targets(Finds):
         """Found again: its box is put right, unless only a part of it was found this time."""
         if new.box[2] * new.box[3] >= 0.75 * one.box[2] * one.box[3] or _shared(one.box, new.box) < 0.7:
             one.box, one.points, one.seen = new.box, new.points, new.seen
-            one.patch, one.unlike = new.patch, 0
+            one.patch, one.unlike, one.lean, one.size = new.patch, 0, new.lean, new.size
 
     def _was_bare(self, patch: np.ndarray) -> bool:
         """Whether this is what was looked at closely before, and nothing stood there."""
@@ -205,11 +208,11 @@ class Targets(Finds):
                     return True
         return False
 
-    def _same_one(self, box: tuple, at: float) -> Optional[Target]:
+    def _same_one(self, box: tuple, at: float, new: Optional[Target] = None) -> Optional[Target]:
         """The one that is followed already, where it was then: the same box, or most of the smaller one within the larger."""
-        best, much = None, 0.0
+        best, much, its_box = None, 0.0, box
         for one in self.all.values():
-            a = one.was(at)
+            a, box = _level(one, new, one.was(at), its_box) if new is not None else (one.was(at), its_box)
             wide, tall = min(a[0] + a[2], box[0] + box[2]) - max(a[0], box[0]), min(a[1] + a[3], box[1] + box[3]) - max(a[1], box[1])
             common = max(0.0, wide) * max(0.0, tall) / max(1.0, min(a[2] * a[3], box[2] * box[3]))
             if common > 0.5 and 0.4 < box[3] / max(1.0, a[3]) < 2.5 and common > much:
@@ -243,6 +246,15 @@ class Targets(Finds):
                     self.gone.append(self.all.pop(one.key))
                 elif one.seen == at:
                     one.trail = [*(kept for kept in one.trail if at - kept[0] < TRAIL_S), (at, one.box)]
+
+    def at_edge(self, box: tuple) -> bool:
+        """Whether it reaches the side of the picture, where a word may go on. A video that stands upright has black beside it: that is no part of it."""
+        with self.lock:
+            grey = self._past[-1][1] if self._past else None
+        if grey is None:
+            return False
+        lit = np.flatnonzero((grey[::4] > 24).mean(axis=0) > 0.05)
+        return bool(lit.size) and (box[0] <= lit[0] + 4 or box[0] + box[2] >= lit[-1] - 4)
 
     @staticmethod
     def _slid_off(one: Target, grey: np.ndarray, at: float) -> bool:
@@ -390,7 +402,7 @@ class Targets(Finds):
         said = [o for n, o in enumerate(group) if not any(o.text and o.text == other.text and _shared(o.box, other.box) > 0.3 for other in group[:n])]
         level = {o.key: o.middle[1] - lean * o.middle[0] for o in said}
         for one in sorted(said, key=lambda o: level[o.key]):
-            row = next((row for row in rows if abs(level[row[0].key] - level[one.key]) < 0.5 * min(row[0].box[3], one.box[3])), None)
+            row = next((row for row in rows if abs(level[row[0].key] - level[one.key]) < 0.5 * min(_tall(row[0]), _tall(one))), None)
             row.append(one) if row is not None else rows.append([one])
         lines = tuple(filter(None, (" ".join(o.text for o in along(row) if o.text and o.score >= FAIR) for row in rows)))
         # As far as the best of it: a board whose small print stays a smear is read all the same.
@@ -480,6 +492,9 @@ def _lean(group: list[Target]) -> float:
             gap = two.box[0] - one.box[0] - one.box[2]
             if -0.3 * low < gap < 0.8 * low and abs(two.middle[1] - one.middle[1]) < 0.9 * low:
                 steps.append((two.middle[1] - one.middle[1]) / max(1.0, two.middle[0] - one.middle[0]))
+    told = [(one.lean, one.box[2]) for one in group if one.size is not None]
+    if sum(wide for _, wide in told) > 0.5 * sum(one.box[2] for one in group):           # each line shows by itself how it leans
+        return float(np.tan(np.radians(np.median([lean for lean, _ in told]))))
     lean = float(np.median(steps)) if steps else 0.0
     return lean if abs(lean) < 0.45 else 0.0
 
@@ -489,11 +504,29 @@ def _stands(box: tuple) -> bool:
     return box[3] > 1.6 * box[2]
 
 
+def _level(a: Target, b: Target, box_a: Optional[tuple] = None, box_b: Optional[tuple] = None) -> tuple[tuple, tuple]:
+    """Their two boxes, and where both lean the same way, as they stand along that line: upright boxes around slanted lines lie over each other."""
+    box_a, box_b = box_a or a.box, box_b or b.box
+    if a.size is None or b.size is None or abs(a.lean - b.lean) > 8:
+        return box_a, box_b
+    turn = np.radians((a.lean + b.lean) / 2)
+    out = []
+    for one, (left, top, wide, high) in ((a, box_a), (b, box_b)):
+        x, y = left + wide / 2, top + high / 2
+        w, h = one.size[0] * wide, one.size[1] * high
+        out.append((x * np.cos(turn) + y * np.sin(turn) - w / 2, y * np.cos(turn) - x * np.sin(turn) - h / 2, w, h))
+    return out[0], out[1]
+
+
+def _tall(one: Target) -> float:
+    return one.box[3] * (one.size[1] if one.size is not None else 1.0)
+
+
 def _together(a: Target, b: Target) -> bool:
     """Whether two lines are of one sign. Rather two boxes for one sign than one box around three shops."""
     if a.emblem or b.emblem:
         return False
-    (ax, ay, aw, ah), (bx, by, bw, bh) = a.box, b.box
+    (ax, ay, aw, ah), (bx, by, bw, bh) = _level(a, b)
     gap_x, gap_y = max(ax, bx) - min(ax + aw, bx + bw), max(ay, by) - min(ay + ah, by + bh)
     if _stands(a.box) != _stands(b.box):
         return -gap_x * -gap_y > 0.7 * min(aw * ah, bw * bh) if gap_x < 0 and gap_y < 0 else False        # only what lies within the other
