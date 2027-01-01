@@ -1,0 +1,260 @@
+"""A box on every piece of lettering in a video, from the moment it is seen and not only once it was read.
+
+Seeing that something is written takes a tenth of what reading it takes. So all lettering gets its box at once, and each box goes
+through the same: it is locked on to, read from close by, cleared up when it is hazy, put down, and tied to what is known. ``state``
+says how far it is, and the box over the video shows it. Lines that stand together on one sign are one ``Board``.
+
+What a number plate says is shown on its box and kept nowhere else: ``plate`` is set for those, and nobody looks them up.
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Optional
+
+import numpy as np
+
+from .finds import Find, Finds, _cut, _shared
+
+TEXT = "text"
+SCAN, CLEAR, READ, LOGGED, LINKED, DIM = "scan", "clear", "read", "logged", "linked", "dim"
+ORDER = (DIM, SCAN, CLEAR, READ, LOGGED, LINKED)
+MOST = 32                   # boxes at a time: the largest, and those that are read
+LEAST = (9, 7)              # in the picture that is followed: smaller lettering cannot be read by anybody
+TRIES = 3                   # looked at from close by so often, and then it is cleared up
+GROWN = 1.35                # so much larger than when it was given up, it is tried again
+WELL, ONCE = 0.82, 0.93     # read twice as well as this, or once as well as that, it is settled
+FAIR = 0.6
+STRIPS = 6
+TRAIL_S = 4.0
+
+
+@dataclass
+class Target(Find):
+    number: int = 0
+    state: str = SCAN
+    tries: int = 0
+    strips: list[tuple[float, Any]] = field(default_factory=list, repr=False)       # how good, and the lettering cut out, blue-green-red
+    tall_then: float = 0.0              # how tall it was when it was last given up
+    asked_at: float = 0.0
+    trail: list[tuple[float, tuple]] = field(default_factory=list, repr=False)      # where it has been
+
+    def was(self, at: float) -> tuple[float, float, float, float]:
+        """Where it was then: a reading is of a picture that is a second old."""
+        return min(self.trail, key=lambda one: abs(one[0] - at))[1] if self.trail else self.box
+
+    @property
+    def settled(self) -> bool:
+        times = self.said.get(self.text, (0, 0.0))[0]
+        return bool(self.text) and (self.score >= ONCE or times >= 2 and self.score >= WELL)
+
+
+@dataclass
+class Board:
+    """One sign, one number, one advertisement: a line or several that stand together."""
+
+    key: str                            # stays the same as long as its first line is followed
+    box: tuple[float, float, float, float]
+    lines: tuple[str, ...]
+    state: str
+    score: float
+    speed: tuple[float, float]
+    members: tuple[str, ...]
+    since: float
+    held: bool = False
+    plate: bool = False
+    strip: Any = field(default=None, repr=False)        # its best view, blue-green-red
+
+    @property
+    def text(self) -> str:
+        return " ".join(self.lines)
+
+    @property
+    def settled(self) -> bool:
+        return self.state in (READ, LOGGED, LINKED)
+
+
+class Targets(Finds):
+    """``spotted`` where lettering is; ``next`` with every picture; ``heard`` what was read. Safe to use from any thread."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lock = threading.RLock()
+        self._count = 0
+        self.plates: set[str] = set()           # keys of those that are number plates
+
+    # -- from the finder
+    def spotted(self, grey: np.ndarray, boxes: Iterable[tuple], at: float) -> None:
+        """Lettering stands at ``boxes`` in this picture, taken ``at``. What is new is followed from now on."""
+        with self.lock:
+            for box in sorted(boxes, key=lambda b: -b[2] * b[3]):
+                box = tuple(float(v) for v in box)
+                if box[2] < LEAST[0] or box[3] < LEAST[1]:
+                    continue
+                same = self._same_one(box, at)
+                if same is not None:
+                    self._grows(same, grey, box, at)
+                    continue
+                patch, _, _ = _cut(grey, box)
+                if patch.size == 0 or float(patch.std()) < 4.0:
+                    continue
+                if len(self.all) >= MOST and not self._make_room(box):
+                    continue
+                self._count += 1
+                key = f"t{self._count}"
+                self.all[key] = Target(key, TEXT, "", box, at, at, patch.copy(), number=self._count, trail=[(at, box)])
+
+    def _same_one(self, box: tuple, at: float) -> Optional[Target]:
+        """The one that is followed already, where it was then: the same box, or most of the smaller one within the larger."""
+        best, much = None, 0.0
+        for one in self.all.values():
+            a = one.was(at)
+            wide, tall = min(a[0] + a[2], box[0] + box[2]) - max(a[0], box[0]), min(a[1] + a[3], box[1] + box[3]) - max(a[1], box[1])
+            common = max(0.0, wide) * max(0.0, tall) / max(1.0, min(a[2] * a[3], box[2] * box[3]))
+            if common > 0.5 and 0.4 < box[3] / max(1.0, a[3]) < 2.5 and common > much:
+                best, much = one, common
+        return best
+
+    def _grows(self, one: Target, grey: np.ndarray, box: tuple, at: float) -> None:
+        """It comes nearer, or more of it is to be seen: its box becomes the new one, where that fits better."""
+        was = one.was(at)
+        if _shared(was, box) < 0.72 and (box[2] * box[3] > 1.15 * was[2] * was[3] or at - one.since > 1.5 and _shared(was, box) < 0.45):
+            patch, _, _ = _cut(grey, box)
+            if patch.size and float(patch.std()) >= 4.0:
+                one.box, one.patch, one.seen, one.carried, one.trail = box, patch.copy(), at, False, [(at, box)]
+
+    def _make_room(self, box: tuple) -> bool:
+        small = min((one for one in self.all.values() if not one.held and not one.settled), key=lambda one: one.box[2] * one.box[3], default=None)
+        if small is None or small.box[2] * small.box[3] >= box[2] * box[3]:
+            return False
+        self.gone.append(self.all.pop(small.key))
+        return True
+
+    # -- with every picture
+    def next(self, grey: np.ndarray, at: float) -> None:
+        with self.lock:
+            super().next(grey, at)
+            for one in self.all.values():
+                if one.seen == at:
+                    one.trail = [*(kept for kept in one.trail if at - kept[0] < TRAIL_S), (at, one.box)]
+
+    def _laid_over(self, grey: np.ndarray, at: float) -> None:
+        return                                  # a caption is lettering too, and keeps its box
+
+    # -- from the reader
+    def due(self, now: float, most: int = 2) -> list[Target]:
+        """Which are to be looked at from close by next: what was never looked at, and of those the largest."""
+        with self.lock:
+            open_ = [one for one in self.all.values() if not one.settled and one.state != CLEAR and now - one.asked_at > 0.35
+                     and (one.tries < TRIES or one.state == DIM and one.box[3] > GROWN * one.tall_then)]
+            return sorted(open_, key=lambda one: (one.tries, not one.held, -one.box[3] * min(one.box[2], 6 * one.box[3])))[:most]
+
+    @property
+    def open(self) -> int:
+        """How many are not read yet, and may still be."""
+        with self.lock:
+            return sum(not one.settled and one.state != DIM for one in self.all.values())
+
+    def heard_at(self, box: tuple, text: str, score: float, at: float, plate: bool = False) -> Optional[str]:
+        """This was read there, in a picture taken then. Gives back the key of its box."""
+        with self.lock:
+            one = self._same_one(box, at)
+            if one is None:
+                return None
+            self.tell(one.key, text, score, plate=plate)
+            return one.key
+
+    def tell(self, key: str, text: str, score: float, plate: bool = False) -> None:
+        with self.lock:
+            one = self.all.get(key)
+            text = " ".join(text.split())
+            if one is None or not re.search(r"\w", text) or score < 0.45:
+                return
+            one.reads += 1
+            one.heard(text, score)
+            if plate:
+                self.plates.add(key)
+            if one.settled and ORDER.index(one.state) < ORDER.index(READ):
+                one.state = READ
+
+    def looked(self, key: str, now: float, strip: Any = None, good: float = 0.0) -> bool:
+        """It was looked at from close by once more. True when that was the last try, and it has to be cleared up now."""
+        with self.lock:
+            one = self.all.get(key)
+            if one is None:
+                return False
+            one.tries, one.asked_at = one.tries + 1, now
+            if strip is not None and strip.size:
+                one.strips = sorted([*one.strips, (good, strip)], key=lambda kept: -kept[0])[:STRIPS]
+            if not one.settled and one.tries >= TRIES:
+                one.state = CLEAR
+                return True
+            return False
+
+    def cleared(self, key: str, text: str, chance: float) -> None:
+        """What came of clearing it up. Nothing readable: it stays boxed, as what cannot be read from here."""
+        with self.lock:
+            one = self.all.get(key)
+            if one is None:
+                return
+            if text and "?" not in text and chance >= FAIR:
+                one.said[text] = (2, max(chance, WELL))
+                one.text, one.score, one.state = text, max(chance, WELL), READ
+            elif one.text and one.score >= 0.75:
+                one.said[one.text], one.state = (2, max(one.score, WELL)), READ
+                one.score = max(one.score, WELL)
+            else:
+                one.state, one.tall_then = DIM, one.box[3]
+
+    def mark(self, keys: Iterable[str], state: str) -> None:
+        """Put down, or tied to something: never back to less."""
+        with self.lock:
+            for key in keys:
+                one = self.all.get(key)
+                if one is not None and ORDER.index(state) > ORDER.index(one.state):
+                    one.state = state
+
+    # -- what is shown
+    def boards(self) -> list[Board]:
+        """Lines of one sign together: as tall as each other, close above each other, and side by side on one line."""
+        with self.lock:
+            left = sorted(self.all.values(), key=lambda one: one.number)
+            groups: list[list[Target]] = []
+            for one in left:
+                mine = [group for group in groups if any(_together(one, other) for other in group)]
+                for group in mine[1:]:
+                    mine[0].extend(group)
+                    groups.remove(group)
+                mine[0].append(one) if mine else groups.append([one])
+            return [self._board(group) for group in groups]
+
+    def _board(self, group: list[Target]) -> Board:
+        first = min(group, key=lambda one: one.number)
+        x, y = min(o.box[0] for o in group), min(o.box[1] for o in group)
+        right, bottom = max(o.box[0] + o.box[2] for o in group), max(o.box[1] + o.box[3] for o in group)
+        rows: list[list[Target]] = []
+        for one in sorted(group, key=lambda o: o.box[1] + o.box[3] / 2):
+            row = next((row for row in rows if abs(row[0].middle[1] - one.middle[1]) < 0.5 * min(row[0].box[3], one.box[3])), None)
+            row.append(one) if row is not None else rows.append([one])
+        lines = tuple(filter(None, (" ".join(o.text for o in sorted(row, key=lambda o: o.box[0]) if o.text and o.score >= FAIR) for row in rows)))
+        # As far as the best of it: a board whose small print stays a smear is read all the same.
+        state = max((o.state for o in group), key=ORDER.index)
+        if state == DIM and any(o.state in (SCAN, CLEAR) for o in group):
+            state = SCAN
+        best = max((kept for o in group for kept in o.strips), key=lambda kept: kept[0], default=(0.0, None))[1]
+        return Board(first.key, (x, y, right - x, bottom - y), lines, state, max(o.score for o in group), first.speed, tuple(o.key for o in group),
+                     min(o.since for o in group), any(o.held for o in group), any(o.key in self.plates for o in group), best)
+
+
+def _together(a: Target, b: Target) -> bool:
+    (ax, ay, aw, ah), (bx, by, bw, bh) = a.box, b.box
+    low, high = sorted((ah, bh))
+    if high > 1.9 * low:
+        return False                            # a race number, and the small print below it
+    gap_x, gap_y = max(ax, bx) - min(ax + aw, bx + bw), max(ay, by) - min(ay + ah, by + bh)
+    return -gap_x > 0.35 * min(aw, bw) and gap_y < 0.8 * low or -gap_y > 0.5 * low and gap_x < 0.9 * low
+
+
+__all__ = ["Board", "Target", "Targets", "SCAN", "CLEAR", "READ", "LOGGED", "LINKED", "DIM", "TEXT"]

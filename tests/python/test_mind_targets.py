@@ -1,0 +1,71 @@
+"""Every piece of lettering has its box from the moment it is seen."""
+
+import numpy as np
+import pytest
+
+pytest.importorskip("cv2")
+import cv2  # noqa: E402
+
+from aurelia.mind.targets import CLEAR, DIM, LINKED, LOGGED, READ, SCAN, Targets  # noqa: E402
+
+
+def street(shift=0, words=(("36", 60, 90, 2.0), ("BIRLA", 300, 60, 0.9), ("TYRES", 300, 92, 0.9))):
+    picture = np.full((240, 640), 90, np.uint8)
+    for text, x, y, size in words:
+        cv2.putText(picture, text, (x + shift, y), cv2.FONT_HERSHEY_SIMPLEX, size, 250, 3)
+    return picture
+
+
+NUMBER, UPPER, LOWER = (55, 42, 85, 55), (296, 36, 92, 30), (296, 68, 98, 30)
+
+
+def test_lettering_has_a_box_before_it_is_read():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER, UPPER, LOWER, (5, 5, 6, 4)], 1.0)
+    boards = targets.boards()
+    assert len(boards) == 2 and {board.state for board in boards} == {SCAN}         # the sponsor's two lines are one sign, the number another
+    assert targets.open == 3
+
+
+def test_a_box_goes_along_and_knows_where_it_was():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER], 1.0)
+    for n in range(1, 7):
+        targets.next(street(6 * n), 1.0 + n / 10)
+    board = targets.boards()[0]
+    assert abs(board.box[0] - NUMBER[0] - 36) < 3
+    assert targets.heard_at(NUMBER, "36", 0.98, 1.0) == board.key                   # read off the first picture, when it had long gone on
+    assert targets.boards()[0].text == "36" and targets.boards()[0].state == READ
+
+
+def test_it_is_looked_at_closely_and_then_cleared_up():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER], 1.0)
+    key, strip = targets.due(2.0)[0].key, np.zeros((20, 30, 3), np.uint8)
+    assert [targets.looked(key, 2.0 + n, strip, n) for n in range(3)] == [False, False, True]
+    assert targets.boards()[0].state == CLEAR and not targets.due(9.0)
+    targets.cleared(key, "3?", 0.9)
+    assert targets.boards()[0].state == DIM and targets.boards()[0].strip is not None
+    targets.all[key].box = (55, 42, 130, 84)                                        # it has come nearer
+    assert targets.due(10.0)[0].key == key
+    targets.cleared(key, "36", 0.7)
+    assert targets.boards()[0].text == "36" and targets.boards()[0].settled
+
+
+def test_a_state_never_goes_back():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER], 1.0)
+    key = targets.boards()[0].key
+    targets.tell(key, "36", 0.99)
+    targets.mark([key], LINKED)
+    targets.mark([key], LOGGED)
+    targets.tell(key, "36", 0.99)
+    assert targets.boards()[0].state == LINKED
+
+
+def test_the_large_ones_have_room_first():
+    targets = Targets()
+    rng = np.random.default_rng(1).integers(0, 255, (700, 1200), dtype=np.uint8)
+    targets.spotted(rng, [(20 + 60 * (n % 18), 20 + 40 * (n // 18), 30, 12) for n in range(40)], 1.0)
+    targets.spotted(rng, [(100, 400, 200, 80)], 1.1)
+    assert len(targets.all) == 32 and any(one.box[2] == 200 for one in targets.all.values())
