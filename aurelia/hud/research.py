@@ -86,6 +86,8 @@ _CAPTIONS = {"scan", "clearing", "logged", "linked", "knownofit", "standson", "g
 _TASKBAR = re.compile(r"(?:\W|[QO0]\s?)*(?:type here to )?search$|\d{1,2}[/.]\d{1,2}[/.]\d{4}$|\d{1,2}:\d{2}\s?[AP]M$", re.IGNORECASE)
 #: Her own tag or the head of her own table, however it was misread: "[vio] grey cruise sh", "In English, or what i".
 _OWN_LINE = re.compile(r"\W{0,2}\[?(?:info|img|vid|vio|ent|obj|btn|txt)\]\s|in english[.,]? or what|\W*[il1]?anal(?:y[sz]\w*)?$|\W*[il1]?alyzing$", re.IGNORECASE)
+#: Her name at the top of each window, with the two buttons beside it.
+_OWN_HEAD = re.compile(r"AURELIA\W*[VXY✓×]{1,3}\W*", re.IGNORECASE)
 _ROWS = {"colour", "number", "airline", "writtenonit", "vehiclenumber", "whatitis", "owner", "type", "registeredin"}         # and in the rows of a vehicle's
 STOOD, NOTED_S = 400, 3.0       # so many places of her windows are kept in mind, and a place is noted at most so long too late
 
@@ -1262,6 +1264,8 @@ class Research(QObject):
 
     def _of_the_street(self, text: str) -> str:
         """A line without the labels of her boxes. Windows keeps them out of every picture; where it cannot, they are read along."""
+        if _OWN_LINE.match(text.strip()) or _OWN_HEAD.fullmatch(text.strip()):
+            return ""                           # the top of a window that opened just as the picture was taken: Windows leaves it out a moment later
         sheet = self.follower.sheet
         if sheet is None or getattr(sheet, "kept_out", False):
             return text

@@ -43,7 +43,7 @@ READER = {**dict.fromkeys(("pt", "es", "ca", "fr", "it", "ro", "de", "nl", "pl",
 _LETTERS = (("ja", r"[\u3040-\u30ff]"), ("ko", r"[\uac00-\ud7af]"), ("zh", r"[\u4e00-\u9fff]"), ("th", r"[\u0e00-\u0e7f]"), ("he", r"[\u0590-\u05ff]"), ("ur", r"[ٹڈڑںے]"), ("fa", r"[پچژگ]"), ("ar", r"[\u0600-\u06ff]"), ("el", r"[\u0370-\u03ff]"),
             ("uk", r"[іїєґІЇЄҐ]"), ("ru", r"[\u0400-\u04ff]"), ("vi", r"[ạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹđĐơưƠƯ]"), ("de", r"ß"), ("pt", r"[ãõÃÕ]|ção\b|ções\b"), ("tr", r"[ğĞıİ]"), ("pl", r"[łŁąęśźż]"), ("cs", r"[řŘěĚů]"), ("hu", r"[őűŐŰ]"), ("ro", r"[țșȚȘ]"), ("es", r"[ñÑ¿¡]"))
 #: Small words that hardly stand in another language's signs.
-_WORDS = (("pt", "do da dos das em ao à aos uma não com para os"), ("es", "el los las del al una con para y sin"), ("fr", "le les des du au aux une et sur chez pour avec sans"), ("it", "il gli dei della delle degli di per con e al"),
+_WORDS = (("es", "el los las del al una con para y sin"), ("pt", "do da dos das em ao à aos uma não com para os"), ("fr", "le les des du au aux une et sur chez pour avec sans"), ("it", "il gli dei della delle degli di per con e al"),
           ("de", "der die das und im am zum zur für nicht mit von ein eine kein bitte"), ("nl", "het een van voor niet met geen op naar"), ("ca", "els amb"), ("sl", "je za na v ter"), ("pl", "na do nie w z dla i"), ("cs", "na pro není do s"))
 _SMALL = frozenset(word for _, small in _WORDS for word in small.split())
 ENGLISH = frozenset("""the and of for to in on at with is are no not open closed street road shop store sale entrance exit parking please this that your our you we from by all free only new best now here welcome
@@ -167,9 +167,21 @@ def tongue(text: str, land: str = "") -> str:
         hits = sum(word in small.split() for word in words)
         if hits > most or hits == most and hits and one in spoken:
             best, most = one, hits
-    if best and (len(words) >= 3 or best in spoken):
+    if best and (best in spoken or len(words) >= 3 and (spoken or _told_by(best, words, text, land))):
         return best if best in spoken or not spoken else spoken[0]
     return spoken[0] if spoken else ""
+
+
+#: Small words of other languages that are English words as well: one of them alone tells nothing.
+_ALSO_ENGLISH = frozenset("do no die per sin van met op am im con pro dos del los las al il z w v i e o s a".split())
+
+
+def _told_by(one: str, words: list[str], text: str, land: str) -> bool:
+    """Whether a sign tells its language by itself, where nobody would expect that one: two of its small words, or one that is no English word
+    beside a letter English has not. "DO NOT ENTER" in New York was taken for Czech, and a translator of 117 MB fetched for it."""
+    small = next(small for name, small in _WORDS if name == one).split()
+    hits = {word for word in words if word in small and word not in _ALSO_ENGLISH}
+    return len(hits) >= 2 or bool(hits) and (not land or any(len(word) >= 3 for word in hits) or bool(re.search(r"[À-ɏ]", text)))
 
 
 _OWN_LETTERS = {"zh", "ja", "ko", "th", "ar", "fa", "ur", "he", "ru", "uk", "bg", "el", "hi", "ka", "hy"}
@@ -415,6 +427,7 @@ class Translator:
         self.abilities, self.threads = abilities, threads
         self._lock, self._held, self._used = threading.RLock(), None, 0.0
         self._known: dict[tuple[str, str], Optional[Said]] = {}
+        self._met: dict[str, set[str]] = {}     # the signs in each language that is not expected where she is, until its translator is fetched
 
     def english(self, text: str, land: str = "", wait: bool = False, read: float = 1.0) -> Optional[Said]:
         """None when it is English already, a name, or not known well enough. ``read``: how well the lettering was read, up to 1. ``wait``: a translator that has to be fetched first is waited for."""
@@ -441,6 +454,11 @@ class Translator:
             return None                         # with one of two letters misread it is another word: "hot kidney" was "boneless"
         else:
             key = f"translate_{TRANSLATOR[tongue_].lower()}"
+            if not wait and not self.abilities.has(key) and not script(text) and tongue_ not in SPOKEN.get(land, "").split():
+                met = self._met.setdefault(tongue_, set())
+                met.add(plain(text))
+                if len(met) < 2:
+                    return None                     # one sign alone may be misread: a translator is not fetched for it
             if not self.abilities.want(key, wait=wait):
                 return None                         # it is on its way: this one is asked again
             try:

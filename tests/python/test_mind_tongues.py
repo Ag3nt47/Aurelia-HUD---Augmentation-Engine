@@ -131,3 +131,25 @@ def test_the_list_of_stalls_is_whole():
 
 def test_a_sign_cut_off_in_its_last_letter_still_says_what_is_sold():
     assert tongues.by_table("現炸排骨白") == "Freshly fried pork ribs" and tongues.by_table("咖啡機") != "Coffee"
+
+
+def test_an_english_sign_is_not_taken_for_another_language():
+    from aurelia.mind.tongues import tongue
+    for sign in ("DO NOT ENTER", "We do nails", "Las Vegas Show", "Los Angeles Times", "Van Cleef Arpels", "Die Hard 4"):
+        assert tongue(sign) == tongue(sign, "US") == "", sign
+    assert tongue("Bitte nicht rauchen", "US") == "de" and tongue("No hay para todos", "US") == "es" and tongue("le pain quotidien") == "fr"
+    assert tongue("Vstup na vlastní nebezpečí", "CZ") == "cs"
+
+
+def test_no_translator_is_fetched_for_one_sign_in_a_language_nobody_expects_there():
+    from types import SimpleNamespace
+    from aurelia.mind.tongues import Translator
+    asked = []
+    one = Translator(SimpleNamespace(has=lambda key: False, want=lambda key, wait=False: asked.append(key)))
+    one.english("Bitte nicht rauchen Herr", "US")
+    one.english("Bitte nicht rauchen Herr", "US")
+    assert asked == []
+    one.english("Parken für Gäste verboten", "US")
+    assert asked == ["translate_de"]
+    Translator(one.abilities).english("Betreten der Baustelle verboten", "DE")          # there it is expected: the first one is enough
+    assert len(asked) == 2

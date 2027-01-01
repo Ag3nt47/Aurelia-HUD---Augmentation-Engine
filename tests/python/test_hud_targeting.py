@@ -285,3 +285,11 @@ def test_a_sign_that_is_gone_is_read_from_its_snapshot_and_a_plate_is_not(app): 
         one._keep_slipped(follower, full, [(1, "white van", (80.0, 80.0, 300.0, 200.0))])
         one._read_slipped(1, follower)
         assert len(done) == kept, text
+
+
+def test_the_top_of_her_own_window_is_no_sign():
+    from aurelia.hud.research import Research
+    me = SimpleNamespace(follower=SimpleNamespace(sheet=SimpleNamespace(kept_out=True)))
+    read = lambda text: Research._of_the_street(me, text)
+    assert read("[INFO] GREY BICYCLE") == read("AURELIAVX") == read("AURELIA ✓ ✕") == ""
+    assert read("AURELIA HOTEL") == "AURELIA HOTEL" and read("WIKIPEDIA") == "WIKIPEDIA"

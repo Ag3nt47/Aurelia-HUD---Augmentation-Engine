@@ -126,7 +126,8 @@ def colour_of(small: np.ndarray, box: Place, scale: float) -> str:
         warm = {"red": paint & ((hue < 7) | (hue >= 165)), "orange": paint & (hue >= 7) & (hue < 17), "yellow": paint & (hue >= 17) & (hue < 34)}
         share, blue = sum(float(part.mean()) for part in warm.values()), float((paint & (hue >= 85) & (hue < 130)).mean())
         name = max(warm, key=lambda one: int(warm[one].sum()))
-        painted = "brown" if share and name != "red" and np.median(light[warm[name]]) < 125 else name
+        # A yellow taxi has a side in the shade and another car before it: what is lit of it tells. Brown is dark all over.
+        painted = "brown" if share and name != "red" and np.percentile(light[warm[name]], 80 if name == "yellow" else 50) < 125 else name
         if share > 0.26:
             return painted
     hue, strong, light = (part.ravel().astype(int) for part in cv2.split(cv2.cvtColor(piece, cv2.COLOR_BGR2HSV)))

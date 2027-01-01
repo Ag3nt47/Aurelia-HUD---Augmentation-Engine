@@ -271,3 +271,12 @@ def test_the_quick_finder_is_given_a_picture_in_its_own_shape(height, width, giv
     [one] = nets.moving(np.zeros((height, width, 3), np.uint8))
     assert net.shape == (1, 3, given[1], given[0]) and one.name == "Car"
     assert one.box == (round(0.4 * width), round(0.3 * height), round(0.6 * width) - round(0.4 * width), round(0.7 * height) - round(0.3 * height))
+
+
+def test_a_yellow_car_half_in_the_shade_is_yellow_and_a_dark_one_brown():
+    from aurelia.mind.tracks import colour_of
+    car = np.full((100, 200, 3), 60, np.uint8)
+    car[30:90, 20:180] = cv2.cvtColor(np.uint8([[[22, 180, 95]]]), cv2.COLOR_HSV2BGR)[0, 0]
+    assert colour_of(car, (0, 0, 200, 100), 1.0) == "brown"
+    car[30:90, 120:180] = cv2.cvtColor(np.uint8([[[22, 180, 205]]]), cv2.COLOR_HSV2BGR)[0, 0]
+    assert colour_of(car, (0, 0, 200, 100), 1.0) == "yellow"
