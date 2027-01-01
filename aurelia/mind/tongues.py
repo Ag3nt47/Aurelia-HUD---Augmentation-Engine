@@ -438,7 +438,6 @@ class Translator:
             english = english.strip(" .")
             stayed = [word for word in plain(english).split() if len(word) > 2 and word in plain(text).split()]
             good = sure >= LEAST and english and 2 * len(stayed) < len(plain(english).split()) and bare(english) != bare(text) and not re.search(r"(\b\w+\b)(\W+\1){2}|[♪♫]", english)      # it was taught with film subtitles, and hums when it has no idea
-           
             said = Said(english[:1].upper() + english[1:], tongue_, False) if good else None
         if len(self._known) > 400:
             self._known.clear()

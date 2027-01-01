@@ -1460,6 +1460,7 @@ class Assistant(QObject):
         self.visor.set_motion(on)
         self.sweep.motion = on
         self.research.closeups.motion = on
+        self.research.follower.motion = on
 
     # -- everything at once --------------------------------------------------------------------------------------
     def scan(self, find: str = "", then: str = "") -> None:

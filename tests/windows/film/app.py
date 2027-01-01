@@ -20,6 +20,7 @@ for module in (aurelia.reticle.annotate, aurelia.hud.visor, aurelia.hud.sweep):
     module.keep_out_of_captures = window.keep_out_of_captures
 
 from aurelia.mind import apart  # noqa: E402
+from aurelia.mind.lettering import is_plate  # noqa: E402
 
 if levels := os.environ.get("FILM_LEVELS"):         # only where it is measured how far behind the networks should stand
     apart.ON = levels != "here"
@@ -185,6 +186,11 @@ def started(self, *a, **k):
             # The signs and plates she carries along in a video: what each says, where it is on the screen, and whether she is on it.
             at["signs"] = [[one.kind, one.text, *(float(v) for v in follower.sign_box(one.key)), bool(one.held), one.note] for one in list(follower.finds.shown) if follower.sign_box(one.key)] if area else []
             at["plates"] = len(getattr(follower, "plates", ()) or ()) if area else 0
+            targeting = getattr(follower, "targeting", None)
+            at["boxes"] = [[one.state, "" if one.plate or is_plate(one.text) else one.text[:60], *(round(float(area[i % 2] * (i < 2) + v * up)) for i, v in enumerate(one.box))] for one in targeting.targets.boards()] if area and targeting else []
+            if at["boxes"] and time.monotonic() - getattr(self, "_film_boxes", 0.0) > 1.0:          # for counting afterwards what had a box, and when
+                self._film_boxes = time.monotonic()
+                note(kind="boxes", boxes=at["boxes"])
             if at["plates"] != getattr(self, "_film_plates", 0):
                 self._film_plates = at["plates"]
                 note(kind="plates marked", count=at["plates"], on=[t[0] for t in at["things"]][:8])
