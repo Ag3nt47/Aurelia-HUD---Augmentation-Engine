@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 from PySide6.QtCore import QTimer
@@ -44,6 +44,8 @@ class Entry:
     seen: int = 1
     on: str = ""
     shown: bool = False
+    again: float = 0.0              # when to look it up once more: a place asked for quiet
+    tries: int = 0
     view: Any = field(default=None, repr=False)     # the lettering itself, as well as it was seen
 
     @property
@@ -182,6 +184,15 @@ class Intel(Feature):
         lookup, online = research.scholar.lookup, research.scholar.online
         return intel.Tools(lookup._web if online else None, lookup if online else None, research.sightings.translator, research.nets, online, research.eyes)
 
+    def _ask_again(self, now: float) -> None:
+        """What could not be looked up because too much was asked at once: when the pause is over, what promises most first."""
+        due = [entry for entry in self.entries.values() if entry.again and now >= entry.again]
+        for entry in sorted(due, key=lambda one: (not one.on, -one.piece.score))[:2]:
+            entry.again = 0.0
+            self._ask_next.append(entry)
+        if due:
+            self._ask()
+
     def _ask(self) -> None:
         while self._busy < AT_ONCE and self._ask_next:
             entry, tools, run = self._ask_next.popleft(), self._tools(), self._run
@@ -191,7 +202,22 @@ class Intel(Feature):
 
     @staticmethod
     def _find_out(entry: Entry, tools: intel.Tools, earlier: list[Entry]) -> Any:
+        from ...mind.fetch import Quiet
+        shut, web = [0.0], tools.web
+
+        def asks(*what: Any, **more: Any) -> Any:
+            try:
+                return web(*what, **more)           # type: ignore[misc]
+            except Quiet as wait:
+                shut[0] = max(shut[0], wait.seconds)
+                raise
+        if web is not None:
+            tools = replace(tools, web=asks)
         found = intel.look(entry.piece, tools)
+        thin = found is None or found.kept and not found.site and not found.line
+        if shut[0] and thin and entry.tries < 3:
+            entry.tries += 1
+            entry.again = time.monotonic() + shut[0] + 1.0
         if found is None:
             return None, []
         return found, [*found.ties, *ties(found, [Seen(other.found, on=other.piece.carrier_is or other.on) for other in earlier])]
@@ -207,7 +233,7 @@ class Intel(Feature):
                 self._mark(entry)
                 self.hud.research.record.add("logged", text=entry.text[:120], what=found.what if found else "", name=found.name[:80] if found else "", english=found.english[:120] if found else "",
                                              site=found.site if found else "", ties=entry.ties[:3], on=entry.on)
-                if found is not None:
+                if found is not None and not entry.again:
                     self._waiting.append(entry)
                     while len(self._waiting) > MOST_WAITING:        # what says least goes by without a window: it stands in the log
                         self._waiting.remove(min(self._waiting, key=self._worth))
@@ -233,6 +259,7 @@ class Intel(Feature):
         if follower.area is None or self.hud.ignoring:
             self._drop()
             return
+        self._ask_again(now)
         under = self._under_pointer(follower)
         if under != self._rests_on:
             self._rests_on, self._rests_from = under, now

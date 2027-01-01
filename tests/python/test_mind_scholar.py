@@ -534,6 +534,7 @@ def test_a_host_that_asks_for_quiet_gets_it(monkeypatch):
         raise urllib.error.HTTPError(url, 429, "slower", {"Retry-After": "60"}, None)
     monkeypatch.setattr(fetch, "_ask", busy)
     monkeypatch.setattr(fetch, "_shut", {})
+    monkeypatch.setattr(fetch, "_most", {})
     for _ in range(3):
         with pytest.raises(OSError):
             fetch.get("https://example.com/x")
@@ -556,6 +557,7 @@ def test_answers_come_over_one_kept_connection_and_a_refusal_is_told_as_before(m
     client = httpx.Client(transport=httpx.MockTransport(site), headers=fetch.AGENT)
     monkeypatch.setattr(fetch, "_http", client)
     monkeypatch.setattr(fetch, "_shut", {})
+    monkeypatch.setattr(fetch, "_most", {})
     assert fetch.get("https://example.com/a", {"q": "lion"}) == b"x" * 5000 and seen == ["https://example.com/a?q=lion"]
     with pytest.raises(ValueError):
         fetch.get("https://example.com/a", most=100)                 # more than was allowed is not taken

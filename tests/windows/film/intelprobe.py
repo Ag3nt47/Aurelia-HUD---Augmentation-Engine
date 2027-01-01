@@ -61,11 +61,19 @@ def web(address, *rest, **more):
 
 lookup_web, lookup._web = lookup._web, web
 tools = Tools(web, lookup, Translator(abilities), None, True)
-told = 0
+told, START = 0, time.time()
+from aurelia.mind import fetch  # noqa: E402
+
 for text, more in PIECES:
-    asked.clear()
     began = time.time()
-    found = look(Piece("t1", text, **more), tools)
+    for _ in range(4):
+        asked.clear()
+        found = look(Piece("t1", text, **more), tools)
+        shut = max(fetch._shut.values(), default=0.0) - time.monotonic()
+        quiet = any("quiet" in one or "429" in one for one in asked)
+        if not quiet or found is not None and (found.site or found.line) or time.time() - START > 640:
+            break
+        time.sleep(max(6.0, shut + 1.0))                # as she does it: once more when the pause is over
     print(f"\nINTEL {text!r} in {time.time() - began:.1f} s", flush=True)
     if found is None:
         print("   nothing")

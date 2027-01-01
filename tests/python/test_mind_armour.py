@@ -460,6 +460,7 @@ def test_a_server_is_there_when_it_answers_anything(server):
 def web(monkeypatch):
     monkeypatch.setattr(fetch, "_lost", {"hosts": set(), "at": -1e9, "answered": -1e9, "refused": -1e9})
     monkeypatch.setattr(fetch, "_shut", {})
+    monkeypatch.setattr(fetch, "_most", {})
     asked = []
 
     def dead(url, most, timeout):

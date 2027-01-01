@@ -148,3 +148,29 @@ def test_a_flag_gets_its_box_and_the_country_on_it(app):  # noqa: F811
         assert done[0].kind == "flag" and done[0].text == "BR"
     finally:
         follower.close()
+
+
+def test_what_a_refusal_left_open_is_looked_up_again_after_the_pause(app, helper, room, monkeypatch):  # noqa: F811
+    from aurelia.mind.fetch import Quiet
+    asked = []
+
+    def web(*what, **more):
+        asked.append(1)
+        if len(asked) == 1:
+            raise Quiet("wikimedia", 53)
+        return {}
+
+    def look(piece, tools):
+        try:
+            tools.web("https://example.org")
+        except OSError:
+            return intel.Finding("A word", piece.text, sure=False)
+        return intel.Finding("Company", "Example Line", site="https://example.org", line="Ships.")
+    monkeypatch.setattr(intel, "look", look)
+    monkeypatch.setattr(room, "_tools", lambda: intel.Tools(web, None))
+    room._settled(piece("t1", "EXAMPLE LINE"), np.full((20, 60, 3), 90, np.uint8))
+    assert until(app, lambda: room._busy == 0, 5)
+    entry = room.entries["exampleline"]
+    assert entry.again and not room._waiting                    # no window for half an answer
+    room._ask_again(entry.again + 1)
+    assert until(app, lambda: room._busy == 0 and entry.found.site, 5) and len(asked) == 2 and not entry.again

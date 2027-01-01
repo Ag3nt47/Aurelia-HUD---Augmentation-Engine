@@ -9,12 +9,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import shutil
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -34,6 +36,48 @@ SECOND = ("https://en.wikipedia.org/w/api.php?action=query&format=json", "https:
 
 class Offline(OSError):
     """The internet is not to be used, or is not there."""
+
+
+class Quiet(OSError):
+    """This place was asked too much: not before ``seconds`` are over."""
+
+    def __init__(self, host: str, seconds: float) -> None:
+        super().__init__(f"{host} asked for {seconds:.0f} s of quiet")
+        self.seconds = max(1.0, seconds)
+
+
+#: One house, and one count of how often it is asked, whichever of its doors one knocks at.
+_HOUSE = re.compile(r"(?:^|\.)(?:wikipedia|wikidata|wikimedia|wiktionary|wikivoyage)\.org$")
+_asked: dict[str, deque] = {}           # when each was asked in the last minute
+_most: dict[str, tuple[int, float]] = {}        # how often in a minute is too often, learnt from a refusal, and when
+LEARNT_S = 900.0
+
+
+def house(host: str) -> str:
+    return "wikimedia" if _HOUSE.search(host) else host
+
+
+def _turn_for(name: str) -> None:
+    """Asks no more in a minute than it was found to bear: whoever goes on asking is shut out for longer."""
+    now = time.monotonic()
+    with _turn:
+        if (left := _shut.get(name, 0.0) - now) > 0:
+            raise Quiet(name, left)
+        times = _asked.setdefault(name, deque())
+        while times and now - times[0] > 60:
+            times.popleft()
+        most, learnt = _most.get(name, (0, 0.0))
+        if most and now - learnt < LEARNT_S and len(times) >= most:
+            raise Quiet(name, 60 - (now - times[0]))
+        times.append(now)
+
+
+def _refused(name: str, quiet: float) -> None:
+    now = time.monotonic()
+    with _turn:
+        _shut[name] = now + quiet
+        if quiet >= 20:
+            _most[name] = (max(4, len([at for at in _asked.get(name, ()) if now - at <= 60]) - 2), now)
 
 
 def may_ask() -> None:
@@ -156,11 +200,11 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
         raise ValueError("only https")
     may_ask()
     host = urllib.parse.urlsplit(url).hostname or ""
-    if (left := _shut.get(host, 0.0) - time.monotonic()) > 0:
-        raise OSError(f"{host} asked for {left:.0f} s of quiet")
     if len(_lost["hosts"]) > 2 and time.monotonic() - _lost["at"] < AGAIN_S:       # three places in a row did not answer: a fourth would only make the person wait
         _lost["refused"] = time.monotonic()
         raise Offline("the line is down")
+    name = house(host)
+    _turn_for(name)
     if pause:
         with _turn:
             wait = _last.get(host, 0.0) + pause - time.monotonic()
@@ -178,7 +222,9 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
             quiet = min(int(wait), 600) if wait.isdigit() else 30
             if error.code not in (429, 503) or not left or quiet > 4:
                 if error.code in (429, 503):
-                    _shut[host] = time.monotonic() + quiet          # asking again meanwhile would only make it longer
+                    _refused(name, quiet)           # asking again meanwhile would only make it longer
+                    log.info("%s answered %s", host, error.code)
+                    raise Quiet(name, quiet) from error
                 log.info("%s answered %s", host, error.code)
                 raise
             time.sleep(quiet + 0.5)         # asked too often: once more, when it says so
