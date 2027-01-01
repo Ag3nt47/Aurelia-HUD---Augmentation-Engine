@@ -112,7 +112,17 @@ class Intel(Feature):
         said = flat(text)
         if not said:
             return
-        known = self._same(said)
+        # A caption may say whose the aircraft is.
+        self.hud.features["trace"].read(board.lines, time.monotonic())
+        known, before = self._same(said), next((self._by_key[key] for key in (board.key, *board.members) if key in self._by_key), None)
+        if known is None and before is not None:    # the same box, and more of it was read now: that takes the place of the worse reading
+            self.entries = {words: one for words, one in self.entries.items() if one is not before}
+            if before in self._waiting:
+                self._waiting.remove(before)
+            if before in self._ask_next:
+                self._ask_next.remove(before)
+            for key in board.members:
+                follower.targeting.words.pop(key, None)
         if known is not None:
             known.seen += 1
             known.key = board.key
@@ -159,6 +169,8 @@ class Intel(Feature):
             near = abs(other.box[0] - board.box[0]) < 3 * board.box[2] + 40 and abs(other.box[1] - board.box[1]) < 4 * board.box[3] + 30
             if theirs is not None and carrier is not None and theirs.number == carrier.number or carrier is None and theirs is None and near:
                 out.append(other.text)
+            elif carrier is not None and carrier.name.lower() == "airplane" and theirs is None:
+                out.append(other.text)              # the video's own caption, shown with the plane
         return tuple(out[:8])
 
     # -- what it is: on a thread of its own, two at a time

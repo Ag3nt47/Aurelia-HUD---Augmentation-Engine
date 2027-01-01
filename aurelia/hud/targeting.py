@@ -20,6 +20,7 @@ from ..mind.targets import CLEAR, DIM, LINKED, LOGGED, READ, SCAN, Board, Target
 from ..spatial.widgets import paint
 
 SPOTS_EVERY = {"lite": 0.9, "balanced": 0.5, "full": 0.25}      # the least time between two looks for lettering
+AGAIN_S = 2.0
 GATHERS_S = 1.6             # so long the other lines of a sign may still be read before it is handed on with those that are
 MOST_WORDS = 26
 EACH_ROUND = 8              # so many boxes are read one after the other, the largest first
@@ -43,12 +44,12 @@ class Targeting(QObject):
         self._spots, self._read, self._clear, self._plate, self.every = spots, read, clear, plate, SPOTS_EVERY.get(profile, 0.5)
         self.targets = Targets()
         self.words: dict[str, str] = {}         # by a board's key: what stands on its box instead of what it says, its English for instance
-        self._told: set[str] = set()
+        self._told: dict[str, tuple[str, float, int]] = {}         # by box: what was told of it, when, and how often
         self._hazy: deque[str] = deque()
         self.looks = self.reads = 0
 
     def begin(self) -> None:
-        self.targets, self.words, self._told = Targets(), {}, set()
+        self.targets, self.words, self._told = Targets(), {}, {}
         self._hazy.clear()
         self.looks = self.reads = 0
 
@@ -153,8 +154,9 @@ class Targeting(QObject):
             return
         now, (_, _, full) = time.monotonic(), newest
         for board in self.targets.boards():
-            if board.key in self._told or any(key in self._told for key in board.members):
-                continue
+            told = next((self._told[key] for key in (board.key, *board.members) if key in self._told), None)
+            if told is not None and (told[0] == board.text or not board.settled or now - told[1] < AGAIN_S or told[2] >= 3):
+                continue                            # told once, and again only when more of it was read since
             members = [one for key in board.members if (one := self.targets.all.get(key)) is not None]
             waits = any(not one.settled and one.state in (SCAN, CLEAR) for one in members)
             if board.state == DIM:
@@ -166,7 +168,7 @@ class Targeting(QObject):
             carrier = self.carrier(follower, board)
             if signal is self.settled and self._plate(board, carrier):
                 self.targets.plates.update(board.members)
-            self._told.update(board.members)
+            self._told.update(dict.fromkeys(board.members, (board.text if signal is self.settled else "", now, told[2] + 1 if told is not None else 1)))
             piece = cut(full[..., ::-1], tuple(v / follower._scale for v in board.box), 0.2).copy()
             signal.emit(next((one for one in self.targets.boards() if one.key == board.key), board), piece)
 

@@ -44,7 +44,7 @@ def test_it_is_looked_at_closely_and_then_cleared_up():
     targets.spotted(street(), [NUMBER], 1.0)
     key, strip = targets.due(2.0)[0].key, np.zeros((20, 30, 3), np.uint8)
     targets.tell(key, "3G", 0.5)                                                    # something is written there, but what?
-    assert [targets.looked(key, 2.0 + n, strip, n) for n in range(3)] == [False, False, True]
+    assert [targets.looked(key, 2.0 + n, strip, n) for n in range(4)] == [False, False, False, True]
     assert targets.boards()[0].state == CLEAR and not targets.due(9.0)
     targets.cleared(key, "3?", 0.9)
     assert targets.boards()[0].state == DIM and targets.boards()[0].strip is not None
@@ -114,3 +114,24 @@ def test_a_box_is_not_shown_where_its_lettering_is_gone():
     for n in range(1, 6):
         targets.next(np.full((240, 640), 90, np.uint8), 1.0 + n / 10)               # another scene
     assert not targets.boards()
+
+
+def test_several_smeared_readings_have_the_whole_of_it_between_them():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER], 1.0)
+    for text in ("HILLS TRAMO TOUR", "HILLS TIIMCAR TOUR", "HILLS TRAMCAR TOUH"):
+        targets.tell("t1", text, 0.62)
+    assert not targets.boards()[0].settled
+    targets.tell("t1", "HILLS TRAMCAE TOUN", 0.6)
+    assert targets.boards()[0].settled and targets.boards()[0].text == "HILLS TRAMCAR TOUR"
+
+
+def test_what_was_read_from_afar_is_read_again_from_near():
+    targets = Targets()
+    targets.spotted(street(), [NUMBER], 1.0)
+    targets.tell("t1", "70", 0.95)
+    targets.looked("t1", 1.0)
+    assert not targets.due(3.0)
+    one = targets.all["t1"]
+    one.box = (*one.box[:3], one.box[3] * 1.5)
+    assert targets.due(3.0) == [one]

@@ -105,6 +105,7 @@ def test_what_builds_on_a_failed_step_is_not_done(app, hands):  # noqa: F811
 
 def test_words_are_changed_by_name(app, hands):  # noqa: F811
     hands.hear("replace Monday with Tuesday", typed=True)
+    until(app, lambda: len(hands.done) >= 5)                                        # she looks for the word first: idle is not done yet
     assert through(app, hands) == [("press", "ctrl+f"), ("type", "Monday"), ("press", "enter"), ("press", "escape"), ("type", "Tuesday")]
 
 

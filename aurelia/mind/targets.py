@@ -17,6 +17,7 @@ from typing import Any, Iterable, Optional
 
 import numpy as np
 
+from .closer import joined
 from .finds import Find, Finds, _cut, _shared
 
 TEXT = "text"
@@ -24,7 +25,7 @@ SCAN, CLEAR, READ, LOGGED, LINKED, DIM = "scan", "clear", "read", "logged", "lin
 ORDER = (DIM, SCAN, CLEAR, READ, LOGGED, LINKED)
 MOST = 32                   # boxes at a time: the largest, and those that are read
 LEAST = (9, 7)              # in the picture that is followed: smaller lettering cannot be read by anybody
-TRIES = 3                   # looked at from close by so often, and then it is cleared up
+TRIES = 4                   # looked at from close by so often, and then it is cleared up
 GROWN = 1.35                # so much larger than when it was given up, it is tried again
 WELL, ONCE = 0.82, 0.93     # read twice as well as this, or once as well as that, it is settled
 FAIR = 0.6
@@ -48,6 +49,7 @@ class Target(Find):
     asked_at: float = 0.0
     look: int = 0                       # the look for lettering that saw it last
     points: Any = field(default=None, repr=False)       # corners of its letters in the last picture, by which it is followed
+    tall_read: float = 0.0              # how tall it was when it was read
     any_read: bool = False              # whether the reader ever made letters of it
     trail: list[tuple[float, tuple]] = field(default_factory=list, repr=False)      # where it has been
 
@@ -196,6 +198,11 @@ class Targets(Finds):
         with self.lock:
             open_ = [one for one in self.all.values() if not one.settled and one.state != CLEAR and now - one.asked_at > 0.35
                      and (one.tries < TRIES or one.state == DIM and one.box[3] > GROWN * one.tall_then)]
+            # What was read from afar is read again once it has come much closer, when nothing new waits.
+            nearer = [one for one in self.all.values() if one.settled and one.score < 0.97 and one.tall_read and one.box[3] > GROWN * one.tall_read and now - one.asked_at > 1.0]
+            for one in nearer if not open_ else []:
+                one.tall_read = one.box[3]
+                open_.append(one)
             return sorted(open_, key=lambda one: (one.tries, not one.held, -one.box[3] * min(one.box[2], 6 * one.box[3])))[:most]
 
     @property
@@ -222,6 +229,14 @@ class Targets(Finds):
             one.any_read = True
             one.reads += 1
             one.heard(text, score)
+            if not one.settled and not plate and len(one.said) >= TRIES:
+                # Every picture smears another letter: what several readings have in common is surer than the best of them.
+                whole = joined([(said, times, good) for said, (times, good) in one.said.items()])
+                if whole:
+                    one.said[whole] = (2, max(one.score, WELL))
+                    one.text, one.score = whole, max(one.score, WELL)
+            if one.settled and not one.tall_read:
+                one.tall_read = one.box[3]
             if plate:
                 self.plates.add(key)
             if one.settled and ORDER.index(one.state) < ORDER.index(READ):
