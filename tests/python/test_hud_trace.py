@@ -300,3 +300,14 @@ def test_what_was_read_on_the_aircraft_itself_counts(app, helper, trace):  # noq
     trace._busy = True
     trace._look()
     assert trace._whose().by == "what is painted on it"
+
+
+def test_a_number_the_lock_on_read_is_the_aircrafts(app, helper, trace):  # noqa: F811
+    """"B-2425" stood in its own window for a minute, while the trace beside it was still looking for a tail number."""
+    sightings = helper.research.sightings
+    one = plane(trace, tail="")
+    sightings.numbered(1, "9N-AIY")
+    assert one.tail == "9N-AIY" and [s.text for s in sightings.album.known("aircraft number")] == ["9N-AIY"]
+    sightings.numbered(1, "9N-AIV")                 # what it has already stays
+    sightings.numbered(7, "9N-AFX")                 # and nothing is known of a number 7
+    assert one.tail == "9N-AIY"

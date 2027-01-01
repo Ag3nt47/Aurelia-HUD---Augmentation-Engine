@@ -363,6 +363,18 @@ class Sightings(QObject):
         self._told(one)
         self.changed.emit()
 
+    def numbered(self, track: int, tail: str) -> None:
+        """The aircraft's number as the lock-on read it, whole and in one piece: it is the aircraft's, also where the pictures kept of it were too small."""
+        with self.album.lock:
+            one = self.album.of(f"v{track}")
+            if one is None or one.tail or not one.views:
+                return
+            one.tail = tail
+            self.research.record.add("written on", on=one.title, rows=one.written, number=tail)
+            self._number(one, one.views[0][1])
+        self._told(one)
+        self.changed.emit()
+
     def _number(self, one: Sighting, picture: Any) -> Sighting:
         """An aircraft's number goes into the album. Another there that is this one with a sign of the state's mark misread: the one of
         them stays that is from the country this is in, or else the one that was read more often."""

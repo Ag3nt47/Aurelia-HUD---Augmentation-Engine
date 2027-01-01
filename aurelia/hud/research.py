@@ -1708,8 +1708,8 @@ class Research(QObject):
                 self.scholar.diver._car(look)
             self.record.add("looked_up", name=name, sources=look.found.sources, empty=look.found.empty, of=step)
         look.rows = self.sightings.painted_on(track.number) | look.rows
-        look.ties = [tie for tie in self.scholar._ties(look) if "In the video:" not in tie]        # her own note is no connection
-        self.host.braid.add(subject_of(look.target.window, look.target.app) or "A video", f"In the video: {name}", kind="seen", app=look.target.app)
+        look.ties = [tie for tie in self.scholar._ties(look) if "A video with" not in tie]        # her own note is no connection
+        self.host.braid.add(subject_of(look.target.window, look.target.app) or "A video", f"A video with {name} in it", kind="seen", app=look.target.app)
         look.state = "ready"
         if run != self.follower.run:            # the video is gone, and with it what this is about
             return

@@ -1190,7 +1190,7 @@ class Scholar:
                 seen.append(name)
                 look.rows = {"In the video": " → ".join(seen[-6:]), **{k: v for k, v in look.rows.items() if k != "In the video"}}
                 self.record.add("watched", name=name, picture=got[1], of=look.record)
-                self.braid.add(subject_of(look.target.window, look.target.app) or "A video", f"In the video: {name}", kind="seen", app=look.target.app)
+                self.braid.add(subject_of(look.target.window, look.target.app) or "A video", f"A video with {name} in it", kind="seen", app=look.target.app)
                 self._tell("state", look)
 
     def _learn_kinds(self, look: Look, kind: str) -> None:

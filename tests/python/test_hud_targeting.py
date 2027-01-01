@@ -219,3 +219,11 @@ def test_what_has_gone_by_waits_for_the_boxes_but_not_for_ever(helper, monkeypat
     assert not signs._boxes_wait() and signs._boxes_wait()
     monkeypatch.setattr(type(targets), "behind", property(lambda self: False))
     assert not signs._boxes_wait()
+
+
+def test_her_own_window_headings_go_into_no_log(app, helper, room):  # noqa: F811
+    for n, text in enumerate(("[INFO] GREY BICYCLE", "AURELIAVX", "AURELIA")):
+        room._settled(piece(f"h{n}", text), None)
+    assert not room.entries
+    room._settled(piece("h9", "AURELIA HOTEL"), None)
+    assert len(room.entries) == 1

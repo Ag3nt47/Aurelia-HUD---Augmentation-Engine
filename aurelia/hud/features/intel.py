@@ -8,6 +8,7 @@ A number plate is shown on its box and stands in no window and no log.
 
 from __future__ import annotations
 
+import re
 import time
 from collections import deque
 from dataclasses import dataclass, field, replace
@@ -30,6 +31,9 @@ SHORT_S = 8.0                   # a pause no longer than this is waited out
 MOST_WAITING, MOST_KEPT, AT_ONCE = 8, 300, 2
 MARKS = {"Number": "#", "Race number": "#", "Flag": "⚑", "Tail number": "✈", "Airline": "✈", "Advertisement": "◈", "Road sign": "➤"}
 SMALL_WORD = 2
+TAIL_READ = 0.85                # an aircraft's number has to be read this well to be the aircraft's
+#: "[INFO] GREY BICYCLE", and "AURELIA" with the tick and the cross behind it.
+_HEADING = re.compile(r"\[(?:INFO|ENT|IMG|VID|BTN)\]|^AURELIA ?[VY√✓/]? ?[X×]?$")
 
 
 @dataclass
@@ -47,6 +51,7 @@ class Entry:
     shown: bool = False
     again: float = 0.0              # when to look it up once more: a place asked for quiet
     tries: int = 0
+    track: Optional[int] = None     # the followed thing it stands on
     view: Any = field(default=None, repr=False)     # the lettering itself, as well as it was seen
 
     @property
@@ -114,6 +119,8 @@ class Intel(Feature):
             self._ask_next.clear()
         if board.plate:
             return                                  # its box says what it says, and nothing else ever does
+        if _HEADING.search(board.text):
+            return                                  # one of her own windows was over it in the picture
         text = right_way(board.text.strip())
         said = flat(f"{board.kind} {text}") if board.kind else flat(text)
         if not said:
@@ -142,7 +149,8 @@ class Intel(Feature):
                             self._called(carrier), self._beside(board, carrier), (where.country if where is not None else "") or getattr(research.ambient, "land", ""),
                             (where.town or where.name) if where is not None and research.ambient.placed else "", (where.lat, where.lon) if where is not None and research.ambient.placed else None,
                             getattr(video, "window", "") or "")
-        entry = Entry(board.key, follower.targeting.words.get(board.key, text) if board.kind else text, piece, time.monotonic(), on=piece.on, view=board.strip)
+        entry = Entry(board.key, follower.targeting.words.get(board.key, text) if board.kind else text, piece, time.monotonic(), on=piece.on, view=board.strip,
+                      track=carrier.number if carrier is not None and carrier.name.lower() in ("airplane", "helicopter") else None)
         if len(self.entries) >= MOST_KEPT:
             self.entries.pop(next(iter(self.entries)))
         self.entries[said] = self._by_key[board.key] = entry
@@ -238,6 +246,8 @@ class Intel(Feature):
                 self.entries = {said: one for said, one in self.entries.items() if one is not entry}
             else:
                 self._mark(entry)
+                if found is not None and found.what == "Tail number" and entry.track is not None and entry.piece.score >= TAIL_READ:
+                    self.hud.research.sightings.numbered(entry.track, found.name)
                 self.hud.research.record.add("logged", text=entry.text[:120], what=found.what if found else "", name=found.name[:80] if found else "", english=found.english[:120] if found else "",
                                              site=found.site if found else "", ties=entry.ties[:3], on=entry.on)
                 if found is not None and not entry.again:
