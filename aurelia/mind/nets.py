@@ -224,12 +224,12 @@ class Nets:
             text, score = self.finer(strip, out[n].score, soon)
             if text:
                 out[n] = replace(out[n], text=text, score=score)
-        # What stands in a column, and boards at the side of the street that are seen from their edge: the largest two are laid out level and read again.
+        # What stands in a column, and boards at the side of the street that are seen from their edge: the largest few are laid out level and read again.
         slow = [one for one in lost if one[0] >= LEAST_TALL and (one[1] is None or out[one[1]].score < SURE or len(out[one[1]].text) == 1) and (5 < abs(one[2].tilt) or one[2].size[0] < 2.5 * one[2].size[1])]
         for _, n, one, (x, y, mask) in sorted(slow, key=lambda one: -one[0])[:AGAIN] if self.abilities.has("reader_fine") else ():
             down, along = np.nonzero(mask)
             text, score = signs.again(lambda strip: self._line("reader", strip, False, soon), lambda strip: self._line("reader_fine", strip, False, soon), picture, np.stack([(along + x) * width / wide, (down + y) * height / tall], 1))
-            if text and (n is None or score > out[n].score or len(out[n].text) == 1 < len(text)):
+            if text and (n is None or score > out[n].score + 0.05 or len(out[n].text) == 1 < len(text)):
                 one = replace(one, text=text, score=score)
                 if n is None:
                     out.append(one)
