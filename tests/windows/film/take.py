@@ -79,7 +79,7 @@ def titled(name, title):
     return False
 
 
-def film(name, titles):
+def film(name, titles, most=800):
     """Videos from Wikimedia Commons by their titles, in a size that a browser without a graphics card can play."""
     out = []
     for title in titles:
@@ -88,7 +88,7 @@ def film(name, titles):
                                                                               "prop": "videoinfo", "viprop": "url|size|derivatives|extmetadata", "viextmetadatafilter": "LicenseShortName|Artist"}) or b"{}")
         for page in (got.get("query") or {}).get("pages") or []:
             info = (page.get("videoinfo") or [{}])[0]
-            sizes = [d for d in info.get("derivatives") or [] if "webm" in d.get("type", "") and 400 <= (d.get("height") or 0) <= 800]
+            sizes = [d for d in info.get("derivatives") or [] if "webm" in d.get("type", "") and 400 <= (d.get("height") or 0) <= most]
             if not sizes:
                 continue
             body = fetch(max(sizes, key=lambda d: d["height"])["src"])
@@ -101,10 +101,10 @@ def film(name, titles):
     return out
 
 
-def cut(source, name, start, long):
+def cut(source, name, start, long, shape="scale=1280:-2"):
     """The seconds that are shown, as a file of their own, so that the page can play them round and round."""
     import imageio_ffmpeg
-    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-y", "-ss", str(start), "-t", str(long), "-i", str(source), "-an", "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast",
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-y", "-ss", str(start), "-t", str(long), "-i", str(source), "-an", "-vf", shape, "-c:v", "libx264", "-preset", "veryfast",
                     "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(SITE / f"{name}.mp4")], check=False)
 
 

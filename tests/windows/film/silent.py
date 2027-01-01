@@ -34,20 +34,29 @@ VIDEOS = {
     "rally": ("The Statesman Vintage & Classic Car Rally - Eastern Command Sports Stadium - Fort William - Kolkata 2013-01-13 3157.ogv", 0, 66, "Vintage car rally in Kolkata, India - Video"),
     "motorway": ("Motorway A40 - on bridge above the traffic.webm", 0, 25, "Motorway A40 from a bridge - Video"),
     "rotor": (LUKLA, 370, 50, "Helicopter at Lukla airport, Nepal - Video"),
+    "cargo": ("Plane Spotting China airlines Cargo 747-400 B-2425 CK262 takeoff and landing (Typhoon delayed).webm", 3, 91, "Cargo plane at Taoyuan airport, Taiwan - Video"),
+    "taxi": ("Wikipedia Times Square Billboard 17.webm", 0, 30, "Times Square, New York - Video"),
+    "times": ("Wikipedia Times Square Billboard 22.webm", 0, 22, "Broadway, New York - Video"),
+    "london": ("Bus Street View London 3 2013-07-02.ogv", 0, 60, "From the top of a bus in London, England - Video"),
+    "budapest": ("Urbos 3 in Budapest (video with trip).webm", 150, 54, "Trams in Budapest, Hungary - Video"),
 }
+#: Taken as large as there is, for the small print; and the piece of a tall picture that is shown.
+FINE = {"cargo": "fps=24,scale=1920:-2", "taxi": "fps=24,crop=iw:iw*1360/1080:0:iw*500/1080,scale=-2:1080", "times": "fps=24,crop=iw:iw*1360/1080:0:iw*500/1080,scale=-2:1080"}
+TALL = {"taxi", "times"}
 #: The computer that films has no graphics card and draws, records and plays the video on four cores besides: there a street goes by
 #: at half its speed, and the film is cut at twice that. Whoever shows the film has to say so.
 #: Where a video is halted for her to catch up: seconds into the clip, with the vehicle well in view.
-HALTS = {"prague": (29.0,), "ferry": (25.7,), "steam": (37.0, 43.5), "rally": (31.5, 58.0), "motorway": (14.6, 22.4)}
-HALF = {"prague", "ferry", "steam", "rally", "motorway", "berlin", "crossing", "lyon", "hanoi", "vancouver"}
+HALTS = {"prague": (29.0,), "ferry": (25.7,), "steam": (37.0, 43.5), "rally": (31.5, 58.0), "motorway": (14.6, 22.4),
+         "cargo": (2.4, 85.5), "taxi": (10.0, 24.6), "times": (4.0,), "london": (31.0,), "budapest": (43.0,)}
+HALF = {"prague", "ferry", "steam", "rally", "motorway", "berlin", "crossing", "lyon", "hanoi", "vancouver", "cargo", "taxi", "times", "london", "budapest"}
 # Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
 PHOTOS = {"apron": "Ural Airbus A321 VQ-BKG Ben Gurion 2019 (01)", "stairs": "QantasLink Boeing 717 Port Hedland 2012 (1)"}
 NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
 GLOBE = []                                      # the globe that was started before the camera ran
-TOWNS = {"g": ("Berlin",)}           # the globe has a take of its own
-SPOT = {"Lukla": (27.6869, 86.7298)}   # no town in her own table: in the film she asks the map for it
+TOWNS = {"g": ("Berlin",), "v": ("Taoyuan",)}           # the globe has a take of its own
+SPOT = {"Lukla": (27.6869, 86.7298), "Taoyuan": (25.0777, 121.2328)}   # no town in her own table: in the film she asks the map for it
 #: Which translators and readers a take needs: on anybody's computer she fetches them when the first such sign comes by.
-ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "n": "reader_latin", "k": "reader_latin", "m": "reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
+ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "q": "translate_ru translate_romance reader_latin", "r": "reader_latin", "u": "translate_zh reader_latin", "v": "reader_latin", "n": "reader_latin", "k": "reader_latin", "m": "reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
 
 
 def pictures():
@@ -56,7 +65,8 @@ def pictures():
     return {}
 
 
-IN = {"n": ("prague",), "k": ("ferry", "steam"), "m": ("rally", "motorway"), "a": ("berlin",), "b": ("hanoi",), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor", "crossing"), "h": ("crossing",)}
+IN = {"n": ("prague",), "k": ("ferry", "steam"), "m": ("rally", "motorway"), "a": ("berlin",), "b": ("hanoi",), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor", "crossing"), "h": ("crossing",),
+      "q": ("taxi", "times"), "r": ("london", "budapest"), "u": ("cargo",), "v": ("cargo",)}
 
 
 def videos():
@@ -67,13 +77,13 @@ def videos():
             continue
         found = []
         for attempt in range(4):                # seven takes ask the same archive at once: one that is turned away asks again
-            found = take.film(name, [title])
+            found = take.film(name, [title], 2000 if name in FINE else 800)
             if found:
                 break
             print("FILM none", name, attempt, flush=True)
             time.sleep(25 + 20 * attempt)
         if found:
-            take.cut(found[0][0], name, start, long)
+            take.cut(found[0][0], name, start, long, FINE.get(name, "scale=1280:-2"))
             CREDITS.append(found[0][1])
             found[0][0].unlink()                # the whole of it is not needed again
 
@@ -81,7 +91,7 @@ def videos():
 def pages(key):
     for name, (_, _, _, title) in VIDEOS.items():
         (SITE / f"{name}.html").write_text(f"""<!doctype html><html><head><meta charset=utf-8><title>{title}</title></head><body style="{take.DARK};background:#000;overflow:hidden">
-<video src="{name}.mp4" autoplay muted loop onplaying="this.playbackRate={0.5 if name in HALF else 1}" style="width:100vw;height:100vh;object-fit:cover"></video><script>addEventListener("keydown",e=>{{if(e.key==" "){{if(v.paused)v.play();else if(at.length)want=true;else v.pause()}}}});const v=document.querySelector("video"),at={list(HALTS.get(name, ()))};let want=false;setInterval(()=>{{const n=at.findIndex(t=>Math.abs(v.currentTime-t)<.15);if(want&&n>=0){{want=false;at.splice(n,1);v.pause()}}}},40)</script></body></html>""", encoding="utf-8")
+<video src="{name}.mp4" autoplay muted loop onplaying="this.playbackRate={0.5 if name in HALF else 1}" style="width:100vw;height:100vh;object-fit:{"contain" if name in TALL else "cover"}"></video><script>addEventListener("keydown",e=>{{if(e.key==" "){{if(v.paused)v.play();else if(at.length)want=true;else v.pause()}}}});const v=document.querySelector("video"),at={list(HALTS.get(name, ()))};let want=false;setInterval(()=>{{const n=at.findIndex(t=>Math.abs(v.currentTime-t)<.15);if(want&&n>=0){{want=false;at.splice(n,1);v.pause()}}}},40)</script></body></html>""", encoding="utf-8")
     take.MAIL, take.SHEETS, take.THINGS, take.ALONE = "<title>-</title>", {}, (), tuple(f"p{n}" for n in NUMBER.values())
     served(key)                                 # starts the server, and writes a page for each photo
 
@@ -94,7 +104,7 @@ def before():
     from aurelia.mind import globe
     from aurelia.mind.places import look_up
     import sys
-    if sys.argv[2:] and "g" not in sys.argv[2:]:
+    if sys.argv[2:] and not {"g", "v"} & set(sys.argv[2:]):
         return                                  # the globe is in one take only: drawn without a graphics card it is all a test computer can carry
     take.stage.resize()
     take.stage.quiet_browser()
@@ -727,6 +737,62 @@ def city():
     leave()
 
 
+def taxi():
+    """Times Square: adverts in several languages, taxis, and a bus that carries one more."""
+    scanned("taxi", "car|taxi|van|bus|truck|suv", 1)
+
+
+def times():
+    scanned("times", "bus|truck|car|van", 1, 4.0)
+
+
+def london():
+    """A street of small restaurants: each name that hangs there, and what stands behind it."""
+    if not play("london"):
+        return
+    watched("london")
+    time.sleep(4.0)
+    shot("london")
+    sign(20.0)
+    place("london")
+    sign(10.0)
+    caught_up("london", "person")
+    person(least=60)
+    all_she_read("london")
+    leave()
+
+
+def budapest():
+    scanned("budapest", "tram|streetcar|train|bus", 1)
+
+
+def cargo():
+    """A freighter at a distant airport: its number, whose it is, and where it is at this moment."""
+    if not play("cargo"):
+        return
+    watched("cargo")
+    time.sleep(2.0)
+    caught_up("cargo", FLIES, 55.0)
+    shot("trace-cargo")
+    along(FLIES, 5.0, 70, 14.0, 5.0)
+    off(((300, 860), (1300, 900)))
+    place("cargo")
+    report("cargo", 8.0)
+    all_she_read("cargo")
+    leave()
+
+
+def over_taoyuan():
+    """From the freighter to the globe over its airport."""
+    if not play("cargo"):
+        return
+    watched("cargo")
+    time.sleep(3.0)
+    place("cargo")
+    globe("taoyuan", 20.0)
+    leave()
+
+
 def photo(name, wait=4.0):
     move(1560, 980)
     number = NUMBER[name]
@@ -793,11 +859,13 @@ def stairs():
 
 
 # One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
-take.PARTS = {"n": [prague], "k": [ferry, steam], "m": [rally, motorway], "a": [berlin], "b": [hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla, city], "h": [hands_off]}
+take.PARTS = {"n": [prague], "k": [ferry, steam], "m": [rally, motorway], "a": [berlin], "b": [hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla, city], "h": [hands_off],
+              "q": [taxi, times], "r": [london, budapest], "u": [cargo], "v": [over_taoyuan]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself
-take.NEEDS_VIDEO, take.NEEDS_WRITER = {"n", "prague", "k", "m", "ferry", "steam", "rally", "motorway", "a", "b", "d", "e", "g", "h", "berlin", "lyon", "hanoi", "vancouver", "lukla", "over_lukla", "city", "hands_off"}, set()
+take.NEEDS_VIDEO, take.NEEDS_WRITER = {"n", "prague", "k", "m", "ferry", "steam", "rally", "motorway", "a", "b", "d", "e", "g", "h", "berlin", "lyon", "hanoi", "vancouver", "lukla", "over_lukla", "city", "hands_off",
+                                            "q", "r", "u", "v", "taxi", "times", "london", "budapest", "cargo", "over_taoyuan"}, set()
 take.SHUT = set()
 take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
 

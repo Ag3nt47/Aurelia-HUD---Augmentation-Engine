@@ -45,9 +45,7 @@ def show(name, picture):
 
 
 #: Pieces of films without anything of hers over them: how many of the signs in them are found is counted on these.
-CLIPS = (("cargo", "Plane Spotting China airlines Cargo 747-400 B-2425 CK262 takeoff and landing (Typhoon delayed).webm", 0, 120),
-         ("times", "Wikipedia Times Square Billboard 22.webm", 0, 23), ("taxi", "Wikipedia Times Square Billboard 17.webm", 0, 31), ("london", "Bus Street View London 3 2013-07-02.ogv", 0, 61),
-         ("gera", "Dampflok BR 52 8154-8 in Gera.webm", 0, 84), ("budapest", "Urbos 3 in Budapest (video with trip).webm", 0, 206), ("station", "Tram 2117, Bécsi út - Vörösvári út, Budapest.ogg", 0, 27))
+CLIPS = ()
 
 
 def clips():
