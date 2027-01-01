@@ -292,3 +292,11 @@ def test_the_registers_airline_counts_more_than_a_name_read_beside_the_aircraft(
     of = lambda owner: Sightings._airline_by_register(SimpleNamespace(rows={"Owner": owner} if owner else {}))
     assert of("China Cargo Airlines") == "China Cargo Airlines"
     assert of("") == "" and of("Wells Fargo Trust Company") == ""          # a bank that holds it is no airline
+
+
+def test_what_the_browser_says_over_a_full_screen_is_no_sign():
+    from aurelia.hud.research import _OWN_LINE
+    for text in ("To exit full screen, press and", "To exit full screen, press and hold Esc", "Press [Esc] to exit full screen", "youtube.com is now full screen", "Pour quitter le mode plein écran", "IN THIS VIDEO"):
+        assert _OWN_LINE.match(text), text
+    for text in ("EXIT", "To exit Station", "Press Club", "ESCAPE ROOM", "Full Screen Cinema", "Um die Ecke", "Zum Bahnhof"):
+        assert not _OWN_LINE.match(text), text

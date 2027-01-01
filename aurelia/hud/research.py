@@ -85,7 +85,9 @@ _CAPTIONS = {"scan", "clearing", "logged", "linked", "knownofit", "standson", "g
 #: What the bar at the foot of the desktop says: the search box, the date and the time.
 _TASKBAR = re.compile(r"(?:\W|[QO0]\s?)*(?:type here to )?search$|\d{1,2}[/.]\d{1,2}[/.]\d{4}$|\d{1,2}:\d{2}\s?[AP]M$", re.IGNORECASE)
 #: Her own tag or the head of her own table, however it was misread: "[vio] grey cruise sh", "In English, or what i".
-_OWN_LINE = re.compile(r"\W{0,2}\[?(?:info|img|vid|vio|ent|obj|btn|txt)\]\s|in english[.,]? or what|\W*[il1]?anal(?:y[sz]\w*)?$|\W*[il1]?alyzing$", re.IGNORECASE)
+_OWN_LINE = re.compile(r"\W{0,2}\[?(?:info|img|vid|vio|ent|obj|btn|txt)\]\s|in english[.,]? or what|\W*[il1]?anal(?:y[sz]\w*)?$|\W*[il1]?alyzing$|\W*in this video$"
+                       # and what the browser says over a video that fills the screen
+                       r"|\W*(?:press (?:and hold )?\W*(?:esc|f11)\b|to exit (?:the )?full ?screen|\S+ is now full ?screen|(?:um|drücken sie|zum) .*vollbild|pour quitter le (?:mode )?plein|para salir de(?:l modo de)? pantalla)", re.IGNORECASE)
 #: Her name at the top of each window, with the two buttons beside it.
 _OWN_HEAD = re.compile(r"AURELIA\W*[VXY✓×]{1,3}\W*", re.IGNORECASE)
 _ROWS = {"colour", "number", "airline", "writtenonit", "vehiclenumber", "whatitis", "owner", "type", "registeredin"}         # and in the rows of a vehicle's
