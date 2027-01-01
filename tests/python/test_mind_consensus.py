@@ -64,3 +64,16 @@ def test_chinese_and_english_on_one_sign_are_compared_each_by_itself():
     assert compare("中国货運航 CHINA CARGO", ["B-2425", "貨運航空CHINA CARGO"]).index == 1
     assert compare("東京駅前", ["東京駅"]) is not None
     assert compare("小上海香", ["石板烤肉"]) is None and compare("大阪駅", ["京都駅"]) is None
+
+
+def test_a_town_is_not_made_into_a_word():
+    for name in ("REDDING", "Nanning", "Cushing", "Whittier"):
+        assert c.righted(name) == name
+    assert c.righted("GELEBRATION") == "CELEBRATION"
+
+
+def test_two_odd_letters_and_rows_of_cut_off_pieces_wait_until_they_are_read_again():
+    for text in ("IC", "AB", "KOF 10N", "KOF 10N 10N KOF"):
+        assert c.scrap(text, 0.99), text
+    for text in ("US", "WC", "M10", "CAF", "2102 CAF", "9N-AIY", "B-2425", "GATE 4", "KOF Mormon", "華航", "104"):
+        assert not c.scrap(text, 0.97), text

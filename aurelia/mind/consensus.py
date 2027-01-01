@@ -24,6 +24,7 @@ _THIN = "il"                    # a thin letter between two others is soon lost
 LEAST = 5                       # of fewer letters too many words can be made
 SCRAP = 4                       # as long as this, a word nobody knows is not yet a word
 SURE = 0.93
+SHORT = {"us", "uk", "eu", "ny", "la", "wc", "tv", "cd", "dj", "vr", "ai", "hm"}        # two letters that do stand on signs
 #: Words that run together with the next one where the reader lost the gap between them: "ofeditors", "fromall".
 _GLUE = ("from", "with", "your", "that", "this", "the", "and", "for", "are", "all", "you", "our", "has", "of", "to", "in", "is", "at", "by", "on", "we", "a")
 ENGLISH = {"US", "GB", "IE", "AU", "NZ", "CA"}
@@ -52,6 +53,13 @@ def known(word: str) -> bool:
     return word in english()
 
 
+@lru_cache(maxsize=1)
+def _towns() -> frozenset[str]:
+    """Names of towns, which are often one letter away from a word: Redding is not "redoing"."""
+    from .places import _table
+    return frozenset(part for name in _table() for part in name.split() if len(part) >= LEAST)
+
+
 def righted(word: str) -> str:
     """The word with one letter set right, when there is just one that makes an English word of it. "EUPHORIG" is EUPHORIC."""
     low = word.lower()
@@ -61,7 +69,7 @@ def righted(word: str) -> str:
     found = {one for one in could if one in english()}
     if not found and low.isalpha() and len(low) > LEAST:
         found = {one for n in range(len(low) + 1) for thin in _THIN if (one := low[:n] + thin + low[n:]) in english()}
-    if len(found) != 1:
+    if len(found) != 1 or low in _towns():
         return word
     one = found.pop()
     return one.upper() if word.isupper() or not word.isalpha() and word.upper() == word else one.capitalize() if word[0].isupper() else one
@@ -176,6 +184,15 @@ def half(text: str) -> bool:
 
 
 def scrap(text: str, score: float) -> bool:
-    """A few letters that are no word, and not read for certain: worth a window only when they are read again."""
+    """Letters that are no word: a few that were not read for certain, two however sure, or a row of cut-off pieces ("KOF 10N").
+    Worth a window only when they are read again."""
     mine = words(text)
-    return bool(mine) and score < SURE and all(word.isascii() and word.isalpha() and len(word) <= SCRAP and not known(word) for word in mine)
+    odd = [word for word in mine if word.isascii() and word.isalpha() and len(word) <= SCRAP and not known(word)]
+    if not odd:
+        return False
+    if len(mine) == 1:
+        return score < SURE or len(mine[0]) <= 2 and mine[0] not in SHORT
+    if len(text.split()) == 1:
+        return score < SURE and len(odd) == len(mine)               # 9N-AIY is one thing, and no row of pieces
+    mixed = [word for word in mine if word.isascii() and len(word) <= 3 and word.isalnum() and not word.isalpha() and not word.isdigit()]
+    return len(odd) + len(mixed) == len(mine) and (bool(mixed) or score < SURE)
