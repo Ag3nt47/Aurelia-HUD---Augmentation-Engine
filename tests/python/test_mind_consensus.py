@@ -2,7 +2,6 @@
 
 import pytest
 
-from aurelia.mind.consensus import overlapped
 
 from aurelia.mind import consensus as c
 
@@ -47,7 +46,7 @@ def test_odd_letters_wait_to_be_read_again():
 
 
 def test_words_that_ran_together_are_parted_and_names_are_not():
-    from aurelia.mind.consensus import parted, set_right, overlapped
+    from aurelia.mind.consensus import parted, set_right
     assert set_right("billions ofeditors", "US") == "billions of editors" and set_right("25yearsof Identity", "US") == "25 years of Identity"
     assert parted("fromall") == "from all" and parted("isabout") == "is about"
     for name in ("Starbucks", "STARBUCKS", "Tobias", "Youtube", "atelier", "fromagerie", "toyota", "andaz", "theatre", "island", "b2425"):
