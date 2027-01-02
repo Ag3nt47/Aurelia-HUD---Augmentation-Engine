@@ -242,6 +242,8 @@ def theirs(kind: str, box: Sequence[float], body: Sequence[float], others: Itera
     """Whether it belongs to the one who is looked at, and not to somebody beside or behind them."""
     if _part(box, body) < (0.35 if kind == "umbrella" else 0.6):
         return False
+    if kind == "umbrella" and box[2] < 0.5 * body[2] and box[3] < 2 * box[2]:
+        return False                            # an open one is wider than that: it is held by somebody far behind
     middle = box[0] + box[2] / 2
     off = abs(middle - body[0] - body[2] / 2) / body[2]
     for other in others:

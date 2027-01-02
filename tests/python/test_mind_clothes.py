@@ -107,3 +107,9 @@ def test_it_is_given_up_when_nobody_waits_for_it():
 def test_nothing_is_asked_about_who_it_is():
     asked = " ".join((*clothes.ASKED, *(name for names in clothes.SORTS.values() for name in names))).lower()
     assert not {"man", "woman", "boy", "girl", "child", "old", "young", "hijab", "turban", "cross", "wheelchair", "tattoo"} & set(asked.split())
+
+
+def test_a_small_open_umbrella_belongs_to_somebody_far_behind():
+    assert not choose([seen("umbrella", (100, 150, 60, 50))], BODY)
+    assert kinds(choose([seen("umbrella", (0, 0, 200, 90))], BODY)) == ["umbrella"]
+    assert kinds(choose([seen("umbrella", (150, 250, 20, 160))], BODY)) == ["umbrella"]      # folded
