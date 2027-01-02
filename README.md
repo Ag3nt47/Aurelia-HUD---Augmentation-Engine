@@ -11,18 +11,18 @@
 
 ## See it work
 
-[![Aurelia over playing videos: boxes on the lettering of a cargo aircraft at Taoyuan, adverts in Times Square, a tram in Budapest, a cruise ship, a steam locomotive, a rally car and an aircraft at Lukla](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
+[![Aurelia over playing videos: boxes on the lettering of buses in Brighton and Ljubljana, old trams in Brno, a coast guard helicopter in the Philippines and a ferry in Helsingborg, with what she found out at the side](media/aurelia-demo.gif)](media/aurelia-demo.mp4)
 
-**[Watch the short video](media/aurelia-demo.mp4)** (93 seconds). Nobody speaks and nobody types. The lettering she finds in a playing video
-gets a lock-on box that says where she is with it: scan, clearing when it is hazy, logged, or linked to something. What she makes of it opens at
-the side. Off a freighter she reads B-2425, finds the aircraft and its airline, and asks live flight data where it is at that moment.
+**[Watch the short video](media/aurelia-demo.mp4)** (93 seconds). Nobody speaks and nobody types. She reads the lettering in a playing video
+and finds out who or what is behind it: "Scandlines" on a ferry is a Danish ferry company, "COAST GUARD" on a helicopter is the Philippine Coast
+Guard, and a 50 on a bus is a line with a route and an operator. A box on the lettering says where she is with it, and the rest opens at the side.
 
 *The real program on a real Windows desktop, a test computer at GitHub without a graphics card, with no AI model connected. A script moves
-the pointer. Because of that computer all videos but Lukla were played at half speed while recording. Moving parts are shown at normal speed, except
-the globe scene; where a video is paused, it was paused so that she could catch up. Her boxes keep out of screen recordings, so they were recorded
-separately at the same moment and laid over the picture. The scenes come from several recordings, and waits are cut out. She doesn't catch everything: on adverts she often
-reads only pieces, in Budapest she misses the line number and a big shop sign, and she once calls the red rally car a truck. The freighter was not
-in the air when she looked. Videos: [credits](media/CREDITS.md).*
+the pointer. Because of that computer all videos were played at half speed while recording. Most moving parts are shown at normal speed, the ones
+marked "half speed" and the globe as recorded; where a video is paused, it was paused so that she could catch up. Her boxes keep out of screen
+recordings, so they were recorded separately at the same moment and laid over the picture. The scenes come from several recordings, and waits are
+cut out. She doesn't catch everything: some names she reads only in pieces ("BrightonHo", "MARKSPENOR"), in Brno she takes the number of an old
+horse tram for today's line 6, and she calls the helicopter an airplane at times. Videos: [credits](media/CREDITS.md).*
 
 ```
 python -m pip install -e ".[assistant,natural-voice]"
@@ -180,6 +180,8 @@ Measured, not promised. How each was counted is in [the guide](aurelia/hud/READM
 **What she still gets wrong:** ornate, handwritten and smeared signs, clumsy translations, small jewellery, and the model of a car, which is mostly only colour and type.
 
 ### Pictures
+
+![A ferry in Helsingborg: the name on its side is locked on to, and at the right stands whose it is: a Danish ferry operator with its head office, its website and its facts](media/assistant-behind.jpg)
 
 ![A cargo aircraft at Taoyuan: boxes on its name, its tail number and the signs behind it, with the whole plane trace at the right and the flights in the air on a map](media/assistant-lockon.jpg)
 
