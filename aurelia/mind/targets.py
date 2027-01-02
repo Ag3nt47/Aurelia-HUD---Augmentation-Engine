@@ -256,6 +256,15 @@ class Targets(Finds):
         lit = np.flatnonzero((grey[::4] > 24).mean(axis=0) > 0.05)
         return bool(lit.size) and (box[0] <= lit[0] + 4 or box[0] + box[2] >= lit[-1] - 4)
 
+    def stands(self, box: tuple) -> Optional[tuple[float, float, float]]:
+        """Where its middle is, across and down, and how tall it is: all as parts of the whole picture."""
+        with self.lock:
+            grey = self._past[-1][1] if self._past else None
+        if grey is None:
+            return None
+        height, width = grey.shape[:2]
+        return (box[0] + box[2] / 2) / width, (box[1] + box[3] / 2) / height, box[3] / height
+
     @staticmethod
     def _slid_off(one: Target, grey: np.ndarray, at: float) -> bool:
         """Whether something else stands in the box by now: the tram drove on, and the box stayed with the wires behind it."""

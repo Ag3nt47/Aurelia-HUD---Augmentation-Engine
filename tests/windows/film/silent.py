@@ -40,8 +40,18 @@ VIDEOS = {
     "london": ("Bus Street View London 3 2013-07-02.ogv", 0, 60, "From the top of a bus in London, England - Video"),
     "budapest": ("Urbos 3 in Budapest (video with trip).webm", 150, 54, "Trams in Budapest, Hungary - Video"),
 }
+#: The tenth film: places that were in none before.
+VIDEOS |= {
+    "brighton": ("B&H Buses, Western Road, Brighton 2010.webm", 0, 72, "Buses in Brighton, England - Video"),
+    "brno": ("Brno, přehlídka 150 let MHD.webm", 0, 100, "Tram parade in Brno, Czechia - Video"),
+    "coastguard": ("PCG Bo-105 Helicopter Capability Demonstration - Take Off and Landing.webm", 0, 66, "Coast guard helicopter, Philippines - Video"),
+    "helsingborg": ("026 Bilar kör av färja i Hör, 28 sek .webm", 0, 28, "Ferry in Helsingborg, Sweden - Video"),
+    "ljubljana": ("Busse in Ljubljana, SLO (2020) - LPP Ljubljana.webm", 20, 88, "City buses in Ljubljana, Slovenia - Video"),
+    "madrid": ("Calle preciados.ogv", 0, 19, "Shopping street in Madrid, Spain - Video"),
+}
 #: Taken as large as there is, for the small print; and the piece of a tall picture that is shown.
 FINE = {"cargo": "fps=24,scale=1920:-2", "taxi": "fps=24,crop=iw:iw*1360/1080:0:iw*500/1080,scale=-2:1080", "times": "fps=24,crop=iw:iw*1360/1080:0:iw*500/1080,scale=-2:1080"}
+FINE |= {name: "fps=24,scale=1920:-2" for name in ("brno", "coastguard", "helsingborg", "ljubljana")}
 TALL = {"taxi", "times"}
 #: The computer that films has no graphics card and draws, records and plays the video on four cores besides: there a street goes by
 #: at half its speed, and the film is cut at twice that. Whoever shows the film has to say so.
@@ -49,14 +59,17 @@ TALL = {"taxi", "times"}
 HALTS = {"prague": (29.0,), "ferry": (25.7,), "steam": (37.0, 43.5), "rally": (31.5, 58.0), "motorway": (14.6, 22.4),
          "cargo": (2.4, 85.5), "taxi": (10.0, 24.6), "times": (4.0,), "london": (31.0,), "budapest": (43.0,)}
 HALF = {"prague", "ferry", "steam", "rally", "motorway", "berlin", "crossing", "lyon", "hanoi", "vancouver", "cargo", "taxi", "times", "london", "budapest"}
+HALTS |= {"brighton": (22.0, 42.0), "brno": (12.0, 69.0), "coastguard": (7.0, 40.0), "helsingborg": (10.0,), "ljubljana": (32.0, 78.5), "madrid": (7.0,)}
+HALF |= {"brighton", "brno", "coastguard", "helsingborg", "ljubljana", "madrid"}
 # Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
 PHOTOS = {"apron": "Ural Airbus A321 VQ-BKG Ben Gurion 2019 (01)", "stairs": "QantasLink Boeing 717 Port Hedland 2012 (1)"}
 NUMBER = {name: n for n, name in enumerate(PHOTOS, 1)}
 GLOBE = []                                      # the globe that was started before the camera ran
-TOWNS = {"g": ("Berlin",), "v": ("Taoyuan",)}           # the globe has a take of its own
+TOWNS = {"g": ("Berlin",), "v": ("Taoyuan",), "z": ("Helsingborg",)}           # the globe has a take of its own
 SPOT = {"Lukla": (27.6869, 86.7298), "Taoyuan": (25.0777, 121.2328)}   # no town in her own table: in the film she asks the map for it
 #: Which translators and readers a take needs: on anybody's computer she fetches them when the first such sign comes by.
 ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "q": "translate_ru translate_romance reader_latin", "r": "translate_hu translate_romance reader_latin", "u": "translate_zh reader_latin", "v": "reader_latin", "n": "reader_latin", "k": "reader_latin", "m": "reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
+ALSO |= {"w": "reader_latin", "x": "translate_cs reader_latin", "y": "reader_latin", "z": "reader_latin", "s": "translate_romance reader_latin"}
 
 
 def pictures():
@@ -66,7 +79,8 @@ def pictures():
 
 
 IN = {"n": ("prague",), "k": ("ferry", "steam"), "m": ("rally", "motorway"), "a": ("berlin",), "b": ("hanoi",), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor", "crossing"), "h": ("crossing",),
-      "q": ("taxi", "times"), "r": ("london", "budapest"), "u": ("cargo",), "v": ("cargo",)}
+      "q": ("taxi", "times"), "r": ("london", "budapest"), "u": ("cargo",), "v": ("cargo",),
+      "w": ("brighton",), "x": ("brno",), "y": ("coastguard",), "z": ("helsingborg",), "s": ("ljubljana", "madrid")}
 
 
 def videos():
@@ -104,7 +118,7 @@ def before():
     from aurelia.mind import globe
     from aurelia.mind.places import look_up
     import sys
-    if sys.argv[2:] and not {"g", "v"} & set(sys.argv[2:]):
+    if sys.argv[2:] and not {"g", "v", "z"} & set(sys.argv[2:]):
         return                                  # the globe is in one take only: drawn without a graphics card it is all a test computer can carry
     take.stage.resize()
     take.stage.quiet_browser()
@@ -800,6 +814,78 @@ def over_taoyuan():
     leave()
 
 
+def brighton():
+    """A shopping street full of buses: each is named after somebody, and carries an advert besides."""
+    if not play("brighton"):
+        return
+    watched("brighton")
+    time.sleep(3.0)
+    shot("brighton")
+    along("bus", 5.0, 60, 14.0, 5.0)
+    off()
+    place("brighton")
+    caught_up("brighton", "bus", 60.0)
+    sign(12.0)
+    person(least=60)
+    all_she_read("brighton")
+    leave()
+
+
+def brno():
+    """A hundred and fifty years of trams in one parade: horses, steam, and a number on each."""
+    scanned("brno", "tram|streetcar|train|bus|locomotive", 2)
+
+
+def coastguard():
+    """A helicopter: what is written on it, whose it is, and what type."""
+    if not play("coastguard"):
+        return
+    watched("coastguard")
+    time.sleep(2.0)
+    along(FLIES, 5.0, 70, 14.0, 5.0)
+    off(((300, 860), (1300, 900)))
+    place("coastguard")
+    caught_up("coastguard", FLIES, 60.0)
+    shot("coastguard-known")
+    report("coastguard", 8.0)
+    all_she_read("coastguard")
+    leave()
+
+
+def helsingborg():
+    """A ferry: its line, its name, the town behind it, and the globe over the sound it crosses."""
+    if not play("helsingborg"):
+        return
+    watched("helsingborg")
+    time.sleep(3.0)
+    along("boat|ship|ferry", 5.0, 70, 14.0, 5.0)
+    off()
+    caught_up("helsingborg", "boat|ship|ferry", 70.0)
+    place("helsingborg")
+    report("helsingborg", 8.0)
+    all_she_read("helsingborg")
+    globe("helsingborg", 20.0)
+    leave()
+
+
+def ljubljana():
+    scanned("ljubljana", "bus", 2)
+
+
+def madrid():
+    """People in a shopping street: nobody has a box until the hand rests on one, and then what that one wears."""
+    if not play("madrid"):
+        return
+    watched("madrid")
+    time.sleep(3.0)
+    shot("madrid")
+    person(least=70)
+    time.sleep(2.0)
+    caught_up("madrid", "person", 30.0)
+    person(least=70)
+    leave()
+
+
 def photo(name, wait=4.0):
     move(1560, 980)
     number = NUMBER[name]
@@ -867,12 +953,14 @@ def stairs():
 
 # One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
 take.PARTS = {"n": [prague], "k": [ferry, steam], "m": [rally, motorway], "a": [berlin], "b": [hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla, city], "h": [hands_off],
-              "q": [taxi, times], "r": [london, budapest], "u": [cargo], "v": [over_taoyuan]}
+              "q": [taxi, times], "r": [london, budapest], "u": [cargo], "v": [over_taoyuan],
+              "w": [brighton], "x": [brno], "y": [coastguard], "z": [helsingborg], "s": [ljubljana, madrid]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself
 take.NEEDS_VIDEO, take.NEEDS_WRITER = {"n", "prague", "k", "m", "ferry", "steam", "rally", "motorway", "a", "b", "d", "e", "g", "h", "berlin", "lyon", "hanoi", "vancouver", "lukla", "over_lukla", "city", "hands_off",
-                                            "q", "r", "u", "v", "taxi", "times", "london", "budapest", "cargo", "over_taoyuan"}, set()
+                                            "q", "r", "u", "v", "taxi", "times", "london", "budapest", "cargo", "over_taoyuan",
+                                            "w", "x", "y", "z", "s", "brighton", "brno", "coastguard", "helsingborg", "ljubljana", "madrid"}, set()
 take.SHUT = set()
 take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
 

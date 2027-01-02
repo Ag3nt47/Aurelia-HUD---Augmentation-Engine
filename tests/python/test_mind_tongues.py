@@ -153,3 +153,10 @@ def test_no_translator_is_fetched_for_one_sign_in_a_language_nobody_expects_ther
     assert asked == ["translate_de"]
     Translator(one.abilities).english("Betreten der Baustelle verboten", "DE")          # there it is expected: the first one is enough
     assert len(asked) == 2
+
+
+def test_ordinary_words_on_slovenian_signs_are_known_and_a_name_is_left_alone():
+    from aurelia.mind.tongues import by_table, tongue
+    assert by_table("ZAPRTO", "SI") == "Closed" and by_table("Mestni avtobus", "SI") == "City bus" and tongue("Razprodaja", "SI") == "sl"
+    assert by_table("Pekarna Pečjak", "SI") == "Bakery: Pečjak"
+    assert not by_table("Nova Gorica", "SI")

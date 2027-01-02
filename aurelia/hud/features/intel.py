@@ -23,7 +23,7 @@ from ...mind.intel_numbers import right_way
 from ...mind.sightings import flat
 from ...mind.targets import LINKED, LOGGED
 from ...spatial.storyteller import Story
-from ..sightings import Row
+from ..sightings import Row, makers_mark
 from . import Feature
 
 CARD_S, LONG_S, POINTED_S = 4.5, 7.0, 1.0       # a window stands so long; one with more to read; and the pointer rests so long on a box first
@@ -125,6 +125,9 @@ class Intel(Feature):
             return                                  # its box says what it says, and nothing else ever does
         if _HEADING.search(board.text):
             return                                  # one of her own windows was over it in the picture
+        stands = None if board.kind else follower.targeting.targets.stands(board.box)
+        if stands is not None and makers_mark(board.text, *stands):
+            return                                  # it has its box; who made the video is no news from the street
         text = right_way(board.text.strip())
         if not board.kind:
             where = research.ambient.where

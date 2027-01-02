@@ -229,6 +229,19 @@ def test_her_own_window_headings_go_into_no_log(app, helper, room):  # noqa: F81
     assert len(room.entries) == 1
 
 
+def test_who_made_the_video_goes_into_no_log_and_the_same_words_in_the_street_do(app, helper, room, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(intel, "look", lambda asked, tools: None)
+    targets = helper.research.follower.targeting.targets
+    targets._past.append((0.0, np.zeros((540, 960), np.uint8)))
+    mark = piece("m1", "©Somebody Kanal")
+    mark.box = (700, 505, 250, 24)
+    room._settled(mark, None)
+    assert not room.entries
+    mark.box = (300, 200, 250, 24)
+    room._settled(mark, None)
+    assert len(room.entries) == 1
+
+
 def test_scraps_of_a_sign_are_the_sign_and_odd_letters_wait(app, helper, room, monkeypatch):  # noqa: F811
     monkeypatch.setattr(intel, "look", lambda asked, tools: None)
     monkeypatch.setattr(helper.research.ambient, "land", "US")
