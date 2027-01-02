@@ -595,6 +595,7 @@ class Ambient(QObject):
 
     def _work_out_where(self) -> None:
         names = [sign.text.title() if sign.text.isupper() else sign.text for sign in self.read.values() if sign.kind in (signs.STREET, signs.BUILDING) and not tongues.ordinary(sign.text)][:5]
+        names = [name for name in names if not any(name != other and re.search(rf"\b{re.escape(name)}\b", other, re.IGNORECASE) for other in names)]     # "Guard" is "Coast Guard" again, and no second witness
         if len(names) < 2 or not self.land or not self.research.scholar.online:
             return
         self._placing = True

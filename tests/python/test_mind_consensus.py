@@ -84,3 +84,12 @@ def test_a_piece_of_a_longer_word_waits_and_a_name_does_not():
         assert c.scrap(text, 0.99), text
     for text in ("CELEBRATION", "Italiano", "KEVANI", "WIKIPEDIA", "HAKKASAN", "PIAZZA", "SNACKS", "Berlin", "CELEBRA 2102", "華航", "LUGGAGE"):
         assert not c.scrap(text, 0.99), text
+
+
+def test_a_serial_number_is_one_number_half_hidden_or_with_the_emblem_read_as_figures():
+    from aurelia.mind import consensus
+    assert consensus.serial("292 PCG-1636") == consensus.serial("PCG-1636") == "PCG-1636" and not consensus.serial("Gate 4")
+    better = consensus.compare("PCG-1636", ["COAST GUARD", "G-1636"])
+    assert better.index == 1 and better.how == consensus.BETTER and consensus.joined("PCG-1636", "G-1636") == "PCG-1636"
+    assert consensus.compare("02 G-1636", ["PCG-1636"]).how == consensus.SAME
+    assert consensus.compare("PCG-1637", ["PCG-1636"]) is None

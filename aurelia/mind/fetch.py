@@ -48,6 +48,8 @@ class Quiet(OSError):
 
 #: One house, and one count of how often it is asked, whichever of its doors one knocks at.
 _HOUSE = re.compile(r"(?:^|\.)(?:wikipedia|wikidata|wikimedia|wiktionary|wikivoyage)\.org$")
+BARRED_S = 1800.0
+_barred: dict[str, float] = {}          # who does not want to be asked by this program from here, and until when
 _asked: dict[str, deque] = {}           # when each was asked in the last minute
 _most: dict[str, tuple[int, float]] = {}        # how often in a minute is too often, learnt from a refusal, and when
 LEARNT_S = 900.0
@@ -78,6 +80,17 @@ def _refused(name: str, quiet: float) -> None:
         _shut[name] = now + quiet
         if quiet >= 20:
             _most[name] = (max(4, len([at for at in _asked.get(name, ()) if now - at <= 60]) - 2), now)
+
+
+def _bar(name: str) -> None:
+    """A place that points at its rules for programs is left alone for a good while, and not asked the next question at once."""
+    with _turn:
+        _barred[name] = _shut[name] = time.monotonic() + BARRED_S
+    log.warning("%s refuses questions from here, and points at its rules for programs: it is left alone for half an hour", name)
+
+
+def barred(now: float) -> bool:
+    return any(until > now for until in list(_barred.values()))
 
 
 def may_ask() -> None:
@@ -136,14 +149,21 @@ def _ask(url: str, most: int, timeout: float) -> bytes:
     """The answer's body, at most one byte more than ``most``. Raises what urllib would: an HTTPError for a refusal, an OSError when it cannot be reached."""
     client = _client()
     if client is None:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=timeout) as reply:
-            return reply.read(most + 1)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=timeout) as reply:
+                return reply.read(most + 1)
+        except urllib.error.HTTPError as error:
+            error.says = error.read(400).decode(errors="replace") if error.fp else ""       # type: ignore[attr-defined]
+            raise
     import httpx
     try:
         with client.stream("GET", url, timeout=timeout) as reply:
             if reply.status_code >= 400:
-                log.debug("%s refused: %s", urllib.parse.urlsplit(url).netloc, " ".join(b"".join(reply.iter_bytes())[:400].decode(errors="replace").split()))
-                raise urllib.error.HTTPError(url, reply.status_code, reply.reason_phrase, reply.headers, None)       # type: ignore[arg-type]
+                says = " ".join(b"".join(reply.iter_bytes())[:400].decode(errors="replace").split())
+                log.debug("%s refused: %s", urllib.parse.urlsplit(url).netloc, says)
+                refusal = urllib.error.HTTPError(url, reply.status_code, reply.reason_phrase, reply.headers, None)       # type: ignore[arg-type]
+                refusal.says = says             # type: ignore[attr-defined]
+                raise refusal
             body = bytearray()
             for block in reply.iter_bytes(1 << 16):
                 body += block
@@ -220,6 +240,9 @@ def get(url: str, params: Optional[dict[str, Any]] = None, *, most: int = 3_000_
             _heard_of(host, True)
             wait = str(error.headers.get("Retry-After") or "2")
             quiet = min(int(wait), 600) if wait.isdigit() else 30
+            if error.code == 403 and "robot policy" in getattr(error, "says", "").lower():
+                _bar(name)
+                raise Quiet(name, BARRED_S) from error
             if error.code not in (429, 503) or not left or quiet > 4:
                 if error.code in (429, 503):
                     _refused(name, quiet)           # asking again meanwhile would only make it longer

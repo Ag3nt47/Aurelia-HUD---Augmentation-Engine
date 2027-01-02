@@ -306,3 +306,14 @@ def test_the_top_of_her_own_window_is_no_sign():
     read = lambda text: Research._of_the_street(me, text)
     assert read("[INFO] GREY BICYCLE") == read("AURELIAVX") == read("AURELIA ✓ ✕") == ""
     assert read("AURELIA HOTEL") == "AURELIA HOTEL" and read("WIKIPEDIA") == "WIKIPEDIA"
+
+
+def test_small_print_nobody_knows_anything_of_gets_a_line_and_no_window(app, helper, room, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(intel, "look", lambda asked, tools: intel.Finding("Words", asked.text, rows={"Language": "English"}))
+    shown = np.full((20, 60, 3), 90, np.uint8)
+    room._settled(piece("p1", "of passing"), shown)
+    assert until(app, lambda: room._busy == 0, 5)
+    assert len(room.entries) == 1 and not room._waiting
+    room._settled(piece("p2", "VICTORIA LIDIARD"), shown)
+    assert until(app, lambda: room._busy == 0, 5)
+    assert len(room._waiting) == 1

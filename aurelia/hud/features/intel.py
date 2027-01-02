@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from PySide6.QtCore import QTimer
 
-from ...mind import consensus, intel
+from ...mind import consensus, fetch, intel
 from ...mind.commands import Command
 from ...mind.correlate import Seen, ties
 from ...mind.intel_numbers import right_way
@@ -27,6 +27,7 @@ from ..sightings import Row, makers_mark
 from . import Feature
 
 CARD_S, LONG_S, POINTED_S = 4.5, 7.0, 1.0       # a window stands so long; one with more to read; and the pointer rests so long on a box first
+WORTH_WAITING_S = 300.0         # who wants to be left alone for longer is not waited for: what is known is shown
 SHORT_S = 8.0                   # a pause no longer than this is waited out
 MOST_WAITING, MOST_KEPT, AT_ONCE = 8, 300, 2
 MARKS = {"Number": "#", "Race number": "#", "Flag": "⚑", "Tail number": "✈", "Airline": "✈", "Advertisement": "◈", "Road sign": "➤"}
@@ -82,7 +83,7 @@ class Intel(Feature):
         self._by_key: dict[str, Entry] = {}         # by the box
         self._waiting: deque[Entry] = deque()
         self._busy, self._ask_next = 0, deque()
-        self._answers = intel.Answers()
+        self._answers, self._told_barred = intel.Answers(), False
         self._card: Optional[Entry] = None
         self._card_until = self._rests_from = 0.0
         self._rests_on = ""
@@ -130,6 +131,7 @@ class Intel(Feature):
         if stands is not None and makers_mark(board.text, *stands):
             return                                  # it has its box; who made the video is no news from the street
         text = right_way(board.text.strip())
+        text = consensus.serial(text) or text
         if not board.kind:
             where = research.ambient.where
             text = consensus.set_right(text, (where.country if where is not None else "") or getattr(research.ambient, "land", ""))
@@ -276,7 +278,7 @@ class Intel(Feature):
             tools = replace(tools, web=asks)
         found = intel.look(entry.piece, tools)
         thin = found is None or found.kept and not found.site and not found.line
-        if shut[0] and thin and entry.tries < 3:
+        if 0 < shut[0] < WORTH_WAITING_S and thin and entry.tries < 3:
             entry.tries += 1
             entry.again = time.monotonic() + shut[0] + 1.0
         if found is None:
@@ -296,11 +298,20 @@ class Intel(Feature):
                     self.hud.research.sightings.numbered(entry.track, found.name)
                 self.hud.research.record.add("logged", text=entry.text[:120], what=found.what if found else "", name=found.name[:80] if found else "", english=found.english[:120] if found else "",
                                              site=found.site if found else "", ties=entry.ties[:3], on=entry.on)
-                if found is not None and not entry.again:
+                if fetch.barred(time.monotonic()) and not self._told_barred:
+                    self._told_barred = True
+                    self.hud.remark("The encyclopedia refuses my questions from this computer, so I show what I read and cannot say what is behind every name.")
+                if found is not None and not entry.again and not self._says_nothing(entry):
                     self._waiting.append(entry)
                     while len(self._waiting) > MOST_WAITING:        # what says least goes by without a window: it stands in the log
                         self._waiting.remove(min(self._waiting, key=self._worth))
         self._ask()
+
+    @staticmethod
+    def _says_nothing(entry: Entry) -> bool:
+        """Small print of which nothing is known, "of passing" or "mins": it has its box and its line in the log, and no window comes up for it."""
+        found = entry.found
+        return found is not None and entry.text.islower() and not (found.site or found.spots or found.line or found.english or entry.ties or set(found.rows) - {"Language"})
 
     @staticmethod
     def _worth(entry: Entry) -> tuple:

@@ -703,3 +703,19 @@ def test_the_end_of_a_hauliers_name_is_no_village_the_video_was_filmed_in(helper
     assert not tells(Premises("Blancs-Coteaux", "village", lat=48.9, lon=4.0, country="FR"), sign("BLANCS-COTEAUX"))
     assert tells(Premises("Kavarna Zvezda", "cafe", lat=46.05, lon=14.5, country="SI"), sign("KAVARNA ZVEZDA"))
     assert not tells(Premises("Kavarna Zvezda", "cafe", lat=46.05, lon=14.5, country="SI", others=2), sign("KAVARNA ZVEZDA"))
+
+
+def test_half_of_a_name_is_no_second_witness_for_where_a_video_is(app, helper, playing, monkeypatch):
+    from types import SimpleNamespace
+    from aurelia.mind import spot
+    ambient, asked = playing.ambient, []
+    monkeypatch.setattr(spot, "candidates", lambda names, land, web: asked.append(names) or {})
+    monkeypatch.setattr(spot, "meet", lambda found: None)
+    playing.scholar.online, ambient.land = True, "PH"
+    sign = lambda text: SimpleNamespace(text=text, kind=signs.BUILDING)      # noqa: E731
+    ambient.read = {"a": sign("COAST GUARD"), "b": sign("GUARD")}
+    ambient._work_out_where()
+    assert not ambient._placing and not asked
+    ambient.read = {"a": sign("COAST GUARD"), "b": sign("MARIKINA HALL")}
+    ambient._work_out_where()
+    assert until(app, lambda: asked == [["Coast Guard", "Marikina Hall"]], 5)

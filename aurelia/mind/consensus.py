@@ -141,8 +141,22 @@ class Match:
     how: str                    # SAME: it says nothing new. BETTER: it takes the earlier one's place
 
 
+_SERIAL = re.compile(r"(?:\d{1,3} )?([A-Z]{1,4}-\d{3,6})")
+
+
+def serial(text: str) -> str:
+    """A number like those on ships and aircraft, without figures the reader saw in the emblem before it: "292 PCG-1636". "" when it is none."""
+    found = _SERIAL.fullmatch(" ".join(text.split()))
+    return found[1] if found else ""
+
+
 def compare(new: str, earlier: list[str]) -> Optional[Match]:
     """Which of the earlier readings this is another of. Nothing when it is a sign of its own."""
+    if number := serial(new):
+        for n, text in enumerate(earlier):
+            other = serial(text)
+            if other and (number.endswith(other) or other.endswith(number)):
+                return Match(n, BETTER if len(number) > len(other) else SAME)       # "G-1636" is the end of PCG-1636, behind a door
     mine = words(new)
     if not mine or all(word.isdigit() for word in mine):
         return None                             # a number is itself, or another number
@@ -170,6 +184,8 @@ def compare(new: str, earlier: list[str]) -> Optional[Match]:
 
 def joined(new: str, old: str) -> str:
     """The better reading, with each word as whole as it was read in either."""
+    if serial(new) and serial(old):
+        return max(serial(new), serial(old), key=len)
     theirs = [word for word in re.findall(r"[^\W_]+(?:['’][^\W_]+)*", old) if len(word) > 3]
 
     def whole(found: re.Match) -> str:
