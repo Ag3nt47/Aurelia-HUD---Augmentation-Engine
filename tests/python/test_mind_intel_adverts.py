@@ -242,3 +242,8 @@ def test_a_known_performer_on_a_tram_is_told_of_as_likely_and_a_name_on_a_van_is
     for on in ("van", "car", "taxi", ""):
         adverts._kept.clear()
         assert adverts.look(piece("MIRLA TONNER", on=on), Tools(web=Web(things))) is None
+
+
+def test_a_capital_i_in_an_address_of_small_letters_is_an_l():
+    assert adverts.printed("www.sport-Ijubljana.si", "SI").sites == ["sport-ljubljana.si"]
+    assert adverts.printed("www.IKEA.com").sites == ["ikea.com"]

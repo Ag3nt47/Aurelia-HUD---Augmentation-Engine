@@ -37,7 +37,7 @@ SCRAP_S = 3.0                   # so long a few odd letters must stand there unc
 BORNE_S, BORNE_EACH_S, BORNE_MOST = 3.0, 1.0, 4       # a name on a vehicle has to stand so long in what was read of it; looked at so often; and so many names of one vehicle
 TAIL_READ = 0.85                # an aircraft's number has to be read this well to be the aircraft's
 #: "[INFO] GREY BICYCLE", and "AURELIA" with the tick and the cross behind it.
-_HEADING = re.compile(r"\[(?:INFO|ENT|IMG|VID|BTN)\]|^AURELIA ?[VY√✓/]? ?[X×]?$")
+_HEADING = re.compile(r"\[?(?:INFO|[IN]?NFO|ENT|IMG|VID|BTN)\]|^AURELIA ?[VY√✓/]? ?[X×]?$")
 
 
 @dataclass

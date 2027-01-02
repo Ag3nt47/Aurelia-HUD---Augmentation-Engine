@@ -110,7 +110,10 @@ class Known:
 def printed(text: str, country: str = "") -> Printed:
     out = Printed(private=bool(_FOR_SALE.search(text)))
     for found in _ADDRESS.finditer(text):
-        www, body, ending = found[1], re.sub(r"\s", "", found[2]).lower(), found[3].lower()
+        www, body, ending = found[1], re.sub(r"\s", "", found[2]), found[3].lower()
+        if body.replace("I", "").islower():
+            body = body.replace("I", "l")           # one capital in an address of small letters is an l: "www.sport-Ijubljana.si"
+        body = body.lower()
         label = body.rstrip(".").split(".")[-1]
         known = ending in _ENDINGS or ending.upper() in SPOKEN or ending == "uk"
         # "18.11.2010" and "St.Co" are none, and "Dr.No" is none in Norway's picture either.

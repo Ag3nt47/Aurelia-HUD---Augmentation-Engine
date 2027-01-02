@@ -529,8 +529,13 @@ def report(name, long=7.0):
     return True
 
 
+TENTH = ("brighton", "brno", "coastguard", "helsingborg", "ljubljana", "madrid")
+
+
 def all_she_read(name):
     """Everything written that she took down, in one table: to be held against what a person can read in the take."""
+    if name in TENTH:                   # nobody asks anything in this film: what she took down is in her record
+        return time.sleep(4.0)
     tell("what signs did you see", 1.0)
     if until(lambda: up("aurelia-signs"), 8):
         time.sleep(2.0)
