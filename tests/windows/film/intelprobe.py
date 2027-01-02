@@ -15,31 +15,22 @@ from aurelia.mind.intel import Piece, Tools, look  # noqa: E402
 from aurelia.mind.lookup import Lookup  # noqa: E402
 from aurelia.mind.tongues import Translator  # noqa: E402
 
-PRAGUE, TEHRAN, SHANGHAI, TAICHUNG, HELSINKI = (50.083, 14.434), (35.757, 51.410), (31.237, 121.478), (24.148, 120.674), (60.167, 24.955)
+BRIGHTON, BRNO, LJUBLJANA, HELSINGBORG, MADRID = (50.824, -0.146), (49.195, 16.608), (46.051, 14.506), (56.046, 12.694), (40.419, -3.705)
+UK = {"country": "GB", "town": "Brighton", "spot": BRIGHTON, "score": 0.96}
+SI = {"country": "SI", "town": "Ljubljana", "spot": LJUBLJANA, "score": 0.96}
+SE = {"on": "boat", "country": "SE", "town": "Helsingborg", "spot": HELSINGBORG, "score": 0.96, "title": "Ferry at Helsingborg, Sweden"}
 PIECES = [
-    ("NESMIRIME SE", {"on": "tram", "country": "CZ", "town": "Prague", "spot": PRAGUE, "score": 0.94}),
-    ("JUE COCKEX", {"on": "tram", "country": "CZ", "town": "Prague", "spot": PRAGUE, "score": 0.87}),
-    ("Bageterie Boulevard", {"on": "tram", "country": "CZ", "town": "Prague", "spot": PRAGUE, "score": 0.95}),
-    ("VIKING LINE", {"on": "boat", "country": "FI", "town": "Helsinki", "spot": HELSINKI, "score": 0.97, "title": "Viking XPRS leaving Helsinki"}),
-    ("VINGLNE", {"on": "boat", "country": "FI", "town": "Helsinki", "spot": HELSINKI, "score": 0.8}),
-    ("9N-AIY", {"on": "airplane", "country": "NP", "beside": ("Dornier 228", "Sita Air"), "score": 0.95}),
-    ("9N-AFX", {"on": "airplane", "country": "NP", "beside": ("Twin Otter", "Tara Air (Yeti Airlines)"), "score": 0.95}),
-    ("MOGIANA", {"on": "train", "country": "BR", "beside": ("761",), "score": 0.95}),
-    ("rumo", {"on": "train", "country": "BR", "score": 0.95}),
-    ("BALDWIN LOCOMOTIVE WORKS PHILADELPHIA 43211", {"on": "train", "country": "BR", "score": 0.95}),
-    ("BR", {"on": "flag", "country": "BR", "score": 0.97}),
-    ("كردستان Kordestan", {"lines": ("كردستان", "Kordestan"), "country": "IR", "town": "Tehran", "spot": TEHRAN, "score": 0.95}),
-    ("تجریش Tajrish", {"lines": ("تجریش", "Tajrish"), "country": "IR", "town": "Tehran", "spot": TEHRAN, "score": 0.95}),
-    ("四川中路", {"country": "CN", "town": "Shanghai", "spot": SHANGHAI, "score": 0.95}),
-    ("上海特产超市", {"country": "CN", "town": "Shanghai", "spot": SHANGHAI, "score": 0.97}),
-    ("司公羅惠", {"country": "CN", "town": "Shanghai", "spot": SHANGHAI, "score": 0.95}),
-    ("健康不油膩", {"country": "TW", "town": "Taichung", "spot": TAICHUNG, "score": 0.95}),
-    ("章魚燒", {"country": "TW", "town": "Taichung", "spot": TAICHUNG, "score": 0.95}),
-    ("TICKETS INSIDE yellow bus", {"on": "tram", "country": "PT", "town": "Lisbon", "spot": (38.708, -9.137), "score": 0.95}),
-    ("BIRLA TYRES", {"on": "car", "country": "IN", "score": 0.95}),
+    ("VICTORIA LIDIARD", {"on": "bus", "beside": ("Brighton & Hove",), **UK}), ("Brighton&Hove", {"on": "bus", **UK}), ("HAROLD WILLIAMS", {"on": "bus", **UK}),
+    ("www.shw.co.uk", UK), ("01273 876200", {"beside": ("SHOP TO LET", "www.shw.co.uk"), **UK}), ("SHOP TO LET", UK), ("whats Lewes got?", {"on": "bus", **UK}), ("THE GAP", UK), ("MAPS", UK),
+    ("British Bookshops & Stationers", UK), ("CurrysDIGITAL", UK), ("MARKS & SPENCER", UK),
+    ("COAST GUARD", {"on": "helicopter", "country": "PH", "score": 0.97}), ("PCG-1636", {"on": "helicopter", "country": "PH", "beside": ("COAST GUARD",), "score": 0.97}),
+    ("1217", {"on": "tram", "country": "CZ", "town": "Brno", "spot": BRNO, "score": 0.97}),
+    ("Scandlines", SE), ("Aurora af Helsingborg", {"beside": ("Scandlines",), **SE}),
+    ("KER LAHKO.", {"on": "bus", **SI}), ("HISA SPORTA", SI), ("SPORT LJUBLJANA", SI), ("PARK TIVOLI", SI), ("irisbus", {"on": "bus", **SI}), ("arriva", {"on": "bus", **SI}), ("mestni avtobus Za čisto Ljubljano", {"on": "bus", **SI}),
+    ("LJUBLJANA Zate", {"on": "bus", **SI}), ("Transspotter Kanal", SI), ("Desigual", {"country": "ES", "town": "Madrid", "spot": MADRID, "score": 0.96}), ("rebajas", {"country": "ES", "town": "Madrid", "spot": MADRID, "score": 0.9}),
 ]
 abilities = Abilities()
-for key in ("translate_cs", "translate_zh"):
+for key in ("translate_cs", "translate_romance", "translate_sla"):
     try:
         print("translator", key, abilities.want(key, wait=True), flush=True)
     except KeyError:
