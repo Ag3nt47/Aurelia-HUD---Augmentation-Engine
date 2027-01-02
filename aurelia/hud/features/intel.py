@@ -20,6 +20,7 @@ from ...mind import consensus, fetch, intel
 from ...mind.commands import Command
 from ...mind.correlate import Seen, ties
 from ...mind.intel_numbers import right_way
+from ...mind.lettering import SAYS
 from ...mind.sightings import flat
 from ...mind.targets import LINKED, LOGGED
 from ...spatial.storyteller import Story
@@ -33,6 +34,7 @@ MOST_WAITING, MOST_KEPT, AT_ONCE = 8, 300, 2
 MARKS = {"Number": "#", "Race number": "#", "Flag": "⚑", "Tail number": "✈", "Airline": "✈", "Advertisement": "◈", "Road sign": "➤"}
 SMALL_WORD = 2
 SCRAP_S = 3.0                   # so long a few odd letters must stand there unchanged to be worth the log
+BORNE_S, BORNE_EACH_S, BORNE_MOST = 3.0, 1.0, 4       # a name on a vehicle has to stand so long in what was read of it; looked at so often; and so many names of one vehicle
 TAIL_READ = 0.85                # an aircraft's number has to be read this well to be the aircraft's
 #: "[INFO] GREY BICYCLE", and "AURELIA" with the tick and the cross behind it.
 _HEADING = re.compile(r"\[(?:INFO|ENT|IMG|VID|BTN)\]|^AURELIA ?[VY√✓/]? ?[X×]?$")
@@ -54,6 +56,7 @@ class Entry:
     again: float = 0.0              # when to look it up once more: a place asked for quiet
     tries: int = 0
     track: Optional[int] = None     # the followed thing it stands on
+    borne: bool = False             # a name from the vehicle's own scan: it stands in the log once something is known of it
     drawn: bool = False             # a flag or a round plate, known by its looks
     view: Any = field(default=None, repr=False)     # the lettering itself, as well as it was seen
 
@@ -88,6 +91,9 @@ class Intel(Feature):
         self._card_until = self._rests_from = 0.0
         self._rests_on = ""
         self._run = -1
+        self._borne: dict[tuple[int, str], float] = {}              # names on vehicles: since when they stand there
+        self._borne_asked: set[tuple[int, str]] = set()
+        self._borne_at = 0.0
         self._scraps: dict[str, tuple[str, Any, float]] = {}        # by box: what it seemed to say, the picture, and since when
         self._links: dict[str, tuple[str, str]] = {}
         self.hud.manager.always.add(self.story_id())
@@ -113,6 +119,8 @@ class Intel(Feature):
         self._by_key.clear()
         self._waiting.clear()
         self._scraps.clear()
+        self._borne.clear()
+        self._borne_asked.clear()
 
     # -- from the boxes
     def _settled(self, board: Any, picture: Any, stood: bool = False) -> None:
@@ -143,6 +151,8 @@ class Intel(Feature):
             return
         # A caption may say whose the aircraft is.
         self.hud.features["trace"].read(board.lines, time.monotonic())
+        if self._bit_of_a_name(text, follower.targeting.carrier(follower, board) if not board.kind else None):
+            return                                  # "nes", where Scandlines stands on that ferry: it has its box
         known, before = self._same(said), next((self._by_key[key] for key in (board.key, *board.members) if key in self._by_key), None)
         if known is None and not board.kind:
             # The same sign from another side, or half hidden: what was read of it before says more, or less.
@@ -191,6 +201,45 @@ class Intel(Feature):
         self.entries[said] = self._by_key[board.key] = entry
         self._ask_next.append(entry)
         self._ask()
+
+    def _bit_of_a_name(self, text: str, carrier: Any) -> bool:
+        """Whether it is the beginning or the end of something longer that was read on the same vehicle."""
+        said = flat(text)
+        if carrier is None or len(said) > 6 or said.isdigit() and len(said) < 3:
+            return False
+        album = self.hud.research.sightings.album
+        with album.lock:
+            one = album.of(f"v{carrier.number}")
+            whole = [flat(part) for part in one.written.get(SAYS, "").split(", ")] + [flat(one.tail)] if one is not None else []
+        whole += [flat(entry.text) for entry in self.entries.values() if entry.piece.carrier == carrier.number]
+        return any(len(name) >= len(said) + 3 and (name.startswith(said) or name.endswith(said)) for name in whole)
+
+    def _names_on_vehicles(self, now: float) -> None:
+        """What the scan of a vehicle read on it, from its best pictures together: a ferry's line and her name. Each is looked up as a sign is."""
+        if now - self._borne_at < BORNE_EACH_S:
+            return
+        self._borne_at = now
+        research = self.hud.research
+        album, where, video = research.sightings.album, research.ambient.where, getattr(research, "_video", None)
+        with album.lock:
+            seen = [(one, one.written.get(SAYS, ""), next((int(key[1:]) for key in one.keys if key[1:].isdigit()), 0)) for one in album.all if one.kind == "vehicle" and not one.nothing]
+        for one, says, number in seen:
+            names = [name for name in says.split(", ") if len(flat(name)) >= 4 and not name.replace(" ", "").isdigit() and not consensus.cut(name) and not consensus.scrap(name, 1.0)]
+            for name in names[:BORNE_MOST]:
+                since = self._borne.setdefault((number, flat(name)), now)
+                if now - since < BORNE_S or sum(key[0] == number for key in self._borne_asked) >= BORNE_MOST or any(flat(name) == asked for _, asked in self._borne_asked):
+                    continue
+                self._borne_asked.add((number, flat(name)))
+                before = self._same(flat(name))
+                if before is not None and before.found is not None and (before.found.site or before.found.line):
+                    continue
+                placed = where is not None and research.ambient.placed
+                kind = (one.kind_now or (one.text.split() or ["car"])[-1]).lower()
+                piece = intel.Piece(f"w{number}-{flat(name)}", name, (name,), 0.95, one.best, kind, number, one.name,
+                                    tuple(other for other in names if other != name)[:8], (where.country if where is not None else "") or getattr(research.ambient, "land", ""),
+                                    (where.town or where.name) if placed else "", (where.lat, where.lon) if placed else None, getattr(video, "window", "") or "")
+                self._ask_next.append(Entry(piece.key, name, piece, time.monotonic(), on=one.name.lower() or piece.on, borne=True, view=one.best))
+                self._ask()
 
     def _stood(self, follower: Any, now: float) -> None:
         """Odd letters that still stand there, and still say the same, are no slip of the reader."""
@@ -290,6 +339,16 @@ class Intel(Feature):
         if run == self._run:
             entry.found, entry.ties = answer or (None, [])
             found = entry.found
+            if entry.borne:
+                if found is None or not found.kept or not (found.site or found.line or found.spots):
+                    self._ask()
+                    return                          # it stands on the vehicle's card, and there is no more to tell
+                said, before = flat(entry.text), self._same(flat(entry.text))
+                if before is not None:              # the same words have a line already, with less in it
+                    self.entries = {words: one for words, one in self.entries.items() if one is not before}
+                    entry.seen += before.seen
+                    self._by_key = {key: entry if one is before else one for key, one in self._by_key.items()}
+                self.entries[said] = entry
             if found is not None and not found.kept:
                 self.entries = {said: one for said, one in self.entries.items() if one is not entry}
             else:
@@ -335,6 +394,7 @@ class Intel(Feature):
             return
         self._ask_again(now)
         self._stood(follower, now)
+        self._names_on_vehicles(now)
         under = self._under_pointer(follower)
         if under != self._rests_on:
             self._rests_on, self._rests_from = under, now

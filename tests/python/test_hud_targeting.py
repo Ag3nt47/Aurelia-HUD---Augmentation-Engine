@@ -317,3 +317,35 @@ def test_small_print_nobody_knows_anything_of_gets_a_line_and_no_window(app, hel
     room._settled(piece("p2", "VICTORIA LIDIARD"), shown)
     assert until(app, lambda: room._busy == 0, 5)
     assert len(room._waiting) == 1
+
+
+def a_ferry(helper, **written):
+    from aurelia.mind.sightings import VEHICLE, Sighting
+    album = helper.research.sightings.album
+    ferry = Sighting(VEHICLE, 901, "white boat", keys={"v7"}, name="ferry", kind_now="boat", written=written)
+    with album.lock:
+        album.all.append(ferry)
+    return ferry
+
+
+def test_a_name_read_off_a_vehicle_is_looked_up_like_a_sign(app, helper, room, monkeypatch):  # noqa: F811
+    asked = []
+    line = intel.Finding("Operator", "Example Line", site="https://example.org", line="It runs ferries.")
+    monkeypatch.setattr(intel, "look", lambda piece, tools: asked.append((piece.text, piece.on, piece.beside)) or (line if piece.text == "EXAMPLE LINE" else None))
+    a_ferry(helper, **{"Written on it": "EXAMPLE LINE, Aurora af, 1636"})
+    room._names_on_vehicles(100.0)
+    assert not asked                                            # a slip of one picture is gone by the next
+    room._names_on_vehicles(104.0)
+    assert until(app, lambda: len(asked) == 2 and room._busy == 0, 5)
+    assert asked[0] == ("EXAMPLE LINE", "boat", ("Aurora af",))
+    assert [entry.title for entry in room.entries.values()] == ["Example Line"] and len(room._waiting) == 1     # what nobody knows stays on the vehicle's card
+    room._names_on_vehicles(110.0)
+    assert len(asked) == 2
+
+
+def test_the_end_of_a_ships_name_is_no_line_of_its_own(app, helper, room):  # noqa: F811
+    from types import SimpleNamespace
+    a_ferry(helper, **{"Written on it": "EXAMPLELINES"})
+    ferry = SimpleNamespace(number=7)
+    assert room._bit_of_a_name("nes", ferry) and room._bit_of_a_name("EXAM", ferry)
+    assert not room._bit_of_a_name("Aurora", ferry) and not room._bit_of_a_name("nes", None) and not room._bit_of_a_name("6", ferry)

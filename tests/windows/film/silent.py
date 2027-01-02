@@ -59,7 +59,7 @@ TALL = {"taxi", "times"}
 HALTS = {"prague": (29.0,), "ferry": (25.7,), "steam": (37.0, 43.5), "rally": (31.5, 58.0), "motorway": (14.6, 22.4),
          "cargo": (2.4, 85.5), "taxi": (10.0, 24.6), "times": (4.0,), "london": (31.0,), "budapest": (43.0,)}
 HALF = {"prague", "ferry", "steam", "rally", "motorway", "berlin", "crossing", "lyon", "hanoi", "vancouver", "cargo", "taxi", "times", "london", "budapest"}
-HALTS |= {"brighton": (22.0, 42.0), "brno": (12.0, 69.0), "coastguard": (7.0, 40.0), "helsingborg": (10.0,), "ljubljana": (32.0, 78.5), "madrid": (7.0,)}
+HALTS |= {"brighton": (22.0, 42.0), "brno": (12.0, 69.0), "coastguard": (7.0, 15.5), "helsingborg": (12.2,), "ljubljana": (29.8, 78.5), "madrid": (7.0,)}
 HALF |= {"brighton", "brno", "coastguard", "helsingborg", "ljubljana", "madrid"}
 # Photos, by their titles on Commons. On the page each is "p1.jpg" under the title "Photo": pixels only.
 PHOTOS = {"apron": "Ural Airbus A321 VQ-BKG Ben Gurion 2019 (01)", "stairs": "QantasLink Boeing 717 Port Hedland 2012 (1)"}
@@ -650,12 +650,12 @@ def stands():
     import mss
     from PIL import Image, ImageChops, ImageStat
     with mss.mss() as eye:
-        two = []
-        for _ in range(2):
+        seen = []
+        for _ in range(5):                      # a quiet corner of a street stands still for a moment as well
             raw = eye.grab({"left": 420, "top": 260, "width": 1050, "height": 560})
-            two.append(Image.frombytes("RGB", raw.size, raw.rgb).resize((210, 112)).convert("L"))
+            seen.append(Image.frombytes("RGB", raw.size, raw.rgb).resize((210, 112)).convert("L"))
             time.sleep(0.5)
-    return ImageStat.Stat(ImageChops.difference(*two)).mean[0] < 0.8
+    return all(ImageStat.Stat(ImageChops.difference(seen[0], other)).mean[0] < 0.5 for other in seen[1:])
 
 
 def caught_up(name, wanted, long=40.0):

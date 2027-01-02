@@ -716,6 +716,9 @@ def test_half_of_a_name_is_no_second_witness_for_where_a_video_is(app, helper, p
     ambient.read = {"a": sign("COAST GUARD"), "b": sign("GUARD")}
     ambient._work_out_where()
     assert not ambient._placing and not asked
+    ambient.read = {"a": sign("COAST"), "b": sign("GUARD")}
+    ambient._work_out_where()
+    assert not ambient._placing and not asked
     ambient.read = {"a": sign("COAST GUARD"), "b": sign("MARIKINA HALL")}
     ambient._work_out_where()
     assert until(app, lambda: asked == [["Coast Guard", "Marikina Hall"]], 5)

@@ -18,7 +18,7 @@ from PySide6.QtCore import QObject, QPointF, Signal
 from PySide6.QtGui import QImage
 
 from .. import quiet
-from ..mind import closer, lettering, premises, registered, scripts, signs, tails, vehicles
+from ..mind import closer, consensus, lettering, premises, registered, scripts, signs, tails, vehicles
 from ..mind import eyes as sight
 from ..mind.eyes import PEOPLE
 from ..mind.lookup import COMPANY, PRIVATE, UNSHOWN
@@ -552,6 +552,8 @@ class Sightings(QObject):
                 sort = signs.read(name)
                 if sort is None or sort.kind not in (signs.BUILDING, signs.STREET):
                     continue
+                if near is None and consensus.known(name.strip()):
+                    continue                    # "GUARD", somewhere in the Philippines: one plain word finds something in every country
                 one.found = premises.find(name.title() if name.isupper() else name, near, land, ask=research.scholar.lookup._web, whole=one.text)
                 if one.found is not None:
                     self._which_branch(one)
@@ -833,7 +835,7 @@ _ADDRESS = re.compile(r"(?:^|[\s@])@?[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|tv|io|c
 def makers_mark(text: str, across: float, down: float, tall: float) -> bool:
     """Whether this is the mark of whoever made the video: a small address in a corner. It is no sign of the street, and
     nobody asked who filmed it."""
-    return tall < 0.06 and (across < 0.28 or across > 0.72) and (down < 0.2 or down > 0.8) and bool(_ADDRESS.search(text))
+    return tall < (0.12 if text.lstrip().startswith("©") else 0.06) and (across < 0.28 or across > 0.72) and (down < 0.2 or down > 0.8) and bool(_ADDRESS.search(text))
 
 
 def vehicle_line(one: Sighting, plated: bool = False) -> str:

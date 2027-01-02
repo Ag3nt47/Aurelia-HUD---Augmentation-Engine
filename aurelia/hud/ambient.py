@@ -20,7 +20,7 @@ from typing import Any, Optional
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import quiet
-from ..mind import places, premises, signs, tongues
+from ..mind import consensus, places, premises, signs, tongues
 from ..mind.finds import SIGN, one_board, reads_alike
 from ..mind.places import country_name
 from ..mind.sightings import CALLSIGN, SIGN as SHOT_SIGN, flat
@@ -595,6 +595,7 @@ class Ambient(QObject):
 
     def _work_out_where(self) -> None:
         names = [sign.text.title() if sign.text.isupper() else sign.text for sign in self.read.values() if sign.kind in (signs.STREET, signs.BUILDING) and not tongues.ordinary(sign.text)][:5]
+        names = [name for name in names if not consensus.known(name)]       # "Coast" and "Guard", read one after the other, are to be found side by side in many a town
         names = [name for name in names if not any(name != other and re.search(rf"\b{re.escape(name)}\b", other, re.IGNORECASE) for other in names)]     # "Guard" is "Coast Guard" again, and no second witness
         if len(names) < 2 or not self.land or not self.research.scholar.online:
             return

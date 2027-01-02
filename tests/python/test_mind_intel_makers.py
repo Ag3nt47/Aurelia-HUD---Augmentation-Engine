@@ -131,3 +131,17 @@ def test_what_is_no_name_is_not_asked_for(piece):
 def test_offline_nothing_is_asked():
     web = Web()
     assert makers.look(Piece("t", "NORDSUND LINE", on="boat"), Tools(web=web, online=False)) is None and not web.asked
+
+
+def test_coast_guard_is_the_coast_guard_of_the_country_the_video_is_from(monkeypatch):
+    here = {"Q50": ("Philippine Coast Guard", "armed service", {"P17": [claim(item("Q60"))], "P856": [claim("https://guard.example")]}, 9),
+            "Q51": ("Elsewhere Coast Guard", "armed service", {"P17": [claim(item("Q30"))]}, 90), "Q60": ("Philippines", "country", {}, 300)}
+    monkeypatch.setattr(makers, "_things", lambda ask, keys: [makers._Thing(key, here[key][0], here[key][1], here[key][2], "", here[key][3]) for key in keys])
+    monkeypatch.setattr(makers, "_words_for", lambda ask, keys, sure=(): {key: {**here, **ITEMS}[key][0] for key in keys if key})
+
+    def web(address, params=None, **_):
+        return {"query": {"search": [{"title": "Q51"}, {"title": "Q50"}]}} if (params or {}).get("list") == "search" else {}
+    found = makers.look(Piece("k", "COAST GUARD", ("COAST GUARD",), 0.97, on="helicopter", country="PH"), Tools(web))
+    assert found.name == "Philippine Coast Guard" and found.sure and found.site == "https://guard.example"
+    makers.forget()
+    assert (found := makers.look(Piece("k", "COAST GUARD", ("COAST GUARD",), 0.97, on="helicopter"), Tools(web))) is None or found.name != "Philippine Coast Guard"

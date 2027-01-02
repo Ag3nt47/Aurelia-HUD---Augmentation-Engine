@@ -306,7 +306,31 @@ def look(piece: Piece, tools: Tools) -> Optional[Finding]:
     return found
 
 
+#: Every country has one of each, and what stands on it says no more than that: which one it is, the country says.
+_SERVICE = re.compile(r"coast ?guard|navy|air force|army|(?:state |national )?police|fire (?:department|brigade|service|rescue)|customs|border (?:guard|patrol|force)|red cross", re.IGNORECASE)
+
+
+def _service(piece: Piece, read: str, ask: _Asked) -> Optional[Finding]:
+    """COAST GUARD in the Philippines is the Philippine Coast Guard."""
+    land = country_name(piece.country.upper()) if piece.country else ""
+    if not land or not _SERVICE.fullmatch(read):
+        return None
+    hits = (ask(DATA, {"action": "query", "list": "search", "srsearch": f'"{read.lower()}" {land}', "srnamespace": 0, "srlimit": 10, "srprop": "", "format": "json"}).get("query") or {}).get("search") or []
+    found = [one for one in _things(ask, [str(hit["title"]) for hit in hits]) if flat(one.label).endswith(flat(read)) and not one.ship]
+    lands = _words_for(ask, [one.item("P17") for one in found])
+    ours = max((one for one in found if flat(lands.get(one.item("P17"), "")) == flat(land)), key=lambda one: one.known, default=None)
+    if ours is None:
+        return None
+    out = _firm(ours, piece, "", ask)
+    out.what, out.sure = "Public service", True
+    out.ties.append(f"the video is from {land}")
+    return out
+
+
 def _look(piece: Piece, readings: list[str], on: str, ask: _Asked) -> Optional[Finding]:
+    for read in readings:
+        if (one := _service(piece, read, ask)) is not None:
+            return one
     for read in readings:
         if (one := _which(_search(ask, read, on), piece, read)) is not None:
             thing, sure = one
