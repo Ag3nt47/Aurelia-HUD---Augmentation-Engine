@@ -335,8 +335,8 @@ def known_firm(name: str, sort: str, piece: Piece, tools: Tools) -> Optional[tup
         return None
     spoken = tongues.tongue(name, piece.country) or "en"
     try:
-        said = web(WIKIDATA, {"action": "wbsearchentities", "search": name, "language": spoken, "uselang": "en", "limit": 7, "format": "json"}, pause=0.1)
-        fits = [one for one in (said.get("search") or []) if re.search(SORTS[sort].firm, str(one.get("description", "")), re.IGNORECASE)
+        said = web(WIKIDATA, {"action": "wbsearchentities", "search": name, "language": spoken, "uselang": "en", "type": "item", "limit": 15, "format": "json"}, pause=0.1)
+        fits = [one for one in (said.get("search") or [])[:7] if re.search(SORTS[sort].firm, str(one.get("description", "")), re.IGNORECASE)
                 and any(_flat(name) == _flat(str(called)) for called in (one.get("label", ""), (one.get("match") or {}).get("text", "")))][:4]
         if not fits:
             return None

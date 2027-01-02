@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import importlib
 import logging
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -48,6 +50,35 @@ class Tools:
     nets: Any = None                            # mind.nets.Nets
     online: bool = True
     eyes: Any = None                            # mind.eyes.Eyes: tells a flag from another by its looks
+
+
+class Answers:
+    """What the table of facts has answered already. Several readers ask it the same about one name, and it lets itself be asked
+    only so often in a minute: a question is put once, and what it refused is not remembered."""
+
+    KEPT = 200
+
+    def __init__(self) -> None:
+        self._held: OrderedDict[tuple, Any] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def of(self, web: Callable[..., Any]) -> Callable[..., Any]:
+        def ask(address: str, params: Optional[dict] = None, **more: Any) -> Any:
+            if "www.wikidata.org" not in address:
+                return web(address, params, **more)
+            key = (address, *sorted((params or {}).items()))
+            with self._lock:
+                if key in self._held:
+                    self._held.move_to_end(key)
+                    return self._held[key]
+            said = web(address, params, **more)
+            if (params or {}).get("action") == "wbsearchentities":      # the small answers: all that is known of a great firm is a megabyte
+                with self._lock:
+                    self._held[key] = said
+                    while len(self._held) > self.KEPT:
+                        self._held.popitem(last=False)
+            return said
+        return ask
 
 
 @dataclass

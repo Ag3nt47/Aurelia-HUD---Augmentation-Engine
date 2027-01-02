@@ -82,6 +82,7 @@ class Intel(Feature):
         self._by_key: dict[str, Entry] = {}         # by the box
         self._waiting: deque[Entry] = deque()
         self._busy, self._ask_next = 0, deque()
+        self._answers = intel.Answers()
         self._card: Optional[Entry] = None
         self._card_until = self._rests_from = 0.0
         self._rests_on = ""
@@ -236,7 +237,7 @@ class Intel(Feature):
     def _tools(self) -> intel.Tools:
         research = self.hud.research
         lookup, online = research.scholar.lookup, research.scholar.online
-        return intel.Tools(lookup._web if online else None, lookup if online else None, research.sightings.translator, research.nets, online, research.eyes)
+        return intel.Tools(self._answers.of(lookup._web) if online else None, lookup if online else None, research.sightings.translator, research.nets, online, research.eyes)
 
     def _ask_again(self, now: float) -> None:
         """What could not be looked up because too much was asked at once: when the pause is over, what promises most first."""

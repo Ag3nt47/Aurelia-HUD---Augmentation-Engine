@@ -261,8 +261,8 @@ def _searched(web: Any, name: str, tongue_: str) -> list[str]:
     """Numbers of what is called so, or begins so."""
     out: list[str] = []
     for one in dict.fromkeys((tongue_ or "en", "en")):
-        said = web(WIKIDATA, {"action": "wbsearchentities", "search": name, "language": one, "uselang": "en", "type": "item", "limit": 8, "format": "json"}, pause=0.1)
-        rows = [row for row in said.get("search") or [] if isinstance(row, dict) and row.get("id")]
+        said = web(WIKIDATA, {"action": "wbsearchentities", "search": name, "language": one, "uselang": "en", "type": "item", "limit": 15, "format": "json"}, pause=0.1)
+        rows = [row for row in said.get("search") or [] if isinstance(row, dict) and row.get("id")][:8]
         out += [str(row["id"]) for row in rows]
         if any(_flat(str((row.get("match") or {}).get("text") or row.get("label") or "")) == _flat(name) for row in rows):
             break                               # the same is there in any language

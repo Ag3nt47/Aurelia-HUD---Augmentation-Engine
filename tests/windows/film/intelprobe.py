@@ -11,7 +11,7 @@ os.environ["AURELIA_HOME"] = tempfile.mkdtemp(prefix="aurelia-intel-")
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from aurelia.mind.abilities import Abilities  # noqa: E402
-from aurelia.mind.intel import Piece, Tools, look  # noqa: E402
+from aurelia.mind.intel import Answers, Piece, Tools, look  # noqa: E402
 from aurelia.mind.lookup import Lookup  # noqa: E402
 from aurelia.mind.tongues import Translator  # noqa: E402
 
@@ -51,7 +51,7 @@ def web(address, *rest, **more):
 
 
 lookup_web, lookup._web = lookup._web, web
-tools = Tools(web, lookup, Translator(abilities), None, True)
+tools = Tools(Answers().of(web), lookup, Translator(abilities), None, True)
 told, START = 0, time.time()
 from aurelia.mind import fetch  # noqa: E402
 
