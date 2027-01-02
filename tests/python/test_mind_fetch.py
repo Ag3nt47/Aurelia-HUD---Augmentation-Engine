@@ -60,3 +60,11 @@ def test_a_place_that_points_at_its_rules_is_left_alone(monkeypatch):
     assert len(asked) == 2 and fetch.barred(now[0])
     now[0] += fetch.BARRED_S + 1
     assert not fetch.barred(now[0])
+
+
+def test_only_the_encyclopedia_and_its_sister_sites_are_told_where_her_makers_are_found():
+    from aurelia.mind import fetch
+    for url in ("https://en.wikipedia.org/w/api.php", "https://www.wikidata.org/w/api.php", "https://upload.wikimedia.org/a.jpg"):
+        assert "https://github.com/" in fetch.agent(url)["User-Agent"]
+    for url in ("https://nominatim.openstreetmap.org/search", "https://wikipedia.org.example.com/", "https://notwikipedia.org/"):
+        assert fetch.agent(url) == fetch.AGENT and "github" not in fetch.AGENT["User-Agent"]

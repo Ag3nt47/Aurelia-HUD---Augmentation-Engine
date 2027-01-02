@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 AGENT = {"User-Agent": "Aurelia-HUD/0.5 (desktop assistant)"}
+#: Wikipedia and its sister sites ask programs to say where whoever runs them can be found. Only they are told.
+CONTACT = {"User-Agent": "Aurelia-HUD/0.7 (https://github.com/Ag3nt47/Aurelia-HUD---Augmentation-Engine; desktop assistant)"}
 KEEP_FREE = 2_000_000_000
 log = logging.getLogger("aurelia.mind")
 _turn = threading.Lock()
@@ -57,6 +59,11 @@ LEARNT_S = 900.0
 
 def house(host: str) -> str:
     return "wikimedia" if _HOUSE.search(host) else host
+
+
+def agent(url: str) -> dict[str, str]:
+    """How she introduces herself there."""
+    return CONTACT if house(urllib.parse.urlsplit(url).hostname or "") == "wikimedia" else AGENT
 
 
 def _turn_for(name: str) -> None:
@@ -150,14 +157,14 @@ def _ask(url: str, most: int, timeout: float) -> bytes:
     client = _client()
     if client is None:
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=timeout) as reply:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=agent(url)), timeout=timeout) as reply:
                 return reply.read(most + 1)
         except urllib.error.HTTPError as error:
             error.says = error.read(400).decode(errors="replace") if error.fp else ""       # type: ignore[attr-defined]
             raise
     import httpx
     try:
-        with client.stream("GET", url, timeout=timeout) as reply:
+        with client.stream("GET", url, timeout=timeout, headers=agent(url)) as reply:
             if reply.status_code >= 400:
                 says = " ".join(b"".join(reply.iter_bytes())[:400].decode(errors="replace").split())
                 log.debug("%s refused: %s", urllib.parse.urlsplit(url).netloc, says)
