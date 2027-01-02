@@ -349,3 +349,16 @@ def test_the_end_of_a_ships_name_is_no_line_of_its_own(app, helper, room):  # no
     ferry = SimpleNamespace(number=7)
     assert room._bit_of_a_name("nes", ferry) and room._bit_of_a_name("EXAM", ferry)
     assert not room._bit_of_a_name("Aurora", ferry) and not room._bit_of_a_name("nes", None) and not room._bit_of_a_name("6", ferry)
+
+
+def test_some_words_of_a_sign_she_knows_are_that_sign(app, helper, room, monkeypatch):  # noqa: F811
+    guard = intel.Finding("Public service", "Example Coast Guard", site="https://guard.example")
+    monkeypatch.setattr(intel, "look", lambda asked, tools: guard if asked.text == "COAST GUARD" else None)
+    shown = np.full((20, 60, 3), 90, np.uint8)
+    room._settled(piece("g1", "COAST GUARD"), shown)
+    assert until(app, lambda: room._busy == 0, 5)
+    for key, text in (("g2", "GUARD"), ("g3", "GUARD COAST GUARD")):
+        room._settled(piece(key, text), shown)
+    assert list(room.entries) == ["coastguard"] and room.entries["coastguard"].seen == 3
+    room._settled(piece("g4", "G-1636 G-1636"), shown)
+    assert [entry.text for entry in room.entries.values()] == ["COAST GUARD", "G-1636"]

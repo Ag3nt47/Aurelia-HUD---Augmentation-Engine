@@ -571,7 +571,7 @@ def _bare_number(number: str, piece: Piece, text: str) -> Finding:
     if piece.on and "traffic light" in piece.on and re.fullmatch(r"\d{1,3}", number):
         return Finding("Countdown", number, rows={"It is": "seconds until the light changes"})
     if piece.on:
-        return Finding("A number", number, rows={"On": f"a {piece.carrier_is or piece.on}" if not (piece.carrier_is or "")[:1].isupper() else piece.carrier_is, "It may be": {"tram": "its line or its own number", "bus": "its line or its own number", "train": "its class, line or own number", "boat": "its registration",
+        return Finding("A number", number, rows={"On": f"{'an' if (piece.carrier_is or piece.on)[0] in 'aeiou' else 'a'} {piece.carrier_is or piece.on}" if not (piece.carrier_is or "")[:1].isupper() else piece.carrier_is, "It may be": {"tram": "its line or its own number", "bus": "its line or its own number", "train": "its class, line or own number", "boat": "its registration",
                        "airplane": "part of its registration", "truck": "the firm's number for it"}.get(piece.on, "a start number, or the firm's own")}, sure=False)
     street = _in_street(piece, text)
     if street and re.fullmatch(r"[1-9]\d{0,3}[A-Za-z]?", number):
@@ -727,7 +727,7 @@ def look(piece: Piece, tools: Tools) -> Optional[Finding]:
     if not re.search(r"\w", text):
         return None
     if piece.on in PLATED and is_plate(text) and not re.search(r"\s\w+\s\w+\s\w+", text) and not _MEASURE.fullmatch(text):
-        return Finding("Letters and figures", shown, rows={"On": f"a {piece.on}"}, line="It may be a number plate, so it is not looked up.", sure=False, kept=False)
+        return Finding("Letters and figures", shown, rows={"On": f"{'an' if piece.on[0] in 'aeiou' else 'a'} {piece.on}"}, line="It may be a number plate, so it is not looked up.", sure=False, kept=False)
     parts = _all(text, piece) if re.search(r"\d|@|\.\w|[MDCLXVI]{4}|(?i:exit|gate|line|ausgang|出口|号|號)", text) else []
     if parts:
         found = parts[0].finding

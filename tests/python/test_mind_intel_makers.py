@@ -145,3 +145,9 @@ def test_coast_guard_is_the_coast_guard_of_the_country_the_video_is_from(monkeyp
     assert found.name == "Philippine Coast Guard" and found.sure and found.site == "https://guard.example"
     makers.forget()
     assert (found := makers.look(Piece("k", "COAST GUARD", ("COAST GUARD",), 0.97, on="helicopter"), Tools(web))) is None or found.name != "Philippine Coast Guard"
+
+
+def test_a_name_that_ends_like_a_word_is_asked_for_as_it_stands():
+    assert makers._readings(Piece("k", "Scandlines", ("Scandlines",), 0.97, on="ferry"))[0] == "Scandlines"
+    web = Web()
+    assert makers.look(Piece("k", "GUARD", ("GUARD",), 0.99, country="PH"), Tools(web)) is None and not web.asked

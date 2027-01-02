@@ -121,6 +121,7 @@ class Ambient(QObject):
         self._ask_at = 0.0                              # when the map is asked about the sign she is on
         self.asked: dict[str, str] = {}                 # what each sign said when the map was asked about it
         self.on: Optional[str] = None
+        self._empty = ("", "")                  # the sign under the pointer of which nothing more is known, and what it says
         self.by_hand = False                    # the pointer is on the sign she holds
         self.late: Any = None                   # the snapshot whose window is up although the sign has gone by
         self._late_at = self._late_next = 0.0
@@ -220,7 +221,9 @@ class Ambient(QObject):
         gone = {one.key for one in follower.finds.left()}
         held = follower.finds.all.get(self.on) if self.on else None
         pointed = self._pointed(follower)
-        if pointed is not None and pointed.key != self.on:
+        if pointed is None:
+            self._empty = ("", "")
+        if pointed is not None and pointed.key != self.on and (pointed.key, self.read[pointed.key].text) != self._empty:
             # The pointer is on a sign: that one is wanted now, whatever she was on, and whether or not she has been on it before.
             self._let_go()
             self.done.pop(pointed.key, None)
@@ -481,6 +484,7 @@ class Ambient(QObject):
         if found is None and not (snapshot is not None and snapshot.english) and sign.kind == signs.BUILDING and not any(label != "Find it on a map" for label, _ in sign.links) and not self.by_hand and self.research.scholar.online:
             # What it says stands in the picture, and more is not known: that is no window. The next sign has its turn.
             self.research.record.add("sign passed over", text=sign.text)
+            self._empty = (key, sign.text)          # the pointer may rest there on: it is not taken again until more of it is read
             self._let_go()
             return
         story = Story(SIGN_STORY, sign.text[:60], ttl_seconds=45)

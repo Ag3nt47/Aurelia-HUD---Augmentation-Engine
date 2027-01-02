@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote
 
 from .intel import Finding, Piece, Tools
+from .consensus import known
 from .lettering import apart
 from .lookup import WIKI, sentences
 from .places import country_name
@@ -278,9 +279,10 @@ def _readings(piece: Piece) -> list[str]:
     """What may be a name in it: all of it, and a line by itself."""
     out = []
     for text in (piece.text, *sorted(piece.lines, key=len, reverse=True)[:2]):
-        text = apart(" ".join(text.split()).strip(" .,:;-_|'\"®™©"))
-        if 3 <= len(flat(text)) and len(text) <= 48 and sum(c.isalpha() for c in text) * 2 > len(flat(text)) and not re.search(r"@|www\.|https?:|\.(?:com|net|org)\b", text, re.IGNORECASE) and says_whose(text) and text not in out:
-            out.append(text)
+        text = " ".join(text.split()).strip(" .,:;-_|'\"®™©")
+        for text in (text, apart(text)):        # "Scandlines" is one name, and not the lines of a Scand; "MAERSKLINE" is two words
+            if 3 <= len(flat(text)) and len(text) <= 48 and sum(c.isalpha() for c in text) * 2 > len(flat(text)) and not re.search(r"@|www\.|https?:|\.(?:com|net|org)\b", text, re.IGNORECASE) and says_whose(text) and text not in out:
+                out.append(text)
     return out
 
 
@@ -289,6 +291,8 @@ def look(piece: Piece, tools: Tools) -> Optional[Finding]:
     if piece.plate or tools.web is None or not tools.online:
         return None
     readings, on = _readings(piece), (piece.on.lower().split() or [""])[-1]
+    if not on and len(piece.text.split()) == 1 and known(piece.text.strip(" .,:")):
+        return None                                 # "GUARD" by itself on no vehicle: a word, and nobody's name for sure
     if not readings or not on and (piece.score < 0.8 or len(flat(readings[0])) < 4 and not readings[0].isupper()):
         return None
     key = (*map(flat, readings), on, piece.carrier_is, piece.beside, piece.country, piece.town, piece.title)

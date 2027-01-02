@@ -140,6 +140,8 @@ class Intel(Feature):
             return                                  # it has its box; who made the video is no news from the street
         text = right_way(board.text.strip())
         text = consensus.serial(text) or text
+        if len({flat(word) for word in text.split()}) == 1:
+            text = text.split()[0]                  # one number in two boxes that lie over each other: "G-1636 G-1636"
         if not board.kind:
             where = research.ambient.where
             text = consensus.set_right(text, (where.country if where is not None else "") or getattr(research.ambient, "land", ""))
@@ -154,6 +156,9 @@ class Intel(Feature):
         if self._bit_of_a_name(text, follower.targeting.carrier(follower, board) if not board.kind else None):
             return                                  # "nes", where Scandlines stands on that ferry: it has its box
         known, before = self._same(said), next((self._by_key[key] for key in (board.key, *board.members) if key in self._by_key), None)
+        if known is None and not board.kind and (mine := set(consensus.words(text))) and consensus.english() >= mine:
+            # "GUARD", and "GUARD COAST GUARD": some of the words of a sign of which she knows whose it is.
+            known = next((one for one in self.entries.values() if one.found is not None and (one.found.site or one.found.line) and len(set(consensus.words(one.text))) > 1 and mine <= set(consensus.words(one.text))), None)
         if known is None and not board.kind:
             # The same sign from another side, or half hidden: what was read of it before says more, or less.
             others = [one for one in self.entries.values() if not one.drawn]
@@ -187,7 +192,7 @@ class Intel(Feature):
         carrier = follower.targeting.carrier(follower, board)
         where = research.ambient.where
         video = getattr(research, "_video", None)
-        piece = intel.Piece(board.key, text, tuple(right_way(line) for line in board.lines), board.score, picture, board.kind if board.kind == "flag" else carrier.name.lower() if carrier is not None else "", carrier.number if carrier is not None else 0,
+        piece = intel.Piece(board.key, text, tuple(right_way(line) for line in board.lines), board.score, picture, board.kind if board.kind == "flag" else self._kind(carrier), carrier.number if carrier is not None else 0,
                             self._called(carrier), self._beside(board, carrier), (where.country if where is not None else "") or getattr(research.ambient, "land", ""),
                             (where.town or where.name) if where is not None and research.ambient.placed else "", (where.lat, where.lon) if where is not None and research.ambient.placed else None,
                             getattr(video, "window", "") or "")
@@ -262,6 +267,15 @@ class Intel(Feature):
             return None                             # 33 is not 38, and 7095 is not 7094
         return next((entry for other, entry in self.entries.items() if abs(len(other) - len(said)) <= 2 and len(other) >= 5 and not other.isdigit()
                      and SequenceMatcher(None, said, other, autojunk=False).ratio() >= 0.86), None)
+
+    def _kind(self, carrier: Any) -> str:
+        """What sort of thing it is: as the scan found it, where that knows better than the first glance. A helicopter is no airplane."""
+        if carrier is None:
+            return ""
+        album = self.hud.research.sightings.album
+        with album.lock:
+            one = album.of(f"v{carrier.number}")
+        return (one.kind_now if one is not None and one.kind_now else carrier.name).lower()
 
     def _called(self, carrier: Any) -> str:
         if carrier is None:

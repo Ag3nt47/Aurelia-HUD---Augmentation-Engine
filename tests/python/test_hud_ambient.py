@@ -722,3 +722,18 @@ def test_half_of_a_name_is_no_second_witness_for_where_a_video_is(app, helper, p
     ambient.read = {"a": sign("COAST GUARD"), "b": sign("MARIKINA HALL")}
     ambient._work_out_where()
     assert until(app, lambda: asked == [["Coast Guard", "Marikina Hall"]], 5)
+
+
+def test_a_sign_nobody_knows_is_not_locked_again_and_again_while_the_pointer_rests_on_it(app, helper, playing, monkeypatch):
+    research, ambient, finds = playing, playing.ambient, playing.follower.finds
+    ambient.begin("Walking in Ljubljana - Video")
+    one = finds.add(street(), SIGN, "ZVRK LINES", (200, 100, 120, 40), time.monotonic(), score=0.97)
+    ambient.saw(one.key, signs.read("ZVRK LINES"))
+    ambient.behind[one.key] = None                                              # the map was asked, and knows nothing
+    box, noted = research.follower.sign_box(one.key), []
+    monkeypatch.setattr(ambient, "_pointer", lambda: (round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)))
+    monkeypatch.setattr(research.record, "add", lambda kind, **what: noted.append(kind))
+    time.sleep(0.3)
+    for _ in range(6):
+        ambient.tick()
+    assert noted.count("sign locked") == 1

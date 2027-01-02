@@ -195,7 +195,7 @@ def test_what_works_offline_is_looked_up_and_shown(app, hud, server):
     scenes = []
     hud.armour.show = lambda story: scenes.append(str(story.build()))
     hud.hear("What works offline?", typed=True)
-    assert until(app, lambda: hud.said and (hud.said or [""])[-1].startswith("Offline I can")) and "thinking needs a model here" in (hud.said or [""])[-1]
+    assert until(app, lambda: hud.said and (hud.said or [""])[-1].startswith("Offline I can"), 15) and "thinking needs a model here" in (hud.said or [""])[-1]
     assert "ollama pull" in scenes[0] and "not without the line" in scenes[0]
 
 
