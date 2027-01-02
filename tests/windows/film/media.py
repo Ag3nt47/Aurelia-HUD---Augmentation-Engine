@@ -46,7 +46,15 @@ def show(name, picture):
 
 
 #: Pieces of films without anything of hers over them: how many of the signs in them are found is counted on these.
-CLIPS = ()
+CLIPS = (("melbourne", "Microflite Helicopter Services (VH-JBY) Eurocopter EC-120B Colibri landing on the North Wharf helipad.webm", 0, 49),
+         ("brno", "Brno, přehlídka 150 let MHD.webm", 0, 100),
+         ("ljubljana", "Busse in Ljubljana, SLO (2020) - LPP Ljubljana.webm", 20, 90),
+         ("gmunden", "GM 8, Straßenbahn Gmunden, 08.07.2018-jH79 Z- z6g.webm", 0, 24),
+         ("helsingborg", "026 Bilar kör av färja i Hör, 28 sek .webm", 0, 29),
+         ("brighton", "B&H Buses, Western Road, Brighton 2010.webm", 0, 72),
+         ("portland", "Sequence- UPS A300, Capital 757 and Southwest 737 Portland Airport (PDX).ogv", 30, 100),
+         ("coastguard", "PCG Bo-105 Helicopter Capability Demonstration - Take Off and Landing.webm", 0, 84),
+         ("madrid", "Calle preciados.ogv", 0, 19))
 
 
 def clips():
