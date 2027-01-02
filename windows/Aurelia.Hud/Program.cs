@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -24,6 +25,9 @@ internal static class Program
             LocalOcr.CheckFixture();
             AppointmentPreview.CheckFixture();
             AppointmentCards.CheckFixture();
+            AppointmentShareWire.CheckFixture();
+            AppointmentObservation.CheckFixture();
+            Hud.CheckAutomationLeaseFixture();
             return;
         }
 
@@ -31,7 +35,7 @@ internal static class Program
     }
 }
 
-internal sealed class Hud : ApplicationContext
+internal sealed partial class Hud : ApplicationContext
 {
     private readonly StopHotkey hotkey;
     private readonly Reticle reticle = new();
@@ -42,12 +46,13 @@ internal sealed class Hud : ApplicationContext
     private readonly ToolStripMenuItem toggle = new("Enable HUD");
     private readonly ToolStripMenuItem appointment = new("Preview synthetic appointment") { Enabled = false };
     private AppointmentPreview? preview;
-    private AppointmentCards? automaticCards;
+    private sealed record DisplayedAutomaticAppointment(AppointmentCards Cards, AppointmentObservation Observation);
+    private DisplayedAutomaticAppointment? automaticCards;
     private CancellationTokenSource? automaticScan;
     private NotepadAppointment? observedSource;
     private NotepadAppointment.DocumentKey? suppressedSource;
     private NotepadAppointment.DocumentKey? lastScannedSource;
-    private DateTime lastScannedAt;
+    private long lastScannedAt;
     private int sourceGeneration;
     private bool probingSource;
     private readonly AppointmentShortcut scanShortcut;
@@ -62,7 +67,7 @@ internal sealed class Hud : ApplicationContext
             else Enable();
         };
         timer.Tick += (_, _) => FollowCursor();
-        appointmentTimer.Tick += async (_, _) => await DetectAppointmentAsync();
+        appointmentTimer.Tick += async (_, _) => await RefreshAppointmentsAsync();
         menu.Items.Add(toggle);
         appointment.Click += (_, _) => OpenAppointmentPreview();
         menu.Items.Add(appointment);
@@ -70,6 +75,10 @@ internal sealed class Hud : ApplicationContext
         menu.Items.Add(new ToolStripLabel(scanShortcut.Registered
             ? "Scan Notepad: Ctrl+Alt+Shift+F11"
             : "Notepad scan shortcut unavailable"));
+        shareShortcut = new AppointmentShortcut(ShareAppointment, registerHotkeys, Keys.F10);
+        menu.Items.Add(new ToolStripLabel(shareShortcut.Registered
+            ? "Share Notepad appointment: Ctrl+Alt+Shift+F10"
+            : "Notepad share shortcut unavailable"));
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         tray = new NotifyIcon
         {
@@ -95,6 +104,7 @@ internal sealed class Hud : ApplicationContext
     {
         timer.Stop();
         appointmentTimer.Stop();
+        shareAttempt?.Cancel();
         hover.Reset();
         reticle.Hide();
         toggle.Text = "Enable HUD";
@@ -105,9 +115,10 @@ internal sealed class Hud : ApplicationContext
 
     private async void ScanNotepad()
     {
-        if (!timer.Enabled || probingSource || automaticScan is not null || preview?.Scanning == true) return;
+        if (!timer.Enabled || shareAttempt is not null ||
+            probingSource || automaticScan is not null || preview?.Scanning == true) return;
         var source = await ProbeSourceAsync();
-        if (!timer.Enabled) return;
+        if (!timer.Enabled || shareAttempt is not null) return;
         if (source is null)
         {
             tray.ShowBalloonTip(2500, "Aurelia", "Focus a Windows Notepad document before scanning.",
@@ -119,7 +130,7 @@ internal sealed class Hud : ApplicationContext
 
     private void OpenAppointmentPreview()
     {
-        if (!timer.Enabled) return;
+        if (!timer.Enabled || shareAttempt is not null) return;
         if (preview is { IsSynthetic: true })
         {
             preview.Activate();
@@ -142,14 +153,16 @@ internal sealed class Hud : ApplicationContext
 
     private async Task DetectAppointmentAsync()
     {
-        if (!timer.Enabled || probingSource) return;
+        if (!timer.Enabled || shareAttempt is not null || probingSource) return;
         NotepadAppointment? source = await ProbeSourceAsync();
-        if (source is null || automaticScan is not null || preview?.Scanning == true ||
-            source.Key == suppressedSource || automaticCards is not null)
+        if (source is null || shareAttempt is not null || automaticScan is not null || preview?.Scanning == true ||
+            source.Key == suppressedSource)
             return;
 
-        DateTime now = DateTime.UtcNow;
-        if (source.Key == lastScannedSource && now - lastScannedAt < TimeSpan.FromSeconds(5))
+        var displayed = automaticCards;
+        var policy = AppointmentObservation.ReadPolicy(displayed?.Observation);
+        long now = Stopwatch.GetTimestamp();
+        if (source.Key == lastScannedSource && Stopwatch.GetElapsedTime(lastScannedAt, now) < policy.Delay)
             return;
         lastScannedSource = source.Key;
         lastScannedAt = now;
@@ -157,21 +170,44 @@ internal sealed class Hud : ApplicationContext
         int generation = sourceGeneration;
         var scan = new CancellationTokenSource();
         automaticScan = scan;
+        Task? pendingOperation = null;
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(scan.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
-            var result = await source.ReadAsync(DateOnly.FromDateTime(DateTime.Today), deadline.Token);
-            if (result.Match is not Appointment match ||
-                !await Task.Run(source.IsCurrent, deadline.Token) ||
-                !timer.Enabled || generation != sourceGeneration || !source.IsForeground()) return;
+            // Recheck UIA cards without falling back to OCR at the shorter text cadence.
+            var read = source.ReadAsync(DateOnly.FromDateTime(DateTime.Today), deadline.Token,
+                allowOcr: policy.AllowOcr);
+            pendingOperation = read;
+            var result = await read.WaitAsync(deadline.Token);
+            if (!ReferenceEquals(automaticCards, displayed)) return;
+            bool currentSource = false;
+            if (result is not null)
+            {
+                var check = Task.Run(source.IsCurrent, deadline.Token);
+                pendingOperation = check;
+                currentSource = await check.WaitAsync(deadline.Token);
+            }
+            if (result is null ||
+                !currentSource ||
+                !timer.Enabled || shareAttempt is not null || generation != sourceGeneration || !source.IsForeground())
+            {
+                if (ReferenceEquals(automaticCards, displayed)) CloseAutomaticCards();
+                return;
+            }
+
+            // A card dismissed during revalidation must not reopen, and a changed source
+            // is handled by its own scan. An unchanged appointment keeps its existing windows.
+            if (!ReferenceEquals(automaticCards, displayed) || source.Key == suppressedSource ||
+                displayed?.Observation == result) return;
 
             CloseAutomaticCards();
-            var cards = new AppointmentCards(match, source.Window);
-            automaticCards = cards;
+            var cards = new AppointmentCards(result.Match, source.Window);
+            var current = new DisplayedAutomaticAppointment(cards, result);
+            automaticCards = current;
             cards.Closed += (_, _) =>
             {
-                if (!ReferenceEquals(automaticCards, cards)) return;
+                if (!ReferenceEquals(automaticCards, current)) return;
                 automaticCards = null;
                 suppressedSource = source.Key;
             };
@@ -179,16 +215,21 @@ internal sealed class Hud : ApplicationContext
         }
         catch (OperationCanceledException)
         {
-            // Pause, shutdown and the scan deadline all leave the current app untouched.
+            // A failed or cancelled recheck must not leave previously displayed fields visible.
+            if (generation == sourceGeneration) CloseAutomaticCards();
         }
         catch (Exception)
         {
             // A transient UI Automation/OCR failure is retried after the bounded cooldown.
-            if (observedSource?.Key == source.Key) CloseAutomaticCards();
+            if (generation == sourceGeneration) CloseAutomaticCards();
         }
         finally
         {
+            // WaitAsync stops waiting at the deadline, but the underlying UIA call may still
+            // be running. Keep the single automatic scan lease until that call really exits.
+            if (pendingOperation is not null) await DrainAutomationAsync(pendingOperation);
             if (ReferenceEquals(automaticScan, scan)) automaticScan = null;
+            if (generation == sourceGeneration) lastScannedAt = Stopwatch.GetTimestamp();
             scan.Dispose();
         }
     }
@@ -197,18 +238,54 @@ internal sealed class Hud : ApplicationContext
     {
         probingSource = true;
         int generation = sourceGeneration;
+        var probe = Task.Run(NotepadAppointment.FromForeground);
         try
         {
-            NotepadAppointment? source = await Task.Run(NotepadAppointment.FromForeground);
+            NotepadAppointment? source = await probe.WaitAsync(TimeSpan.FromSeconds(2));
             if (!timer.Enabled || generation != sourceGeneration) return null;
             if (source is not null && !source.IsForeground()) source = null;
             if (observedSource?.Key != source?.Key) SelectSource(source);
             return source;
         }
+        catch (TimeoutException)
+        {
+            if (generation == sourceGeneration) SelectSource(null);
+            // UI Automation can block in a provider. Keep the probe gate until the original
+            // call finishes so repeated timer ticks cannot accumulate worker tasks.
+            await DrainAutomationAsync(probe);
+            return null;
+        }
         finally
         {
             probingSource = false;
         }
+    }
+
+    private static async Task DrainAutomationAsync(Task operation)
+    {
+        try { await operation.ConfigureAwait(false); }
+        catch (Exception) { }
+    }
+
+    internal static void CheckAutomationLeaseFixture()
+    {
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var deadline = new CancellationTokenSource();
+        deadline.Cancel();
+        try
+        {
+            pending.Task.WaitAsync(deadline.Token).GetAwaiter().GetResult();
+            throw new InvalidOperationException("A canceled UIA wait unexpectedly completed.");
+        }
+        catch (OperationCanceledException) { }
+
+        var drain = DrainAutomationAsync(pending.Task);
+        if (drain.IsCompleted) throw new InvalidOperationException("The UIA operation was released before it exited.");
+        pending.SetResult();
+        drain.GetAwaiter().GetResult();
+        DrainAutomationAsync(Task.FromException(new InvalidOperationException("fixture provider failure")))
+            .GetAwaiter().GetResult();
+        Console.WriteLine("PASS: canceled UIA waits retain the operation until it actually exits.");
     }
 
     private void SelectSource(NotepadAppointment? source)
@@ -220,13 +297,14 @@ internal sealed class Hud : ApplicationContext
         lastScannedSource = null;
         if (preview is { IsSynthetic: false }) preview.Close();
         CloseAutomaticCards();
+        CloseSharedCards();
     }
 
     private void CloseAutomaticCards()
     {
-        AppointmentCards? cards = automaticCards;
+        var displayed = automaticCards;
         automaticCards = null;
-        cards?.Dispose();
+        displayed?.Cards.Dispose();
     }
 
     private void FollowCursor()
@@ -238,7 +316,7 @@ internal sealed class Hud : ApplicationContext
 
     public void CheckControls()
     {
-        if (hotkey.Registered || scanShortcut.Registered)
+        if (hotkey.Registered || scanShortcut.Registered || shareShortcut.Registered)
             throw new InvalidOperationException("The HUD smoke test must leave global hotkeys alone.");
         CheckState(false);
         toggle.PerformClick();
@@ -265,6 +343,7 @@ internal sealed class Hud : ApplicationContext
         {
             Stop();
             scanShortcut.Dispose();
+            shareShortcut.Dispose();
             hotkey.Dispose();
             appointmentTimer.Dispose();
             timer.Dispose();
@@ -409,12 +488,12 @@ internal sealed class AppointmentShortcut : NativeWindow, IDisposable
     private const uint CtrlAltShiftNoRepeat = 0x4007;
     private readonly Action scan;
 
-    public AppointmentShortcut(Action scan, bool register = true)
+    public AppointmentShortcut(Action scan, bool register = true, Keys key = Keys.F11)
     {
         this.scan = scan;
         if (!register) return;
         CreateHandle(new CreateParams { Parent = new IntPtr(-3) });
-        Registered = RegisterHotKey(Handle, HotkeyId, CtrlAltShiftNoRepeat, (uint)Keys.F11);
+        Registered = RegisterHotKey(Handle, HotkeyId, CtrlAltShiftNoRepeat, (uint)key);
         if (!Registered) DestroyHandle();
     }
 
