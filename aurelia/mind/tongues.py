@@ -418,6 +418,16 @@ def _half(text: str) -> bool:
     return len(flat) <= 3 and any(key.endswith(flat) for key in dishes) or any(key.startswith(flat[-2:]) for key in dishes if _GAPLESS.match(key))
 
 
+@lru_cache(4096)
+def cut_short(text: str) -> bool:
+    """Whether one word by itself is the middle or the end of one she knows. A translator makes something of any letters, and is as sure
+    of it: "TOGRAFI", of FOTOGRAFIA behind an awning, was "Tomatoes"."""
+    word = bare(text)
+    if not re.fullmatch(r"[a-z]{2,}", word) or word in table():
+        return False
+    return len(word) < 4 or any(word in known and len(known) > len(word) + 1 for known in table() if known.isalpha())
+
+
 class Translator:
     """One language at a time is held, and let go when none was met for a while. Safe to use from any thread."""
 
@@ -452,6 +462,8 @@ class Translator:
             return None
         elif read < READ_WELL and script(text) == "zh" and len(re.sub(r"\W", "", text)) <= 3:
             return None                         # with one of two letters misread it is another word: "hot kidney" was "boneless"
+        elif not script(text) and cut_short(text):
+            return None
         else:
             key = f"translate_{TRANSLATOR[tongue_].lower()}"
             if not wait and not self.abilities.has(key) and not script(text) and tongue_ not in SPOKEN.get(land, "").split():
@@ -469,6 +481,9 @@ class Translator:
             english = english.strip(" .")
             stayed = [word for word in plain(english).split() if len(word) > 2 and word in plain(text).split()]
             good = sure >= LEAST and english and 2 * len(stayed) < len(plain(english).split()) and bare(english) != bare(text) and not re.search(r"(\b\w+\b)(\W+\1){2}|[♪♫]", english)      # it was taught with film subtitles, and hums when it has no idea
+            if good and not script(text) and len(plain(text).split()) == 1:         # "Photoigrlf" is no English, and what it was made of no Spanish
+                from .consensus import known
+                good = all(known(word) for word in re.findall(r"[a-z]{3,}", english.lower()))
             said = Said(english[:1].upper() + english[1:], tongue_, False) if good else None
         if len(self._known) > 400:
             self._known.clear()

@@ -160,3 +160,16 @@ def test_ordinary_words_on_slovenian_signs_are_known_and_a_name_is_left_alone():
     assert by_table("ZAPRTO", "SI") == "Closed" and by_table("Mestni avtobus", "SI") == "City bus" and tongue("Razprodaja", "SI") == "sl"
     assert by_table("Pekarna Pečjak", "SI") == "Bakery: Pečjak"
     assert not by_table("Nova Gorica", "SI")
+
+
+def test_a_piece_of_a_word_is_not_handed_to_the_translator_and_what_is_no_english_is_no_answer(monkeypatch):
+    from types import SimpleNamespace
+    from aurelia.mind.tongues import Translator, by_table, cut_short
+    assert cut_short("TOGRAFI") and cut_short("baj") and cut_short("Peluq") and by_table("FOTOGRAFÍA", "ES") == "Photography"
+    for real in ("Abogados", "Descuentos", "Joyería", "Novedades", "Heladería", "Ofertas", "Cerrajería"):
+        assert not cut_short(real), real
+    made = {"Almoneda": "Auction", "Fotoigrlf": "Photoigrlf"}
+    translator = Translator(SimpleNamespace(has=lambda key: True, want=lambda key, wait=False: True))
+    monkeypatch.setattr(translator, "_translate", lambda key, text: (made[text], -0.4))
+    assert translator.english("Almoneda", "ES").english == "Auction"
+    assert translator.english("FOTOIGRLF", "ES") is None

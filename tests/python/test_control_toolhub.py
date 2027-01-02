@@ -144,7 +144,8 @@ def test_keys_are_named_and_never_shown(house, monkeypatch):
 def test_what_a_failing_server_prints_is_without_its_keys(house):
     house.write(notes=entry("broken", env={"API_KEY": "hunter2hunter2"}))
     assert until(lambda: house.hub.servers["notes"].state == "failed")
-    assert "Traceback" in house.hub.servers["notes"].theirs and "hunter2" not in house.hub.servers["notes"].theirs
+    assert until(lambda: "Traceback" in house.hub.servers["notes"].theirs)          # what it printed may arrive just after it is gone
+    assert "hunter2" not in house.hub.servers["notes"].theirs
 
 
 def test_a_key_among_the_arguments_is_hidden():

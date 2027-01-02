@@ -318,3 +318,4 @@ City hall = Mestna hiša
 Discount = Popust
 New = Novo
 Free of charge = Brezplačno
+Photography = Fotografía | Fotografia | Photographie | Fotografie

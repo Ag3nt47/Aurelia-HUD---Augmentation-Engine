@@ -69,7 +69,7 @@ TOWNS = {"g": ("Berlin",), "v": ("Taoyuan",), "z": ("Helsingborg",)}           #
 SPOT = {"Lukla": (27.6869, 86.7298), "Taoyuan": (25.0777, 121.2328)}   # no town in her own table: in the film she asks the map for it
 #: Which translators and readers a take needs: on anybody's computer she fetches them when the first such sign comes by.
 ALSO = {"a": "translate_de reader_latin", "b": "translate_romance translate_vi reader_latin", "q": "translate_ru translate_romance reader_latin", "r": "translate_hu translate_romance reader_latin", "u": "translate_zh reader_latin", "v": "reader_latin", "n": "reader_latin", "k": "reader_latin", "m": "reader_latin", "c": "reader_latin", "d": "reader_latin", "e": "reader_latin", "g": "reader_latin", "h": "translate_de reader_latin"}
-ALSO |= {"w": "reader_latin", "x": "translate_cs reader_latin", "y": "reader_latin", "z": "reader_latin", "s": "translate_romance reader_latin"}
+ALSO |= {"w": "reader_latin", "x": "translate_cs reader_latin", "y": "reader_latin", "z": "reader_latin", "s": "reader_latin", "t": "translate_romance reader_latin"}
 
 
 def pictures():
@@ -80,7 +80,7 @@ def pictures():
 
 IN = {"n": ("prague",), "k": ("ferry", "steam"), "m": ("rally", "motorway"), "a": ("berlin",), "b": ("hanoi",), "d": ("vancouver",), "e": ("lukla",), "g": ("rotor", "crossing"), "h": ("crossing",),
       "q": ("taxi", "times"), "r": ("london", "budapest"), "u": ("cargo",), "v": ("cargo",),
-      "w": ("brighton",), "x": ("brno",), "y": ("coastguard",), "z": ("helsingborg",), "s": ("ljubljana", "madrid")}
+      "w": ("brighton",), "x": ("brno",), "y": ("coastguard",), "z": ("helsingborg",), "s": ("ljubljana",), "t": ("madrid",)}
 
 
 def videos():
@@ -863,7 +863,6 @@ def helsingborg():
     caught_up("helsingborg", "boat|ship|ferry", 70.0)
     place("helsingborg")
     report("helsingborg", 8.0)
-    all_she_read("helsingborg")
     globe("helsingborg", 20.0)
     leave()
 
@@ -954,13 +953,13 @@ def stairs():
 # One street to a take: the globe drawn without a graphics card is all the test computer can carry beside the camera.
 take.PARTS = {"n": [prague], "k": [ferry, steam], "m": [rally, motorway], "a": [berlin], "b": [hanoi], "c": [apron, stairs], "d": [vancouver], "e": [lukla], "g": [over_lukla, city], "h": [hands_off],
               "q": [taxi, times], "r": [london, budapest], "u": [cargo], "v": [over_taoyuan],
-              "w": [brighton], "x": [brno], "y": [coastguard], "z": [helsingborg], "s": [ljubljana, madrid]}
+              "w": [brighton], "x": [brno], "y": [coastguard], "z": [helsingborg], "s": [ljubljana], "t": [madrid]}
 take.SCENES = [scene for part in take.PARTS.values() for scene in part]
 take.pictures, take.videos, take.pages, take.before = pictures, videos, pages, before
 take.shut = lambda: (keys("ctrl", "shift", "w"), move(1560, 980), time.sleep(2.5))      # the hand closes the browser; what she had up about it goes by itself
 take.NEEDS_VIDEO, take.NEEDS_WRITER = {"n", "prague", "k", "m", "ferry", "steam", "rally", "motorway", "a", "b", "d", "e", "g", "h", "berlin", "lyon", "hanoi", "vancouver", "lukla", "over_lukla", "city", "hands_off",
                                             "q", "r", "u", "v", "taxi", "times", "london", "budapest", "cargo", "over_taoyuan",
-                                            "w", "x", "y", "z", "s", "brighton", "brno", "coastguard", "helsingborg", "ljubljana", "madrid"}, set()
+                                            "w", "x", "y", "z", "s", "t", "brighton", "brno", "coastguard", "helsingborg", "ljubljana", "madrid"}, set()
 take.SHUT = set()
 take.EXTRA = ["--streets", "--mute"]            # street maps under her pins; and she says nothing aloud in this one
 
