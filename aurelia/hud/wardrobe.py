@@ -1,4 +1,4 @@
-"""What somebody wears, once the pointer rests on them: in a video that plays, or on a photo.
+"""What somebody wears and carries, once the pointer rests on them: in a video that plays, or on a photo.
 
 Only the one person who is pointed at is looked at, one at a time, and only their clothes and what else is plain to see. The
 picture of them is kept in memory for as long as the window stands, and nowhere else. ``aurelia.mind.clothes`` does the looking, on
@@ -27,7 +27,7 @@ LONGEST_S = 60.0                # and for so long it waits for an answer
 PHOTO_REST_S = 1.0              # a photo is looked through for people when the pointer has rested on it for so long
 FETCH_S = 900.0                 # so long a download is waited for
 LARGEST = 1400                  # a picture of somebody is looked at no larger than this
-LOOKING = "Looking at what they wear…"
+LOOKING = "Looking at what they wear and carry…"
 NOTHING = "Nothing I can make out for certain"
 WIDTH, HEIGHT, GAP, TAB = 920, 560, 10, 34     # of the sheet, in pixels, shaped like the window it stands in; what is between two pieces, and the room for a name
 
@@ -243,11 +243,11 @@ class Wardrobe(QObject):
             return
         worn = one.worn or clothes.Worn()
         jpeg, marks = sheet(one.picture, worn.pieces)
-        story = Story(one.story, "What they wear", ttl_seconds=900)
-        beside = f"Also to be seen: {', '.join(worn.features)}" if worn.features else ""
-        caption = one.line or beside or ("As seen, with what I can make out" if worn.pieces else NOTHING)
-        story.image("seen", "WHAT THEY WEAR", "Somebody in the picture, and what they wear", jpeg, kind="jpeg", caption=caption, regions=marks, slot="secondary_right")
-        wanted = sorted(sorted(worn.pieces, key=lambda p: -p.score)[:6], key=worn.pieces.index)      # so many buttons a window holds
+        story = Story(one.story, "What they wear and carry", ttl_seconds=900)
+        beside = worn.said()
+        caption = f"{beside}. Looking on…" if beside and one.line == LOOKING else one.line or beside or ("As seen, with what I can make out" if worn.pieces else NOTHING)
+        story.image("seen", "WHAT THEY WEAR AND CARRY", "Somebody in the picture, and what they wear and carry", jpeg, kind="jpeg", caption=caption, regions=marks, slot="secondary_right")
+        wanted = sorted(sorted((p for p in worn.pieces if p.shop), key=lambda p: -p.score)[:6], key=worn.pieces.index)      # so many buttons a window holds
         self.links = {f"link{n}": piece.shop for n, piece in enumerate(wanted)}
         if wanted:
             story.actions("do", "FIND ONE LIKE IT", {f"link{n}": piece.name[:1].upper() + piece.name[1:48] for n, piece in enumerate(wanted)}, slot="secondary_right")
@@ -322,7 +322,8 @@ class Wardrobe(QObject):
             if one.better is not None:              # seen better since: that is the picture that is looked at
                 one.picture, one.better = one.better, None
                 one.body = body_in(one.picture)
-            worn = clothes.look(one.picture, one.body, self.research.nets.seek, self._quick(one.picture), numbers, still, lambda some: self._some(one, some))
+            worn = clothes.look(one.picture, one.body, self.research.nets.seek, self._quick(one.picture), numbers, still, lambda some: self._some(one, some),
+                                lambda: self._lines(one.picture, one.body), self._country())
             if not still():
                 return
             if one.better is not None and not worn.pieces:
@@ -330,6 +331,18 @@ class Wardrobe(QObject):
             one.worn, one.line = worn, ""
             self._told.emit(one)
             return
+
+    def _country(self) -> str:
+        ambient = getattr(self.research, "ambient", None)
+        where = getattr(ambient, "where", None)
+        return (where.country if where is not None else "") or getattr(ambient, "land", "") or ""
+
+    def _lines(self, picture: Any, body: tuple[float, float, float, float]) -> list[str]:
+        """What stands on their clothes. ``outfit.told`` picks out of it what may be told, and the rest is dropped there."""
+        if not self.research.abilities.has("reader"):
+            return []
+        found = self.research.nets.writing(picture, 0.7, longest=960, soon=True)
+        return [one.text for one in found if body[0] <= one.box[0] + one.box[2] / 2 <= body[0] + body[2] and body[1] <= one.box[1] + one.box[3] / 2 <= body[1] + body[3]]
 
     def _some(self, one: _Person, some: clothes.Worn) -> None:
         """The first of it, while she looks on."""

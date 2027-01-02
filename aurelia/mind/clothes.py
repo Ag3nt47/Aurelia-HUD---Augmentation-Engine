@@ -14,6 +14,8 @@ from urllib.parse import quote_plus
 
 import numpy as np
 
+from . import outfit
+
 Box = tuple[int, int, int, int]                 # left, top, width, height
 
 
@@ -36,7 +38,7 @@ WORN: dict[str, Kind] = {
     "tie": Kind("tie", 0.12, 0.45, 0.5, 0.3), "over": Kind("over", 0.12, 0.62, 0.85, 0.25), "top": Kind("top", 0.12, 0.55, 0.6, 0.2), "vest": Kind("vest", 0.12, 0.55, 0.55, 0.25),
     "dress": Kind("dress", 0.2, 0.7, 0.85, 0.3), "bottom": Kind("legs", 0.4, 0.95, 0.65, 0.22), "belt": Kind("waist", 0.35, 0.62, 0.1, 0.4), "shoes": Kind("feet", 0.8, 1.04, 0.3, 0.22),
     "bag": Kind("bag", 0.15, 0.95, 0.45, 0.42), "backpack": Kind("back", 0.1, 0.65, 0.5, 0.35), "watch": Kind("wrist", 0.2, 0.7, 0.09, 0.35), "bracelet": Kind("wrist", 0.2, 0.7, 0.08, 0.35),
-    "ring": Kind("hand", 0.2, 0.7, 0.04, 0.45), "glove": Kind("hands", 0.2, 0.75, 0.2, 0.35), "umbrella": Kind("umbrella", -0.4, 1.0, 1.0, 0.35),
+    "ring": Kind("hand", 0.2, 0.7, 0.04, 0.45), "glove": Kind("hands", 0.2, 0.75, 0.2, 0.35), "umbrella": Kind("umbrella", -0.4, 1.0, 1.0, 0.35), "apron": Kind("apron", 0.2, 0.8, 0.75, 0.4),
 }
 #: What the finder is asked for, and which kind that is.
 NAMES: dict[str, str] = {
@@ -44,14 +46,13 @@ NAMES: dict[str, str] = {
     "scarf": "scarf", "tie": "tie", "bow tie": "tie", "jacket": "over", "suit jacket": "over", "leather jacket": "over", "denim jacket": "over", "puffer jacket": "over", "raincoat": "over", "coat": "over",
     "cardigan": "over", "hoodie": "top", "sweater": "top", "shirt": "top", "polo shirt": "top", "T-shirt": "top", "tank top": "top", "blouse": "top", "vest": "vest", "dress": "dress", "overalls": "dress",
     "swimsuit": "dress", "skirt": "bottom", "trousers": "bottom", "jeans": "bottom", "shorts": "bottom", "leggings": "bottom", "belt": "belt", "shoe": "shoes", "sneaker": "shoes", "boot": "shoes",
-    "sandal": "shoes", "high heels": "shoes", "handbag": "bag", "shoulder bag": "bag", "backpack": "backpack", "watch": "watch", "bracelet": "bracelet", "ring": "ring", "umbrella": "umbrella", "glove": "glove",
+    "sandal": "shoes", "high heels": "shoes", "handbag": "bag", "shoulder bag": "bag", "shopping bag": "bag", "safety vest": "vest", "backpack": "backpack", "watch": "watch", "bracelet": "bracelet", "ring": "ring", "umbrella": "umbrella", "glove": "glove", "apron": "apron",
 }
 #: What else is plain to see, and is told without a crop: how the finder is asked, how it is said, and how sure it has to be.
-FEATURES: dict[str, tuple[str, float]] = {"beard": ("a beard", 0.35), "long hair": ("long hair", 0.35), "stroller": ("a stroller", 0.4), "suitcase": ("a suitcase", 0.4), "mobile phone": ("a phone", 0.4),
-                                          "camera": ("a camera", 0.4), "bicycle": ("a bicycle", 0.4), "dog": ("a dog", 0.45)}
+FEATURES: dict[str, tuple[str, float]] = {"beard": ("a beard", 0.35), "long hair": ("long hair", 0.35), "stroller": ("a stroller", 0.4), "bicycle": ("a bicycle", 0.4), "dog": ("a dog", 0.45)}
 #: Asked for so that they are not taken for a glove, a ring or a scarf. Nothing is told of them.
-_NOT = ("hand", "face", "hair", "ear", "number bib", "sock", "apron")
-ASKED = (*NAMES, *FEATURES, *_NOT)
+_NOT = ("hand", "face", "hair", "ear", "number bib", "sock")
+ASKED = (*NAMES, *FEATURES, *outfit.CARRIED, *_NOT)
 #: What the quick finder calls such things. It takes half a second and knows few of them; of a hat, a belt and jewellery it is wrong too often.
 _QUICK = {"Glasses": "glasses", "Sneakers": "sneaker", "Leather Shoes": "shoe", "Other Shoes": "shoe", "Boots": "boot", "Sandals": "sandal", "High Heels": "high heels", "Handbag/Satchel": "handbag",
           "Backpack": "backpack", "Umbrella": "umbrella", "Gloves": "glove"}
@@ -63,6 +64,7 @@ _PLAINER = {"jeans": "trousers", "leggings": "trousers", "leather jacket": "jack
             "shoulder bag": "bag", "handbag": "bag", "sunglasses": "glasses"}
 JEWELLERY = {"earring", "necklace", "watch", "bracelet", "ring"}
 MOST = 8                                        # so many pieces are shown
+HELD = "held"                                   # the kind of a piece that is carried, and not worn
 
 #: What sort of each it is, for the eye that names pictures (tools/build_clothes.py): only what can be bought by that name.
 SORTS: dict[str, tuple[str, ...]] = {
@@ -106,7 +108,9 @@ class Piece:
 
     @property
     def shop(self) -> str:
-        """Where one like it is sold: a search among shops, by these words and nothing else."""
+        """Where one like it is sold: a search among shops, by these words and nothing else. Of a weapon, nothing."""
+        if self.called in outfit.NOT_SOLD:
+            return ""
         return f"https://www.google.com/search?udm=28&q={quote_plus(self.name)}"
 
 
@@ -114,6 +118,21 @@ class Piece:
 class Worn:
     pieces: list[Piece] = field(default_factory=list)       # from the head down
     features: list[str] = field(default_factory=list)       # "a beard", "a stroller"
+    uniform: Optional[outfit.Uniform] = None
+    writing: list[str] = field(default_factory=list)        # "POLICE", "Nike": of what stands on the clothes, what may be told
+
+    def said(self) -> str:
+        """In a line or two: the uniform, what stands on it, what is carried, and what else is plain to see."""
+        parts = []
+        if self.uniform is not None:
+            parts.append(self.uniform.said[:1].upper() + self.uniform.said[1:])
+        if self.writing:
+            parts.append(f"On it: {', '.join(self.writing)}")
+        if held := [piece.called for piece in self.pieces if piece.kind == HELD]:
+            parts.append(f"Carries: {', '.join(held)}")
+        if self.features:
+            parts.append(f"Also to be seen: {', '.join(self.features)}")
+        return ". ".join(parts)
 
 
 # -- colour ------------------------------------------------------------------------------------------------------------
@@ -308,10 +327,10 @@ def cut(picture: np.ndarray, box: Box, room: float = 0.06) -> np.ndarray:
 
 
 def look(picture: np.ndarray, body: Sequence[float], seek: Callable[..., list], quick: Sequence[Any] = (), numbers: Optional[Callable[[np.ndarray], np.ndarray]] = None,
-         still: Callable[[], bool] = lambda: True, told: Callable[[Worn], None] = lambda worn: None) -> Worn:
+         still: Callable[[], bool] = lambda: True, told: Callable[[Worn], None] = lambda worn: None, lines: Callable[[], Sequence[str]] = tuple, country: str = "") -> Worn:
     """Every piece on the one person whose place in the picture is ``body``. ``quick`` is what the quick finder saw in it: the people beside
     them, and the shoes and bags it knows, which are ``told`` at once. ``seek`` finds the rest by name, in some seconds. ``numbers`` is
-    the eye that names pictures. ``still``: whether it is wanted yet; it is given up between two steps."""
+    the eye that names pictures. ``lines`` reads what stands on the clothes. ``still``: whether it is wanted yet; it is given up between two steps."""
     others = [one.box for one in quick if one.name.lower() == "person" and _part(one.box, body) * _part(body, one.box) < 0.6]
     first = [replace(one, name=_QUICK[one.name]) for one in quick if one.name in _QUICK and one.score >= QUICK]
     known: dict[tuple[str, Box], Piece] = {}
@@ -328,16 +347,27 @@ def look(picture: np.ndarray, body: Sequence[float], seek: Callable[..., list], 
                 out.append(known[kind, one.box])
         out = sorted(out, key=lambda p: -p.score)[:MOST]
         return sorted(out, key=lambda p: (p.kind == "umbrella", p.box[1] + p.box[3] / 2))
-    if first and (pieces := made(first)) and still():
+    pieces = made(first) if first else []
+    if pieces and still():
         told(Worn(pieces))
+    written = list(lines()) if still() else []
+    uniform = outfit.uniform_of(numbers(cut(picture, (int(body[0]), int(body[1]), int(body[2]), int(body[3])), 0.04)), written) if numbers is not None and still() else None
+    writing = outfit.told(written, country)
+    if (uniform or writing) and still():
+        told(Worn(pieces, uniform=uniform, writing=writing))
     if not still():
         return Worn()
     seen = seek(picture, ASKED, least=0.18, each=4, soon=True)
     held = {WORN[kind].spot for kind, _ in choose(seen, body, others, whole)}
     pieces = made([*seen, *(one for one in first if WORN[NAMES[one.name]].spot not in held)])
+    if numbers is not None:
+        things = outfit.carried(seen, body, others, lambda box: numbers(cut(picture, box, 0.1)), still)
+        room = MOST - len(things)
+        pieces = [piece for piece in pieces if piece in sorted(pieces, key=lambda p: -p.score)[:room]]
+        pieces += [Piece(HELD, name, one.box, one.score, picture=cut(picture, one.box, 0.1).copy()) for name, one in things]
     plain = [said for name, (said, least) in FEATURES.items()
              if any(one.name == name and one.score >= least and _part(one.box, body) > 0.3 and (name not in ("beard", "long hair") or theirs("hat", one.box, body, others)) for one in seen)]
-    return Worn(pieces, plain)
+    return Worn(pieces, plain, uniform, writing)
 
 
 def _piece(picture: np.ndarray, kind: str, one: Any, numbers: Optional[Callable[[np.ndarray], np.ndarray]]) -> Piece:

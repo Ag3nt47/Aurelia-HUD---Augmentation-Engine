@@ -24,6 +24,10 @@ window of that one comes up and stays.
 reading takes a scrap's place, and a letter that looks like another is set right where that makes an English word: "EUPHORIG" is EUPHORIC.
 Words that ran together are parted: "25yearsof" is 25 years of. Names, numbers and other languages are left as they were read. A few odd letters stand in the log only once they have stood there for a moment.
 
+**Shops and makes.** Some 18,000 names and the countries they stand in are on your computer. A name that was read with letters missing is
+told by them, and the window says what was read: "MARKSPENOR" in England is most likely Marks & Spencer. Half a name is completed by what
+was found in the same video, and two halves of a number that lie over each other become one: "PCG-16" and "G-1636" are PCG-1636.
+
 **Slanted lettering.** Each line is laid level before it is read, and the lines of a slanted advert are put in order along their own direction. Of 47
 slanted lines in recorded streets 26 are read well this way, and 15 were without it. What stands cut off at the edge of the video waits until the rest
 of it comes in.

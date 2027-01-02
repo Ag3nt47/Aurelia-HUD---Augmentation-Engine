@@ -2,6 +2,8 @@
 
 import pytest
 
+from aurelia.mind.consensus import overlapped
+
 from aurelia.mind import consensus as c
 
 
@@ -45,7 +47,7 @@ def test_odd_letters_wait_to_be_read_again():
 
 
 def test_words_that_ran_together_are_parted_and_names_are_not():
-    from aurelia.mind.consensus import parted, set_right
+    from aurelia.mind.consensus import parted, set_right, overlapped
     assert set_right("billions ofeditors", "US") == "billions of editors" and set_right("25yearsof Identity", "US") == "25 years of Identity"
     assert parted("fromall") == "from all" and parted("isabout") == "is about"
     for name in ("Starbucks", "STARBUCKS", "Tobias", "Youtube", "atelier", "fromagerie", "toyota", "andaz", "theatre", "island", "b2425"):
@@ -93,3 +95,10 @@ def test_a_serial_number_is_one_number_half_hidden_or_with_the_emblem_read_as_fi
     assert better.index == 1 and better.how == consensus.BETTER and consensus.joined("PCG-1636", "G-1636") == "PCG-1636"
     assert consensus.compare("02 G-1636", ["PCG-1636"]).how == consensus.SAME
     assert consensus.compare("PCG-1637", ["PCG-1636"]) is None
+
+
+def test_two_halves_of_a_number_are_one():
+    from aurelia.mind.consensus import overlapped
+    assert overlapped("PCG-16", "G-1636") == overlapped("G-1636", "PCG-16") == "PCG-1636"
+    assert overlapped("1636", "3655") == "" and overlapped("LINE 6B", "6B12") == ""
+    assert overlapped("G-1636", "PCG-1636") == ""           # that is not half of it: it is its end

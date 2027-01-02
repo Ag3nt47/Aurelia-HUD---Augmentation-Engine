@@ -210,12 +210,13 @@ Rest the pointer on a video of a street, and she works through it by herself and
 | An aircraft | What it is, then the number on its tail. With the number: its type, airline and country, and where it is now, from the open networks and from God's Eye View where that is installed, with a map and a button that follows it on the globe. Not for one that belongs to a person or whose owner asked not to be shown |
 | The street itself | A map of where it is, once she knows: from the page's title, or from a name on a sign that stands in one place only. With it the news from that town, and, when aircraft were seen in the video, what flies over that town now (now, and not when it was filmed) |
 
-**What somebody wears.** Rest the pointer on one person, in a video or on a photo, or go along with them for a second as they
+**What somebody wears and carries.** Rest the pointer on one person, in a video or on a photo, or go along with them for a second as they
 walk. A window comes up at the right with how they look, and in some seconds it fills with every piece she can make out: hat, jacket,
 trousers, shoes, bag, watch or necklace, each cut out, with its colour and its sort, and a button that looks for one like it in the
-shops. Move on to somebody else and theirs takes its place; if they walk out of the picture she finishes from what she saw. She looks
+shops. A uniform is told first, within seconds: its kind, and the words of a service on it, such as POLICE. What they carry, such as a
+camera, a guitar or a coffee cup, is shown when two networks agree on it. Move on to somebody else and theirs takes its place; if they walk out of the picture she finishes from what she saw. She looks
 at the clothes and at what is plain to see beside them, such as a beard or a stroller, only on the one you point at, and never says
-who somebody is. The picture is not saved or sent: a shop is asked for "black leather jacket" and nothing else. It needs the ability
+who somebody is: a name on a uniform is read past, and race, origin, age and health are not guessed at. The picture is not saved or sent: a shop is asked for "black leather jacket" and nothing else. It needs the ability
 *Finding by name* (167 MB), which she fetches the first time. Tried on 32 people in photos she had not been tuned on: of 101 pieces named, 70 were right, 23 were there but with a wrong
 colour or sort, 8 were not theirs or no such thing, and 26 were missed, mostly shirts under a jacket and small jewellery. A look takes
 about 8 seconds on four idle cores, and longer while the computer is busy.

@@ -234,3 +234,18 @@ def scrap(text: str, score: float) -> bool:
         return score < SURE and len(odd) == len(mine)               # 9N-AIY is one thing, and no row of pieces
     mixed = [word for word in mine if word.isascii() and len(word) <= 3 and word.isalnum() and not word.isalpha() and not word.isdigit()]
     return len(odd) + len(mixed) == len(mine) and (bool(mixed) or score < SURE)
+
+
+def overlapped(a: str, b: str) -> str:
+    """One number of two halves that lie over each other: "PCG-16" and "G-1636" are PCG-1636. What they share has a letter and two
+    figures in it at least; else nothing."""
+    def halves(first: str, second: str) -> str:
+        for long in range(min(len(first), len(second)) - 1, 2, -1):
+            shared = second[:long]
+            if first.endswith(shared) and any(c.isalpha() for c in shared) and sum(c.isdigit() for c in shared) >= 2:
+                return first + second[long:]
+        return ""
+    a, b = a.strip().upper(), b.strip().upper()
+    if " " in a or " " in b or not all(any(c.isdigit() for c in one) and len(one) <= 12 for one in (a, b)):
+        return ""
+    return halves(a, b) or halves(b, a)

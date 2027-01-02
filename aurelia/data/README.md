@@ -45,3 +45,10 @@ Union, each as a chart of 48 by 32 fields in nine colours, and how its name read
 8 bits. It is used on the processor only, where a short trial at the start shows it is the quicker one, and the whole one on a graphics card. In 48 looks at six videos that were not used to make it,
 it took half the time and lost 4 of 451 boxes, none of them one the whole network was sure of. It also finds about a hundred more: some are
 small lettering, others windows and number-less fronts of cars, which the reader then finds empty.
+
+`brands.tsv.gz` (`tools/build_brands.py`): 18,477 names of shops and makes, the countries in which each stands, and its number in Wikidata. From the
+[name-suggestion-index](https://github.com/osmlab/name-suggestion-index), BSD 3-Clause; [its terms](../../third_party/name-suggestion-index/LICENSE.md).
+
+`outfit.npz` (`tools/build_clothes.py`): how eleven kinds of uniform, ordinary clothes, and some forty things that people carry would be
+described to the recogniser. The descriptions are written here. From where on a uniform counts was measured on 92 people cut out of photos of
+*Open Images* (CC BY 2.0) and of street films; no picture is in the file.

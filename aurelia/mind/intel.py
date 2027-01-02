@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional
 log = logging.getLogger(__name__)
 
 #: Modules of this package, the most particular first. One that is not there is passed over.
-READERS = ("intel_flights", "intel_emblems", "intel_plates", "intel_races", "intel_roads", "intel_transit", "intel_makers", "intel_adverts", "intel_shops", "intel_numbers")
+READERS = ("intel_flights", "intel_emblems", "intel_plates", "intel_races", "intel_roads", "intel_transit", "intel_makers", "intel_adverts", "intel_shops", "intel_brands", "intel_numbers")
 
 
 @dataclass(frozen=True)

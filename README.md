@@ -46,7 +46,7 @@ repository also holds the blueprint, the public contracts and the migration tool
 - **Signs into English.** Each sign she makes out in a video is kept as a snapshot, read, translated on your computer and looked up, also after it has gone by.
 - **Vehicles, plates and tail numbers.** Cars, trams, boats and aircraft are named from a snapshot of each. A plate is shown beside its car and never looked
   up. An aircraft's number gives its country, type and airline, and where it is now.
-- **One person at a time.** Point at somebody, and she follows them and lists what they wear, with buttons to find something like it. Never who it is.
+- **One person at a time.** Point at somebody, and she follows them and shows what they wear and [what they carry](docs/abilities/person-scan.md): the kind of uniform, the words of a service on it, each piece of clothing, with buttons to find something like it. Never who it is.
 - **Smooth video.** A playing video comes before her own work, and her finders can use the graphics card on Windows.
 - **Fixed places.** The map at the top left, what she is looking into at the right, what is known below the map, the middle free.
 - **[AI sign reader](docs/abilities/sign-reader.md)**, off until you switch it on: signs she cannot make out go to an AI that sees, one on your computer first.
@@ -78,7 +78,7 @@ with your approval.
 | **Signs** | Shops, streets, exits, menus, each with a card of what the place is, where and when it is open, when the map knows it. *What signs did you see* lists them all |
 | **Hands off** | Leave the mouse alone while a video plays, and she follows it by herself, takes cars, animals, boats and aircraft in turn, and lets go again. Move the mouse and it is yours |
 | **Locks onto what moves** | Cars, people, animals, a ball or a frisbee. *Lock onto that white car*, then *find one for sale* |
-| **What somebody wears** | Rest on one person: each piece of clothing with its colour, bags, and jewellery where she can make it out. Nobody else gets a box |
+| **What somebody wears and carries** | Rest on one person: a uniform and its kind, each piece of clothing with its colour, bags, a camera, a guitar or a coffee cup in their hands, and jewellery where she can make it out. Nobody else gets a box |
 | **Aircraft, live** | A tail number, *track flight BA117* or *what is flying over Boston*: where it is now, its height, speed and route, from four open trackers. Planes of private people are not followed |
 | **The globe** | *Show it on the globe* opens the spot in God's Eye View, a live 3D globe she fetches the first time |
 | **Field report** | All she gathered on one board: what ties together, what does not fit, what is open |
@@ -127,6 +127,7 @@ In the menu under *Abilities*, each with its own guide. The last column says how
 | [Field report](docs/abilities/field-report.md) | "Field report": all she gathered from a video on one board, with a line for whatever ties two findings together, what does not fit, and what is still open | on |
 | [Plane trace](docs/abilities/plane-trace.md) | A plane in a video is scanned, its tail number read and looked up, and its position now shown on a map that moves with it. "Show that plane in God's Eye View" follows it on the globe | on |
 | [Vehicle scan](docs/abilities/vehicle-scan.md) | The same for every car, tram, bus, train, truck, motorcycle and boat: what it is, what stands on it, where its line runs and who runs it, or what is known of the model. Number plates are never looked up | on |
+| [Person scan](docs/abilities/person-scan.md) | Rest on one person: uniform, clothes, and what they carry, each piece shown by itself. Nothing about who they are | on |
 | [Knows what you are at](docs/abilities/aware.md) | Working, reading, watching, playing, in a call or away. From that she decides whether a word from her is welcome: a silent line first, her voice only for what cannot wait | on |
 | [Glance and pointing](docs/abilities/pointing-and-glance.md) | *What am I missing here?*, *where is the third function down?*, *click the second link*, *read me the third paragraph* | on |
 | [Short answers](docs/abilities/brevity.md) | The conclusion first, and the rest on one card | on |
@@ -171,6 +172,7 @@ Measured, not promised. How each was counted is in [the guide](aurelia/hud/READM
 |---|---|
 | Signs in three street videos | 24 of 37 by herself, 31 of 37 with a free AI on the computer helping; a letter off still counts. Counted before 0.6.3 |
 | Number plates | All 8 on clear photos, none of 8 smeared by a video: those get a box and no guess |
+| Uniforms, on 92 people from photos and street films | 31 named, all 31 rightly; none on anybody in everyday clothes. Some that are half hidden she leaves unnamed. Her limits were set on these same pictures, so expect a little less on others |
 | Clothes, on 32 people | Of 101 pieces named 70 were right, 23 there but with a wrong colour or sort, 8 not there |
 | Country of a random street photo | Right at the first guess about 6 times in 10; about 99 in 100 where she says she stands by it |
 | 48 random photos without any text | 34 named right, 7 named something else in the photo, 7 wrong or doubtful |
@@ -226,7 +228,7 @@ Of random street photos she gets the country right about six times in ten at the
 - **Built with** [NVIDIA NOCA](third_party/noca/README.md) (Apache-2.0) and
   [OpenUI](third_party/openui/README.md) (MIT). Places come from
   [GeoNames, Natural Earth and OurAirports](aurelia/data/README.md), usual English words from
-  [SCOWL](third_party/scowl/COPYRIGHT).
+  [SCOWL](third_party/scowl/COPYRIGHT), and names of shops and makes from the [name-suggestion-index](https://github.com/osmlab/name-suggestion-index), BSD 3-Clause; under [its terms](third_party/name-suggestion-index/LICENSE.md).
 - **Works with [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view)** by Bilawal Sidhu, a live 3D globe
   of public data (MIT). Say *show it on the globe* and she stands you where a photo was taken. None of it is in
   this repository: she fetches it from its own source the first time, and [says how](third_party/gods-eye-view/README.md).

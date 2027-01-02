@@ -298,3 +298,19 @@ def test_two_people_within_one_step_of_the_clock_have_a_window_each(monkeypatch)
     from aurelia.spatial import storyteller
     monkeypatch.setattr(storyteller.time, "monotonic_ns", lambda: 1045875000000)       # Windows moves it every 16 ms
     assert storyteller.fresh() != storyteller.fresh()
+
+
+def test_the_uniform_and_the_word_on_it_come_first_and_a_name_tag_is_not_told(app, helper, people, monkeypatch):
+    research, nets = people.research, people.nets
+    held, table = clothes.outfit._table("uniform")
+    monkeypatch.setattr(module.sight, "ready", lambda: True)
+    monkeypatch.setattr(research.eyes, "numbers", lambda picture: table[held.index("police")])
+    monkeypatch.setattr(research.abilities, "has", lambda key: key in {"seeker", "finder", "reader"})
+    nets.writing = lambda picture, least, longest, soon: [SimpleNamespace(text=text, box=(40, 90, 20, 10)) for text in ("POLICE", "MCKENZIE")]
+    nets.go.clear()
+    rest(people, people.one)
+    caption = lambda: window(helper, people)[1]["seen"]["caption"]
+    assert until(app, lambda: "police uniform" in caption())          # while she looks on for the rest
+    shown = caption()
+    assert "On it: POLICE" in shown and "MCKENZIE" not in shown
+    nets.go.set()

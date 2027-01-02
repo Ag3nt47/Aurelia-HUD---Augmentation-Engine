@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from PySide6.QtCore import QTimer
 
-from ...mind import consensus, fetch, intel
+from ...mind import brands, consensus, fetch, intel
 from ...mind.commands import Command
 from ...mind.correlate import Seen, ties
 from ...mind.intel_numbers import right_way
@@ -145,9 +145,12 @@ class Intel(Feature):
         if not board.kind:
             where = research.ambient.where
             text = consensus.set_right(text, (where.country if where is not None else "") or getattr(research.ambient, "land", ""))
+            text = brands.among(text, self._names_here()) or text
             if consensus.half(text) and follower.targeting.targets.at_edge(board.box):
                 self._scraps[board.key] = (board.text, picture, time.monotonic())
                 return                              # the rest of it is out of the picture: asked again once it has come in
+            # Half of a number was read before, and now the other half: "PCG-16", "G-1636".
+            text = next((whole for other in (*(one.text for one in self.entries.values() if not one.drawn), *(one[0] for one in self._scraps.values())) if (whole := consensus.overlapped(other, text))), text)
         said = flat(f"{board.kind} {text}") if board.kind else flat(text)
         if not said:
             return
@@ -206,6 +209,15 @@ class Intel(Feature):
         self.entries[said] = self._by_key[board.key] = entry
         self._ask_next.append(entry)
         self._ask()
+
+    def _names_here(self) -> list[str]:
+        """The names that were found out in this video, and its town: what a half-read sign most likely says."""
+        where = self.hud.research.ambient.where
+        names = [where.town or where.name] if where is not None else []
+        for one in self.entries.values():
+            if one.found is not None and one.found.sure and (one.found.site or one.found.line):
+                names += [one.found.name, one.found.rows.get("Run by", "")]
+        return [name for name in dict.fromkeys(names) if name]
 
     def _bit_of_a_name(self, text: str, carrier: Any) -> bool:
         """Whether it is the beginning or the end of something longer that was read on the same vehicle."""
